@@ -31,21 +31,23 @@ import { isAgentMode, isRecord, type PermissionSetting } from './validation.js'
  *
  * Permissions are an ordered list of triples, not an object map. A JS object
  * hoists integer-like keys, so a map cannot carry a skills list such as
- * `['10', 'alpha', '2']` in true insertion order. The v1 adapter folds the
- * list into today's map; other adapters translate the list directly.
+ * `['10', 'alpha', '2']` in true insertion order. The list is the rules in
+ * written order. The v1 adapter lowers it to an object map that answers the
+ * same way; other adapters translate the list directly.
  */
 
 /**
- * One permission rule. Within a `permission`, rules apply in list order and
- * the last matching rule wins, so a repeated pattern moves to the end.
+ * One permission rule. Rules apply in list order and the last matching rule
+ * wins. The plan keeps every rule as written, so a repeated name and pattern
+ * stays in the list at each place it was written.
  */
 export interface PermissionRuleTriple {
   permission: string
   pattern: string
   setting: PermissionSetting
   /**
-   * Set only when the rule that wins for this pattern was written by a managed
-   * `skills` list, not by a permission the user wrote. An adapter can then tell
+   * Set only when this rule was written by a managed `skills` list, not by a
+   * permission the user wrote. An adapter can then tell
    * a generated allow from a hand-written one. Only the OpenCode v1 adapter
    * reads it, because only v1 has two skill tools that ask under two names;
    * the other adapters ignore it.
@@ -59,7 +61,9 @@ export interface PermissionRuleTriple {
  * - `unmanaged`: no overlay controls permissions. The agent's own
  *   `config.permission` (from its frontmatter) applies untouched.
  * - `managed`: overlays control permissions. `rules` replaces
- *   `config.permission` entirely; an empty list means "no permission".
+ *   `config.permission` entirely, in the order the layers wrote it: the
+ *   agent's frontmatter, then the category overlay, then the agent overlay.
+ *   An empty list means "no permission".
  */
 export type PlannedAgentPermission =
   | { kind: 'unmanaged' }
@@ -316,7 +320,7 @@ function applyAgentOverlays(
     : undefined
   const exactOverlay = overlays.agentsByTargetId.get(id)
   const result: AgentConfig = { ...config }
-  const permissionRules = createPermissionRuleAccumulator()
+  const permissionRules: PermissionRuleTriple[] = []
   const hasPermissionOverlay =
     overlayControlsPermission(categoryOverlay?.value) ||
     overlayControlsPermission(exactOverlay?.value)
@@ -360,7 +364,7 @@ function applyAgentOverlays(
     name: agentInfo.name,
     config: result,
     permission: hasPermissionOverlay
-      ? { kind: 'managed', rules: permissionRulesToTriples(permissionRules) }
+      ? { kind: 'managed', rules: permissionRules }
       : { kind: 'unmanaged' },
   }
 }
@@ -376,7 +380,7 @@ function applyAgentOverlays(
 function applyAgentOverlayPass(
   target: AgentConfig,
   overlay: Record<string, unknown> | undefined,
-  permissionRules: PermissionRuleAccumulator,
+  permissionRules: PermissionRuleTriple[],
   routing: RoutingResolution,
   level: 'agent' | 'category',
 ): void {
@@ -438,84 +442,44 @@ function applyOverlayObjectFields(
   if (typeof overlay.hidden === 'boolean') target.hidden = overlay.hidden
 }
 
-/**
- * Accumulates rules per permission (insertion-ordered) and per pattern
- * (insertion-ordered). {@link permissionRulesToTriples} flattens it into the
- * ordered list the plan exposes: permissions in first-appearance order, each
- * permission's rules in last-set order.
- */
-type PermissionRuleAccumulator = Map<
-  string,
-  Map<string, { setting: PermissionSetting; fromSkillsList: boolean }>
->
-
-function createPermissionRuleAccumulator(): PermissionRuleAccumulator {
-  return new Map()
-}
-
 function addPermissionRules(
-  accumulator: PermissionRuleAccumulator,
+  rules: PermissionRuleTriple[],
   permission: Record<string, unknown>,
 ): void {
   for (const [tool, rule] of Object.entries(permission)) {
     if (isPermissionSettingValue(rule)) {
-      setPermissionRule(accumulator, tool, '*', rule)
+      rules.push({ permission: tool, pattern: '*', setting: rule })
       continue
     }
     if (!isRecord(rule)) continue
     for (const [pattern, setting] of Object.entries(rule)) {
       if (isPermissionSettingValue(setting)) {
-        setPermissionRule(accumulator, tool, pattern, setting)
+        rules.push({ permission: tool, pattern, setting })
       }
     }
   }
 }
 
 function addManagedSkillRules(
-  accumulator: PermissionRuleAccumulator,
+  rules: PermissionRuleTriple[],
   skills: unknown[],
 ): void {
-  setPermissionRule(accumulator, 'skill', '*', 'deny', true)
+  rules.push({
+    permission: 'skill',
+    pattern: '*',
+    setting: 'deny',
+    fromSkillsList: true,
+  })
   for (const skill of skills) {
     if (typeof skill === 'string') {
-      setPermissionRule(accumulator, 'skill', skill, 'allow', true)
-    }
-  }
-}
-
-function permissionRulesToTriples(
-  accumulator: PermissionRuleAccumulator,
-): PermissionRuleTriple[] {
-  const triples: PermissionRuleTriple[] = []
-  for (const [permission, rules] of accumulator) {
-    for (const [pattern, { setting, fromSkillsList }] of rules) {
-      triples.push({
-        permission,
-        pattern,
-        setting,
-        ...(fromSkillsList && { fromSkillsList: true as const }),
+      rules.push({
+        permission: 'skill',
+        pattern: skill,
+        setting: 'allow',
+        fromSkillsList: true,
       })
     }
   }
-  return triples
-}
-
-function setPermissionRule(
-  accumulator: PermissionRuleAccumulator,
-  tool: string,
-  pattern: string,
-  setting: PermissionSetting,
-  fromSkillsList = false,
-): void {
-  const rules = accumulator.get(tool) ?? new Map()
-  // OpenCode permission evaluation uses the last matching rule. Map insertion
-  // order is therefore intentional here: delete before set moves same-pattern
-  // overrides to the end so stronger exact overlays beat weaker category rules.
-  // The provenance is replaced with the rule, so a hand-written rule that
-  // overrides a list's rule for the same pattern is no longer marked.
-  if (rules.has(pattern)) rules.delete(pattern)
-  rules.set(pattern, { setting, fromSkillsList })
-  accumulator.set(tool, rules)
 }
 
 function isPermissionSettingValue(value: unknown): value is PermissionSetting {

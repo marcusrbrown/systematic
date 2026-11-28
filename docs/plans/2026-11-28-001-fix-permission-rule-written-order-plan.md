@@ -297,6 +297,7 @@ The host flattens that to `* * deny`, `read docs/** allow`, `read * deny`, `read
 | A golden changes | R4 and KTD3 keep today's fold when no star rule exists. A changed golden stops the work for review, and is not regenerated |
 | Two wildcard names other than `*`, such as `mcp_*` and `mcp_github_*`, written interleaved across layers | Declined — covered by KTD3: their order against each other is first appearance, as on `main`. No bundled agent or documented config uses such names |
 | An integer-like pattern key reorders an entry that received copies | Handled by KTD3a: the agent falls back to today's fold with a warning |
+| A permission name that is itself integer-like, such as `1`, is ordered ahead of the `*` key | Declined — not established at the current pin. No OpenCode tool or permission has such a name |
 | An integer-like pattern key reorders an entry of a name's own rules | Declined — covered by the existing note in `src/lib/AGENTS.md`. The same holds on `main`, and the output is unchanged |
 | A copied rule adds or replaces an `external_directory` rule for the host's tool-output path, which changes whether the host appends its own allow | Declined — not established at the current pin. It needs a star rule whose pattern is the host's internal tool-output path |
 | Permission names that differ only by case, on a case-insensitive host | Declined — not established at the current pin. No config in the repo or docs writes `READ` beside `read`, and only `*` is copied, so no cycle arises |

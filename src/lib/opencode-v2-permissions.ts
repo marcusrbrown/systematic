@@ -5,7 +5,7 @@ import { isPermissionSetting, isRecord } from './validation.js'
  * Translation from the shared asset plan's ordered permission triples to the
  * rule list OpenCode v2 evaluates.
  *
- * The plan lists rules in true order, and v2 uses the same last-match-wins
+ * The plan lists rules in written order, and v2 uses the same last-match-wins
  * rule over an ordered list, so the translation is one rule per triple in the
  * same order. Nothing is merged, sorted or de-duplicated here: integer-like
  * skill ids keep their place (the v1 object fold cannot), and a managed skills
@@ -42,6 +42,25 @@ function skillResource(pattern: string): string {
   return pattern.startsWith(SKILL_PREFIX)
     ? pattern.slice(SKILL_PREFIX.length)
     : pattern
+}
+
+/**
+ * The list less each rule that a later rule repeats with the same written name
+ * and pattern, which is the replacement the v1 object map has always made.
+ * Names are compared as written, before `bash` becomes `shell`, so a rule for
+ * `bash` and one for `shell` both stay.
+ */
+export function dropRepeatedRules(
+  rules: readonly PermissionRuleTriple[],
+): PermissionRuleTriple[] {
+  const lastIndex = new Map<string, number>()
+  rules.forEach(({ permission, pattern }, index) => {
+    lastIndex.set(JSON.stringify([permission, pattern]), index)
+  })
+  return rules.filter(
+    ({ permission, pattern }, index) =>
+      lastIndex.get(JSON.stringify([permission, pattern])) === index,
+  )
 }
 
 /**

@@ -1,0 +1,413 @@
+/**
+ * The v1 adapter lowers an agent's written rule list to one object per
+ * permission name. These tests ask the written list and the lowered object the
+ * same questions the host asks, and compare the answers.
+ */
+import { describe, expect, spyOn, test } from 'bun:test'
+import type {
+  PermissionRuleTriple,
+  PlannedAgent,
+} from '../../src/lib/asset-plan.js'
+import {
+  foldPermissionRulesToV1Map,
+  toV1AgentConfig,
+} from '../../src/lib/config-handler.js'
+import {
+  evaluate,
+  exactNames,
+  flattenV1Permission,
+  isPreApproved,
+  isToolHidden,
+  type PermissionRule,
+  type RuleSetting,
+} from '../helpers/permission-evaluator.js'
+
+const rule = (
+  permission: string,
+  pattern: string,
+  setting: RuleSetting,
+): PermissionRule => ({ permission, pattern, setting })
+
+const fromList = (
+  permission: string,
+  pattern: string,
+  setting: RuleSetting,
+): PermissionRuleTriple => ({
+  permission,
+  pattern,
+  setting,
+  fromSkillsList: true,
+})
+
+function lowered(rules: readonly PermissionRuleTriple[]): PermissionRule[] {
+  return flattenV1Permission(foldPermissionRulesToV1Map(rules) ?? {})
+}
+
+function entriesOf(
+  folded: ReturnType<typeof foldPermissionRulesToV1Map>,
+): [string, [string, string][]][] {
+  return Object.entries(folded ?? {}).map(([name, entry]) => [
+    name,
+    Object.entries(entry),
+  ])
+}
+
+describe('foldPermissionRulesToV1Map: the written order resolves on v1', () => {
+  test('category * allow then agent bash deny: bash is denied', () => {
+    const rules = lowered([
+      rule('bash', '*', 'deny'),
+      rule('*', '*', 'allow'),
+      rule('bash', '*', 'deny'),
+    ])
+
+    expect(evaluate(rules, 'bash', 'ls')).toBe('deny')
+    expect(isToolHidden(rules, 'bash')).toBe(true)
+    expect(evaluate(rules, 'webfetch', 'x')).toBe('allow')
+  })
+
+  test('category * deny then agent webfetch allow: webfetch is allowed', () => {
+    const rules = lowered([
+      rule('webfetch', '*', 'deny'),
+      rule('*', '*', 'deny'),
+      rule('webfetch', '*', 'allow'),
+    ])
+
+    expect(evaluate(rules, 'webfetch', 'https://example.com')).toBe('allow')
+    expect(isToolHidden(rules, 'webfetch')).toBe(false)
+    expect(evaluate(rules, 'bash', 'ls')).toBe('deny')
+  })
+
+  test('a scoped allow, a star deny, then another scoped allow: both scopes keep their own answer', () => {
+    const folded = foldPermissionRulesToV1Map([
+      rule('read', 'docs/**', 'allow'),
+      rule('*', '*', 'deny'),
+      rule('read', 'src/**', 'allow'),
+    ])
+
+    expect(entriesOf(folded)).toEqual([
+      ['*', [['*', 'deny']]],
+      [
+        'read',
+        [
+          ['docs/**', 'allow'],
+          ['*', 'deny'],
+          ['src/**', 'allow'],
+        ],
+      ],
+    ])
+    const rules = flattenV1Permission(folded ?? {})
+    expect(evaluate(rules, 'read', 'src/x')).toBe('allow')
+    expect(evaluate(rules, 'read', 'docs/x')).toBe('deny')
+    expect(evaluate(rules, 'bash', 'ls')).toBe('deny')
+  })
+})
+
+describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
+  test('a star rule written before a name and none after leaves that name with its own rules', () => {
+    const folded = foldPermissionRulesToV1Map([
+      rule('*', '*', 'deny'),
+      rule('read', 'src/**', 'allow'),
+    ])
+
+    expect(entriesOf(folded)).toEqual([
+      ['*', [['*', 'deny']]],
+      ['read', [['src/**', 'allow']]],
+    ])
+  })
+
+  test('a name with no rule of its own gets no entry under a star rule', () => {
+    const folded = foldPermissionRulesToV1Map([
+      rule('read', 'src/**', 'allow'),
+      rule('*', '*', 'deny'),
+    ])
+
+    expect(Object.keys(folded ?? {})).toEqual(['*', 'read'])
+    expect(Object.keys(folded ?? {})).not.toContain('bash')
+  })
+
+  test('another wildcard name is an ordinary name and receives the later star rule', () => {
+    const folded = foldPermissionRulesToV1Map([
+      rule('*', '*', 'ask'),
+      rule('mcp_*', '*', 'allow'),
+      rule('*', 'x', 'deny'),
+    ])
+
+    expect(entriesOf(folded)).toEqual([
+      [
+        '*',
+        [
+          ['*', 'ask'],
+          ['x', 'deny'],
+        ],
+      ],
+      [
+        'mcp_*',
+        [
+          ['*', 'allow'],
+          ['x', 'deny'],
+        ],
+      ],
+    ])
+  })
+
+  test("an integer-like pattern that would reorder a copied entry keeps today's fold and warns once, naming the agent", () => {
+    const rules = [rule('skill', '*', 'allow'), rule('*', '1', 'deny')]
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const planned: PlannedAgent = {
+        name: 'fixture-agent',
+        config: {},
+        permission: { kind: 'managed', rules },
+      }
+      const reported = new Set<string>()
+      const permission = toV1AgentConfig(planned, reported).permission
+      toV1AgentConfig(planned, reported)
+      const folded = foldPermissionRulesToV1Map(rules, () => {})
+
+      expect(JSON.stringify(permission)).toBe(
+        JSON.stringify({ skill: { '*': 'allow' }, '*': { '1': 'deny' } }),
+      )
+      // Skill `1` stays denied: the `*` entry is read after the `skill` entry.
+      expect(evaluate(flattenV1Permission(folded ?? {}), 'skill', '1')).toBe(
+        'deny',
+      )
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0]?.[0])).toContain('fixture-agent')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  test('a config with no star rule never falls back, even with an integer-like pattern', () => {
+    let fellBack = false
+    const folded = foldPermissionRulesToV1Map(
+      [rule('skill', '*', 'allow'), rule('skill', '1', 'deny')],
+      () => {
+        fellBack = true
+      },
+    )
+
+    expect(fellBack).toBe(false)
+    expect(entriesOf(folded)).toEqual([
+      [
+        'skill',
+        [
+          ['1', 'deny'],
+          ['*', 'allow'],
+        ],
+      ],
+    ])
+  })
+})
+
+describe('foldPermissionRulesToV1Map: the skills mirror reads surviving rules only', () => {
+  test('a category deny on the prefixed name stays denied under a later skills list', () => {
+    const folded = foldPermissionRulesToV1Map([
+      rule('skill', 'systematic:x', 'deny'),
+      fromList('skill', '*', 'deny'),
+      fromList('skill', 'x', 'allow'),
+    ])
+
+    expect(entriesOf(folded)).toEqual([
+      [
+        'skill',
+        [
+          ['systematic:x', 'deny'],
+          ['*', 'deny'],
+          ['x', 'allow'],
+        ],
+      ],
+    ])
+  })
+
+  test('a skills list then a hand-written deny for the same skill emits no prefixed allow', () => {
+    const folded = foldPermissionRulesToV1Map([
+      fromList('skill', '*', 'deny'),
+      fromList('skill', 'x', 'allow'),
+      rule('skill', 'x', 'deny'),
+    ])
+
+    expect(entriesOf(folded)).toEqual([
+      [
+        'skill',
+        [
+          ['*', 'deny'],
+          ['x', 'deny'],
+        ],
+      ],
+    ])
+  })
+
+  test('a list allow that a later list repeats is mirrored once, after the surviving rule', () => {
+    const folded = foldPermissionRulesToV1Map([
+      fromList('skill', '*', 'deny'),
+      fromList('skill', 'x', 'allow'),
+      fromList('skill', '*', 'deny'),
+      fromList('skill', 'y', 'allow'),
+      fromList('skill', 'x', 'allow'),
+    ])
+
+    expect(entriesOf(folded)).toEqual([
+      [
+        'skill',
+        [
+          ['*', 'deny'],
+          ['y', 'allow'],
+          ['systematic:y', 'allow'],
+          ['x', 'allow'],
+          ['systematic:x', 'allow'],
+        ],
+      ],
+    ])
+  })
+
+  test('a star rule copied into the skill entry is not treated as a list rule', () => {
+    const folded = foldPermissionRulesToV1Map([
+      fromList('skill', '*', 'deny'),
+      fromList('skill', 'a', 'allow'),
+      rule('*', 'b', 'allow'),
+    ])
+
+    expect(entriesOf(folded)).toEqual([
+      ['*', [['b', 'allow']]],
+      [
+        'skill',
+        [
+          ['*', 'deny'],
+          ['a', 'allow'],
+          ['systematic:a', 'allow'],
+          ['b', 'allow'],
+        ],
+      ],
+    ])
+  })
+})
+
+// --- Exhaustive check ------------------------------------------------------
+
+type Entry = [pattern: string, setting: RuleSetting][]
+type Grouped = [name: string, entry: Entry][]
+
+/** Today's fold on a written list: names by first appearance, patterns last-set. */
+function groupByName(rules: readonly PermissionRule[]): Grouped {
+  const grouped: Grouped = []
+  for (const { permission, pattern, setting } of rules) {
+    let slot = grouped.find(([name]) => name === permission)
+    if (slot === undefined) {
+      slot = [permission, []]
+      grouped.push(slot)
+    }
+    const at = slot[1].findIndex(([existing]) => existing === pattern)
+    if (at >= 0) slot[1].splice(at, 1)
+    slot[1].push([pattern, setting])
+  }
+  return grouped
+}
+
+function groupedObject(grouped: Grouped) {
+  const folded: Record<string, Record<string, RuleSetting>> = {}
+  for (const [name, entry] of grouped) folded[name] = Object.fromEntries(entry)
+  return folded
+}
+
+/** Some entry holds a key that the language lists out of its written order. */
+function reordersAnEntry(grouped: Grouped): boolean {
+  return grouped.some(([, entry]) => {
+    const keys = Object.keys(Object.fromEntries(entry))
+    return keys.some((key, i) => key !== entry[i]?.[0])
+  })
+}
+
+const NAMES = ['*', 'a', 'b']
+const PATTERNS = ['*', 'p', '1']
+const SETTINGS: RuleSetting[] = ['allow', 'deny', 'ask']
+const MAX_RULES = 4
+const PROBE_NAMES = ['a', 'b', 'c']
+const PROBE_RESOURCES = ['p', '1', 'z']
+
+const ALPHABET: PermissionRule[] = NAMES.flatMap((name) =>
+  PATTERNS.flatMap((pattern) =>
+    SETTINGS.map((setting) => rule(name, pattern, setting)),
+  ),
+)
+
+function show(rules: readonly PermissionRule[]): string {
+  return rules
+    .map((r) => `${r.permission}:${r.pattern}=${r.setting}`)
+    .join(', ')
+}
+
+describe('foldPermissionRulesToV1Map: every written list up to four rules', () => {
+  test("answers as the written list does, or equals today's fold", () => {
+    const tally = { lists: 0, equalToday: 0, fellBack: 0, compared: 0 }
+    const failures: string[] = []
+    const written: PermissionRule[] = []
+
+    const check = (): void => {
+      tally.lists += 1
+      let fellBack = false
+      const folded = foldPermissionRulesToV1Map(written, () => {
+        fellBack = true
+      })
+      const hasStar = written.some((r) => r.permission === '*')
+      const today = groupByName(written)
+
+      if (!hasStar || fellBack) {
+        if (fellBack) tally.fellBack += 1
+        if (fellBack && !hasStar) failures.push(`fell back: ${show(written)}`)
+        if (JSON.stringify(folded) === JSON.stringify(groupedObject(today))) {
+          tally.equalToday += 1
+        } else {
+          failures.push(`not today's fold: ${show(written)}`)
+        }
+        return
+      }
+      // An entry of a name's own rules that the language reorders is a limit
+      // today's fold already has; no lowering can answer for it.
+      if (reordersAnEntry(today)) return
+
+      tally.compared += 1
+      const read = flattenV1Permission(folded ?? {})
+      const problems: string[] = []
+      if (exactNames(written).join() !== exactNames(read).join()) {
+        problems.push('names')
+      }
+      for (const name of PROBE_NAMES) {
+        if (isToolHidden(written, name) !== isToolHidden(read, name)) {
+          problems.push(`hidden(${name})`)
+        }
+        if (isPreApproved(written, name) !== isPreApproved(read, name)) {
+          problems.push(`preApproved(${name})`)
+        }
+        for (const resource of PROBE_RESOURCES) {
+          if (
+            evaluate(written, name, resource) !== evaluate(read, name, resource)
+          ) {
+            problems.push(`evaluate(${name}, ${resource})`)
+          }
+        }
+      }
+      if (problems.length > 0) {
+        failures.push(
+          `${show(written)}\n  -> ${show(read)}\n  ${problems.join(' ')}`,
+        )
+      }
+    }
+
+    const walk = (): void => {
+      if (written.length > 0) check()
+      if (written.length === MAX_RULES || failures.length >= 8) return
+      for (const next of ALPHABET) {
+        written.push(next)
+        walk()
+        written.pop()
+      }
+    }
+    walk()
+
+    expect(failures).toEqual([])
+    expect(tally.lists).toBe(551_880)
+    expect(tally.compared).toBeGreaterThan(250_000)
+    expect(tally.fellBack).toBeGreaterThan(0)
+  })
+})

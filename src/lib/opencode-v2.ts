@@ -15,6 +15,7 @@ import {
 } from './opencode-v2-bootstrap.js'
 import { installCommands } from './opencode-v2-commands.js'
 import {
+  dropRepeatedRules,
   permissionMapToTriples,
   translatePermissionRules,
   type V2PermissionRule,
@@ -195,11 +196,14 @@ function writeAgentModel(
   )
 }
 
-/** The rules to append: a managed list, or the agent's own `permission` map. */
+/**
+ * The rules to append: a managed list less repeated rules, or the agent's own
+ * `permission` map.
+ */
 function agentPermissionRules(planned: PlannedAgent): V2PermissionRule[] {
   return translatePermissionRules(
     planned.permission.kind === 'managed'
-      ? planned.permission.rules
+      ? dropRepeatedRules(planned.permission.rules)
       : permissionMapToTriples(planned.config.permission),
   )
 }
