@@ -139,7 +139,7 @@ Supporting utilities
   src/lib/validation.ts      — agent config validation + type guards
 
 Shared asset plan (host-neutral)
-  src/lib/asset-plan.ts      — buildAssetPlan: agents, commands, enabled skills and ordered permission triples from loaded config + bundled assets; never touches a host config object
+  src/lib/asset-plan.ts      — buildAssetPlan: agents, commands, enabled skills and ordered permission triples from loaded config + bundled assets; never touches a host config object. An agent's rules are a list in written order (frontmatter, category, agent); v2 receives it less repeats, and the v1 adapter lowers it: a rule named `*` is copied into a named entry written before it, and with no `*` rule the output is the grouping by name.
 
 OpenCode v1 adapter
   src/lib/opencode-v1.ts     — createOpenCodeV1Hooks: the five v1 hooks and the REGISTERED_PLUGIN_HOOKS inventory; takes the package root from the entry point

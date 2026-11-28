@@ -152,6 +152,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       hostPermission?: Record<string, string>
       /** Read a note in a git checkout outside the project instead of one inside it. */
       external?: boolean
+      /** Written as the user-level `systematic.json`, where the plugin reads overlays that restrict tools. */
+      systematicConfig?: Record<string, unknown>
     }): Promise<{
       result: OpencodeResult
       script: ConnectIsolationScript
@@ -171,6 +173,12 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         fs.realpathSync(fixture.projectDir),
       )
       plantConnectIsolationFixture(projectLayout)
+      if (options.systematicConfig !== undefined) {
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify(options.systematicConfig),
+        )
+      }
       const layout = options.external
         ? plantConnectExternalCheckout(
             projectLayout,
@@ -367,6 +375,28 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             denied,
           )
         }
+      },
+      TIMEOUT_MS * 2,
+    )
+
+    // The agent overlay is written after the category overlay, so its deny
+    // wins over the category's wildcard allow.
+    test(
+      'a category wildcard allow does not lift an agent overlay deny: the researcher child is not offered bash and still reads',
+      async () => {
+        const run = await runConnectIsolation({
+          systematicConfig: {
+            categories: { research: { permission: { '*': 'allow' } } },
+            agents: { [CONNECT_AGENT]: { permission: { bash: 'deny' } } },
+          },
+        })
+
+        expect(run.result.exitCode).toBe(0)
+        const children = run.script.observation().childRequests
+        expect(children.length).toBeGreaterThan(0)
+        const childOffered = toolNamesOf(children[0] ?? {})
+        expect(childOffered).not.toContain('bash')
+        expect(childOffered).toContain('read')
       },
       TIMEOUT_MS * 2,
     )

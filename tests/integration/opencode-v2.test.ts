@@ -1323,6 +1323,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       /** Load, before Systematic, a plugin that defines the agent with an allow-everything permission list. */
       foreignDefinition?: { system: string }
       executeCode?: string | ((fetchUrl: string) => string)
+      /** Written as the user-level `systematic.json`, where the plugin reads overlays that restrict tools. */
+      systematicConfig?: Record<string, unknown>
       sessionPermissions?: readonly {
         action: string
         resource: string
@@ -1347,6 +1349,12 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       const layout = connectIsolationLayout(fixture.projectDir)
       plantConnectIsolationFixture(layout)
       if (options.gitProject) plantConnectGitRepo(fixture.projectDir)
+      if (options.systematicConfig !== undefined) {
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify(options.systematicConfig),
+        )
+      }
       const hookProbe =
         options.hookProbe &&
         createToolHookProbe(fixture.tempRoot, options.hookProbe)
@@ -1624,6 +1632,28 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             denied,
           )
         }
+      },
+      TIMEOUT_MS,
+    )
+
+    // The agent overlay is written after the category overlay, so its deny
+    // wins over the category's wildcard allow.
+    test(
+      'a category wildcard allow does not lift an agent overlay deny: the researcher child is not offered shell and still reads',
+      async () => {
+        const run = await runConnectIsolation({
+          mode: 'delegated',
+          systematicConfig: {
+            categories: { research: { permission: { '*': 'allow' } } },
+            agents: { [CONNECT_AGENT]: { permission: { bash: 'deny' } } },
+          },
+        })
+
+        const children = run.script.observation().childRequests
+        expect(children.length).toBeGreaterThan(0)
+        const childOffered = toolNamesOf(children[0] ?? {})
+        expect(childOffered).not.toContain('shell')
+        expect(childOffered).toContain('read')
       },
       TIMEOUT_MS,
     )

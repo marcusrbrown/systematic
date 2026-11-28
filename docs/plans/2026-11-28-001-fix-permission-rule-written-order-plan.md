@@ -1,7 +1,7 @@
 ---
 title: "fix: let a later permission layer win, by keeping an agent's rules in written order"
 type: fix
-status: active
+status: completed
 date: 2026-11-28
 ---
 
@@ -182,7 +182,7 @@ The host flattens that to `* * deny`, `read docs/** allow`, `read * deny`, `read
 
 ## Implementation Units
 
-- [ ] **U1. The plan emits the written list, and v2 emits it less exact repeats**
+- [x] **U1. The plan emits the written list, and v2 emits it less exact repeats**
 
 **Goal:** `PlannedAgentPermission.rules` is the full list in written order. v2 output follows it.
 
@@ -218,7 +218,7 @@ The host flattens that to `* * deny`, `read docs/** allow`, `read * deny`, `read
 
 **Verification:** the plan's list for each scenario equals the written order, and v2's emitted rules resolve each scenario correctly.
 
-- [ ] **U2. The v1 fold lowers the written list**
+- [x] **U2. The v1 fold lowers the written list**
 
 **Goal:** `foldPermissionRulesToV1Map` returns an object that answers as the written list does.
 
@@ -256,7 +256,7 @@ The host flattens that to `* * deny`, `read docs/** allow`, `read * deny`, `read
 
 **Verification:** the exhaustive check passes, the goldens are byte-identical, and rows 1 to 3 resolve correctly through `toV1AgentConfig`.
 
-- [ ] **U3. Prove it on the hosts and correct the docs**
+- [x] **U3. Prove it on the hosts and correct the docs**
 
 **Goal:** one real-host run per adapter shows the first Problem Frame row fixed, and the docs match the code.
 

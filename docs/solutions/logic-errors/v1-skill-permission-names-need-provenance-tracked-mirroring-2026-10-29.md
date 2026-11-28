@@ -45,7 +45,7 @@ Two bugs came from writing rules in one form only:
 
 Three rules.
 
-**1. Cover both names, and mark each generated rule.** `PermissionRuleTriple` carries an optional `fromSkillsList` marker (`src/lib/asset-plan.ts:53`). `addManagedSkillRules` sets it on the list's `* deny` and on each allow (`src/lib/asset-plan.ts:474-482`). `setPermissionRule` replaces the marker along with the rule, so a hand-written rule that overrides a list rule for the same pattern is no longer marked (`src/lib/asset-plan.ts:503-519`). The v1 fold in `foldPermissionRulesToV1Map` mirrors only an allow whose `fromSkillsList` marker survived last-match-wins (`src/lib/config-handler.ts:262-272`):
+**1. Cover both names, and mark each generated rule.** `PermissionRuleTriple` carries an optional `fromSkillsList` marker (`src/lib/asset-plan.ts:53`). `addManagedSkillRules` sets it on the list's `* deny` and on each allow (`src/lib/asset-plan.ts:474-482`). The plan keeps every rule in written order, each with its own marker. A hand-written rule that repeats a list rule's pattern does not erase the list rule from the plan. The v1 fold in `foldPermissionRulesToV1Map` reduces the list to the last rule written per name and pattern, and mirrors a list allow only when that allow is the last one written for its name and pattern (`src/lib/config-handler.ts:262-272`):
 
 ```ts
 if (permission !== 'skill' || setting !== 'allow' || !fromSkillsList) continue
@@ -70,7 +70,7 @@ OpenCode v2 uses one name, and its output is unchanged. `skillResource` strips t
 
 ## Why This Works
 
-The marker records who wrote a rule, which is the fact the mirror needs. "The name appears in the list" is a weaker fact: it stays true after a user overrides the rule. Because the marker moves with the rule inside `setPermissionRule`, the winning rule's author is known when the fold runs.
+The marker records who wrote a rule, which is the fact the mirror needs. "The name appears in the list" is a weaker fact: it stays true after a user overrides the rule. Because each rule keeps its own marker in written order, the fold reads the winning rule's author directly.
 
 Checking explicit settings before mirroring keeps the order of authority simple: the user's rules, then generated rules. A generated rule can add coverage for the other name but cannot contradict anything the user said about that name.
 
