@@ -125,13 +125,20 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
     expect(Object.keys(folded ?? {})).not.toContain('bash')
   })
 
-  test('another wildcard name is an ordinary name and receives the later star rule', () => {
-    const folded = foldPermissionRulesToV1Map([
-      rule('*', '*', 'ask'),
-      rule('mcp_*', '*', 'allow'),
-      rule('*', 'x', 'deny'),
-    ])
+  test("a wildcard name that would need a star copy keeps today's fold and reports it", () => {
+    let fellBack = false
+    const folded = foldPermissionRulesToV1Map(
+      [
+        rule('*', '*', 'ask'),
+        rule('mcp_*', '*', 'allow'),
+        rule('*', 'x', 'deny'),
+      ],
+      () => {
+        fellBack = true
+      },
+    )
 
+    expect(fellBack).toBe(true)
     expect(entriesOf(folded)).toEqual([
       [
         '*',
@@ -140,13 +147,28 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
           ['x', 'deny'],
         ],
       ],
+      ['mcp_*', [['*', 'allow']]],
+    ])
+  })
+
+  test('a wildcard name written after every star rule needs no copy and does not fall back', () => {
+    let fellBack = false
+    const folded = foldPermissionRulesToV1Map(
       [
-        'mcp_*',
-        [
-          ['*', 'allow'],
-          ['x', 'deny'],
-        ],
+        rule('*', '*', 'deny'),
+        rule('mcp_*', '*', 'allow'),
+        rule('mcp_x', '*', 'deny'),
       ],
+      () => {
+        fellBack = true
+      },
+    )
+
+    expect(fellBack).toBe(false)
+    expect(entriesOf(folded)).toEqual([
+      ['*', [['*', 'deny']]],
+      ['mcp_*', [['*', 'allow']]],
+      ['mcp_x', [['*', 'deny']]],
     ])
   })
 
@@ -409,5 +431,73 @@ describe('foldPermissionRulesToV1Map: every written list up to four rules', () =
     expect(tally.lists).toBe(551_880)
     expect(tally.compared).toBeGreaterThan(250_000)
     expect(tally.fellBack).toBeGreaterThan(0)
+  })
+})
+
+describe('foldPermissionRulesToV1Map: a wildcard name other than * beside a name it matches', () => {
+  test("a narrowing agent overlay keeps the exact tool it allows, as today's fold does", () => {
+    const written = [
+      rule('*', '*', 'ask'),
+      rule('github_list_issues', '*', 'ask'),
+      rule('github_*', '*', 'allow'),
+      rule('*', '*', 'deny'),
+      rule('github_list_issues', '*', 'allow'),
+    ]
+    let fellBack = false
+    const folded = foldPermissionRulesToV1Map(written, () => {
+      fellBack = true
+    })
+    const read = flattenV1Permission(folded ?? {})
+
+    expect(fellBack).toBe(true)
+    expect(folded).toEqual(groupedObject(groupByName(written)))
+    expect(isToolHidden(read, 'github_list_issues')).toBe(false)
+    expect(evaluate(read, 'github_list_issues', 'x')).toBe('allow')
+  })
+
+  test("every written list up to five rules is never wrong where today's fold is right", () => {
+    const alphabet = ['*', 'a', 'a*'].flatMap((name) =>
+      SETTINGS.map((setting) => rule(name, '*', setting)),
+    )
+    const probes = ['a', 'ab', 'c']
+    const answers = (rules: readonly PermissionRule[]): string =>
+      probes
+        .map((name) =>
+          [
+            isToolHidden(rules, name),
+            isPreApproved(rules, name),
+            evaluate(rules, name, 'x'),
+          ].join(),
+        )
+        .join('|')
+    const tally = { lists: 0, improved: 0 }
+    const failures: string[] = []
+    const written: PermissionRule[] = []
+
+    const check = (): void => {
+      tally.lists += 1
+      const want = answers(written)
+      const folded = foldPermissionRulesToV1Map(written)
+      const fresh = answers(flattenV1Permission(folded ?? {})) === want
+      const today =
+        answers(flattenV1Permission(groupedObject(groupByName(written)))) ===
+        want
+      if (today && !fresh) failures.push(show(written))
+      if (!today && fresh) tally.improved += 1
+    }
+    const walk = (): void => {
+      if (written.length > 0) check()
+      if (written.length === 5 || failures.length >= 8) return
+      for (const next of alphabet) {
+        written.push(next)
+        walk()
+        written.pop()
+      }
+    }
+    walk()
+
+    expect(failures).toEqual([])
+    expect(tally.lists).toBe(66_429)
+    expect(tally.improved).toBeGreaterThan(0)
   })
 })

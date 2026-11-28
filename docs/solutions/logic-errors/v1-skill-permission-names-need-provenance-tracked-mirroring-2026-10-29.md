@@ -45,20 +45,30 @@ Two bugs came from writing rules in one form only:
 
 Three rules.
 
-**1. Cover both names, and mark each generated rule.** `PermissionRuleTriple` carries an optional `fromSkillsList` marker (`src/lib/asset-plan.ts:53`). `addManagedSkillRules` sets it on the list's `* deny` and on each allow (`src/lib/asset-plan.ts:474-482`). The plan keeps every rule in written order, each with its own marker. A hand-written rule that repeats a list rule's pattern does not erase the list rule from the plan. The v1 fold in `foldPermissionRulesToV1Map` reduces the list to the last rule written per name and pattern, and mirrors a list allow only when that allow is the last one written for its name and pattern (`src/lib/config-handler.ts:262-272`):
+**1. Cover both names, and mark each generated rule.** `PermissionRuleTriple` carries an optional `fromSkillsList` marker. `addManagedSkillRules` in `src/lib/asset-plan.ts` sets it on the list's `* deny` and on each allow. The plan keeps every rule in written order, each with its own marker. A hand-written rule that repeats a list rule's pattern does not erase the list rule from the plan. In the v1 fold, `withSkillMirrors` in `src/lib/config-handler.ts` finds the last rule written per name and pattern, the survivors, and mirrors a list allow only when it is a survivor:
 
 ```ts
-if (permission !== 'skill' || setting !== 'allow' || !fromSkillsList) continue
-const prefixed = formatSkillCommandName(pattern)
-const explicit = explicitSkillSettings.get(prefixed)
-if (prefixed !== pattern && (explicit ?? 'allow') === 'allow') {
-  setRule(permission, prefixed, setting)
+mirrored.push(rule)
+if (
+  rule.permission !== 'skill' ||
+  rule.setting !== 'allow' ||
+  !rule.fromSkillsList ||
+  survivors.get(JSON.stringify([rule.permission, rule.pattern])) !== rule
+) {
+  continue
+}
+const prefixed = formatSkillCommandName(rule.pattern)
+if (
+  prefixed !== rule.pattern &&
+  (explicitSkillSettings.get(prefixed) ?? 'allow') === 'allow'
+) {
+  mirrored.push({ permission: 'skill', pattern: prefixed, setting: 'allow' })
 }
 ```
 
-**2. Generated rules never override user rules.** The fold first collects every unmarked skill rule into `explicitSkillSettings` (`src/lib/config-handler.ts:244-249`). The mirror applies only when the prefixed name has no explicit rule, or its explicit rule is `allow` (`src/lib/config-handler.ts:268-271`). A prefixed deny or ask the user wrote stays. A prefixed allow the user wrote agrees with the mirror, so it is moved after the list's `* deny` and not duplicated. The doc comment on `foldPermissionRulesToV1Map` states the rule (`src/lib/config-handler.ts:231-239`).
+**2. Generated rules never override user rules.** `withSkillMirrors` first collects every surviving unmarked skill rule into `explicitSkillSettings`. The mirror applies only when the prefixed name has no explicit rule, or its explicit rule is `allow`. A prefixed deny or ask the user wrote stays. A prefixed allow the user wrote agrees with the mirror, so it is moved after the list's `* deny` and not duplicated. The doc comment on `foldPermissionRulesToV1Map` states the rule.
 
-**3. Bind ownership to the object that was written.** `denyDisabledSkills` adds a bare and a prefixed deny for each disabled skill at the top level of the host config (`src/lib/config-handler.ts:558`, called at `src/lib/config-handler.ts:507`). It records what it added in a `WeakMap` keyed by the config, storing the `permission` map, the `permission.skill` map, and the added patterns (`src/lib/config-handler.ts:525`). On the next run it removes those denies only while both maps are still the same objects (`src/lib/config-handler.ts:565-569`). A rule the user already wrote for the same name is left alone and never recorded.
+**3. Bind ownership to the object that was written.** `denyDisabledSkills` adds a bare and a prefixed deny for each disabled skill at the top level of the host config. It records what it added in a `WeakMap` keyed by the config, storing the `permission` map, the `permission.skill` map, and the added patterns. On the next run it removes those denies only while both maps are still the same objects. A rule the user already wrote for the same name is left alone and never recorded.
 
 Tests in `tests/unit/config-handler.test.ts` pin each rule:
 
@@ -66,7 +76,7 @@ Tests in `tests/unit/config-handler.test.ts` pin each rule:
 - `tests/unit/config-handler.test.ts:1925`: an explicit prefixed allow is kept and not duplicated.
 - `tests/unit/config-handler.test.ts:1946`: a replaced `permission.skill` map is not touched when a skill is re-enabled.
 
-OpenCode v2 uses one name, and its output is unchanged. `skillResource` strips the `systematic:` prefix from skill rules, so both spellings match the same skill (`src/lib/opencode-v2-permissions.ts:41-44`).
+OpenCode v2 uses one name, so it needs no mirror. `skillResource` strips the `systematic:` prefix from skill rules, so both spellings match the same skill (`src/lib/opencode-v2-permissions.ts`).
 
 ## Why This Works
 

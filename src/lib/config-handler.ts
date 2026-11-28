@@ -303,8 +303,13 @@ function keepsWrittenOrder(entry: V1Entry): boolean {
  * v1 flattens the map one name after another. A `*` rule matches every name, so
  * a `*` rule written after a name's first rule would otherwise land before it.
  * The `*` entry goes first. A name with a `*` rule written after its first rule
- * lists, from that first rule on, its own rules and a copy of each `*` rule. Only
- * `*` is copied: another wildcard name is an ordinary name.
+ * lists, from that first rule on, its own rules and a copy of each `*` rule.
+ *
+ * Copying is sound only when no two named entries match the same tool. A name
+ * that holds a wildcard, such as `mcp_*`, can match a tool another entry names,
+ * and a copy in the later entry would override the earlier one. So when a copy
+ * is needed and such a name exists, the result is `undefined`, as it is when an
+ * integer-like pattern would make the language reorder an entry.
  */
 function lowerStarRules(
   rules: readonly PermissionRuleTriple[],
@@ -313,6 +318,9 @@ function lowerStarRules(
   const lowered = new Map<string, V1Entry>()
   const star = grouped.get('*')
   if (star) lowered.set('*', star)
+  const hasWildcardName = [...grouped.keys()].some(
+    (permission) => permission !== '*' && /[*?]/.test(permission),
+  )
   for (const [permission, own] of grouped) {
     if (permission === '*') continue
     const first = rules.findIndex((rule) => rule.permission === permission)
@@ -323,6 +331,7 @@ function lowerStarRules(
       lowered.set(permission, own)
       continue
     }
+    if (hasWildcardName) return undefined
     const entry: V1Entry = new Map()
     for (const rule of rules.slice(first)) {
       if (rule.permission !== permission && rule.permission !== '*') continue
@@ -343,9 +352,10 @@ function lowerStarRules(
  * groups the list by name, a repeated pattern moving to the end of its entry.
  * When no rule is named `*`, that grouping is the whole answer. A rule named
  * `*` matches every name, so a `*` rule written between two rules for one name
- * is copied into that name's entry (see {@link lowerStarRules}). When an
- * integer-like pattern would make the language reorder such an entry, the
- * agent keeps the grouping alone and `onFallback` is called.
+ * is copied into that name's entry (see {@link lowerStarRules}). When that
+ * cannot be done soundly, because an integer-like pattern would make the
+ * language reorder such an entry or another name holds a wildcard, the agent
+ * keeps the grouping alone and `onFallback` is called.
  *
  * Integer-like keys are hoisted by a plain object, so a skills list such as
  * `['10', 'alpha', '2']` becomes `{2, 10, *, alpha}` here even though the list
@@ -396,7 +406,7 @@ export function toV1AgentConfig(
       if (reported.has(planned.name)) return
       reported.add(planned.name)
       console.warn(
-        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold in one entry (an integer-like pattern would be reordered); applied the rules grouped by permission name instead.`,
+        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and either a permission name holds a wildcard or an integer-like pattern would be reordered); applied the rules grouped by permission name instead.`,
       )
     },
   )
