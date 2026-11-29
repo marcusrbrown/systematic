@@ -102,6 +102,7 @@ A large number is not waste by itself. Heavy `shell` use or a large cache read i
 | Spending calls on discovery | The attribute names are in the reference. List attributes only when a recipe returns nothing, or one sender's coverage drops |
 | Counting a call to an unavailable tool name as its own category | It is one kind of recorded error. Show it as a subset, never an extra total |
 | Saying a tool was never offered from one L3 call | L3 is a lead. Confirm on the model call itself (L6) |
+| Costing a tool list by counting tools | Definitions differ in size by more than twenty times. Measure them on one call (L7) |
 | Counting `subagent` tool calls as subagent runs | They are attempts, refused ones included. Runs are T5 |
 
 ## Limits

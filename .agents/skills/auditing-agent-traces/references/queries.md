@@ -82,7 +82,7 @@ divide the total by the number of calls that report usage: the second query with
 `span.gen_ai.usage.input_tokens >= 0` in place of the cache-read condition. T3 minus that number is the calls
 with no usage reported. Give it as the unknown share and leave those calls out of the average.
 
-T4 costs two calls per day, and a third (T3) for the share that lacks the attribute. L2 costs one call per agent for the whole window and is exact. Use whichever is
+T4 costs two calls per day, a third (T3) for the share that lacks the attribute, and a fourth for the calls that report usage, so four per day for the per-call figure. L2 costs one call per agent for the whole window and is exact. Use whichever is
 cheaper for the window, and check the fleet sum against one unfiltered L2 call.
 
 **T5. Agent runs by role**
@@ -225,6 +225,22 @@ the model saw. Its `output` is what the model said and the tool calls it asked f
 
 An AGENT observation has no `output`. An agent's final answer is the `output` of its last GENERATION child:
 list with `parentObservationId: "[agent observation id]"` and `type: "GENERATION"`.
+
+**L7. Size of the tool definitions offered on one model call**
+
+Tempo does not hold the definitions, and no span records their size. Langfuse keeps them inside the GENERATION's
+`input` as `{"messages": [...], "tools": [{"type", "name", "description", "parameters"}, ...]}`.
+
+1. Find one model call for the agent in Tempo (`search_tempo_traces` with a `select(...)` of the span ID and start
+   time), or with L4 on `type: "GENERATION"`.
+2. Call `getObservation` with that ID as `observationId`, its `traceId`, a window around its start time, and
+   `fields: ["id", "input", "usageDetails", "providedModelName"]`. The reply is often about 80 KB.
+3. Measure each entry of `input.tools` as the length of its JSON text, with an inline `node -e` script over the saved
+   tool output. Report characters per tool and the total, with chars/4 as an estimated token count, and say it is an
+   estimate.
+
+The offered set varies with the model and the sender version, so measure one call per set you report. `input_tokens`
+includes cached tokens, so give the cache-read share from `usageDetails` next to any cost claim.
 
 ## Standard Sweep Set
 
