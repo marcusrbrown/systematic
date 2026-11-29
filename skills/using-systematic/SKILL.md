@@ -1,6 +1,6 @@
 ---
 name: using-systematic
-description: Use when starting any conversation - establishes how to find and use skills, requiring skill tool invocation before ANY response including clarifying questions
+description: Use when starting a primary session - establishes how to find and use skills, requiring skill tool invocation before ANY response including clarifying questions. A dispatched subagent skips it.
 metadata:
   harness-portability: neutral-v1
 ---
