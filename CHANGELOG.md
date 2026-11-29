@@ -4,6 +4,17 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.38.8](https://github.com/marcusrbrown/systematic/compare/v3.38.7...v3.38.8) (2026-11-29)
+
+### Bug Fixes
+
+* give Systematic's bootstrap only to primary sessions on OpenCode ([#1576](https://github.com/marcusrbrown/systematic/issues/1576)) ([c3d68d6](https://github.com/marcusrbrown/systematic/commit/c3d68d6767e709407f3bb61f449876378508130d))
+* **skills:** put the reviewer return's closed values where ce:review dispatches, and name the files each stage must read ([#1573](https://github.com/marcusrbrown/systematic/issues/1573)) ([c027021](https://github.com/marcusrbrown/systematic/commit/c02702147bdd373d72bd32204f878ca4b68380b2))
+
+### Build System
+
+* **dev:** update OpenCode v2 to v2.4.2 ([#1566](https://github.com/marcusrbrown/systematic/issues/1566)) ([a8425a1](https://github.com/marcusrbrown/systematic/commit/a8425a1d2ed24cb7337568e77d04bc3e8888be53))
+
 ## [3.38.7](https://github.com/marcusrbrown/systematic/compare/v3.38.6...v3.38.7) (2026-11-29)
 
 ### Bug Fixes
