@@ -676,17 +676,16 @@ Fixture prompt.
     ])
   })
 
-  test('an overlay bash: deny makes deny the last rule for bash, in the block place', () => {
+  test('an overlay bash: deny comes after the block and makes deny the last rule for bash', () => {
     const plan = planWith({
       agents: { 'correctness-reviewer': { permission: { bash: 'deny' } } },
     })
     const rules = managedRules(plan, 'correctness-reviewer')
 
-    expect(rules).toEqual(
-      blockTriples.map((rule) =>
-        rule.permission === 'bash' ? { ...rule, setting: 'deny' } : rule,
-      ),
-    )
+    expect(rules).toEqual([
+      ...blockTriples,
+      { permission: 'bash', pattern: '*', setting: 'deny' },
+    ])
     expect(outcome(rules, 'bash')).toBe('deny')
     expect(outcome(rules, 'read')).toBe('allow')
     expect(foldPermissionRulesToV1Map(rules)?.bash).toEqual({ '*': 'deny' })
@@ -708,31 +707,33 @@ Fixture prompt.
     expect(outcome(rules, 'write')).toBe('deny')
   })
 
-  test("an overlay '*': deny does not turn the listed allows off (current behaviour)", () => {
+  test("an overlay '*': deny comes after the listed allows and turns them off", () => {
     const plan = planWith({
       agents: { 'correctness-reviewer': { permission: { '*': 'deny' } } },
     })
     const rules = managedRules(plan, 'correctness-reviewer')
 
-    expect(rules).toEqual(blockTriples)
+    expect(rules).toEqual([
+      ...blockTriples,
+      { permission: '*', pattern: '*', setting: 'deny' },
+    ])
     for (const tool of [...LISTED_TOOLS, 'external_directory']) {
-      expect(outcome(rules, tool)).toBe('allow')
+      expect(outcome(rules, tool)).toBe('deny')
     }
     expect(outcome(rules, 'write')).toBe('deny')
   })
 
-  test("an overlay '*': ask moves the wildcard group in place and leaves the listed allows in force", () => {
+  test("an overlay '*': ask comes after the listed allows and overrides them", () => {
     const plan = planWith({
       agents: { 'correctness-reviewer': { permission: { '*': 'ask' } } },
     })
     const rules = managedRules(plan, 'correctness-reviewer')
 
-    expect(rules).toEqual(
-      blockTriples.map((rule) =>
-        rule.permission === '*' ? { ...rule, setting: 'ask' } : rule,
-      ),
-    )
-    expect(outcome(rules, 'read')).toBe('allow')
+    expect(rules).toEqual([
+      ...blockTriples,
+      { permission: '*', pattern: '*', setting: 'ask' },
+    ])
+    expect(outcome(rules, 'read')).toBe('ask')
     expect(outcome(rules, 'write')).toBe('ask')
   })
 
@@ -786,9 +787,9 @@ describe('buildAssetPlan: an overlay rule for a tool the shipped reviewer block 
     expect(outcome(rules, 'task')).toBe('deny')
   })
 
-  // The block seeds each named tool before any overlay, and a later rule for
-  // that tool is set in place. A wildcard written by an overlay comes after it.
-  test("under an overlay '*': deny, an allow for a tool the block names stays hidden", () => {
+  // An overlay is written after the block, and a later rule wins, so an
+  // agent rule overrides a category rule in either direction.
+  test("under a category '*': deny, an agent allow for a tool the block names is allowed", () => {
     const plan = planWith({
       categories: { review: { permission: { '*': 'deny' } } },
       agents: {
@@ -799,7 +800,20 @@ describe('buildAssetPlan: an overlay rule for a tool the shipped reviewer block 
     })
     const rules = managedRules(plan, 'correctness-reviewer')
 
-    expect(outcome(rules, 'systematic_skill')).toBe('deny')
+    expect(outcome(rules, 'systematic_skill')).toBe('allow')
     expect(outcome(rules, 'read')).toBe('allow')
+    expect(outcome(rules, 'edit')).toBe('deny')
+    expect(outcome(rules, 'task')).toBe('deny')
+  })
+
+  test("under a category '*': allow, an agent deny for a tool the block names stays denied", () => {
+    const plan = planWith({
+      categories: { review: { permission: { '*': 'allow' } } },
+      agents: { 'correctness-reviewer': { permission: { edit: 'deny' } } },
+    })
+    const rules = managedRules(plan, 'correctness-reviewer')
+
+    expect(outcome(rules, 'edit')).toBe('deny')
+    expect(outcome(rules, 'webfetch')).toBe('allow')
   })
 })

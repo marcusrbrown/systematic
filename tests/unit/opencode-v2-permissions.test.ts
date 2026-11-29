@@ -592,6 +592,8 @@ describe('dropRepeatedRules', () => {
 
     expect(dropRepeatedRules(input)).toEqual(snapshot)
     expect(input).toEqual(snapshot)
+  })
+})
 
 describe('an ordered allow list in frontmatter, through setup', () => {
   const LISTED_TOOLS = [
@@ -643,16 +645,15 @@ Fixture prompt.
     expect(await reviewerRules({})).toEqual(BLOCK_RULES)
   })
 
-  test('an overlay bash: deny leaves shell denied and the other allows in place', async () => {
+  test('an overlay bash: deny replaces the block allow and comes last, so shell is denied and the other allows hold', async () => {
     const rules = await reviewerRules({
       agents: { 'correctness-reviewer': { permission: { bash: 'deny' } } },
     })
 
-    expect(rules).toEqual(
-      BLOCK_RULES.map((rule) =>
-        rule.action === 'shell' ? { ...rule, effect: 'deny' } : rule,
-      ),
-    )
+    expect(rules).toEqual([
+      ...BLOCK_RULES.filter((rule) => rule.action !== 'shell'),
+      { action: 'shell', resource: '*', effect: 'deny' },
+    ])
     expect(evaluateV2(rules ?? [], 'shell', 'ls')).toBe('deny')
     expect(evaluateV2(rules ?? [], 'read', 'a.ts')).toBe('allow')
   })
@@ -672,12 +673,15 @@ Fixture prompt.
     expect(evaluateV2(rules ?? [], 'write', 'a.ts')).toBe('deny')
   })
 
-  test("an overlay '*': deny leaves the listed allows in effect (current behaviour)", async () => {
+  test("an overlay '*': deny comes after the listed allows and turns them off", async () => {
     const rules = await reviewerRules({
       agents: { 'correctness-reviewer': { permission: { '*': 'deny' } } },
     })
 
-    expect(rules).toEqual(BLOCK_RULES)
+    expect(rules).toEqual([
+      ...BLOCK_RULES.slice(1),
+      { action: '*', resource: '*', effect: 'deny' },
+    ])
     for (const tool of [
       'read',
       'grep',
@@ -685,8 +689,56 @@ Fixture prompt.
       'shell',
       'external_directory',
     ]) {
-      expect(evaluateV2(rules ?? [], tool, 'x')).toBe('allow')
+      expect(evaluateV2(rules ?? [], tool, 'x')).toBe('deny')
     }
     expect(evaluateV2(rules ?? [], 'write', 'x')).toBe('deny')
+  })
+
+  test("an overlay '*': ask comes after the listed allows and overrides them", async () => {
+    const rules = await reviewerRules({
+      agents: { 'correctness-reviewer': { permission: { '*': 'ask' } } },
+    })
+
+    expect(evaluateV2(rules ?? [], 'read', 'a.ts')).toBe('ask')
+    expect(evaluateV2(rules ?? [], 'shell', 'ls')).toBe('ask')
+  })
+})
+
+describe('an overlay rule for a tool the shipped reviewer block names, through setup', () => {
+  const SHIPPED_FILES = {
+    'agents/review/correctness-reviewer.md': fs.readFileSync(
+      path.join(import.meta.dir, '../../agents/review/correctness-reviewer.md'),
+      'utf8',
+    ),
+  }
+
+  async function shippedReviewerRules(
+    systematicConfig: unknown,
+  ): Promise<V2PermissionRule[]> {
+    const agents = await registeredAgents(systematicConfig, SHIPPED_FILES)
+    return agents['correctness-reviewer']?.permissions ?? []
+  }
+
+  test("under a category '*': deny, an agent allow for a tool the block names is allowed", async () => {
+    const rules = await shippedReviewerRules({
+      categories: { review: { permission: { '*': 'deny' } } },
+      agents: {
+        'correctness-reviewer': { permission: { systematic_skill: 'allow' } },
+      },
+    })
+
+    expect(evaluateV2(rules, 'systematic_skill', '*')).toBe('allow')
+    expect(evaluateV2(rules, 'edit', 'src/a.ts')).toBe('deny')
+    expect(evaluateV2(rules, 'task', '*')).toBe('deny')
+  })
+
+  test("under a category '*': allow, an agent deny for a tool the block names stays denied", async () => {
+    const rules = await shippedReviewerRules({
+      categories: { review: { permission: { '*': 'allow' } } },
+      agents: { 'correctness-reviewer': { permission: { edit: 'deny' } } },
+    })
+
+    expect(evaluateV2(rules, 'edit', 'src/a.ts')).toBe('deny')
+    expect(evaluateV2(rules, 'webfetch', 'https://example.com')).toBe('allow')
   })
 })

@@ -27,8 +27,7 @@ host-wide `bash: deny` and over the host's default ask on `.env` reads. The oper
   and no `external_directory` line.
 - R1 becomes: a dispatched reviewer is not offered the denied tools, and otherwise gets what an agent with no block
   gets. A tool the block does not name stays offered. R3's block is the deny list.
-- The v1 change to reads outside the project, the limit on an overlay `'*': deny` and the loss of a top-level
-  `external_directory` setting no longer apply.
+- The v1 change to reads outside the project and the loss of a top-level `external_directory` setting no longer apply.
 - The parser change (U1) stays: `systematic_skill` and `question` are tool-name keys. It still accepts `'*'`, and
   the docs say not to ship an allow list in a bundled agent.
 - Tests added: a host-config shell deny still removes a reviewer's shell, and a reviewer's `.env` read and outside
@@ -61,7 +60,7 @@ offered write or dispatch tools.
 - R2. It takes effect at agent registration, so unlisted tools are not offered. A call-time guard is not the
   mechanism. U1, U3.
 - R3. The list is a `permission:` block in each of the 18 files under `agents/review/`, identical in all. U2.
-- R4. The parser accepts the block and both adapters emit it in order. Overlay precedence is unchanged. U1.
+- R4. The parser accepts the block and both adapters emit it in order. An overlay rule written later wins over an earlier one. U1.
 - R5. Pi and Claude Code behaviour does not change. The Claude Code build output gains the new field, as
   `connections-researcher`'s already does; Pi's generated personas do not carry it. `agents/document-review/`,
   `connections-researcher` and reviewer prompt text do not change. U2.
@@ -86,11 +85,11 @@ offered write or dispatch tools.
 ### Relevant Code and Patterns
 
 - `src/lib/asset-plan.ts`: one shared plan feeds both adapters. An agent with no permission overlay keeps its
-  frontmatter `permission` as written. With an overlay, frontmatter entries go in first, grouped by permission name, and
-  a later rule for a name already present updates that group in place (`setPermissionRule`). So with a
-  `systematic.json` overlay a user can deny one listed tool (`bash: deny`) or add one unlisted tool
-  (`systematic_skill: allow`), but an overlay `'*': deny` leaves the block's allows in force. To replace the whole
-  list, define an agent of the same name in the host's own config, which Systematic leaves as is.
+  frontmatter `permission` as written. With an overlay, the plan keeps the written rules in written order: the
+  frontmatter block, then the category overlay, then the agent overlay. A later rule wins, so a per-agent rule overrides
+  a category rule in either direction. A user can deny one listed tool (`bash: deny`), add one unlisted tool
+  (`systematic_skill: allow`) or turn the listed allows off with `'*': deny`. To replace the whole list, define an
+  agent of the same name in the host's own config, which Systematic leaves as is.
 - `src/lib/config-handler.ts` (`toV1AgentConfig`), `src/lib/opencode-v2.ts` (`writeAgentFields`) and
   `src/lib/opencode-v2-permissions.ts`: v2 appends one ordered rule per triple and renames `bash` to `shell` and
   `task` to `subagent`.
@@ -226,7 +225,7 @@ All units ship in one pull request.
   `shell`.
 - Integration: an overlay `bash: deny` is the last rule for bash in both the v1 fold and the v2 rules.
 - Integration: an overlay `systematic_skill: allow` is appended after the block, and the tool is offered.
-- Edge case: an overlay `'*': deny` leaves the listed tools allowed. This pins the stated limit.
+- Edge case: an overlay `'*': deny` written after the block turns the listed allows off.
 
 **Verification:**
 - The new tests pass and the existing permission tests in these files pass unchanged.
@@ -289,8 +288,8 @@ with a control agent that stays unrestricted.
   `systematic_skill`, `skill` or write/edit/patch, each of which the parent is offered in the same run. The parent's
   offer shows the tools exist, so a typo cannot pass.
 - Docs say what is offered, that this is not enforcement on v2 (a session-level allow can still re-offer a tool), that
-  user agents may now write `*` and tool-name keys, and what an overlay can do: deny one listed tool or add one
-  unlisted tool, but not turn everything off with `'*': deny`.
+  user agents may now write `*` and tool-name keys, and what an overlay can do: deny one listed tool, add one
+  unlisted tool or turn everything off with `'*': deny`, because a later rule wins.
 - Follow the repo's opencode process hygiene rule: record the opencode process IDs before a run, diff after, and reap
   only the new ones. Never a blanket kill.
 
@@ -343,10 +342,9 @@ stop and return to the operator. Do not open the pull request.
 |------|------------|
 | A host offers a reviewer a denied tool | U0 ran the mechanism on both hosts. v2 2.4.1 offers `skill` and refuses the call; 2.4.2 hides it. If U3's GREEN run shows any other tool off the decided list, stop and return to the operator; do not open the pull request |
 | A reviewer needs a dropped tool | U4 reads failed calls. Add the line to all 18 blocks and to the contract test's decided list, since the blocks are identical. One user can add it for themselves with an overlay |
-| A user overlay or same-name host key changes the list | With a `systematic.json` overlay a user can deny one listed tool or add one unlisted tool, but not turn everything off with `'*': deny`. A same-name agent in the host's own config is kept as is and gets no block |
+| A user overlay or same-name host key changes the list | With a `systematic.json` overlay a user can deny one listed tool, add one unlisted tool or turn everything off with `'*': deny`; a later rule wins. A same-name agent in the host's own config is kept as is and gets no block |
 | A misspelt setting on the `'*'` line leaves a reviewer unrestricted | The U2 contract test parses every shipped block |
 | `'*': deny` changes `external_directory` for reviewers | The block carries `external_directory: allow`, and U3 pins an outside read on both hosts |
-| Declined — covered by a same-name host config entry replacing the whole agent: making an overlay wildcard override the block's allows | The ordering is unchanged |
 | Declined — covered by the plan's claim, which is what is offered and not enforcement: a v2 session-level allow re-offering a tool | No enforcement is claimed |
 | Declined — covered by the reviewer template's read-only rule and CI: a reviewer still changing files through `shell` | Out of scope and unchanged by this plan |
 | Declined — covered by existing precedent (`connections-researcher` ships the same field into the Claude Code build): stripping the field from the Claude Code output | The build copies frontmatter as written |
