@@ -118,17 +118,28 @@ Add activated conditional personas:
 
 ### Dispatch
 
-Dispatch all agents in **parallel** using the platform's task/agent tool (e.g., Agent tool in OpenCode, spawn in Codex). Dispatch without a permission-mode override so the user's configured permission settings apply. Each agent receives the prompt built from the subagent template included below with these variables filled:
+Dispatch all agents in **parallel** using the platform's task/agent tool (e.g., Agent tool in OpenCode, spawn in Codex). Dispatch without a permission-mode override so the user's configured permission settings apply. Each agent receives the prompt built from `references/subagent-template.md` (read it now) with these variables filled:
 
 | Variable | Value |
 |----------|-------|
 | `{persona_file}` | Full content of the agent's markdown file |
-| `{schema}` | Content of the findings schema included below |
+| `{schema}` | Content of `references/findings-schema.json` (read it now) |
 | `{document_type}` | "requirements" or "plan" from Phase 1 classification |
 | `{document_path}` | Path to the document |
 | `{document_content}` | Full text of the document |
 
 Pass each agent the **full document** -- do not split into sections.
+
+Nothing loads the template or the schema for you, and a field list you write yourself does not replace the template. Copy this block verbatim into every persona prompt. A finding that uses any other value is dropped in Phase 3.1, and the persona's valid findings are kept:
+
+```text
+Closed values. Use these exactly. A finding with any other value fails validation and is dropped.
+- `severity`: exactly one of `P0`, `P1`, `P2`, `P3`. Never a word such as `high` or `medium`.
+- `autofix_class`: exactly one of `safe_auto`, `gated_auto`, `manual`. There is no `advisory`.
+- `finding_type`: exactly one of `error`, `omission`.
+- `confidence`: an integer, exactly one of `0`, `25`, `50`, `75`, `100`. Never a fraction such as `0.8`.
+- `evidence`: a JSON array of at least 1 string, each a direct quote from the document. Never one bare string.
+```
 
 **Error handling:** An agent has returned only when its final report arrives (see the active harness profile's *Dispatch results and continuation* section), and waiting for a report is not a failure: do not dispatch the same persona again while its report is owed. If an agent's final report says it failed or was cancelled, or it times out, proceed with findings from agents that completed. Note the failed agent in the Coverage section. Do not block the entire review on a single agent failure.
 
@@ -140,12 +151,10 @@ After every dispatched agent's final report has arrived, read `references/synthe
 
 ---
 
-## Included References
+## Reference Files
 
-### Subagent Template
+The skill tool returns this file as text. It does not load any file named below, so read each one from this skill's directory at the stage shown.
 
-@./references/subagent-template.md
-
-### Findings Schema
-
-@./references/findings-schema.json
+- `references/subagent-template.md` — read in Phase 2 before dispatch; build every persona prompt from it.
+- `references/findings-schema.json` — read in Phase 2 before dispatch; it fills the template's `{schema}` slot.
+- `references/synthesis-and-presentation.md` — read in Phases 3-5 after every agent has reported.
