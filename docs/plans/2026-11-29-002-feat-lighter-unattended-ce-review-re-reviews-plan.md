@@ -21,15 +21,22 @@ The harness PR context now lists each prior review's reviewed commit, taken from
 ## Requirements Trace
 
 - R1. Only report-only and headless runs on a PR detect a re-review. Interactive and autofix runs keep today's selection.
-- R2. A prior review qualifies when it is listed in the harness PR context's reviews, its status is not `DISMISSED`, its author equals the verified posting login, and its commit is a full SHA.
-- R3. A run is a re-review only when the newest qualifying review's commit is an ancestor of the pinned head commit and differs from it.
-- R4. In any other case the run uses today's selection and records the reason. That covers no qualifying review, an `unavailable`, `(unverified)` or `not applicable` posting login, a commit missing from the checkout, a commit that is not an ancestor, and a working-tree pin.
+- R2. A prior review qualifies when it is listed in the harness PR context's reviews, its status is not `DISMISSED`, its author equals the posting login, and its commit is a full 40-character SHA. The harness lists reviews oldest first, so the last qualifying entry is the newest.
+- R3. A run is a re-review only when the newest qualifying review's commit is an ancestor of the pinned head commit and differs from it, and the delta reads succeed.
+- R4. Otherwise an eligible run uses today's selection and records exactly one of these fallback reasons, the single list Coverage and the tests use:
+  - no qualifying review;
+  - the posting login is `(unverified)`, `unavailable` or `not applicable`;
+  - the pin is the working tree;
+  - the prior commit is missing from the checkout;
+  - the prior commit is not an ancestor of the head;
+  - the prior commit equals the head;
+  - a delta read failed.
 - R5. The core three run over the full pinned scope.
-- R6. The other conditional specialists are selected from the delta between the prior commit and the pinned head.
+- R6. On a re-review, every conditional specialist except security, adversarial, `previous-comments` and the selections that do not depend on the diff is selected from the delta between the prior commit and the pinned head. A delta path absent from the pinned full manifest is ignored. A delta that was read successfully and is empty selects none of them.
 - R7. Security and adversarial keep today's triggers, read from the full pinned diff.
-- R8. `previous-comments` and the other selections that do not depend on the diff are unchanged.
+- R8. `previous-comments` and the selections that do not depend on the diff are unchanged.
 - R9. Finding validation, the open-blocker check and the verdict rules are unchanged. Reviewers and validators still receive the full pinned scope.
-- R10. Coverage states the re-review, the prior commit, and the specialists the delta did not trigger, or the fallback reason.
+- R10. On an eligible run, Coverage states either the re-review, the prior commit and the specialists the delta did not trigger, or the fallback reason. Ineligible runs carry no re-review bullet.
 
 ## Scope Boundaries
 
@@ -78,21 +85,19 @@ The harness PR context now lists each prior review's reviewed commit, taken from
 
 ## Key Technical Decisions
 
-- **Selection only, full scope kept.** Only the conditional choice reads the delta. Reviewers, validators and the fingerprint keep the pinned full scope, so no earlier change goes unreviewed (see origin).
+- **Selection only, full scope kept.** Only the conditional choice reads the delta. Reviewers, validators and the fingerprint keep the pinned full scope. The narrowed specialists rely on the prior review for earlier code, and Coverage names that review (see origin).
 - **The harness context is the source.** The skill reads the reviews and posting-login lines in the harness PR context, never PR body or comment text. It falls back when those lines are absent, so callers without them see no change.
 - **Security and adversarial stay on the full diff.** Their triggers read the full pinned diff on every round, because the high-risk changes they guard are where a missed review costs most.
 - **A narrow exception to the mode-parity rule.** The selection policy stays shared across modes, except that report-only and headless PR runs may narrow the conditional input. The contract test pins the exception.
 - **The ancestor check uses the local checkout.** `git merge-base --is-ancestor <prior> <HEAD_COMMIT>` decides R3. A missing object, as in a shallow clone, counts as a fallback.
+- **A failed delta read never narrows.** Any git command for the delta that fails discards the delta and falls back. A failure is not read as an empty delta.
 
 ## Open Questions
 
 ### Resolved During Planning
 
 - How the run learns its own account: from the harness's `Posting login` line. Any form other than a plain login falls back.
-
-### Deferred to Implementation
-
-- Which listed review is newest: confirm the harness lists reviews in submission order. If it does not, pick the qualifying commit closest to the head among those that are ancestors.
+- Which listed review is newest: the harness requests `reviews(last: N)`, which returns submission order, oldest first, and truncation drops the oldest. The last qualifying entry is the newest.
 
 ## Implementation Units
 
@@ -112,9 +117,9 @@ The harness PR context now lists each prior review's reviewed commit, taken from
 - Test: `tests/unit/ce-review-selection-contract.test.ts`
 
 **Approach:**
-- Add one re-review step at the start of Stage 3, gated on report-only or headless mode and a PR target. It names the exact harness lines it reads, the qualifying rules (R2), the ancestor test (R3) and each fallback reason (R4).
-- On a re-review, the conditional specialists other than security, adversarial and `previous-comments` are chosen from `git diff --name-status <prior> <HEAD_COMMIT>` and the per-path delta diffs.
-- Add one `- Re-review:` Coverage bullet in both lists, with the two forms "re-review since `<sha>`; not triggered by the delta: <list>" and "full selection: <reason>".
+- Add one re-review step at the start of Stage 3, gated on report-only or headless mode and a PR target. It names the exact harness lines it reads, the qualifying rules (R2), the ancestor test (R3) and the R4 fallback list.
+- On a re-review, the R6 specialists are chosen from `git diff --name-status <prior> <HEAD_COMMIT>` and the per-path delta diffs, limited to paths in the pinned full manifest.
+- Add one `- Re-review:` Coverage bullet in both lists, for eligible runs only. It has two forms: "re-review since `<sha>`; not triggered by the delta: <list>" and "full selection: <R4 reason>".
 
 **Execution note:** Write the contract clauses first, then the skill text.
 
@@ -124,8 +129,9 @@ The harness PR context now lists each prior review's reviewed commit, taken from
 
 **Test scenarios:**
 - Happy path: Stage 3 and the catalog both name the harness `- **Commit:**`, `- **Status:**`, `- **Author:**` and `- **Posting login:**` lines, and the ancestor test against the pinned head commit.
-- Happy path: on a re-review, the text keeps the core three, security, adversarial and `previous-comments` on their current triggers, and selects only the other conditionals from the delta.
-- Edge case: each fallback reason is named. These are no qualifying review, `DISMISSED`, a commit of `unavailable`, a posting login of `(unverified)`, `unavailable` or `not applicable`, a missing or non-ancestor commit, a commit equal to the head, and a working-tree pin.
+- Happy path: on a re-review the core three stay unconditional, security, adversarial and `previous-comments` keep their current triggers, and only the R6 specialists are selected from the delta.
+- Edge case: Stage 3 names every R4 fallback reason. The qualifying rules exclude `DISMISSED`, a commit of `unavailable`, and an author other than the posting login.
+- Edge case: a failed delta read falls back, a successfully read empty delta selects no R6 specialist, and a delta path absent from the pinned manifest is ignored.
 - Edge case: interactive and autofix modes are excluded, and the mode-parity clause carries the exception.
 - Integration: both Coverage lists carry the `- Re-review:` bullet in both forms.
 - Integration: `diff-scope.md` allows the delta read for selection only, and reviewers still get the pinned full-scope diffs.
