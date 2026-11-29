@@ -398,7 +398,18 @@ function lowerStarRules(
 
 /** Whether a rule under one of these names can apply to a tool the other names. */
 function mayMatchSameTool(one: string, other: string): boolean {
-  return one === '*' || other === '*' || canMatchOneTool([one, other])
+  return (
+    one === '*' ||
+    other === '*' ||
+    !isAscii(one) ||
+    !isAscii(other) ||
+    canMatchOneTool([one, other])
+  )
+}
+
+/** v1's case-insensitive matching is compared here for ASCII names only. */
+function isAscii(name: string): boolean {
+  return !/[^\x20-\x7e]/.test(name)
 }
 
 /**
@@ -410,7 +421,9 @@ function mayMatchSameTool(one: string, other: string): boolean {
  * if no entry that can apply to the tool comes after the name's entry, so when
  * one does, the name's entry is moved last. An exact name applies to its own
  * tool only, so no other tool's answer changes. A name the language would list
- * first whatever its position (an integer-like key) is left where it is.
+ * first whatever its position (an integer-like key) is left where it is. A name
+ * outside ASCII is taken to apply to every tool, because its case-insensitive
+ * matches are not compared here.
  */
 function withFinalDeniesLast(
   rules: readonly PermissionRuleTriple[],
@@ -452,8 +465,13 @@ function withFinalDeniesLast(
  * is copied into that name's entry (see {@link lowerStarRules}). When that
  * cannot be done soundly, because an integer-like pattern would make the
  * language reorder such an entry, another name holds a wildcard, or a copy would
- * add or replace a deny of the host's tool-output directory, the agent
- * keeps the grouping alone and `onFallback` is called.
+ * add or replace a deny of the host's tool-output directory, no copy is made
+ * and `onFallback` is called.
+ *
+ * On every path, a name that ends on a deny of every resource is emitted last
+ * when a later entry could apply to it (see {@link withFinalDeniesLast}). That
+ * is the only change to the grouping on the fallback path and when no rule is
+ * named `*`.
  *
  * Integer-like keys are hoisted by a plain object, so a skills list such as
  * `['10', 'alpha', '2']` becomes `{2, 10, *, alpha}` here even though the list

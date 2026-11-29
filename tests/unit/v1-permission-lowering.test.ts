@@ -812,6 +812,24 @@ describe('foldPermissionRulesToV1Map: a final bare deny of an exact name is emit
       ],
     ],
     [
+      'a later rule is written under the same name in another case',
+      [
+        rule('edit', '*', 'deny'),
+        rule('ed*', '*', 'allow'),
+        rule('edit', '*', 'deny'),
+        rule('EDIT', '*', 'allow'),
+      ],
+    ],
+    [
+      'a later rule has a name outside ASCII, whose case rules are not compared',
+      [
+        rule('demo_\u03c2', '*', 'deny'),
+        rule('demo_\u03c2*', '*', 'allow'),
+        rule('demo_\u03c2', '*', 'deny'),
+        rule('demo_\u03c3', '*', 'allow'),
+      ],
+    ],
+    [
       'the final rule is a scoped deny',
       [
         rule('edit', '*', 'deny'),
@@ -835,17 +853,20 @@ describe('foldPermissionRulesToV1Map: a final bare deny of an exact name is emit
         rule('1', '*', 'deny'),
       ],
     ],
-  ])('the output is the grouping, byte for byte, when %s', (_case, written) => {
-    sameAsGrouping(written)
-  })
+  ])('the output is the grouping, byte for byte, when %s', (_case, written) =>
+    sameAsGrouping(written),
+  )
 
   test('every list up to five rules over *, a, a* and ab: a final bare deny holds, and nothing right becomes wrong', () => {
     const alphabet = ['*', 'a', 'a*', 'ab'].flatMap((name) =>
       SETTINGS.map((setting) => rule(name, '*', setting)),
     )
     const probes = ['a', 'ab', 'ax', 'z']
-    const answers = (rules: readonly PermissionRule[]): string =>
-      probes
+    const answers = (
+      rules: readonly PermissionRule[],
+      tools: readonly string[],
+    ): string =>
+      tools
         .map((name) =>
           [
             isToolHidden(rules, name),
@@ -870,13 +891,18 @@ describe('foldPermissionRulesToV1Map: a final bare deny of an exact name is emit
 
     const check = (): void => {
       tally.lists += 1
-      const want = answers(written)
       const read = flattenV1Permission(
         foldPermissionRulesToV1Map(written) ?? {},
       )
       const today = flattenV1Permission(groupedObject(groupByName(written)))
-      if (answers(today) === want && answers(read) !== want) {
-        failures.push(`regressed: ${show(written)}`)
+      for (const probe of probes) {
+        const wanted = answers(written, [probe])
+        if (
+          answers(today, [probe]) === wanted &&
+          answers(read, [probe]) !== wanted
+        ) {
+          failures.push(`regressed for ${probe}: ${show(written)}`)
+        }
       }
       for (const name of ['a', 'ab']) {
         if (!endsDenied(written, name)) continue
