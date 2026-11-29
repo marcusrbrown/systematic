@@ -96,6 +96,7 @@ const SKILLS = {
   'ce-review': read('skills/ce-review/SKILL.md'),
   'document-review': read('skills/document-review/SKILL.md'),
 }
+type SkillName = keyof typeof SKILLS
 
 describe('skill include lines', () => {
   for (const [name, body] of Object.entries(SKILLS)) {
@@ -120,6 +121,26 @@ describe('skill include lines', () => {
           ),
       )
       expect(missing).toEqual([])
+    })
+  }
+})
+
+describe('each dispatch step tells the parent to copy the closed values into every prompt', () => {
+  const dispatch: Record<SkillName, () => string> = {
+    'ce-review': () =>
+      section(SKILLS['ce-review'], '### Stage 4: Spawn sub-agents'),
+    'document-review': () => SKILLS['document-review'],
+  }
+  for (const name of Object.keys(dispatch) as SkillName[]) {
+    test(name, () => {
+      const text = dispatch[name]()
+      const instruction = text.indexOf(
+        'Copy this block verbatim into every persona prompt.',
+      )
+      expect(instruction).toBeGreaterThan(-1)
+      expect(text.indexOf('Closed values.', instruction)).toBeGreaterThan(
+        instruction,
+      )
     })
   }
 })

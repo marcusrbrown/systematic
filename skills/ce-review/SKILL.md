@@ -522,7 +522,7 @@ Closed values. Use these exactly. Any other value fails validation and the whole
 - `severity`: exactly one of `P0`, `P1`, `P2`, `P3`. Never a word such as `high` or `medium`.
 - `autofix_class`: exactly one of `safe_auto`, `gated_auto`, `manual`, `advisory`.
 - `owner`: exactly one of `review-fixer`, `downstream-resolver`, `human`, `release`. Never a role or a name.
-- Allowed pairings of `autofix_class` with `owner`: `safe_auto` with `review-fixer`; `gated_auto` or `manual` with `downstream-resolver` or `human`; `advisory` with `human` or `release`.
+- Routing pairings of `autofix_class` with `owner` (the parent routes by them; validation does not check them): `safe_auto` with `review-fixer`; `gated_auto` or `manual` with `downstream-resolver` or `human`; `advisory` with `human` or `release`.
 - `evidence`: a JSON array of 1 to 5 entries, each a string of at most 500 characters or `{ "overflow": true, "excerpt": "..." }` with an excerpt of at most 500 characters. Never one bare string.
 ```
 

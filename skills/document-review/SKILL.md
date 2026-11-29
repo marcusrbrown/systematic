@@ -130,10 +130,10 @@ Dispatch all agents in **parallel** using the platform's task/agent tool (e.g., 
 
 Pass each agent the **full document** -- do not split into sections.
 
-Nothing loads the template or the schema for you, and a field list you write yourself does not replace the template. Copy this block verbatim into every persona prompt. A return that uses any other value is rejected:
+Nothing loads the template or the schema for you, and a field list you write yourself does not replace the template. Copy this block verbatim into every persona prompt. A finding that uses any other value is dropped in Phase 3.1, and the persona's valid findings are kept:
 
 ```text
-Closed values. Use these exactly. Any other value fails validation.
+Closed values. Use these exactly. A finding with any other value fails validation and is dropped.
 - `severity`: exactly one of `P0`, `P1`, `P2`, `P3`. Never a word such as `high` or `medium`.
 - `autofix_class`: exactly one of `safe_auto`, `gated_auto`, `manual`. There is no `advisory`.
 - `finding_type`: exactly one of `error`, `omission`.
