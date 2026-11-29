@@ -1559,6 +1559,19 @@ model: gpt-4
         expect(evaluate(rules, 'edit', 'src/a.ts')).toBe('deny')
         expect(evaluate(rules, 'webfetch', 'https://example.com')).toBe('allow')
       })
+
+      test("an unrelated wildcard name in the category does not undo that: the agent's edit deny still holds", async () => {
+        const rules = await shippedReviewerRules({
+          categories: {
+            review: { permission: { '*': 'allow', 'mcp_*': 'allow' } },
+          },
+          agents: { 'correctness-reviewer': { permission: { edit: 'deny' } } },
+        })
+
+        expect(evaluate(rules, 'edit', 'src/a.ts')).toBe('deny')
+        expect(evaluate(rules, 'mcp_x', 'y')).toBe('allow')
+        expect(evaluate(rules, 'webfetch', 'https://example.com')).toBe('allow')
+      })
     })
 
     test('managed skills shortcut emits ordered deny-all then allow-selected rules', async () => {
