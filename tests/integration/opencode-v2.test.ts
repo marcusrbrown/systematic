@@ -3019,7 +3019,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     )
 
     test(
-      'a subagent request carries the bootstrap once, and so does the parent request that follows it',
+      'a subagent request carries no bootstrap, and the parent requests carry it once',
       async () => {
         const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
         const toolModel = startToolModelServer()
@@ -3069,6 +3069,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             sentinel: occurrences(systemText(turn), '<SYSTEMATIC_WORKFLOWS>'),
           })
           const ONCE = { entry: 1, sentinel: 1 }
+          const NONE = { entry: 0, sentinel: 0 }
 
           const childTurns = toolModel.turns.filter(
             (turn) =>
@@ -3077,23 +3078,24 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           )
           expect(childTurns).toHaveLength(1)
           expect(bootstrapCounts(childTurns[0] as ChatRequestBody)).toEqual(
-            ONCE,
+            NONE,
           )
 
-          // Every parent request after the first, the one after the tool result
-          // and any one a report woke, is not doubled.
-          const followUps = toolModel.turns.filter(isParentTurn).slice(1)
-          expect(followUps.length).toBeGreaterThan(0)
-          for (const turn of followUps) {
+          // Every parent request, the first, the one after the tool result and
+          // any one a report woke, carries it once and is not doubled.
+          const parentTurns = toolModel.turns.filter(isParentTurn)
+          expect(parentTurns.length).toBeGreaterThan(1)
+          for (const turn of parentTurns) {
             expect(bootstrapCounts(turn)).toEqual(ONCE)
           }
 
-          // The child has an entry of its own.
+          // The child holds no entry, and the parent still holds its own.
           const children = await host.client.session.list({ parentID })
           expect(children.data).toHaveLength(1)
           expect(await entryKeys(host, children.data[0]?.id as string)).toEqual(
-            [BOOTSTRAP_KEY],
+            [],
           )
+          expect(await entryKeys(host, parentID)).toEqual([BOOTSTRAP_KEY])
         } finally {
           toolModel.stop()
           await host.server.stop()

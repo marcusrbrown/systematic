@@ -42,7 +42,22 @@ export interface OpenCodeV1Deps {
    * source. Computing it here would break the built artifact.
    */
   packageRoot: string
+  /**
+   * Deadline for one session lookup, in milliseconds. Internal seam so tests
+   * need not wait for the default; not a config field.
+   */
+  lookupDeadlineMs?: number
 }
+
+/**
+ * Sessions whose parent is remembered. A session's parent is written once,
+ * when the session is created, so the answer never changes. A session pushed
+ * out is looked up again on its next request.
+ */
+const REMEMBERED_SESSIONS = 512
+
+/** How long a request waits for the host to answer a session lookup. */
+const DEFAULT_LOOKUP_DEADLINE_MS = 2000
 
 const getPackageVersion = (packageJsonPath: string): string => {
   try {
@@ -61,7 +76,10 @@ const getPackageVersion = (packageJsonPath: string): string => {
  */
 export const createOpenCodeV1Hooks = async (
   { client, directory }: PluginInput,
-  { packageRoot }: OpenCodeV1Deps,
+  {
+    packageRoot,
+    lookupDeadlineMs = DEFAULT_LOOKUP_DEADLINE_MS,
+  }: OpenCodeV1Deps,
 ): Promise<Hooks> => {
   const bundledSkillsDir = path.join(packageRoot, 'skills')
   const bundledAgentsDir = path.join(packageRoot, 'agents')
@@ -78,6 +96,69 @@ export const createOpenCodeV1Hooks = async (
     bundledSkillsDir,
     profile: 'opencode',
   })
+
+  // Session id -> whether the session has a parent.
+  const hasParentBySession = new Map<string, boolean>()
+
+  /**
+   * True only when the host says the session has a parent. A missing client
+   * domain, a rejection, an error result and a payload that is not the
+   * requested session (an empty object, another session's record) all read as
+   * `false` and are not remembered, so the next request asks again and a
+   * session whose parent cannot be read keeps the bootstrap. A lookup still
+   * pending at the deadline is aborted and counts as a failed lookup, and a
+   * late answer is not remembered.
+   */
+  const readHasParent = async (
+    sessionID: string,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    try {
+      const result: unknown = await client.session.get({
+        path: { id: sessionID },
+        signal,
+      })
+      if (
+        !isRecord(result) ||
+        result.error ||
+        !isRecord(result.data) ||
+        result.data.id !== sessionID
+      ) {
+        return false
+      }
+      const hasParent = typeof result.data.parentID === 'string'
+      if (signal.aborted) return false
+      hasParentBySession.set(sessionID, hasParent)
+      if (hasParentBySession.size > REMEMBERED_SESSIONS) {
+        const oldest = hasParentBySession.keys().next()
+        if (!oldest.done) hasParentBySession.delete(oldest.value)
+      }
+      return hasParent
+    } catch {
+      return false
+    }
+  }
+
+  const sessionHasParent = async (sessionID: string): Promise<boolean> => {
+    const known = hasParentBySession.get(sessionID)
+    if (known !== undefined) return known
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<false>((resolve) => {
+      timer = setTimeout(() => {
+        controller.abort()
+        resolve(false)
+      }, lookupDeadlineMs)
+    })
+    try {
+      return await Promise.race([
+        readHasParent(sessionID, controller.signal),
+        deadline,
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
 
   const configHandler = createConfigHandler({
     directory,
@@ -137,7 +218,7 @@ export const createOpenCodeV1Hooks = async (
     },
 
     'experimental.chat.system.transform': async (
-      _input: unknown,
+      input: { sessionID?: string },
       output: { system: string[] },
     ) => {
       if (!hasLoggedInit) {
@@ -184,9 +265,17 @@ export const createOpenCodeV1Hooks = async (
         return
       }
 
-      if (bootstrapContent) {
-        applyBootstrapContent(output, bootstrapContent)
+      if (!bootstrapContent) return
+
+      // A subagent has a narrow brief from its parent; it gets no bootstrap.
+      if (
+        input.sessionID !== undefined &&
+        (await sessionHasParent(input.sessionID))
+      ) {
+        return
       }
+
+      applyBootstrapContent(output, bootstrapContent)
     },
   }
 

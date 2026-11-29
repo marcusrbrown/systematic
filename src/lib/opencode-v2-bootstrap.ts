@@ -11,10 +11,16 @@ import { isRecord } from './validation.js'
  * per session, and nothing edits the system prompt.
  *
  * The entry is put from the `prompt` hook, which fires for every admitted
- * prompt: new, resumed and subagent sessions alike. The `session.created`
- * event is not used. A plugin whose location is booted by the very
- * `session.create` call never sees that event, so the first session after each
- * service start would go without the bootstrap.
+ * prompt, new and resumed sessions alike. A session with a parent is a
+ * subagent session and gets no entry, whichever agent runs in it: its parent
+ * briefs it, and it does not need the instruction to load a skill first. The
+ * parent is read once per session, from the session record. When that read
+ * fails, or the session cannot be found, the session gets the entry. A child
+ * session that already holds the entry keeps it.
+ *
+ * The `session.created` event is not used. A plugin whose location is booted
+ * by the very `session.create` call never sees that event, so the first
+ * session after each service start would go without the bootstrap.
  *
  * A put that fails is reported and never thrown: a throwing `prompt` hook
  * fails the prompt with an HTTP 500.
@@ -32,9 +38,10 @@ export const BOOTSTRAP_ENTRY_KEY = 'systematic.bootstrap'
 export const BOOTSTRAP_MAX_BYTES = 256 * 1024
 
 /**
- * Sessions remembered as done, so a busy service does not put again on every
- * prompt. A session pushed out is put once more on its next prompt, which the
- * host treats as no change.
+ * Sessions remembered as handled, so a busy service does not look up or put
+ * again on every prompt. A primary session pushed out is put once more on its
+ * next prompt, which the host treats as no change. A child session pushed out
+ * is looked up once more and still gets no entry.
  */
 const REMEMBERED_SESSIONS = 512
 
@@ -65,6 +72,12 @@ function sessionIdOf(event: unknown): string | undefined {
   return typeof event.sessionID === 'string' ? event.sessionID : undefined
 }
 
+function parentIdOf(session: unknown): string | undefined {
+  if (!isRecord(session)) return undefined
+  const { parentID } = session
+  return typeof parentID === 'string' ? parentID : undefined
+}
+
 export const installBootstrap: V2Installer = async ({
   ctx,
   snapshot,
@@ -86,6 +99,24 @@ export const installBootstrap: V2Installer = async ({
   const done = new Set<string>()
   const reported = new Set<string>()
 
+  const remember = (sessionID: string): void => {
+    done.add(sessionID)
+    if (done.size > REMEMBERED_SESSIONS) {
+      const oldest = done.values().next().value
+      if (oldest !== undefined) done.delete(oldest)
+    }
+  }
+
+  /** True only when the host says the session has a parent. */
+  const hasParent = async (sessionID: string): Promise<boolean> => {
+    try {
+      return parentIdOf(await ctx.session.get({ sessionID })) !== undefined
+    } catch {
+      // Fail open: a session whose parent cannot be read gets the bootstrap.
+      return false
+    }
+  }
+
   const put = async (sessionID: string): Promise<void> => {
     try {
       await ctx.session.instructions.entry.put({
@@ -103,11 +134,7 @@ export const installBootstrap: V2Installer = async ({
       }
       return
     }
-    done.add(sessionID)
-    if (done.size > REMEMBERED_SESSIONS) {
-      const oldest = done.values().next().value
-      if (oldest !== undefined) done.delete(oldest)
-    }
+    remember(sessionID)
   }
 
   const onPrompt = guard.async(
@@ -115,6 +142,10 @@ export const installBootstrap: V2Installer = async ({
     async (event: unknown) => {
       const sessionID = sessionIdOf(event)
       if (sessionID === undefined || done.has(sessionID)) return
+      if (await hasParent(sessionID)) {
+        remember(sessionID)
+        return
+      }
       await put(sessionID)
     },
   )
