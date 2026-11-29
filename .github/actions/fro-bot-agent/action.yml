@@ -69,7 +69,7 @@ runs:
   using: composite
   steps:
     - name: Run the agent
-      uses: fro-bot/agent@b0d35f183d0a2e6022dfabfd459e0a754f13fee4 # v0.155.0
+      uses: fro-bot/agent@b6755b086673fc53acc26ac6db595274687042ee # v0.155.1
       env:
         OPENCODE_PROMPT_ARTIFACT: "true"
       with:
