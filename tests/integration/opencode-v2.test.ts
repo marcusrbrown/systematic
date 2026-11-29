@@ -1636,6 +1636,25 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       TIMEOUT_MS,
     )
 
+    // Control for the test below: the category overlay alone changes the offer,
+    // so that test cannot pass with the overlays unread.
+    test(
+      'a category wildcard allow alone lifts the frontmatter shell deny: the researcher child is offered shell',
+      async () => {
+        const run = await runConnectIsolation({
+          mode: 'delegated',
+          systematicConfig: {
+            categories: { research: { permission: { '*': 'allow' } } },
+          },
+        })
+
+        const children = run.script.observation().childRequests
+        expect(children.length).toBeGreaterThan(0)
+        expect(toolNamesOf(children[0] ?? {})).toContain('shell')
+      },
+      TIMEOUT_MS,
+    )
+
     // The agent overlay is written after the category overlay, so its deny
     // wins over the category's wildcard allow.
     test(

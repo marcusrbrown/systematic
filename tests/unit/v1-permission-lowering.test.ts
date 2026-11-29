@@ -151,6 +151,42 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
     ])
   })
 
+  test("a star rule that would replace an external_directory deny keeps today's fold, so the host still finds the deny", () => {
+    const written = [
+      rule('external_directory', '/tmp/out/*', 'deny'),
+      rule('*', '/tmp/out/*', 'ask'),
+    ]
+    let fellBack = false
+    const folded = foldPermissionRulesToV1Map(written, () => {
+      fellBack = true
+    })
+
+    expect(fellBack).toBe(true)
+    expect(entriesOf(folded)).toEqual([
+      ['external_directory', [['/tmp/out/*', 'deny']]],
+      ['*', [['/tmp/out/*', 'ask']]],
+    ])
+  })
+
+  test('a star deny written after an external_directory deny for the same pattern is still copied', () => {
+    let fellBack = false
+    const folded = foldPermissionRulesToV1Map(
+      [
+        rule('external_directory', '/tmp/out/*', 'deny'),
+        rule('*', '/tmp/out/*', 'deny'),
+      ],
+      () => {
+        fellBack = true
+      },
+    )
+
+    expect(fellBack).toBe(false)
+    expect(entriesOf(folded)).toEqual([
+      ['*', [['/tmp/out/*', 'deny']]],
+      ['external_directory', [['/tmp/out/*', 'deny']]],
+    ])
+  })
+
   test('a wildcard name written after every star rule needs no copy and does not fall back', () => {
     let fellBack = false
     const folded = foldPermissionRulesToV1Map(

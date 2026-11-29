@@ -297,6 +297,24 @@ function keepsWrittenOrder(entry: V1Entry): boolean {
 }
 
 /**
+ * Whether copying this `*` rule would remove a deny the user wrote under
+ * `external_directory`. v1 looks for that exact named deny before it adds its
+ * own allow for the tool-output directory, so the deny must stay findable.
+ */
+function replacesExternalDirectoryDeny(
+  permission: string,
+  rule: PermissionRuleTriple,
+  entry: V1Entry,
+): boolean {
+  return (
+    permission === 'external_directory' &&
+    rule.permission === '*' &&
+    rule.setting !== 'deny' &&
+    entry.get(rule.pattern) === 'deny'
+  )
+}
+
+/**
  * The grouped map, rewritten so a rule named `*` also answers inside each named
  * entry written before it, or `undefined` when an entry cannot hold that order.
  *
@@ -309,7 +327,9 @@ function keepsWrittenOrder(entry: V1Entry): boolean {
  * that holds a wildcard, such as `mcp_*`, can match a tool another entry names,
  * and a copy in the later entry would override the earlier one. So when a copy
  * is needed and such a name exists, the result is `undefined`, as it is when an
- * integer-like pattern would make the language reorder an entry.
+ * integer-like pattern would make the language reorder an entry, or when a copy
+ * would replace an `external_directory` deny (see
+ * {@link replacesExternalDirectoryDeny}).
  */
 function lowerStarRules(
   rules: readonly PermissionRuleTriple[],
@@ -335,6 +355,9 @@ function lowerStarRules(
     const entry: V1Entry = new Map()
     for (const rule of rules.slice(first)) {
       if (rule.permission !== permission && rule.permission !== '*') continue
+      if (replacesExternalDirectoryDeny(permission, rule, entry)) {
+        return undefined
+      }
       entry.delete(rule.pattern)
       entry.set(rule.pattern, rule.setting)
     }
@@ -354,7 +377,8 @@ function lowerStarRules(
  * `*` matches every name, so a `*` rule written between two rules for one name
  * is copied into that name's entry (see {@link lowerStarRules}). When that
  * cannot be done soundly, because an integer-like pattern would make the
- * language reorder such an entry or another name holds a wildcard, the agent
+ * language reorder such an entry, another name holds a wildcard, or a copy would
+ * replace an `external_directory` deny, the agent
  * keeps the grouping alone and `onFallback` is called.
  *
  * Integer-like keys are hoisted by a plain object, so a skills list such as
@@ -406,7 +430,7 @@ export function toV1AgentConfig(
       if (reported.has(planned.name)) return
       reported.add(planned.name)
       console.warn(
-        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and either a permission name holds a wildcard or an integer-like pattern would be reordered); applied the rules grouped by permission name instead.`,
+        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and a permission name holds a wildcard, an integer-like pattern would be reordered, or an external_directory deny would be replaced); applied the rules grouped by permission name instead.`,
       )
     },
   )
