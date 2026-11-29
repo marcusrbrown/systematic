@@ -316,16 +316,27 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
     },
   )
 
-  test('with no star rule, a wildcard name written between two rules of a name it may match is reported, and the output is the grouping', () => {
+  test('with no star rule, a wildcard name written between two rules of a name it may match is reported when the last rule is not a deny of everything, and the output is the grouping', () => {
     const written = [
       rule('edit', '*', 'deny'),
       rule('ed*', '*', 'allow'),
-      rule('edit', '*', 'deny'),
+      rule('edit', 'src/**', 'deny'),
     ]
     const { folded, fellBack } = foldReporting(written)
 
     expect(fellBack).toBe(true)
     expect(folded).toEqual(groupedObject(groupByName(written)))
+  })
+
+  test('with no star rule, a name that ends on a deny of everything is not reported: its entry is emitted last', () => {
+    const { folded, fellBack } = foldReporting([
+      rule('edit', '*', 'deny'),
+      rule('ed*', '*', 'allow'),
+      rule('edit', '*', 'deny'),
+    ])
+
+    expect(fellBack).toBe(false)
+    expect(Object.keys(folded ?? {})).toEqual(['ed*', 'edit'])
   })
 
   test('with no star rule, an exact name written after a wildcard name it may match is not reported: the later entry wins as written', () => {

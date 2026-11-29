@@ -1560,13 +1560,37 @@ model: gpt-4
         expect(evaluate(rules, 'webfetch', 'https://example.com')).toBe('allow')
       })
 
-      test('a category wildcard name that matches a tool the block names is reported once, naming the reviewer', async () => {
+      test("a category wildcard name that matches a tool the block names does not beat the agent's deny, and nothing is reported", async () => {
+        const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
+        try {
+          const rules = await shippedReviewerRules({
+            categories: { review: { permission: { 'ed*': 'allow' } } },
+            agents: {
+              'correctness-reviewer': { permission: { edit: 'deny' } },
+            },
+          })
+
+          expect(evaluate(rules, 'edit', 'src/a.ts')).toBe('deny')
+          expect(evaluate(rules, 'edx', 'y')).toBe('allow')
+          expect(
+            warnSpy.mock.calls.filter((call) =>
+              String(call[0]).includes('written order'),
+            ),
+          ).toHaveLength(0)
+        } finally {
+          warnSpy.mockRestore()
+        }
+      })
+
+      test('a scoped agent rule written after such a category wildcard name is reported once, naming the reviewer', async () => {
         const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
         try {
           await shippedReviewerRules({
             categories: { review: { permission: { 'ed*': 'allow' } } },
             agents: {
-              'correctness-reviewer': { permission: { edit: 'deny' } },
+              'correctness-reviewer': {
+                permission: { edit: { 'src/**': 'deny' } },
+              },
             },
           })
 
