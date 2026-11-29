@@ -642,6 +642,7 @@ const FALLBACK_REASONS: readonly string[] = [
   'the prior commit is missing from the checkout',
   'the prior commit is not an ancestor of the head',
   'the prior commit equals the head',
+  'the pinned base is not an ancestor of the prior commit',
   'a delta read failed',
 ]
 
@@ -650,6 +651,9 @@ const RE_REVIEW_RULE_PHRASES: readonly RegExp[] = [
   /report-only and headless runs on a PR/,
   /Interactive and autofix runs skip this step/,
   /Read only the harness PR context, never PR title, body or comment text/,
+  /`BASE_SHA` is an ancestor of that commit/,
+  /the delta's own statuses and rename pairs/,
+  /`git diff -U10 <prior> <HEAD_COMMIT> -- <path>`/,
   /other than `DISMISSED`/,
   /a full 40-character SHA rather than `unavailable`/,
   /equal to the `- \*\*Posting login:\*\*` fact/,
