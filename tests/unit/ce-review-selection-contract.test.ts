@@ -617,3 +617,129 @@ describe('ce:review deletion-only and docs-only selection', () => {
     )
   })
 })
+
+const DIFF_SCOPE_NORM = normalize(
+  read('skills/ce-review/references/diff-scope.md'),
+)
+const HEADLESS_COVERAGE = normalize(
+  blockBetween(SKILL, '\nCoverage:\n- Suppressed:', ['Review complete']),
+)
+
+// The harness PR context lines the re-review step reads, verbatim.
+const HARNESS_LINES: readonly string[] = [
+  '### Reviews',
+  '- **Author:**',
+  '- **Status:**',
+  '- **Commit:**',
+  '- **Posting login:**',
+]
+
+// Every R4 fallback reason, the single list Stage 3, the catalog and Coverage use.
+const FALLBACK_REASONS: readonly string[] = [
+  'no qualifying review',
+  'the posting login is `(unverified)`, `unavailable` or `not applicable`',
+  'the pin is the working tree',
+  'the prior commit is missing from the checkout',
+  'the prior commit is not an ancestor of the head',
+  'the prior commit equals the head',
+  'the pinned base is not an ancestor of the prior commit',
+  'a delta read failed',
+]
+
+// Each rule must read the same in Stage 3 and in the catalog twin.
+const RE_REVIEW_RULE_PHRASES: readonly RegExp[] = [
+  /report-only and headless runs on a PR/,
+  /Interactive and autofix runs skip this step/,
+  /Read only the harness PR context, never PR title, body or comment text/,
+  /`BASE_SHA` is an ancestor of that commit/,
+  /the delta's own statuses and rename pairs/,
+  /`git diff -U10 <prior> <HEAD_COMMIT> -- <path>`/,
+  /other than `DISMISSED`/,
+  /a full 40-character SHA rather than `unavailable`/,
+  /equal to the `- \*\*Posting login:\*\*` fact/,
+  /not the separate review-target `\*\*Commit:\*\*` line/,
+  /listed oldest first, so the last qualifying entry is the newest/,
+  /ancestor of `HEAD_COMMIT` and differs from it/,
+  /git merge-base --is-ancestor <prior> <HEAD_COMMIT>/,
+  /every delta read succeeds/,
+  /except `security`, `adversarial`, `previous-comments` and any selection that does not depend on the diff/,
+  /A delta path absent from the pinned manifest is ignored/,
+  /a delta that was read successfully and is empty selects none of those conditionals/,
+  /The core three stay unconditional over the full pinned scope/,
+  /`security` and `adversarial` keep their triggers read from the full pinned diff/,
+  /`previous-comments` is unchanged/,
+  /reviewers and validators still receive the full pinned scope/,
+  /record exactly one fallback reason/,
+  /A failed delta read never narrows the selection, and it is not an empty delta/,
+]
+
+describe('ce:review re-review selection (unattended PR re-reviews)', () => {
+  test('Stage 3 and the catalog carry the same re-review rule', () => {
+    for (const [name, doc] of [
+      ['Stage 3', STAGE3],
+      ['catalog', CATALOG_NORM],
+    ] as const) {
+      for (const phrase of RE_REVIEW_RULE_PHRASES) {
+        expect(doc, `${name}: ${phrase.source}`).toMatch(phrase)
+      }
+      for (const line of HARNESS_LINES) {
+        expect(doc, `${name}: ${line}`).toContain(line)
+      }
+    }
+  })
+
+  test('Stage 3 and the catalog name every fallback reason', () => {
+    for (const [name, doc] of [
+      ['Stage 3', STAGE3],
+      ['catalog', CATALOG_NORM],
+    ] as const) {
+      for (const reason of FALLBACK_REASONS) {
+        expect(doc, `${name}: ${reason}`).toContain(reason)
+      }
+    }
+  })
+
+  test('the delta read uses no literal name-status range form that Stage 3 bans', () => {
+    for (const doc of [STAGE3, CATALOG_NORM]) {
+      expect(doc).toContain('git diff <prior> <HEAD_COMMIT> --name-status')
+      expect(doc).not.toMatch(/git diff --name-status/)
+    }
+  })
+
+  test('the mode-parity clause carries the unattended exception', () => {
+    expect(SKILL_NORM).toMatch(
+      /same reviewer-selection policy, except that report-only and headless runs on a PR may narrow the conditional input to the change since a prior review/,
+    )
+    expect(SKILL_NORM).toMatch(
+      /interactive, autofix, report-only, and headless/i,
+    )
+  })
+
+  test('both Coverage lists carry the Re-review bullet in both forms', () => {
+    for (const [name, doc] of [
+      ['headless Coverage', HEADLESS_COVERAGE],
+      ['interactive Coverage', OUTPUT_NORM],
+    ] as const) {
+      expect(doc, name).toContain('- Re-review:')
+      expect(doc, name).toMatch(
+        /re-review since `?<sha>`?; not triggered by the delta: <[^>]+>/,
+      )
+      expect(doc, name).toMatch(/full selection: <fallback reason>/)
+      expect(doc, name).toMatch(/report-only and headless PR runs only/)
+    }
+    expect(OUTPUT_NORM).toMatch(
+      /interactive and autofix runs carry no re-review bullet/i,
+    )
+  })
+
+  test('diff-scope allows the delta read for selection only', () => {
+    expect(DIFF_SCOPE_NORM).toMatch(
+      /delta since the prior reviewed commit[^.]*selection only/i,
+    )
+    expect(DIFF_SCOPE_NORM).toMatch(/no reviewer or validator reads it/i)
+    // The pinned full-scope rule is untouched.
+    expect(DIFF_SCOPE_NORM).toMatch(
+      /do not recompute the supplied review scope/i,
+    )
+  })
+})

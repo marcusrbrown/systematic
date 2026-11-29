@@ -14,7 +14,7 @@ The parent pins the review scope once and gives you four values: the checkout pa
 
 **Read old source** from the base commit: `git -C <checkout_path> show <base_sha>:<path>`. A deleted file (status `D`) exists only there, so a finding on it cites the base-side path and line. For a renamed path, read the old source from the rename source. Source the diff does not touch is read in the checkout.
 
-**Not permitted:** a range-wide diff or log to rebuild or widen the scope, such as `git diff <base_sha>` with no path, `git diff --stat`, or `git log <base_sha>..`, and any new merge-base or base-branch detection. The manifest already lists every changed path. A path outside the manifest is not part of the review, except as surrounding context or a pre-existing finding.
+**Not permitted:** a range-wide diff or log to rebuild or widen the scope, such as `git diff <base_sha>` with no path, `git diff --stat`, or `git log <base_sha>..`, and any new merge-base or base-branch detection. The manifest already lists every changed path. A path outside the manifest is not part of the review, except as surrounding context or a pre-existing finding. The one exception is the parent's reviewer selection: in a re-review it reads the delta since the prior reviewed commit for selection only, and no reviewer or validator reads it.
 
 ## Finding Classification Tiers
 

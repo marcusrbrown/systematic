@@ -139,6 +139,7 @@ This fails because: no pipe-delimited tables, no severity-grouped `###` headers,
 - **Agent-Native Gaps section** -- render only when CE `agent-native-reviewer` was selected and returned relevant output. Omit otherwise.
 - **Deployment Notes section** -- key checklist items from deployment-verification-agent. Omit if the agent did not run.
 - **Coverage section** -- suppressed count with original confidences, residual risks, testing gaps, failed reviewers, disposition reconciliation, and risk-coverage entries with their citing input finding IDs and blocked-entry exit conditions. For raw returns, distinguish `findings`, `empty`, `malformed`, `never_returned`, and `validation_unavailable` (the persisted raw dispatch outcome, distinct from the artifact-level `validation.status: "unavailable"`), and state what was admitted or withheld
+- **Re-review bullet** -- one `- Re-review:` Coverage bullet, for report-only and headless PR runs only: "re-review since <sha>; not triggered by the delta: <specialists>", or "full selection: <fallback reason>". Interactive and autofix runs carry no re-review bullet
 - **Summary uses blockquotes** for verdict, reasoning, and fix order
 - **Horizontal rule** (`---`) separates findings from verdict
 - **`###` headers** for each section -- never plain text headers
