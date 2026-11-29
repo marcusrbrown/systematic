@@ -225,6 +225,21 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
     ).toBe('allow')
   })
 
+  test("names that differ only by case keep today's fold when a copy is needed: a read outside the scoped pattern stays denied", () => {
+    const written = [
+      rule('*', '*', 'ask'),
+      rule('read', '*', 'deny'),
+      rule('READ', 'docs/**', 'ask'),
+      rule('*', '*', 'allow'),
+      rule('read', '*', 'deny'),
+    ]
+    const { folded, fellBack } = foldReporting(written)
+
+    expect(fellBack).toBe(true)
+    expect(folded).toEqual(groupedObject(groupByName(written)))
+    expect(entriesOf(folded).at(-1)).toEqual(['READ', [['docs/**', 'ask']]])
+  })
+
   test('a wildcard name written after every star rule needs no copy and does not fall back', () => {
     let fellBack = false
     const folded = foldPermissionRulesToV1Map(

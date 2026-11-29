@@ -327,8 +327,9 @@ function changesToolOutputDeny(
  *
  * Copying is sound only when no two named entries match the same tool. A name
  * that holds a wildcard, such as `mcp_*`, can match a tool another entry names,
- * and a copy in the later entry would override the earlier one. So when a copy
- * is needed and such a name exists, the result is `undefined`, as it is when an
+ * and a copy in the later entry would override the earlier one. So can two
+ * names that differ only by case, which v1 matches as one on Windows. So when a
+ * copy is needed and such names exist, the result is `undefined`, as it is when an
  * integer-like pattern would make the language reorder an entry, or when a copy
  * would change what v1's tool-output check finds (see
  * {@link changesToolOutputDeny}).
@@ -340,9 +341,11 @@ function lowerStarRules(
   const lowered = new Map<string, V1Entry>()
   const star = grouped.get('*')
   if (star) lowered.set('*', star)
-  const hasWildcardName = [...grouped.keys()].some(
-    (permission) => permission !== '*' && /[*?]/.test(permission),
-  )
+  const names = [...grouped.keys()].filter((permission) => permission !== '*')
+  const namesOverlap =
+    names.some((permission) => /[*?]/.test(permission)) ||
+    new Set(names.map((permission) => permission.toLowerCase())).size <
+      names.length
   for (const [permission, own] of grouped) {
     if (permission === '*') continue
     const first = rules.findIndex((rule) => rule.permission === permission)
@@ -353,7 +356,7 @@ function lowerStarRules(
       lowered.set(permission, own)
       continue
     }
-    if (hasWildcardName) return undefined
+    if (namesOverlap) return undefined
     const entry: V1Entry = new Map()
     for (const rule of rules.slice(first)) {
       if (rule.permission !== permission && rule.permission !== '*') continue
@@ -430,7 +433,7 @@ export function toV1AgentConfig(
       if (reported.has(planned.name)) return
       reported.add(planned.name)
       console.warn(
-        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and a permission name holds a wildcard, an integer-like pattern would be reordered, or a deny of the tool-output directory would be added or replaced); applied the rules grouped by permission name instead.`,
+        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and a permission name holds a wildcard or two names differ only by case, an integer-like pattern would be reordered, or a deny of the tool-output directory would be added or replaced); applied the rules grouped by permission name instead.`,
       )
     },
   )
