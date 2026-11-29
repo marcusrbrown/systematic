@@ -46,6 +46,7 @@ import {
 import {
   type ChatRequest,
   hasResearcherSystemMarker,
+  systemTextOf,
   toolNamesOf,
 } from '../helpers/delegated-search-proof.js'
 import {
@@ -301,6 +302,31 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           expect(childOffered, `child is offered ${denied}`).not.toContain(
             denied,
           )
+        }
+      },
+      TIMEOUT_MS * 2,
+    )
+
+    test(
+      'a dispatched child carries no bootstrap, and the parent request carries it once',
+      async () => {
+        const run = await runConnectIsolation({})
+
+        expect(run.result.exitCode).toBe(0)
+        const { parentRequests, childRequests } = run.script.observation()
+        expect(childRequests.length).toBeGreaterThan(0)
+        expect(parentRequests.length).toBeGreaterThan(0)
+        const occurrences = (request: Parameters<typeof systemTextOf>[0]) =>
+          systemTextOf(request).split('<SYSTEMATIC_WORKFLOWS>').length - 1
+        // The child that ran is the researcher, so the absence below is about a
+        // real child and not a request the script mistook for one.
+        for (const child of childRequests) {
+          expect(hasResearcherSystemMarker(child, run.marker)).toBe(true)
+          expect(occurrences(child)).toBe(0)
+        }
+        // The parent has it, so the absence above is not a bad probe.
+        for (const parent of parentRequests) {
+          expect(occurrences(parent)).toBe(1)
         }
       },
       TIMEOUT_MS * 2,

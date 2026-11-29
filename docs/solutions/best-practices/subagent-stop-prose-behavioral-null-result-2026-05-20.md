@@ -70,6 +70,7 @@ If behavioral suppression of `systematic_skill` in subagent contexts is a real o
 Concretely:
 
 - **If suppression matters**: add `mode: subagent` detection to `src/lib/bootstrap.ts` and skip bootstrap injection when the flag is set. This is a structural fix that works regardless of how the agent interprets prose.
+- **On OpenCode v1 and v2 the skip is structural**: a session with a parent gets no bootstrap, whichever agent runs in it. The check reads the session's parent, not the agent's `mode`, because an agent with `mode: all` can run as a child.
 - **If a future probe is needed**: run N≥20 per condition, use a Treatment prompt that directly includes the `using-systematic` skill content verbatim (to guarantee the trigger is present), and add a RED-gate sanity check before the full run to confirm the hook infrastructure is producing JSONL entries.
 - **Do not rely on prose alone** to suppress behaviors that depend on system-prompt assembly. Prose hints are advisory; system-prompt structure is deterministic.
 

@@ -30,8 +30,8 @@ A v1 host calls `server`, and the plugin registers these hooks:
 - **`experimental.chat.messages.transform`** — clears the prune placeholder flag on completed
   `systematic_skill` results in the request being assembled, so the model receives the stored body.
   Request-only: nothing is written to storage. Best effort; never blocks the host.
-- **`experimental.chat.system.transform`** — injects a bootstrap prompt into the system message and
-  suppresses title generation for internal agents.
+- **`experimental.chat.system.transform`** — injects a bootstrap prompt into the system message of a
+  primary session (one with no parent) and suppresses title generation for internal agents.
 
 The registered set is authoritative in `REGISTERED_PLUGIN_HOOKS` in `src/lib/opencode-v1.ts` (the OpenCode v1 adapter that `src/index.ts` calls); do not restate a count here.
 
@@ -62,8 +62,8 @@ installer lives in its own module and registers through a native v2 domain, not 
   choose an agent or model, so a bundled command that declares `agent`, `model` or `subtask` is refused with
   an error instead of being half-honored. A discovered skill's fields are dropped with a note and the skill
   is never refused.
-- **bootstrap** (`opencode-v2-bootstrap.ts`) — one instruction entry (`systematic.bootstrap`) per session,
-  put from the `prompt` hook.
+- **bootstrap** (`opencode-v2-bootstrap.ts`) — one instruction entry (`systematic.bootstrap`) per primary
+  session (one with no parent), put from the `prompt` hook.
 
 Two rules hold across the v2 adapter. An invalid user-level `systematic.json` (user, user.local,
 custom, custom.local) rejects `setup` with the same `Invalid Systematic config in <path>` message v1

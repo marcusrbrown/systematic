@@ -1,7 +1,7 @@
 ---
 title: "fix: give Systematic's bootstrap only to primary sessions on OpenCode"
 type: fix
-status: active
+status: completed
 date: 2026-11-29
 ---
 
@@ -111,7 +111,7 @@ Host facts, read from source at v1 1.19.6 and v2 2.4.1:
 
 ## Implementation Units
 
-- [ ] **Unit 1: v2 skips child sessions**
+- [x] **Unit 1: v2 skips child sessions**
 
 **Goal:** A v2 subagent session gets no `systematic.bootstrap` entry.
 
@@ -145,7 +145,7 @@ Host facts, read from source at v1 1.19.6 and v2 2.4.1:
 - The v2 integration file passes on the pin.
 - The flipped assertion fails if the parent check is removed.
 
-- [ ] **Unit 2: v1 skips child sessions**
+- [x] **Unit 2: v1 skips child sessions**
 
 **Goal:** A v1 subagent's system message carries no bootstrap.
 
@@ -178,7 +178,7 @@ Host facts, read from source at v1 1.19.6 and v2 2.4.1:
 - The v1 isolation file passes on the pinned v1 host and on the oldest supported v1 host.
 - The child assertion fails if the parent check is removed.
 
-- [ ] **Unit 3: docs**
+- [x] **Unit 3: docs**
 
 **Goal:** Every document that describes where the bootstrap goes states the new rule.
 

@@ -30,6 +30,10 @@ const WORKTREE_RULE = fs
   )
   .trim()
 
+interface GetCall {
+  sessionID: string
+}
+
 interface PutCall {
   sessionID: string
   key: string
@@ -40,17 +44,23 @@ type PromptHook = (event: unknown) => Promise<void> | void
 
 /**
  * A stand-in host with the session members the bootstrap installer uses: the
- * hook registry and the instruction entry store. Every put is logged, and the
- * entries behave the way the host's do: one value per session and key.
+ * hook registry, the session lookup and the instruction entry store. Every
+ * lookup and put is logged, and the entries behave the way the host's do: one
+ * value per session and key. A session is a child when `parents` maps it to a
+ * parent id; any other id is a primary session.
  */
 function createHost(
   options: {
     directory: string
     putFails?: () => boolean
+    parents?: Record<string, string>
+    /** Make the lookup of a session reject, or return what the callback gives. */
+    getBehavior?: (sessionID: string) => 'reject' | 'missing' | undefined
     /** Refuse registration of the hook with this name. */
     refuseHook?: string
   } = { directory: '/unused' },
 ) {
+  const gets: GetCall[] = []
   const puts: PutCall[] = []
   const entries = new Map<string, unknown>()
   const hooks: { name: string; callback: PromptHook }[] = []
@@ -67,6 +77,16 @@ function createHost(
     tool: { async transform() {}, async hook() {} },
     permission: { async assert() {} },
     session: {
+      async get(input: GetCall) {
+        gets.push(input)
+        const behavior = options.getBehavior?.(input.sessionID)
+        if (behavior === 'reject') throw new Error('lookup refused')
+        if (behavior === 'missing') return undefined
+        const parentID = options.parents?.[input.sessionID]
+        return parentID === undefined
+          ? { id: input.sessionID }
+          : { id: input.sessionID, parentID }
+      },
       async hook(name: string, callback: PromptHook) {
         if (options.refuseHook === name) {
           throw new Error('hook registration refused')
@@ -86,6 +106,7 @@ function createHost(
   } as unknown as Plugin.Context
   return {
     ctx,
+    gets,
     puts,
     entries,
     hooks,
@@ -213,17 +234,21 @@ describe('bootstrap entry', () => {
     expect(host.puts).toHaveLength(1)
   })
 
-  test('another session, such as a subagent, gets its own entry with the same value', async () => {
-    const host = await setup()
+  test('a primary session gets its own entry with the same value, and a child gets none', async () => {
+    const host = await setup(undefined, {
+      parents: { ses_child: 'ses_parent' },
+    })
 
     await host.prompt('ses_parent')
     await host.prompt('ses_child')
+    await host.prompt('ses_other')
 
     expect(host.puts.map((put) => put.sessionID)).toEqual([
       'ses_parent',
-      'ses_child',
+      'ses_other',
     ])
     expect(host.puts[1]?.value).toBe(host.puts[0]?.value)
+    expect(host.entries.has(`ses_child:${BOOTSTRAP_ENTRY_KEY}`)).toBe(false)
   })
 
   test('bootstrap.enabled false registers no hook and puts nothing', async () => {
@@ -278,6 +303,101 @@ describe('bootstrap entry', () => {
 
     expect(host.puts).toHaveLength(0)
     expect(errorSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('the parent check', () => {
+  test('a primary session is looked up once, however many prompts it gets', async () => {
+    const host = await setup()
+
+    await host.prompt('ses_a')
+    await host.prompt('ses_a')
+    await host.prompt('ses_a')
+
+    expect(host.gets).toEqual([{ sessionID: 'ses_a' }])
+    expect(host.puts).toHaveLength(1)
+  })
+
+  test('a child session is looked up once and never put', async () => {
+    const host = await setup(undefined, {
+      parents: { ses_child: 'ses_parent' },
+    })
+
+    await host.prompt('ses_child')
+    await host.prompt('ses_child')
+    await host.prompt('ses_child')
+
+    expect(host.gets).toEqual([{ sessionID: 'ses_child' }])
+    expect(host.puts).toHaveLength(0)
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  test('a lookup that rejects still puts the entry, never throws, and is not retried once the put is done', async () => {
+    const host = await setup(undefined, { getBehavior: () => 'reject' })
+
+    await expect(host.prompt('ses_a')).resolves.toBeUndefined()
+    await host.prompt('ses_a')
+
+    expect(host.puts.map((put) => put.sessionID)).toEqual(['ses_a'])
+    expect(host.gets).toHaveLength(1)
+  })
+
+  test('a lookup that finds no session still puts the entry', async () => {
+    const host = await setup(undefined, { getBehavior: () => 'missing' })
+
+    await expect(host.prompt('ses_a')).resolves.toBeUndefined()
+
+    expect(host.puts.map((put) => put.sessionID)).toEqual(['ses_a'])
+  })
+
+  test('a failed lookup followed by a failed put tries both again on the next prompt', async () => {
+    let failures = 1
+    const host = await setup(undefined, {
+      getBehavior: () => 'reject',
+      putFails: () => failures-- > 0,
+    })
+
+    await host.prompt('ses_a')
+    await host.prompt('ses_a')
+
+    expect(host.gets).toHaveLength(2)
+    expect(host.puts).toHaveLength(2)
+    expect(host.entries.has(`ses_a:${BOOTSTRAP_ENTRY_KEY}`)).toBe(true)
+  })
+
+  test('a host with no session lookup puts the entry as before', async () => {
+    const host = await setup()
+    const session = (host.ctx as unknown as { session: { get?: unknown } })
+      .session
+    session.get = undefined
+
+    await expect(host.prompt('ses_a')).resolves.toBeUndefined()
+
+    expect(host.puts.map((put) => put.sessionID)).toEqual(['ses_a'])
+  })
+
+  test('a prompt without a session id makes no lookup', async () => {
+    const host = await setup()
+    const hook = host.promptHooks()[0]
+
+    await hook?.callback({})
+
+    expect(host.gets).toHaveLength(0)
+    expect(host.puts).toHaveLength(0)
+  })
+
+  test('a child session pushed out of memory is looked up again and still gets nothing', async () => {
+    const parents: Record<string, string> = { ses_child: 'ses_parent' }
+    const host = await setup(undefined, { parents })
+
+    await host.prompt('ses_child')
+    for (let index = 0; index < 600; index++) await host.prompt(`ses_${index}`)
+    await host.prompt('ses_child')
+
+    expect(
+      host.gets.filter((get) => get.sessionID === 'ses_child'),
+    ).toHaveLength(2)
+    expect(host.puts.some((put) => put.sessionID === 'ses_child')).toBe(false)
   })
 })
 

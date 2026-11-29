@@ -1642,3 +1642,186 @@ describe('worktree placement rule in the OpenCode bootstrap', () => {
     expect(system).not.toContain(RULE_TEXT)
   })
 })
+
+describe('v1 bootstrap skips child sessions', () => {
+  type SystemTransform = (
+    input: { sessionID?: string },
+    output: { system: string[] },
+  ) => Promise<void>
+
+  type SessionGet = (args: { path: { id: string } }) => Promise<unknown>
+
+  const MARKER = '<SYSTEMATIC_WORKFLOWS>'
+  let tempDir: string
+
+  beforeAll(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-v1-child-'))
+    fs.mkdirSync(path.join(tempDir, '.opencode'), { recursive: true })
+  })
+
+  afterAll(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true })
+  })
+
+  async function loadTransform(get: SessionGet): Promise<SystemTransform> {
+    const pluginModule = (await import(
+      pathToFileURL(path.join(SRC_DIR, 'index.ts')).href
+    )) as {
+      default: {
+        server: (args: unknown) => Promise<{
+          'experimental.chat.system.transform': SystemTransform
+        }>
+      }
+    }
+    const hooks = await pluginModule.default.server({
+      client: { app: { log: async () => {} }, session: { get } },
+      directory: tempDir,
+    })
+    return hooks['experimental.chat.system.transform']
+  }
+
+  async function run(
+    transform: SystemTransform,
+    input: { sessionID?: string },
+    system = 'base system prompt',
+  ): Promise<string[]> {
+    const output = { system: [system] }
+    await transform(input, output)
+    return output.system
+  }
+
+  const countMarker = (system: string[]) =>
+    system.join('\n').split(MARKER).length - 1
+
+  test('a primary session gets the bootstrap, and a second call does not look it up again', async () => {
+    const lookups: string[] = []
+    const transform = await loadTransform(async ({ path: { id } }) => {
+      lookups.push(id)
+      return { data: { id } }
+    })
+
+    expect(countMarker(await run(transform, { sessionID: 'primary' }))).toBe(1)
+    expect(countMarker(await run(transform, { sessionID: 'primary' }))).toBe(1)
+    expect(lookups).toEqual(['primary'])
+  })
+
+  test('a child session leaves the system array unchanged, and a second call does not look it up again', async () => {
+    const lookups: string[] = []
+    const transform = await loadTransform(async ({ path: { id } }) => {
+      lookups.push(id)
+      return { data: { id, parentID: 'parent' } }
+    })
+
+    expect(await run(transform, { sessionID: 'child' })).toEqual([
+      'base system prompt',
+    ])
+    expect(await run(transform, { sessionID: 'child' })).toEqual([
+      'base system prompt',
+    ])
+    expect(lookups).toEqual(['child'])
+  })
+
+  test('each session is decided on its own parent', async () => {
+    const transform = await loadTransform(async ({ path: { id } }) => ({
+      data: id === 'child' ? { id, parentID: 'primary' } : { id },
+    }))
+
+    expect(countMarker(await run(transform, { sessionID: 'primary' }))).toBe(1)
+    expect(countMarker(await run(transform, { sessionID: 'child' }))).toBe(0)
+  })
+
+  test('a call with no sessionID gets the bootstrap and makes no lookup', async () => {
+    let lookups = 0
+    const transform = await loadTransform(async () => {
+      lookups += 1
+      return { data: { parentID: 'parent' } }
+    })
+
+    expect(countMarker(await run(transform, {}))).toBe(1)
+    expect(lookups).toBe(0)
+  })
+
+  test.each([
+    [
+      'rejects',
+      async (): Promise<unknown> => Promise.reject(new Error('lookup failed')),
+    ],
+    [
+      'returns an error result',
+      async (): Promise<unknown> => ({
+        data: undefined,
+        error: { name: 'NotFoundError' },
+      }),
+    ],
+    ['returns nothing', async (): Promise<unknown> => undefined],
+    [
+      'returns data that is not a session',
+      async (): Promise<unknown> => ({ data: 'not a session' }),
+    ],
+  ] as const)(
+    'a lookup that %s gets the bootstrap, does not throw, and is tried again on the next call',
+    async (_label, get) => {
+      let lookups = 0
+      const transform = await loadTransform(async () => {
+        lookups += 1
+        return get()
+      })
+
+      expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+      expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+      expect(lookups).toBe(2)
+    },
+  )
+
+  test('a failed lookup that succeeds later is then decided and remembered', async () => {
+    let lookups = 0
+    const transform = await loadTransform(async ({ path: { id } }) => {
+      lookups += 1
+      if (lookups === 1) throw new Error('not ready')
+      return { data: { id, parentID: 'parent' } }
+    })
+
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(0)
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(0)
+    expect(lookups).toBe(2)
+  })
+
+  test('a client with no session domain gets the bootstrap and does not throw', async () => {
+    const pluginModule = (await import(
+      pathToFileURL(path.join(SRC_DIR, 'index.ts')).href
+    )) as {
+      default: {
+        server: (args: unknown) => Promise<{
+          'experimental.chat.system.transform': SystemTransform
+        }>
+      }
+    }
+    const hooks = await pluginModule.default.server({
+      client: { app: { log: async () => {} } },
+      directory: tempDir,
+    })
+
+    expect(
+      countMarker(
+        await run(hooks['experimental.chat.system.transform'], {
+          sessionID: 's',
+        }),
+      ),
+    ).toBe(1)
+  })
+
+  test('a title request for a primary session still carries no bootstrap', async () => {
+    const transform = await loadTransform(async ({ path: { id } }) => ({
+      data: { id },
+    }))
+
+    const system = await run(
+      transform,
+      { sessionID: 'primary' },
+      'You are a title generator. Generate a short title.',
+    )
+
+    expect(countMarker(system)).toBe(0)
+  })
+})

@@ -44,6 +44,13 @@ export interface OpenCodeV1Deps {
   packageRoot: string
 }
 
+/**
+ * Sessions whose parent is remembered. A session's parent is written once,
+ * when the session is created, so the answer never changes. A session pushed
+ * out is looked up again on its next request.
+ */
+const REMEMBERED_SESSIONS = 512
+
 const getPackageVersion = (packageJsonPath: string): string => {
   try {
     if (!fs.existsSync(packageJsonPath)) return 'unknown'
@@ -78,6 +85,37 @@ export const createOpenCodeV1Hooks = async (
     bundledSkillsDir,
     profile: 'opencode',
   })
+
+  // Session id -> whether the session has a parent.
+  const hasParentBySession = new Map<string, boolean>()
+
+  /**
+   * True only when the host says the session has a parent. A missing client
+   * domain, a rejection, an error result and a payload that is not a session
+   * all read as `false` and are not remembered, so the next request asks again
+   * and a session whose parent cannot be read keeps the bootstrap.
+   */
+  const sessionHasParent = async (sessionID: string): Promise<boolean> => {
+    const known = hasParentBySession.get(sessionID)
+    if (known !== undefined) return known
+    try {
+      const result: unknown = await client.session.get({
+        path: { id: sessionID },
+      })
+      if (!isRecord(result) || result.error || !isRecord(result.data)) {
+        return false
+      }
+      const hasParent = typeof result.data.parentID === 'string'
+      hasParentBySession.set(sessionID, hasParent)
+      if (hasParentBySession.size > REMEMBERED_SESSIONS) {
+        const oldest = hasParentBySession.keys().next()
+        if (!oldest.done) hasParentBySession.delete(oldest.value)
+      }
+      return hasParent
+    } catch {
+      return false
+    }
+  }
 
   const configHandler = createConfigHandler({
     directory,
@@ -137,7 +175,7 @@ export const createOpenCodeV1Hooks = async (
     },
 
     'experimental.chat.system.transform': async (
-      _input: unknown,
+      input: { sessionID?: string },
       output: { system: string[] },
     ) => {
       if (!hasLoggedInit) {
@@ -181,6 +219,14 @@ export const createOpenCodeV1Hooks = async (
         } catch {
           // ignore logging failures to avoid blocking the hook
         }
+        return
+      }
+
+      // A subagent has a narrow brief from its parent; it gets no bootstrap.
+      if (
+        input.sessionID !== undefined &&
+        (await sessionHasParent(input.sessionID))
+      ) {
         return
       }
 
