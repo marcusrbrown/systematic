@@ -10,12 +10,36 @@ import { extractAgentFrontmatter } from '../../src/lib/agents.js'
 import type { ConfigObservationMetadata } from '../../src/lib/capability-snapshot.js'
 import {
   createConfigHandler,
+  type EmittedAgentPermission,
   formatAgentDescription,
   readEmittedAgentPermission,
   resetSecuritySensitiveAgentNotices,
   toTitleCase,
 } from '../../src/lib/config-handler.js'
 import { formatFrontmatter } from '../../src/lib/frontmatter.js'
+import {
+  evaluate,
+  flattenV1Permission,
+  type PermissionRule,
+} from '../helpers/permission-evaluator.js'
+
+/** The rules the v1 host reads from an emitted agent permission object. */
+function emittedRules(
+  permission: EmittedAgentPermission | Record<string, unknown> | undefined,
+): PermissionRule[] {
+  const entries: Record<string, Record<string, PermissionRule['setting']>> = {}
+  for (const [name, entry] of Object.entries(permission ?? {})) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const settings: Record<string, PermissionRule['setting']> = {}
+    for (const [pattern, setting] of Object.entries(entry)) {
+      if (setting === 'allow' || setting === 'ask' || setting === 'deny') {
+        settings[pattern] = setting
+      }
+    }
+    entries[name] = settings
+  }
+  return flattenV1Permission(entries)
+}
 
 describe('config-handler', () => {
   let testDir: string
@@ -1368,6 +1392,230 @@ model: gpt-4
 
       expect(config.agent?.['correctness-reviewer']?.temperature).toBe(0.05)
       expect(config.agent?.['security-reviewer']?.temperature).toBe(0.25)
+    })
+
+    describe('an ordered allow list in frontmatter', () => {
+      const LISTED_TOOLS = [
+        'read',
+        'grep',
+        'glob',
+        'bash',
+        'webfetch',
+        'systematic_search',
+        'execute',
+      ]
+      const BLOCK_ORDER = ['*', ...LISTED_TOOLS, 'external_directory']
+
+      function writeAllowListReviewer(): void {
+        createCategorizedAgent('review', 'correctness-reviewer', {
+          name: 'correctness-reviewer',
+          description: 'Reads with an ordered allow list',
+          permission: {
+            '*': 'deny',
+            ...Object.fromEntries(LISTED_TOOLS.map((tool) => [tool, 'allow'])),
+            external_directory: 'allow',
+          },
+        })
+      }
+
+      async function emittedPermission(): Promise<
+        Record<string, unknown> | undefined
+      > {
+        const handler = createConfigHandler({
+          directory: projectDir,
+          bundledSkillsDir: path.join(bundledDir, 'skills'),
+          bundledAgentsDir: path.join(bundledDir, 'agents'),
+          bundledCommandsDir: path.join(bundledDir, 'commands'),
+        })
+        const config: Config = {}
+        await handler(config)
+        return readEmittedAgentPermission(
+          config.agent?.['correctness-reviewer'],
+        )
+      }
+
+      test('without an overlay the block is emitted as written, in order, with external_directory after the wildcard', async () => {
+        writeAllowListReviewer()
+
+        const permission = await emittedPermission()
+
+        expect(Object.entries(permission ?? {})).toEqual(
+          BLOCK_ORDER.map((tool) => [tool, tool === '*' ? 'deny' : 'allow']),
+        )
+      })
+
+      test('an overlay bash: deny leaves bash denied, as the rule map for that tool', async () => {
+        writeAllowListReviewer()
+        writeCustomSystematicConfig({
+          agents: { 'correctness-reviewer': { permission: { bash: 'deny' } } },
+        })
+
+        const permission = await emittedPermission()
+
+        expect(Object.keys(permission ?? {})).toEqual(BLOCK_ORDER)
+        expect(permission?.bash).toEqual({ '*': 'deny' })
+        expect(permission?.read).toEqual({ '*': 'allow' })
+        expect(permission?.['*']).toEqual({ '*': 'deny' })
+        expect(permission?.external_directory).toEqual({ '*': 'allow' })
+      })
+
+      test('an overlay systematic_skill: allow is emitted after every rule of the block', async () => {
+        writeAllowListReviewer()
+        writeCustomSystematicConfig({
+          agents: {
+            'correctness-reviewer': {
+              permission: { systematic_skill: 'allow' },
+            },
+          },
+        })
+
+        const permission = await emittedPermission()
+
+        expect(Object.keys(permission ?? {})).toEqual([
+          ...BLOCK_ORDER,
+          'systematic_skill',
+        ])
+        expect(permission?.systematic_skill).toEqual({ '*': 'allow' })
+      })
+
+      test("an overlay '*': deny is emitted after the listed allows and turns them off", async () => {
+        writeAllowListReviewer()
+        writeCustomSystematicConfig({
+          agents: { 'correctness-reviewer': { permission: { '*': 'deny' } } },
+        })
+
+        const permission = await emittedPermission()
+
+        expect(Object.keys(permission ?? {})).toEqual(BLOCK_ORDER)
+        expect(permission?.['*']).toEqual({ '*': 'deny' })
+        const rules = emittedRules(permission)
+        for (const tool of [...LISTED_TOOLS, 'external_directory']) {
+          expect(evaluate(rules, tool, 'x')).toBe('deny')
+        }
+      })
+
+      test("an overlay '*': ask is emitted after the listed allows and overrides them", async () => {
+        writeAllowListReviewer()
+        writeCustomSystematicConfig({
+          agents: { 'correctness-reviewer': { permission: { '*': 'ask' } } },
+        })
+
+        const rules = emittedRules(await emittedPermission())
+
+        for (const tool of [...LISTED_TOOLS, 'external_directory']) {
+          expect(evaluate(rules, tool, 'x')).toBe('ask')
+        }
+      })
+    })
+
+    describe('an overlay rule for a tool the shipped reviewer block names', () => {
+      async function shippedReviewerRules(
+        systematicConfig: Record<string, unknown>,
+      ): Promise<PermissionRule[]> {
+        const reviewerDir = path.join(bundledDir, 'agents', 'review')
+        fs.mkdirSync(reviewerDir, { recursive: true })
+        fs.copyFileSync(
+          path.join(
+            import.meta.dir,
+            '../../agents/review/correctness-reviewer.md',
+          ),
+          path.join(reviewerDir, 'correctness-reviewer.md'),
+        )
+        writeCustomSystematicConfig(systematicConfig)
+        const handler = createConfigHandler({
+          directory: projectDir,
+          bundledSkillsDir: path.join(bundledDir, 'skills'),
+          bundledAgentsDir: path.join(bundledDir, 'agents'),
+          bundledCommandsDir: path.join(bundledDir, 'commands'),
+        })
+        const config: Config = {}
+        await handler(config)
+        return emittedRules(
+          readEmittedAgentPermission(config.agent?.['correctness-reviewer']),
+        )
+      }
+
+      test("under a category '*': deny, an agent allow for a tool the block names is allowed", async () => {
+        const rules = await shippedReviewerRules({
+          categories: { review: { permission: { '*': 'deny' } } },
+          agents: {
+            'correctness-reviewer': {
+              permission: { systematic_skill: 'allow' },
+            },
+          },
+        })
+
+        expect(evaluate(rules, 'systematic_skill', '*')).toBe('allow')
+        expect(evaluate(rules, 'edit', 'src/a.ts')).toBe('deny')
+        expect(evaluate(rules, 'task', '*')).toBe('deny')
+      })
+
+      test("under a category '*': allow, an agent deny for a tool the block names stays denied", async () => {
+        const rules = await shippedReviewerRules({
+          categories: { review: { permission: { '*': 'allow' } } },
+          agents: { 'correctness-reviewer': { permission: { edit: 'deny' } } },
+        })
+
+        expect(evaluate(rules, 'edit', 'src/a.ts')).toBe('deny')
+        expect(evaluate(rules, 'webfetch', 'https://example.com')).toBe('allow')
+      })
+
+      test("a category wildcard name that matches a tool the block names does not beat the agent's deny, and nothing is reported", async () => {
+        const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
+        try {
+          const rules = await shippedReviewerRules({
+            categories: { review: { permission: { 'ed*': 'allow' } } },
+            agents: {
+              'correctness-reviewer': { permission: { edit: 'deny' } },
+            },
+          })
+
+          expect(evaluate(rules, 'edit', 'src/a.ts')).toBe('deny')
+          expect(evaluate(rules, 'edx', 'y')).toBe('allow')
+          expect(
+            warnSpy.mock.calls.filter((call) =>
+              String(call[0]).includes('written order'),
+            ),
+          ).toHaveLength(0)
+        } finally {
+          warnSpy.mockRestore()
+        }
+      })
+
+      test('a scoped agent rule written after such a category wildcard name is reported once, naming the reviewer', async () => {
+        const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
+        try {
+          await shippedReviewerRules({
+            categories: { review: { permission: { 'ed*': 'allow' } } },
+            agents: {
+              'correctness-reviewer': {
+                permission: { edit: { 'src/**': 'deny' } },
+              },
+            },
+          })
+
+          const warnings = warnSpy.mock.calls
+            .map((call) => String(call[0]))
+            .filter((message) => message.includes('written order'))
+          expect(warnings).toHaveLength(1)
+          expect(warnings[0]).toContain('"correctness-reviewer"')
+        } finally {
+          warnSpy.mockRestore()
+        }
+      })
+
+      test("an unrelated wildcard name in the category does not undo that: the agent's edit deny still holds", async () => {
+        const rules = await shippedReviewerRules({
+          categories: {
+            review: { permission: { '*': 'allow', 'mcp_*': 'ask' } },
+          },
+          agents: { 'correctness-reviewer': { permission: { edit: 'deny' } } },
+        })
+
+        expect(evaluate(rules, 'edit', 'src/a.ts')).toBe('deny')
+        expect(evaluate(rules, 'mcp_x', 'y')).toBe('ask')
+        expect(evaluate(rules, 'webfetch', 'https://example.com')).toBe('allow')
+      })
     })
 
     test('managed skills shortcut emits ordered deny-all then allow-selected rules', async () => {
@@ -3407,7 +3655,9 @@ Discovered body for hidden.`,
         prompt: frontmatter.prompt,
         mode: frontmatter.mode,
         temperature: frontmatter.temperature,
+        permission: frontmatter.permission,
       })
+      expect(frontmatter.permission).toBeDefined()
       expect(agent.model).toBeUndefined()
       expect(agent.variant).toBeUndefined()
       expect(agent.top_p).toBeUndefined()
@@ -3416,7 +3666,6 @@ Discovered body for hidden.`,
       expect(agent.color).toBeUndefined()
       expect(agent.steps).toBeUndefined()
       expect(agent.hidden).toBeUndefined()
-      expect(agent.permission).toBeUndefined()
     })
   })
 

@@ -139,7 +139,7 @@ Supporting utilities
   src/lib/validation.ts      — agent config validation + type guards
 
 Shared asset plan (host-neutral)
-  src/lib/asset-plan.ts      — buildAssetPlan: agents, commands, enabled skills and ordered permission triples from loaded config + bundled assets; never touches a host config object. An agent's rules are a list in written order (frontmatter, category, agent); v2 receives it less repeats, and the v1 adapter lowers it: a rule named `*` is copied into a named entry written before it, and with no `*` rule the output is the grouping by name. It also keeps that grouping, with a warning, when a copy is needed and two names can match one tool (a wildcard name that may match another name, two wildcard names, or names that differ only by case), an integer-like pattern would be reordered, or the copies would change a deny of the host's tool-output directory. In every case a tool name whose last written rule denies it outright, with no later rule that can apply to it, is emitted last, so that deny holds.
+  src/lib/asset-plan.ts      — buildAssetPlan: agents, commands, enabled skills and ordered permission triples from loaded config + bundled assets; never touches a host config object. An agent's rules are a list in written order (frontmatter, category, agent); v2 receives it less repeats, and the v1 adapter lowers it: a rule named `*` is copied into a named entry written before it, and with no `*` rule the output is the grouping by name. It also keeps that grouping, with a warning, when a copy is needed and two names can match one tool (a wildcard name that may match another name, two wildcard names, or names that differ only by case), an integer-like pattern would be reordered, or the copies would change a deny of the host's tool-output directory. On each of those paths a tool name whose last written rule denies it outright, with no later rule that can apply to it, is emitted last so that the deny holds; an integer-like name is the exception, because the language lists it first. When two names that can match one tool have rules written in between each other and neither ends on such a deny, the output is unchanged and the same warning is given.
 
 OpenCode v1 adapter
   src/lib/opencode-v1.ts     — createOpenCodeV1Hooks: the five v1 hooks and the REGISTERED_PLUGIN_HOOKS inventory; takes the package root from the entry point
@@ -435,6 +435,19 @@ The researcher may not run commands, write, edit or fetch. Each host enforces th
 
 No host path-scopes the read tools, and session MCP tools are not denied. A digest can therefore
 carry content from reads outside the allowed projects; this is a documented limit, not a sandbox.
+
+### What keeps tools from the code-review agents
+
+The 18 agents under `agents/review/` each carry one frontmatter `permission:` block that denies the
+tools a reviewer should not have: the write tools, dispatch, both skill tools, web search, the
+question tool and a few others. `normalizePermission` keeps the block's keys in file order, the asset
+plan carries them as ordered triples, and both OpenCode adapters emit them, so the host leaves those
+tools out of a reviewer's model request. The block is a deny list on purpose: an agent's rules come
+after the host's defaults and the user's top-level rules, so an allow in a bundled agent would
+override the user's own deny or ask for that tool. Nothing guards the calls: this narrows what is
+offered and is not enforcement. `tests/unit/reviewer-tool-deny-list-contract.test.ts` parses each
+shipped file and holds the 18 blocks equal. The per-host result and its limits are in `HARNESSES.md`
+(RT-1, RT-2). Pi and Claude Code read the `tools:` line instead.
 
 ## Skill Discovery and Fallbacks
 

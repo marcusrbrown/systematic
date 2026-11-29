@@ -352,6 +352,37 @@ function canMatchOneTool(names: readonly string[]): boolean {
 }
 
 /**
+ * Whether a name has a rule written after the first rule of a later name that
+ * can match the same tool (see {@link canMatchOneTool}). v1 applies each name's
+ * rules at the name's first position, so that later rule would be applied
+ * before the other name's rules and could lose to them. A finally denied name
+ * (see {@link isFinallyDenied}) is left out: its entry is emitted last, so its
+ * tool is answered as written.
+ */
+function interleavesOverlappingNames(
+  rules: readonly PermissionRuleTriple[],
+): boolean {
+  const first = new Map<string, number>()
+  const last = new Map<string, number>()
+  rules.forEach((rule, index) => {
+    if (rule.permission === '*') return
+    if (isFinallyDenied(rules, rule.permission)) return
+    if (!first.has(rule.permission)) first.set(rule.permission, index)
+    last.set(rule.permission, index)
+  })
+  const names = [...first.keys()]
+  return names.some((earlier, i) =>
+    names
+      .slice(i + 1)
+      .some(
+        (later) =>
+          (last.get(earlier) ?? 0) > (first.get(later) ?? 0) &&
+          canMatchOneTool([earlier, later]),
+      ),
+  )
+}
+
+/**
  * The grouped map, rewritten so a rule named `*` also answers inside each named
  * entry written before it, or `undefined` when an entry cannot hold that order.
  *
@@ -413,36 +444,43 @@ function isAscii(name: string): boolean {
 }
 
 /**
- * The map with each finally denied name moved to the end.
- *
- * A name is finally denied when it holds no wildcard, its last written rule is
- * a deny of every resource, and no rule written after that can apply to it. The
- * written order then denies that tool outright. v1 gives the same answer only
- * if no entry that can apply to the tool comes after the name's entry, so when
- * one does, the name's entry is moved last. An exact name applies to its own
- * tool only, so no other tool's answer changes. A name the language would list
- * first whatever its position (an integer-like key) is left where it is. A name
- * outside ASCII is taken to apply to every tool, because its case-insensitive
- * matches are not compared here.
+ * Whether the written order denies this name's tool outright, in a way v1 can
+ * be made to keep: the name holds no wildcard, its last written rule is a deny
+ * of every resource, and no rule written after that can apply to it. A name the
+ * language would list first whatever its position (an integer-like key) does
+ * not count, because its entry cannot be moved. A name outside ASCII is taken
+ * to apply to every tool, because its case-insensitive matches are not compared
+ * here.
+ */
+function isFinallyDenied(
+  rules: readonly PermissionRuleTriple[],
+  name: string,
+): boolean {
+  if (/[*?]/.test(name) || /^(0|[1-9]\d*)$/.test(name)) return false
+  const last = rules.findLastIndex((rule) => rule.permission === name)
+  const rule = rules[last]
+  if (rule?.pattern !== '*' || rule.setting !== 'deny') return false
+  return !rules
+    .slice(last + 1)
+    .some((later) => mayMatchSameTool(later.permission, name))
+}
+
+/**
+ * The map with each finally denied name (see {@link isFinallyDenied}) moved to
+ * the end when a later entry could apply to its tool. The deny is then the last
+ * match for that tool. An exact name applies to its own tool only, so no other
+ * tool's answer changes.
  */
 function withFinalDeniesLast(
   rules: readonly PermissionRuleTriple[],
   entries: ReadonlyMap<string, V1Entry>,
 ): ReadonlyMap<string, V1Entry> {
   const names = [...entries.keys()]
-  const moved = names.filter((name, position) => {
-    if (/[*?]/.test(name) || /^(0|[1-9]\d*)$/.test(name)) return false
-    const last = rules.findLastIndex((rule) => rule.permission === name)
-    const rule = rules[last]
-    if (rule?.pattern !== '*' || rule.setting !== 'deny') return false
-    const laterRule = rules
-      .slice(last + 1)
-      .some((later) => mayMatchSameTool(later.permission, name))
-    const laterEntry = names
-      .slice(position + 1)
-      .some((later) => mayMatchSameTool(later, name))
-    return !laterRule && laterEntry
-  })
+  const moved = names.filter(
+    (name, position) =>
+      isFinallyDenied(rules, name) &&
+      names.slice(position + 1).some((later) => mayMatchSameTool(later, name)),
+  )
   if (moved.length === 0) return entries
   const ordered = new Map(entries)
   for (const name of moved) {
@@ -473,6 +511,10 @@ function withFinalDeniesLast(
  * is the only change to the grouping on the fallback path and when no rule is
  * named `*`.
  *
+ * `onFallback` is also called, with the output unchanged, when two names that
+ * can match one tool have rules written in between each other and neither was
+ * moved last (see {@link interleavesOverlappingNames}).
+ *
  * Integer-like keys are hoisted by a plain object, so a skills list such as
  * `['10', 'alpha', '2']` becomes `{2, 10, *, alpha}` here even though the list
  * kept true order. That is v1 behavior pinned by the v1 golden tests and is
@@ -497,7 +539,9 @@ export function foldPermissionRulesToV1Map(
   const grouped = groupByPermission(written)
   const hasStar = grouped.has('*')
   const lowered = hasStar ? lowerStarRules(written, grouped) : grouped
-  if (lowered === undefined) onFallback?.()
+  if (lowered === undefined || interleavesOverlappingNames(written)) {
+    onFallback?.()
+  }
 
   const folded = toObjectMap(withFinalDeniesLast(written, lowered ?? grouped))
   return Object.keys(folded).length > 0 ? folded : undefined
@@ -522,7 +566,7 @@ export function toV1AgentConfig(
       if (reported.has(planned.name)) return
       reported.add(planned.name)
       console.warn(
-        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and two permission names can match one tool, an integer-like pattern would be reordered, or a deny of the tool-output directory would be added or replaced); applied the rules grouped by permission name instead.`,
+        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold, so a later rule may lose to an earlier one; the rules are applied grouped by permission name. Causes: two permission names that can match one tool with rules written in between each other or before a rule named *, an integer-like pattern that would be reordered, or a deny of the tool-output directory that would be added or replaced. Writing exact tool names in place of wildcard names avoids the first.`,
       )
     },
   )
