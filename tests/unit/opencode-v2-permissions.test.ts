@@ -7,6 +7,7 @@ import type { Plugin } from '@opencode/plugin'
 import type { PermissionRuleTriple } from '../../src/lib/asset-plan.js'
 import { setupOpenCodeV2 } from '../../src/lib/opencode-v2.js'
 import {
+  dropRepeatedRules,
   permissionMapToTriples,
   translatePermissionRules,
   type V2PermissionRule,
@@ -455,5 +456,140 @@ describe('v1 golden corpus replayed on v2', () => {
     expect(evaluateV2(rules, 'skill', 'fixture-beta')).toBe('deny')
     // The edit overlay still denies.
     expect(evaluateV2(rules, 'edit', 'anything')).toBe('deny')
+  })
+})
+
+// --- Written order: a later layer wins ----------------------------------------
+
+/** The v2 rules `setup` registers for `correctness-reviewer`, whose frontmatter denies `edit`. */
+async function reviewerRules(
+  systematicConfig: unknown,
+): Promise<V2PermissionRule[]> {
+  const agents = await registeredAgents(systematicConfig)
+  return agents['correctness-reviewer']?.permissions ?? []
+}
+
+describe('v2 emits the written list, so a later layer wins', () => {
+  test('category * allow then agent edit deny: edit is denied', async () => {
+    const rules = await reviewerRules({
+      categories: { review: { permission: { '*': 'allow' } } },
+      agents: { 'correctness-reviewer': { permission: { edit: 'deny' } } },
+    })
+
+    expect(evaluateV2(rules, 'edit', 'src/a.ts')).toBe('deny')
+    expect(evaluateV2(rules, 'webfetch', 'https://example.com')).toBe('allow')
+  })
+
+  test('category * deny then agent edit allow: edit is allowed', async () => {
+    const rules = await reviewerRules({
+      categories: { review: { permission: { '*': 'deny' } } },
+      agents: { 'correctness-reviewer': { permission: { edit: 'allow' } } },
+    })
+
+    expect(evaluateV2(rules, 'edit', 'src/a.ts')).toBe('allow')
+    expect(evaluateV2(rules, 'webfetch', 'https://example.com')).toBe('deny')
+  })
+
+  test('a scoped allow, a star deny, then another scoped allow: each scope keeps its answer', async () => {
+    const rules = await reviewerRules({
+      categories: {
+        review: {
+          permission: { read: { 'docs/**': 'allow' }, '*': 'deny' },
+        },
+      },
+      agents: {
+        'correctness-reviewer': { permission: { read: { 'src/**': 'allow' } } },
+      },
+    })
+
+    expect(evaluateV2(rules, 'read', 'src/a.ts')).toBe('allow')
+    expect(evaluateV2(rules, 'read', 'docs/a.md')).toBe('deny')
+    expect(evaluateV2(rules, 'read', 'other.txt')).toBe('deny')
+  })
+
+  test('category bash deny, shell allow, then agent bash {pwd: deny}: pwd is denied and other commands are allowed', async () => {
+    const rules = await reviewerRules({
+      categories: {
+        review: { permission: { bash: 'deny', shell: 'allow' } },
+      },
+      agents: {
+        'correctness-reviewer': { permission: { bash: { pwd: 'deny' } } },
+      },
+    })
+
+    expect(evaluateV2(rules, 'shell', 'pwd')).toBe('deny')
+    expect(evaluateV2(rules, 'shell', 'ls')).toBe('allow')
+  })
+
+  test('category bash deny then agent bash allow: one shell rule remains, the allow', async () => {
+    const rules = await reviewerRules({
+      categories: { review: { permission: { bash: 'deny' } } },
+      agents: { 'correctness-reviewer': { permission: { bash: 'allow' } } },
+    })
+
+    expect(rules.filter((rule) => rule.action === 'shell')).toEqual([
+      { action: 'shell', resource: '*', effect: 'allow' },
+    ])
+  })
+
+  test('one layer with bash deny and shell allow emits both shell rules, deny then allow', async () => {
+    const rules = await reviewerRules({
+      agents: {
+        'correctness-reviewer': {
+          permission: { bash: 'deny', shell: 'allow' },
+        },
+      },
+    })
+
+    expect(rules.filter((rule) => rule.action === 'shell')).toEqual([
+      { action: 'shell', resource: '*', effect: 'deny' },
+      { action: 'shell', resource: '*', effect: 'allow' },
+    ])
+  })
+
+  test('category bash deny, shell allow, then agent bash deny: shell is denied', async () => {
+    const rules = await reviewerRules({
+      categories: {
+        review: { permission: { bash: 'deny', shell: 'allow' } },
+      },
+      agents: { 'correctness-reviewer': { permission: { bash: 'deny' } } },
+    })
+
+    expect(evaluateV2(rules, 'shell', 'ls')).toBe('deny')
+  })
+
+  test('an agent with a frontmatter block and no overlay keeps its own rules', async () => {
+    const rules = await reviewerRules({})
+
+    expect(rules).toEqual([{ action: 'edit', resource: '*', effect: 'deny' }])
+  })
+})
+
+describe('dropRepeatedRules', () => {
+  test('drops an earlier rule that a later one repeats by written name and pattern', () => {
+    expect(
+      dropRepeatedRules([
+        triple('bash', '*', 'deny'),
+        triple('shell', '*', 'allow'),
+        triple('bash', '*', 'deny'),
+        triple('bash', 'pwd', 'deny'),
+      ]),
+    ).toEqual([
+      triple('shell', '*', 'allow'),
+      triple('bash', '*', 'deny'),
+      triple('bash', 'pwd', 'deny'),
+    ])
+  })
+
+  test('keeps rules whose name or pattern differs, and does not mutate its input', () => {
+    const input = [
+      triple('bash', '*', 'deny'),
+      triple('bash', 'pwd', 'deny'),
+      triple('edit', '*', 'deny'),
+    ]
+    const snapshot = structuredClone(input)
+
+    expect(dropRepeatedRules(input)).toEqual(snapshot)
+    expect(input).toEqual(snapshot)
   })
 })

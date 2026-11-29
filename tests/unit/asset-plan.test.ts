@@ -389,12 +389,13 @@ describe('buildAssetPlan: ordered permission triples', () => {
       .map((rule) => [rule.pattern, rule.fromSkillsList === true])
     expect(marked).toEqual([
       ['*', true],
+      ['fixture-alpha', true],
       ['fixture-beta', true],
       ['fixture-alpha', false],
     ])
   })
 
-  test('an exact skills overlay over a category overlay re-appends * after the category allows', () => {
+  test('an exact skills overlay over a category overlay writes * again after the category allows', () => {
     const plan = planWith({
       categories: { review: { skills: ['fixture-alpha', 'fixture-beta'] } },
       agents: {
@@ -403,13 +404,52 @@ describe('buildAssetPlan: ordered permission triples', () => {
       },
     })
     expect(skillTriples(managedRules(plan, 'correctness-reviewer'))).toEqual([
+      ['*', 'deny'],
       ['fixture-alpha', 'allow'],
+      ['fixture-beta', 'allow'],
       ['*', 'deny'],
       ['fixture-beta', 'allow'],
     ])
     // An explicitly empty managed list is deny-all with no allows.
     expect(skillTriples(managedRules(plan, 'repo-research-analyst'))).toEqual([
       ['*', 'deny'],
+    ])
+  })
+
+  test('a later layer writes its rules after every earlier layer, with nothing removed or moved', () => {
+    const plan = planWith({
+      categories: { review: { permission: { '*': 'allow' } } },
+      agents: { 'correctness-reviewer': { permission: { edit: 'deny' } } },
+    })
+
+    // The frontmatter's `edit: deny`, the category's wildcard, then the agent's `edit: deny`.
+    expect(managedRules(plan, 'correctness-reviewer')).toEqual([
+      { permission: 'edit', pattern: '*', setting: 'deny' },
+      { permission: '*', pattern: '*', setting: 'allow' },
+      { permission: 'edit', pattern: '*', setting: 'deny' },
+    ])
+  })
+
+  test('within one overlay the permission rules come before the skills list rules', () => {
+    const plan = planWith({
+      agents: {
+        'correctness-reviewer': {
+          skills: ['fixture-alpha'],
+          permission: { bash: 'deny', webfetch: 'ask' },
+        },
+      },
+    })
+
+    expect(
+      managedRules(plan, 'correctness-reviewer').map(
+        (rule) => `${rule.permission}:${rule.pattern}=${rule.setting}`,
+      ),
+    ).toEqual([
+      'edit:*=deny',
+      'bash:*=deny',
+      'webfetch:*=ask',
+      'skill:*=deny',
+      'skill:fixture-alpha=allow',
     ])
   })
 

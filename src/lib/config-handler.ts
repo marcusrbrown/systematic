@@ -216,79 +216,227 @@ export function readEmittedAgentPermission(
   return agent.permission as EmittedAgentPermission
 }
 
-/**
- * Fold the shared core's ordered permission list into the v1 object map.
- *
- * This is the v1-only step that loses information: a plain object hoists
- * integer-like keys, so a skills list such as `['10', 'alpha', '2']` becomes
- * `{2, 10, *, alpha}` here even though the list kept true insertion order.
- * That hoisting is today's v1 behavior (pinned by the v1 golden tests) and is
- * reproduced on purpose.
- *
- * A repeated permission and pattern is last-match-wins and moves to the end,
- * as in the accumulator that produced the list. Returns `undefined` for an
- * empty list.
- *
- * v1 has two skill tools that ask permission under two names: the native
- * `skill` tool with the bare name, `systematic_skill` with `systematic:<name>`.
- * A rule reaches only the tool whose form it uses. A bare allow whose winning
- * rule came from a managed `skills` list (`fromSkillsList`) is followed by the
- * same allow for the prefixed form, so the list reaches both tools. A rule the
- * user wrote by hand is never mirrored, and a mirror never replaces a deny or
- * ask the user wrote for the prefixed name, wherever it sits in the list:
- * explicit rules beat generated ones. A hand-written prefixed allow agrees with
- * the mirror, so the mirror still moves it after the list's `*` deny.
- */
-export function foldPermissionRulesToV1Map(
+type V1Entry = Map<string, PermissionSetting>
+
+/** Today's grouping: names by first appearance, a repeated pattern moves to the end. */
+function groupByPermission(
   rules: readonly PermissionRuleTriple[],
-): Record<string, Record<string, PermissionSetting>> | undefined {
-  const explicitSkillSettings = new Map<string, PermissionSetting>()
+): Map<string, V1Entry> {
+  const grouped = new Map<string, V1Entry>()
+  for (const { permission, pattern, setting } of rules) {
+    const entry = grouped.get(permission) ?? new Map()
+    entry.delete(pattern)
+    entry.set(pattern, setting)
+    grouped.set(permission, entry)
+  }
+  return grouped
+}
+
+/**
+ * The list with the `systematic:`-prefixed allow written after each bare allow
+ * a managed `skills` list wrote. Only a rule that survives, the last one for its
+ * permission and pattern, is mirrored, and never over a deny or ask the user
+ * wrote for the prefixed name. A rule a later rule replaces is not mirrored.
+ */
+function withSkillMirrors(
+  rules: readonly PermissionRuleTriple[],
+): PermissionRuleTriple[] {
+  const survivors = new Map<string, PermissionRuleTriple>()
   for (const rule of rules) {
+    survivors.set(JSON.stringify([rule.permission, rule.pattern]), rule)
+  }
+  const explicitSkillSettings = new Map<string, PermissionSetting>()
+  for (const rule of survivors.values()) {
     if (rule.permission === 'skill' && !rule.fromSkillsList) {
       explicitSkillSettings.set(rule.pattern, rule.setting)
     }
   }
-  const byPermission = new Map<string, Map<string, PermissionSetting>>()
-  const setRule = (
-    permission: string,
-    pattern: string,
-    setting: PermissionSetting,
-  ): void => {
-    const patterns =
-      byPermission.get(permission) ?? new Map<string, PermissionSetting>()
-    if (patterns.has(pattern)) patterns.delete(pattern)
-    patterns.set(pattern, setting)
-    byPermission.set(permission, patterns)
-  }
-  for (const { permission, pattern, setting, fromSkillsList } of rules) {
-    setRule(permission, pattern, setting)
-    if (permission !== 'skill' || setting !== 'allow' || !fromSkillsList) {
+
+  const mirrored: PermissionRuleTriple[] = []
+  for (const rule of rules) {
+    mirrored.push(rule)
+    if (
+      rule.permission !== 'skill' ||
+      rule.setting !== 'allow' ||
+      !rule.fromSkillsList ||
+      survivors.get(JSON.stringify([rule.permission, rule.pattern])) !== rule
+    ) {
       continue
     }
-    const prefixed = formatSkillCommandName(pattern)
-    const explicit = explicitSkillSettings.get(prefixed)
-    if (prefixed !== pattern && (explicit ?? 'allow') === 'allow') {
-      setRule(permission, prefixed, setting)
+    const prefixed = formatSkillCommandName(rule.pattern)
+    if (
+      prefixed !== rule.pattern &&
+      (explicitSkillSettings.get(prefixed) ?? 'allow') === 'allow'
+    ) {
+      mirrored.push({
+        permission: 'skill',
+        pattern: prefixed,
+        setting: 'allow',
+      })
     }
   }
+  return mirrored
+}
 
+function toObjectMap(
+  grouped: ReadonlyMap<string, V1Entry>,
+): Record<string, Record<string, PermissionSetting>> {
   const folded: Record<string, Record<string, PermissionSetting>> = {}
-  for (const [permission, patterns] of byPermission) {
-    folded[permission] = Object.fromEntries(patterns)
+  for (const [permission, entry] of grouped) {
+    folded[permission] = Object.fromEntries(entry)
   }
+  return folded
+}
+
+/** Whether the language lists an entry's keys in the order they were written. */
+function keepsWrittenOrder(entry: V1Entry): boolean {
+  const written = [...entry.keys()]
+  return Object.keys(Object.fromEntries(entry)).every(
+    (key, index) => key === written[index],
+  )
+}
+
+/**
+ * Whether the copies changed what v1's tool-output check finds. v1 adds its own
+ * allow for its tool-output directory unless an `external_directory` deny names
+ * exactly that directory's glob, so for such a pattern the lowered entry must
+ * hold a deny exactly when the user's own rules did.
+ */
+function changesToolOutputDeny(
+  permission: string,
+  own: V1Entry,
+  lowered: V1Entry,
+): boolean {
+  if (permission !== 'external_directory') return false
+  const patterns = new Set([...own.keys(), ...lowered.keys()])
+  return [...patterns].some(
+    (pattern) =>
+      /[\\/]tool-output[\\/]\*$/.test(pattern) &&
+      (own.get(pattern) === 'deny') !== (lowered.get(pattern) === 'deny'),
+  )
+}
+
+/**
+ * The grouped map, rewritten so a rule named `*` also answers inside each named
+ * entry written before it, or `undefined` when an entry cannot hold that order.
+ *
+ * v1 flattens the map one name after another. A `*` rule matches every name, so
+ * a `*` rule written after a name's first rule would otherwise land before it.
+ * The `*` entry goes first. A name with a `*` rule written after its first rule
+ * lists, from that first rule on, its own rules and a copy of each `*` rule.
+ *
+ * Copying is sound only when no two named entries match the same tool. A name
+ * that holds a wildcard, such as `mcp_*`, can match a tool another entry names,
+ * and a copy in the later entry would override the earlier one. So can two
+ * names that differ only by case, which v1 matches as one on Windows. So when a
+ * copy is needed and such names exist, the result is `undefined`, as it is when an
+ * integer-like pattern would make the language reorder an entry, or when a copy
+ * would change what v1's tool-output check finds (see
+ * {@link changesToolOutputDeny}).
+ */
+function lowerStarRules(
+  rules: readonly PermissionRuleTriple[],
+  grouped: ReadonlyMap<string, V1Entry>,
+): Map<string, V1Entry> | undefined {
+  const lowered = new Map<string, V1Entry>()
+  const star = grouped.get('*')
+  if (star) lowered.set('*', star)
+  const names = [...grouped.keys()].filter((permission) => permission !== '*')
+  const namesOverlap =
+    names.some((permission) => /[*?]/.test(permission)) ||
+    new Set(names.map((permission) => permission.toLowerCase())).size <
+      names.length
+  for (const [permission, own] of grouped) {
+    if (permission === '*') continue
+    const first = rules.findIndex((rule) => rule.permission === permission)
+    const copiesStar = rules.some(
+      (rule, index) => index > first && rule.permission === '*',
+    )
+    if (!copiesStar) {
+      lowered.set(permission, own)
+      continue
+    }
+    if (namesOverlap) return undefined
+    const entry: V1Entry = new Map()
+    for (const rule of rules.slice(first)) {
+      if (rule.permission !== permission && rule.permission !== '*') continue
+      entry.delete(rule.pattern)
+      entry.set(rule.pattern, rule.setting)
+    }
+    if (!keepsWrittenOrder(entry)) return undefined
+    if (changesToolOutputDeny(permission, own, entry)) return undefined
+    lowered.set(permission, entry)
+  }
+  return lowered
+}
+
+/**
+ * Lower the shared core's written permission list to the v1 object map.
+ *
+ * The list is the rules in the order the layers wrote them, with the last
+ * matching rule winning. v1 holds one entry per permission name, so the fold
+ * groups the list by name, a repeated pattern moving to the end of its entry.
+ * When no rule is named `*`, that grouping is the whole answer. A rule named
+ * `*` matches every name, so a `*` rule written between two rules for one name
+ * is copied into that name's entry (see {@link lowerStarRules}). When that
+ * cannot be done soundly, because an integer-like pattern would make the
+ * language reorder such an entry, another name holds a wildcard, or a copy would
+ * add or replace a deny of the host's tool-output directory, the agent
+ * keeps the grouping alone and `onFallback` is called.
+ *
+ * Integer-like keys are hoisted by a plain object, so a skills list such as
+ * `['10', 'alpha', '2']` becomes `{2, 10, *, alpha}` here even though the list
+ * kept true order. That is v1 behavior pinned by the v1 golden tests and is
+ * reproduced on purpose. Returns `undefined` for an empty list.
+ *
+ * v1 has two skill tools that ask permission under two names: the native
+ * `skill` tool with the bare name, `systematic_skill` with `systematic:<name>`.
+ * A rule reaches only the tool whose form it uses. A bare allow whose rule came
+ * from a managed `skills` list (`fromSkillsList`) is followed by the same allow
+ * for the prefixed form, so the list reaches both tools. A rule the user wrote
+ * by hand is never mirrored, and a mirror never replaces a deny or ask the user
+ * wrote for the prefixed name, wherever it sits in the list: explicit rules
+ * beat generated ones. A hand-written prefixed allow agrees with the mirror, so
+ * the mirror still moves it after the list's `*` deny. Only the last rule
+ * written for a name and pattern is mirrored.
+ */
+export function foldPermissionRulesToV1Map(
+  rules: readonly PermissionRuleTriple[],
+  onFallback?: () => void,
+): Record<string, Record<string, PermissionSetting>> | undefined {
+  const written = withSkillMirrors(rules)
+  const grouped = groupByPermission(written)
+  const hasStar = grouped.has('*')
+  const lowered = hasStar ? lowerStarRules(written, grouped) : grouped
+  if (lowered === undefined) onFallback?.()
+
+  const folded = toObjectMap(lowered ?? grouped)
   return Object.keys(folded).length > 0 ? folded : undefined
 }
 
 /**
  * Turn a planned agent into the v1 `config.agent` entry. A managed
  * permission replaces the agent's own permission in place (key position is
- * kept) or removes it when the folded map is empty.
+ * kept) or removes it when the folded map is empty. `reported` holds the
+ * agents already warned about, so a repeat run stays quiet.
  */
-export function toV1AgentConfig(planned: PlannedAgent): AgentConfig {
+export function toV1AgentConfig(
+  planned: PlannedAgent,
+  reported: Set<string> = new Set(),
+): AgentConfig {
   const result: AgentConfig = { ...planned.config }
   if (planned.permission.kind === 'unmanaged') return result
 
-  const permission = foldPermissionRulesToV1Map(planned.permission.rules)
+  const permission = foldPermissionRulesToV1Map(
+    planned.permission.rules,
+    () => {
+      if (reported.has(planned.name)) return
+      reported.add(planned.name)
+      console.warn(
+        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and a permission name holds a wildcard or two names differ only by case, an integer-like pattern would be reordered, or a deny of the tool-output directory would be added or replaced); applied the rules grouped by permission name instead.`,
+      )
+    },
+  )
   if (permission) {
     result.permission = permission as AgentConfig['permission']
   } else {
@@ -427,6 +575,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     process.env.OPENCODE_CONFIG_DIR?.trim() || undefined
   // Routing warnings already written, so a repeat run of this hook stays quiet.
   const reportedRouting = new Set<string>()
+  const reportedPermissionFallback = new Set<string>()
 
   return async (config: Config): Promise<void> => {
     // An invalid user-level config throws here, before any plan is built (not fail-open).
@@ -458,7 +607,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     const bundledAgents: Record<string, AgentConfig> = Object.fromEntries(
       Object.entries(plan.agents).map(([name, planned]) => [
         name,
-        toV1AgentConfig(planned),
+        toV1AgentConfig(planned, reportedPermissionFallback),
       ]),
     )
 
