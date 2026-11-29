@@ -151,7 +151,7 @@ Routing rules:
 
 ## Reviewers
 
-13 reviewer personas in layered conditionals, plus CE-specific conditional agents. See the persona catalog included below for the full catalog.
+13 reviewer personas in layered conditionals, plus CE-specific conditional agents. Read `references/persona-catalog.md` in Stage 3 for the full catalog.
 
 **Always-on (every review):**
 
@@ -401,7 +401,7 @@ If a plan is found, read its **Requirements Trace** (R1, R2, etc.) and **Impleme
 
 ### Stage 3: Select reviewers
 
-Read the pinned manifest from Stage 1, and read the per-path diff of each path that selection turns on. Always select exactly the three always-on personas: `correctness`, `testing`, and `project-standards`. For each cross-cutting, stack-specific, and CE conditional in the persona catalog included below, decide whether the diff warrants it. This is agent judgment, not keyword matching. Intent, PR, and plan context may clarify whether a changed surface is a bug/regression, an agent-facing capability, or a risk domain, but they never select a reviewer without a corresponding changed repository surface.
+Read the pinned manifest from Stage 1, and read the per-path diff of each path that selection turns on. Always select exactly the three always-on personas: `correctness`, `testing`, and `project-standards`. For each cross-cutting, stack-specific, and CE conditional in the persona catalog (`references/persona-catalog.md`; read it now), decide whether the diff warrants it. This is agent judgment, not keyword matching. Intent, PR, and plan context may clarify whether a changed surface is a bug/regression, an agent-facing capability, or a risk domain, but they never select a reviewer without a corresponding changed repository surface.
 
 - **`maintainability`** -- select when the diff materially adds or reshapes abstractions, raises cross-module coupling, adds state/control-flow complexity, changes naming or ownership structure, or performs a broad refactor. Dead-code removal alone does not select `maintainability`, and a deletion-only or docs-only change selects only the core three unless a semantic risk override fires.
 - **CE `agent-native-reviewer`** -- select for user- or agent-facing UI/CLI/tool/workflow capabilities or changed access paths where agent parity or discoverability is material.
@@ -504,16 +504,27 @@ Capture the actual invoking harness once in the parent (`opencode`, `pi`, or `cl
 
 Dispatch sub-agents without a permission-mode override so the user's configured permission settings apply.
 
-Spawn each selected persona reviewer as a parallel sub-agent using the subagent template included below. Each persona sub-agent receives:
+Read `references/subagent-template.md` and build every persona prompt from it. Nothing loads that file for you, and a field list you write yourself does not replace the template. Spawn each selected persona reviewer as a parallel sub-agent from the filled template. Each persona sub-agent receives:
 
 1. Their persona file content (identity, failure modes, calibration, suppress conditions)
-2. Shared diff-scope rules from the diff-scope reference included below, which say how to read one path of the pinned scope. Paste them verbatim into the `<scope-rules>` slot; never summarize or paraphrase them
-3. The JSON output contract from the reviewer return schema included below, with its populated example
+2. Shared diff-scope rules from `references/diff-scope.md` (read it now), which say how to read one path of the pinned scope. Paste them verbatim into the `<scope-rules>` slot; never summarize or paraphrase them
+3. The JSON output contract from `references/reviewer-return-schema.json` (read it now), with its populated example
 4. PR metadata: title, body, and URL when reviewing a PR (empty string otherwise). Passed in a `<pr-context>` block so reviewers can verify code against stated intent
 5. Review context: intent summary and the pinned scope (checkout path, base SHA, head, and manifest). The parent passes no inline diff, so a reviewer reads one path's diff from git against those values and never recomputes the scope. Fill the `{path_diff_command}` slot with the exact one-path diff command for the pinned head, leaving only `<path>` open
 6. Reviewer name for the returned `reviewer` field
 7. **Selected structured conditionals only:** the `selection_reason` and non-empty `selection_surface` from Stage 3, passed into the review context. Core personas receive empty values for both
 8. **For `project-standards` only:** the standards file path list from Stage 3b, wrapped in a `<standards-paths>` block appended to the review context
+
+Copy this block verbatim into every persona prompt. A return that uses any other value is rejected whole:
+
+```text
+Closed values. Use these exactly. Any other value fails validation and the whole return is rejected.
+- `severity`: exactly one of `P0`, `P1`, `P2`, `P3`. Never a word such as `high` or `medium`.
+- `autofix_class`: exactly one of `safe_auto`, `gated_auto`, `manual`, `advisory`.
+- `owner`: exactly one of `review-fixer`, `downstream-resolver`, `human`, `release`. Never a role or a name.
+- Routing pairings of `autofix_class` with `owner` (the parent routes by them; validation does not check them): `safe_auto` with `review-fixer`; `gated_auto` or `manual` with `downstream-resolver` or `human`; `advisory` with `human` or `release`.
+- `evidence`: a JSON array of 1 to 5 entries, each a string of at most 500 characters or `{ "overflow": true, "excerpt": "..." }` with an excerpt of at most 500 characters. Never one bare string.
+```
 
 Record each persona's child session or task id from the launch result, against the persona name. The re-ask needs it, and no other handle continues that reviewer.
 
@@ -661,7 +672,7 @@ When the head has not moved, call `finalize` with `applied_fixes: []` to synthes
 
 Neither kind becomes a finding -- `finalize` routes `results` directly into `residual_actionable_work` or `advisory_outputs` strings, never into the severity tables. Omit plan assessment entirely when no plan was found in Stage 2b -- do not mention the absence of a plan, and pass an empty `results` array so `finalize` neither fabricates a gap nor silently relaxes the verdict gate.
 
-When the head has not moved, assemble the final report using **pipe-delimited markdown tables for findings** from the review output template included below, rendering `finalize`'s report projection directly -- do not recompute any of the fields it already derived. The table format is mandatory for finding rows in interactive mode — do not render findings as freeform text blocks or horizontal-rule-separated prose. Other report sections (Applied Fixes, Learnings, Coverage, etc.) use bullet lists and the `---` separator before the verdict, as shown in the template.
+When the head has not moved, assemble the final report using **pipe-delimited markdown tables for findings** from `references/review-output-template.md` (read it now), rendering `finalize`'s report projection directly -- do not recompute any of the fields it already derived. The table format is mandatory for finding rows in interactive mode — do not render findings as freeform text blocks or horizontal-rule-separated prose. Other report sections (Applied Fixes, Learnings, Coverage, etc.) use bullet lists and the `---` separator before the verdict, as shown in the template.
 
 1. **Header.** Scope, intent, mode, harness, reviewer team with per-conditional justifications.
 2. **Findings.** Rendered as pipe-delimited tables grouped by severity (`### P0 -- Critical`, `### P1 -- High`, `### P2 -- Moderate`, `### P3 -- Low`) from `report.findings`. Each finding row shows `#`, file, issue, reviewer(s), confidence, and synthesized route. Omit empty severity levels. Never render findings as freeform text blocks or numbered lists. Only findings with `validated: true` (or no `validated` annotation) appear in these tables.
@@ -894,28 +905,13 @@ If the platform doesn't support parallel sub-agents, run reviewers sequentially.
 
 ---
 
-## Included References
+## Reference Files
 
-### Persona Catalog
+The skill tool returns this file as text. It does not load any file named below, so read each one from this skill's directory at the stage shown.
 
-@./references/persona-catalog.md
-
-### Subagent Template
-
-@./references/subagent-template.md
-
-### Diff Scope Rules
-
-@./references/diff-scope.md
-
-### Reviewer Return Schema
-
-@./references/reviewer-return-schema.json
-
-### Synthesis Artifact Contract
-
-@./references/synthesis-artifact-contract.md
-
-### Review Output Template
-
-@./references/review-output-template.md
+- `references/persona-catalog.md` — read in Stage 3 before selecting reviewers.
+- `references/subagent-template.md` — read in Stage 4; build every persona prompt from it.
+- `references/diff-scope.md` — read in Stage 4; paste it verbatim into the template's `<scope-rules>` slot.
+- `references/reviewer-return-schema.json` — read in Stage 4; it fills the template's schema slot.
+- `references/synthesis-artifact-contract.md` — read in Stage 5 for the artifact and reconciliation rules.
+- `references/review-output-template.md` — read in Stage 6 before assembling the final report.
