@@ -355,7 +355,8 @@ const SMALL_SKILL_FINAL_LINE =
  * host's default byte-truncation threshold), 798 lines (under the default
  * 2000-line threshold). */
 const CE_REVIEW_NAME = 'ce:review'
-const CE_REVIEW_FINAL_LINE = '@./references/review-output-template.md'
+const CE_REVIEW_FINAL_LINE =
+  '- `references/review-output-template.md` — read in Stage 6 before assembling the final report.'
 
 /** skills/ce-work/SKILL.md line 17 is exactly
  * `<input_document> #$ARGUMENTS </input_document>`. */

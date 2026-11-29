@@ -110,8 +110,8 @@ describe('reviewer schema view', () => {
   test('the reviewer template slot is filled from the view, not the full schema', () => {
     expect(TEMPLATE).toContain('`references/reviewer-return-schema.json`')
     expect(TEMPLATE).not.toContain('`references/findings-schema.json`')
-    expect(SKILL).toContain('@./references/reviewer-return-schema.json')
-    expect(SKILL).not.toContain('@./references/findings-schema.json')
+    expect(SKILL).toContain('`references/reviewer-return-schema.json`')
+    expect(SKILL).not.toContain('`references/findings-schema.json`')
   })
 })
 
