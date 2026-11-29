@@ -316,6 +316,41 @@ function changesToolOutputDeny(
   )
 }
 
+/** A name's own rules and each `*` rule, in written order, last setting per pattern. */
+function withStarCopies(
+  rules: readonly PermissionRuleTriple[],
+  permission: string,
+): V1Entry {
+  const entry: V1Entry = new Map()
+  for (const rule of rules) {
+    if (rule.permission !== permission && rule.permission !== '*') continue
+    entry.delete(rule.pattern)
+    entry.set(rule.pattern, rule.setting)
+  }
+  return entry
+}
+
+/**
+ * Whether two of these permission names can match the same tool on v1.
+ *
+ * This is a safe over-estimate, not v1's matcher. A name that holds a wildcard,
+ * such as `mcp_*`, is taken to overlap every name that starts with the text
+ * before its first wildcard. Names are compared without regard to case or to
+ * slash direction, as v1 does on Windows, and that text loses trailing spaces
+ * because v1 lets a trailing ` *` match nothing. Two wildcard names are taken
+ * to overlap without comparing them.
+ */
+function canMatchOneTool(names: readonly string[]): boolean {
+  const plain = names.map((name) => name.toLowerCase().replaceAll('\\', '/'))
+  const wildcards = plain.filter((name) => /[*?]/.test(name))
+  if (wildcards.length > 1) return true
+  if (new Set(plain).size < plain.length) return true
+  return wildcards.some((wildcard) => {
+    const start = wildcard.slice(0, wildcard.search(/[*?]/)).trimEnd()
+    return plain.some((name) => name !== wildcard && name.startsWith(start))
+  })
+}
+
 /**
  * The grouped map, rewritten so a rule named `*` also answers inside each named
  * entry written before it, or `undefined` when an entry cannot hold that order.
@@ -325,14 +360,12 @@ function changesToolOutputDeny(
  * The `*` entry goes first. A name with a `*` rule written after its first rule
  * lists, from that first rule on, its own rules and a copy of each `*` rule.
  *
- * Copying is sound only when no two named entries match the same tool. A name
- * that holds a wildcard, such as `mcp_*`, can match a tool another entry names,
- * and a copy in the later entry would override the earlier one. So can two
- * names that differ only by case, which v1 matches as one on Windows. So when a
- * copy is needed and such names exist, the result is `undefined`, as it is when an
- * integer-like pattern would make the language reorder an entry, or when a copy
- * would change what v1's tool-output check finds (see
- * {@link changesToolOutputDeny}).
+ * Copying is sound only when no two named entries match the same tool: a copy
+ * in the later entry would override the earlier one. So when a copy is needed
+ * and two names can match one tool (see {@link canMatchOneTool}), the result is
+ * `undefined`, as it is when an integer-like pattern would make the language
+ * reorder an entry, or when a copy would change what v1's tool-output check
+ * finds (see {@link changesToolOutputDeny}).
  */
 function lowerStarRules(
   rules: readonly PermissionRuleTriple[],
@@ -341,11 +374,9 @@ function lowerStarRules(
   const lowered = new Map<string, V1Entry>()
   const star = grouped.get('*')
   if (star) lowered.set('*', star)
-  const names = [...grouped.keys()].filter((permission) => permission !== '*')
-  const namesOverlap =
-    names.some((permission) => /[*?]/.test(permission)) ||
-    new Set(names.map((permission) => permission.toLowerCase())).size <
-      names.length
+  const namesOverlap = canMatchOneTool(
+    [...grouped.keys()].filter((permission) => permission !== '*'),
+  )
   for (const [permission, own] of grouped) {
     if (permission === '*') continue
     const first = rules.findIndex((rule) => rule.permission === permission)
@@ -357,12 +388,7 @@ function lowerStarRules(
       continue
     }
     if (namesOverlap) return undefined
-    const entry: V1Entry = new Map()
-    for (const rule of rules.slice(first)) {
-      if (rule.permission !== permission && rule.permission !== '*') continue
-      entry.delete(rule.pattern)
-      entry.set(rule.pattern, rule.setting)
-    }
+    const entry = withStarCopies(rules.slice(first), permission)
     if (!keepsWrittenOrder(entry)) return undefined
     if (changesToolOutputDeny(permission, own, entry)) return undefined
     lowered.set(permission, entry)
@@ -433,7 +459,7 @@ export function toV1AgentConfig(
       if (reported.has(planned.name)) return
       reported.add(planned.name)
       console.warn(
-        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and a permission name holds a wildcard or two names differ only by case, an integer-like pattern would be reordered, or a deny of the tool-output directory would be added or replaced); applied the rules grouped by permission name instead.`,
+        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and two permission names can match one tool, an integer-like pattern would be reordered, or a deny of the tool-output directory would be added or replaced); applied the rules grouped by permission name instead.`,
       )
     },
   )

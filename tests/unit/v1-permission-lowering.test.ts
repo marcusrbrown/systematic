@@ -125,7 +125,7 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
     expect(Object.keys(folded ?? {})).not.toContain('bash')
   })
 
-  test("a wildcard name that would need a star copy keeps today's fold and reports it", () => {
+  test('a wildcard name that matches no other written name receives the later star rule', () => {
     let fellBack = false
     const folded = foldPermissionRulesToV1Map(
       [
@@ -138,7 +138,7 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
       },
     )
 
-    expect(fellBack).toBe(true)
+    expect(fellBack).toBe(false)
     expect(entriesOf(folded)).toEqual([
       [
         '*',
@@ -147,7 +147,13 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
           ['x', 'deny'],
         ],
       ],
-      ['mcp_*', [['*', 'allow']]],
+      [
+        'mcp_*',
+        [
+          ['*', 'allow'],
+          ['x', 'deny'],
+        ],
+      ],
     ])
   })
 
@@ -239,6 +245,75 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
     expect(folded).toEqual(groupedObject(groupByName(written)))
     expect(entriesOf(folded).at(-1)).toEqual(['READ', [['docs/**', 'ask']]])
   })
+
+  test('an unrelated wildcard name does not stop the lowering: a deny written after a star allow holds', () => {
+    const written = [
+      rule('edit', '*', 'deny'),
+      rule('*', '*', 'allow'),
+      rule('mcp_*', '*', 'allow'),
+      rule('edit', '*', 'deny'),
+    ]
+    const { folded, fellBack } = foldReporting(written)
+    const read = flattenV1Permission(folded ?? {})
+
+    expect(fellBack).toBe(false)
+    expect(isToolHidden(read, 'edit')).toBe(true)
+    expect(evaluate(read, 'mcp_x', 'y')).toBe('allow')
+    expect(evaluate(read, 'read', 'y')).toBe('allow')
+  })
+
+  test("two wildcard names keep today's fold when a copy is needed, because they may match one tool", () => {
+    const written = [
+      rule('mcp_*', '*', 'deny'),
+      rule('mcp_github_*', '*', 'allow'),
+      rule('*', '*', 'ask'),
+    ]
+    const { folded, fellBack } = foldReporting(written)
+
+    expect(fellBack).toBe(true)
+    expect(folded).toEqual(groupedObject(groupByName(written)))
+  })
+
+  test("a wildcard name that matches another written name only by case keeps today's fold", () => {
+    const written = [
+      rule('MCP_x', '*', 'deny'),
+      rule('mcp_*', '*', 'allow'),
+      rule('*', '*', 'ask'),
+    ]
+    const { fellBack } = foldReporting(written)
+
+    expect(fellBack).toBe(true)
+  })
+
+  test.each([
+    ['a trailing " *", which v1 treats as optional', 'read', 'read *'],
+    ['case', 'READ_file', 'read_*'],
+    ['a backslash where the other name has a slash', 'a/bc', 'a\\b*'],
+    [
+      'a wildcard with no literal start, which is not compared',
+      'edit',
+      '*_tool',
+    ],
+    ['a question mark', 'ab', 'a?'],
+  ])(
+    "a wildcard name that may match another name, through %s, keeps today's fold",
+    (_case, exact, wildcard) => {
+      const written = [
+        rule('*', '*', 'ask'),
+        rule(exact, '*', 'allow'),
+        rule(wildcard, '*', 'allow'),
+        rule('*', '*', 'deny'),
+        rule(exact, '*', 'allow'),
+      ]
+      const { folded, fellBack } = foldReporting(written)
+
+      expect(fellBack).toBe(true)
+      expect(folded).toEqual(groupedObject(groupByName(written)))
+      expect(evaluate(flattenV1Permission(folded ?? {}), exact, 'x')).toBe(
+        'allow',
+      )
+    },
+  )
 
   test('a wildcard name written after every star rule needs no copy and does not fall back', () => {
     let fellBack = false
@@ -588,5 +663,51 @@ describe('foldPermissionRulesToV1Map: a wildcard name other than * beside a name
     expect(failures).toEqual([])
     expect(tally.lists).toBe(66_429)
     expect(tally.improved).toBeGreaterThan(0)
+  })
+})
+
+describe('foldPermissionRulesToV1Map: a wildcard name that matches no other written name', () => {
+  test('every written list up to five rules answers as the written list does', () => {
+    const alphabet = ['*', 'a', 'b*'].flatMap((name) =>
+      SETTINGS.map((setting) => rule(name, '*', setting)),
+    )
+    const probes = ['a', 'b', 'bc', 'c']
+    const answers = (rules: readonly PermissionRule[]): string =>
+      probes
+        .map((name) =>
+          [
+            isToolHidden(rules, name),
+            isPreApproved(rules, name),
+            evaluate(rules, name, 'x'),
+          ].join(),
+        )
+        .join('|')
+    const tally = { lists: 0, fellBack: 0 }
+    const failures: string[] = []
+    const written: PermissionRule[] = []
+
+    const check = (): void => {
+      tally.lists += 1
+      const folded = foldPermissionRulesToV1Map(written, () => {
+        tally.fellBack += 1
+      })
+      if (answers(flattenV1Permission(folded ?? {})) !== answers(written)) {
+        failures.push(show(written))
+      }
+    }
+    const walk = (): void => {
+      if (written.length > 0) check()
+      if (written.length === 5 || failures.length >= 8) return
+      for (const next of alphabet) {
+        written.push(next)
+        walk()
+        written.pop()
+      }
+    }
+    walk()
+
+    expect(failures).toEqual([])
+    expect(tally.lists).toBe(66_429)
+    expect(tally.fellBack).toBe(0)
   })
 })
