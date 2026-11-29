@@ -1563,13 +1563,13 @@ model: gpt-4
       test("an unrelated wildcard name in the category does not undo that: the agent's edit deny still holds", async () => {
         const rules = await shippedReviewerRules({
           categories: {
-            review: { permission: { '*': 'allow', 'mcp_*': 'allow' } },
+            review: { permission: { '*': 'allow', 'mcp_*': 'ask' } },
           },
           agents: { 'correctness-reviewer': { permission: { edit: 'deny' } } },
         })
 
         expect(evaluate(rules, 'edit', 'src/a.ts')).toBe('deny')
-        expect(evaluate(rules, 'mcp_x', 'y')).toBe('allow')
+        expect(evaluate(rules, 'mcp_x', 'y')).toBe('ask')
         expect(evaluate(rules, 'webfetch', 'https://example.com')).toBe('allow')
       })
     })
