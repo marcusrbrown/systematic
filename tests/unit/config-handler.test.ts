@@ -1560,6 +1560,26 @@ model: gpt-4
         expect(evaluate(rules, 'webfetch', 'https://example.com')).toBe('allow')
       })
 
+      test('a category wildcard name that matches a tool the block names is reported once, naming the reviewer', async () => {
+        const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
+        try {
+          await shippedReviewerRules({
+            categories: { review: { permission: { 'ed*': 'allow' } } },
+            agents: {
+              'correctness-reviewer': { permission: { edit: 'deny' } },
+            },
+          })
+
+          const warnings = warnSpy.mock.calls
+            .map((call) => String(call[0]))
+            .filter((message) => message.includes('written order'))
+          expect(warnings).toHaveLength(1)
+          expect(warnings[0]).toContain('"correctness-reviewer"')
+        } finally {
+          warnSpy.mockRestore()
+        }
+      })
+
       test("an unrelated wildcard name in the category does not undo that: the agent's edit deny still holds", async () => {
         const rules = await shippedReviewerRules({
           categories: {
