@@ -1,7 +1,7 @@
 ---
 title: "feat: choose a re-review's conditional reviewers from what changed since the last review"
 type: feat
-status: active
+status: completed
 date: 2026-11-29
 origin: docs/brainstorms/2026-11-20-lighter-unattended-ce-review-re-reviews-requirements.md
 ---
@@ -101,7 +101,7 @@ The harness PR context now lists each prior review's reviewed commit, taken from
 
 ## Implementation Units
 
-- [ ] **Unit 1: Re-review selection in ce:review**
+- [x] **Unit 1: Re-review selection in ce:review**
 
 **Goal:** Report-only and headless PR re-reviews select the conditional specialists from the delta since the last qualifying review, and Coverage reports it.
 
