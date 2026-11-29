@@ -91,9 +91,10 @@ export const createOpenCodeV1Hooks = async (
 
   /**
    * True only when the host says the session has a parent. A missing client
-   * domain, a rejection, an error result and a payload that is not a session
-   * all read as `false` and are not remembered, so the next request asks again
-   * and a session whose parent cannot be read keeps the bootstrap.
+   * domain, a rejection, an error result and a payload that is not the
+   * requested session (an empty object, another session's record) all read as
+   * `false` and are not remembered, so the next request asks again and a
+   * session whose parent cannot be read keeps the bootstrap.
    */
   const sessionHasParent = async (sessionID: string): Promise<boolean> => {
     const known = hasParentBySession.get(sessionID)
@@ -102,7 +103,12 @@ export const createOpenCodeV1Hooks = async (
       const result: unknown = await client.session.get({
         path: { id: sessionID },
       })
-      if (!isRecord(result) || result.error || !isRecord(result.data)) {
+      if (
+        !isRecord(result) ||
+        result.error ||
+        !isRecord(result.data) ||
+        result.data.id !== sessionID
+      ) {
         return false
       }
       const hasParent = typeof result.data.parentID === 'string'

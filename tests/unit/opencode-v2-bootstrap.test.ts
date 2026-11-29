@@ -54,6 +54,8 @@ function createHost(
     directory: string
     putFails?: () => boolean
     parents?: Record<string, string>
+    /** Entries the host already holds, keyed `<sessionID>:<key>`. */
+    seedEntries?: Record<string, unknown>
     /** Make the lookup of a session reject, or return what the callback gives. */
     getBehavior?: (sessionID: string) => 'reject' | 'missing' | undefined
     /** Refuse registration of the hook with this name. */
@@ -62,7 +64,10 @@ function createHost(
 ) {
   const gets: GetCall[] = []
   const puts: PutCall[] = []
-  const entries = new Map<string, unknown>()
+  const removes: { sessionID: string; key: string }[] = []
+  const entries = new Map<string, unknown>(
+    Object.entries(options.seedEntries ?? {}),
+  )
   const hooks: { name: string; callback: PromptHook }[] = []
   const ctx = {
     location: { directory: options.directory },
@@ -100,6 +105,10 @@ function createHost(
             if (options.putFails?.()) throw new Error('put refused')
             entries.set(`${input.sessionID}:${input.key}`, input.value)
           },
+          async remove(input: { sessionID: string; key: string }) {
+            removes.push(input)
+            entries.delete(`${input.sessionID}:${input.key}`)
+          },
         },
       },
     },
@@ -108,6 +117,7 @@ function createHost(
     ctx,
     gets,
     puts,
+    removes,
     entries,
     hooks,
     promptHooks: () => hooks.filter((candidate) => candidate.name === 'prompt'),
@@ -249,6 +259,20 @@ describe('bootstrap entry', () => {
     ])
     expect(host.puts[1]?.value).toBe(host.puts[0]?.value)
     expect(host.entries.has(`ses_child:${BOOTSTRAP_ENTRY_KEY}`)).toBe(false)
+  })
+
+  test('a child session with an existing bootstrap entry keeps it untouched', async () => {
+    const entryKey = `ses_child:${BOOTSTRAP_ENTRY_KEY}`
+    const host = await setup(undefined, {
+      parents: { ses_child: 'ses_parent' },
+      seedEntries: { [entryKey]: 'EXISTING ENTRY' },
+    })
+
+    await host.prompt('ses_child')
+
+    expect(host.entries.get(entryKey)).toBe('EXISTING ENTRY')
+    expect(host.puts).toHaveLength(0)
+    expect(host.removes).toHaveLength(0)
   })
 
   test('bootstrap.enabled false registers no hook and puts nothing', async () => {

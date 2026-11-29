@@ -1787,6 +1787,30 @@ describe('v1 bootstrap skips child sessions', () => {
     expect(lookups).toBe(2)
   })
 
+  test('an empty successful payload is a failed lookup, so a later child record is still honoured', async () => {
+    let lookups = 0
+    const transform = await loadTransform(async ({ path: { id } }) => {
+      lookups += 1
+      return lookups === 1 ? { data: {} } : { data: { id, parentID: 'parent' } }
+    })
+
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(0)
+    expect(lookups).toBe(2)
+  })
+
+  test('a record for a different session is a failed lookup even with a parentID', async () => {
+    let lookups = 0
+    const transform = await loadTransform(async () => {
+      lookups += 1
+      return { data: { id: 'other', parentID: 'parent' } }
+    })
+
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+    expect(lookups).toBe(2)
+  })
+
   test('a client with no session domain gets the bootstrap and does not throw', async () => {
     const pluginModule = (await import(
       pathToFileURL(path.join(SRC_DIR, 'index.ts')).href
