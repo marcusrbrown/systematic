@@ -396,6 +396,51 @@ function lowerStarRules(
   return lowered
 }
 
+/** Whether a rule under one of these names can apply to a tool the other names. */
+function mayMatchSameTool(one: string, other: string): boolean {
+  return one === '*' || other === '*' || canMatchOneTool([one, other])
+}
+
+/**
+ * The map with each finally denied name moved to the end.
+ *
+ * A name is finally denied when it holds no wildcard, its last written rule is
+ * a deny of every resource, and no rule written after that can apply to it. The
+ * written order then denies that tool outright. v1 gives the same answer only
+ * if no entry that can apply to the tool comes after the name's entry, so when
+ * one does, the name's entry is moved last. An exact name applies to its own
+ * tool only, so no other tool's answer changes. A name the language would list
+ * first whatever its position (an integer-like key) is left where it is.
+ */
+function withFinalDeniesLast(
+  rules: readonly PermissionRuleTriple[],
+  entries: ReadonlyMap<string, V1Entry>,
+): ReadonlyMap<string, V1Entry> {
+  const names = [...entries.keys()]
+  const moved = names.filter((name, position) => {
+    if (/[*?]/.test(name) || /^(0|[1-9]\d*)$/.test(name)) return false
+    const last = rules.findLastIndex((rule) => rule.permission === name)
+    const rule = rules[last]
+    if (rule?.pattern !== '*' || rule.setting !== 'deny') return false
+    const laterRule = rules
+      .slice(last + 1)
+      .some((later) => mayMatchSameTool(later.permission, name))
+    const laterEntry = names
+      .slice(position + 1)
+      .some((later) => mayMatchSameTool(later, name))
+    return !laterRule && laterEntry
+  })
+  if (moved.length === 0) return entries
+  const ordered = new Map(entries)
+  for (const name of moved) {
+    const entry = ordered.get(name)
+    if (entry === undefined) continue
+    ordered.delete(name)
+    ordered.set(name, entry)
+  }
+  return ordered
+}
+
 /**
  * Lower the shared core's written permission list to the v1 object map.
  *
@@ -436,7 +481,7 @@ export function foldPermissionRulesToV1Map(
   const lowered = hasStar ? lowerStarRules(written, grouped) : grouped
   if (lowered === undefined) onFallback?.()
 
-  const folded = toObjectMap(lowered ?? grouped)
+  const folded = toObjectMap(withFinalDeniesLast(written, lowered ?? grouped))
   return Object.keys(folded).length > 0 ? folded : undefined
 }
 
