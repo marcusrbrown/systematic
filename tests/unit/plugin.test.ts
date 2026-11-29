@@ -1835,6 +1835,96 @@ describe('v1 bootstrap skips child sessions', () => {
     ).toBe(1)
   })
 
+  // Builds the v1 hooks directly so a test can shorten the lookup deadline and
+  // choose the project config.
+  async function loadTransformWith(
+    get: SessionGet,
+    options: { config?: unknown; lookupDeadlineMs?: number },
+  ): Promise<SystemTransform> {
+    const dir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'systematic-v1-deadline-'),
+    )
+    fs.mkdirSync(path.join(dir, '.opencode'), { recursive: true })
+    if (options.config !== undefined) {
+      fs.writeFileSync(
+        path.join(dir, '.opencode/systematic.json'),
+        JSON.stringify(options.config),
+      )
+    }
+    const { createOpenCodeV1Hooks } = (await import(
+      pathToFileURL(path.join(SRC_DIR, 'lib/opencode-v1.ts')).href
+    )) as {
+      createOpenCodeV1Hooks: (
+        input: unknown,
+        deps: { packageRoot: string; lookupDeadlineMs?: number },
+      ) => Promise<{ 'experimental.chat.system.transform': SystemTransform }>
+    }
+    const hooks = await createOpenCodeV1Hooks(
+      {
+        client: { app: { log: async () => {} }, session: { get } },
+        directory: dir,
+      },
+      { packageRoot: ROOT_DIR, lookupDeadlineMs: options.lookupDeadlineMs },
+    )
+    return hooks['experimental.chat.system.transform']
+  }
+
+  test('with no bootstrap content the hook makes no session lookup', async () => {
+    let lookups = 0
+    const transform = await loadTransformWith(
+      async () => {
+        lookups += 1
+        return { data: { id: 's', parentID: 'parent' } }
+      },
+      { config: { bootstrap: { enabled: false } } },
+    )
+
+    expect(await run(transform, { sessionID: 's' })).toEqual([
+      'base system prompt',
+    ])
+    expect(lookups).toBe(0)
+  })
+
+  test('a lookup that never settles returns at the deadline with the bootstrap, caches nothing, and is tried again', async () => {
+    let lookups = 0
+    const transform = await loadTransformWith(
+      () => {
+        lookups += 1
+        return new Promise<unknown>(() => {})
+      },
+      { lookupDeadlineMs: 20 },
+    )
+
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+    expect(lookups).toBe(1)
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+    expect(lookups).toBe(2)
+  }, 2000)
+
+  test('a lookup that settles after the deadline does not populate the cache', async () => {
+    let lookups = 0
+    let settleLate: (value: unknown) => void = () => {}
+    const transform = await loadTransformWith(
+      ({ path: { id } }) => {
+        lookups += 1
+        if (lookups === 1) {
+          return new Promise<unknown>((resolve) => {
+            settleLate = resolve
+          })
+        }
+        return Promise.resolve({ data: { id } })
+      },
+      { lookupDeadlineMs: 20 },
+    )
+
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+    settleLate({ data: { id: 's', parentID: 'parent' } })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
+    expect(lookups).toBe(2)
+  }, 2000)
+
   test('a title request for a primary session still carries no bootstrap', async () => {
     const transform = await loadTransform(async ({ path: { id } }) => ({
       data: { id },

@@ -42,6 +42,11 @@ export interface OpenCodeV1Deps {
    * source. Computing it here would break the built artifact.
    */
   packageRoot: string
+  /**
+   * Deadline for one session lookup, in milliseconds. Internal seam so tests
+   * need not wait for the default; not a config field.
+   */
+  lookupDeadlineMs?: number
 }
 
 /**
@@ -50,6 +55,9 @@ export interface OpenCodeV1Deps {
  * out is looked up again on its next request.
  */
 const REMEMBERED_SESSIONS = 512
+
+/** How long a request waits for the host to answer a session lookup. */
+const DEFAULT_LOOKUP_DEADLINE_MS = 2000
 
 const getPackageVersion = (packageJsonPath: string): string => {
   try {
@@ -68,7 +76,10 @@ const getPackageVersion = (packageJsonPath: string): string => {
  */
 export const createOpenCodeV1Hooks = async (
   { client, directory }: PluginInput,
-  { packageRoot }: OpenCodeV1Deps,
+  {
+    packageRoot,
+    lookupDeadlineMs = DEFAULT_LOOKUP_DEADLINE_MS,
+  }: OpenCodeV1Deps,
 ): Promise<Hooks> => {
   const bundledSkillsDir = path.join(packageRoot, 'skills')
   const bundledAgentsDir = path.join(packageRoot, 'agents')
@@ -94,11 +105,14 @@ export const createOpenCodeV1Hooks = async (
    * domain, a rejection, an error result and a payload that is not the
    * requested session (an empty object, another session's record) all read as
    * `false` and are not remembered, so the next request asks again and a
-   * session whose parent cannot be read keeps the bootstrap.
+   * session whose parent cannot be read keeps the bootstrap. A lookup still
+   * pending at the deadline is a failed lookup too, and its late answer is
+   * not remembered.
    */
-  const sessionHasParent = async (sessionID: string): Promise<boolean> => {
-    const known = hasParentBySession.get(sessionID)
-    if (known !== undefined) return known
+  const readHasParent = async (
+    sessionID: string,
+    isExpired: () => boolean,
+  ): Promise<boolean> => {
     try {
       const result: unknown = await client.session.get({
         path: { id: sessionID },
@@ -112,6 +126,7 @@ export const createOpenCodeV1Hooks = async (
         return false
       }
       const hasParent = typeof result.data.parentID === 'string'
+      if (isExpired()) return false
       hasParentBySession.set(sessionID, hasParent)
       if (hasParentBySession.size > REMEMBERED_SESSIONS) {
         const oldest = hasParentBySession.keys().next()
@@ -120,6 +135,27 @@ export const createOpenCodeV1Hooks = async (
       return hasParent
     } catch {
       return false
+    }
+  }
+
+  const sessionHasParent = async (sessionID: string): Promise<boolean> => {
+    const known = hasParentBySession.get(sessionID)
+    if (known !== undefined) return known
+    let expired = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<false>((resolve) => {
+      timer = setTimeout(() => {
+        expired = true
+        resolve(false)
+      }, lookupDeadlineMs)
+    })
+    try {
+      return await Promise.race([
+        readHasParent(sessionID, () => expired),
+        deadline,
+      ])
+    } finally {
+      clearTimeout(timer)
     }
   }
 
@@ -228,6 +264,8 @@ export const createOpenCodeV1Hooks = async (
         return
       }
 
+      if (!bootstrapContent) return
+
       // A subagent has a narrow brief from its parent; it gets no bootstrap.
       if (
         input.sessionID !== undefined &&
@@ -236,9 +274,7 @@ export const createOpenCodeV1Hooks = async (
         return
       }
 
-      if (bootstrapContent) {
-        applyBootstrapContent(output, bootstrapContent)
-      }
+      applyBootstrapContent(output, bootstrapContent)
     },
   }
 
