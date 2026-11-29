@@ -297,20 +297,22 @@ function keepsWrittenOrder(entry: V1Entry): boolean {
 }
 
 /**
- * Whether copying this `*` rule would remove a deny the user wrote under
- * `external_directory`. v1 looks for that exact named deny before it adds its
- * own allow for the tool-output directory, so the deny must stay findable.
+ * Whether the copies changed what v1's tool-output check finds. v1 adds its own
+ * allow for its tool-output directory unless an `external_directory` deny names
+ * exactly that directory's glob, so for such a pattern the lowered entry must
+ * hold a deny exactly when the user's own rules did.
  */
-function replacesExternalDirectoryDeny(
+function changesToolOutputDeny(
   permission: string,
-  rule: PermissionRuleTriple,
-  entry: V1Entry,
+  own: V1Entry,
+  lowered: V1Entry,
 ): boolean {
-  return (
-    permission === 'external_directory' &&
-    rule.permission === '*' &&
-    rule.setting !== 'deny' &&
-    entry.get(rule.pattern) === 'deny'
+  if (permission !== 'external_directory') return false
+  const patterns = new Set([...own.keys(), ...lowered.keys()])
+  return [...patterns].some(
+    (pattern) =>
+      /[\\/]tool-output[\\/]\*$/.test(pattern) &&
+      (own.get(pattern) === 'deny') !== (lowered.get(pattern) === 'deny'),
   )
 }
 
@@ -328,8 +330,8 @@ function replacesExternalDirectoryDeny(
  * and a copy in the later entry would override the earlier one. So when a copy
  * is needed and such a name exists, the result is `undefined`, as it is when an
  * integer-like pattern would make the language reorder an entry, or when a copy
- * would replace an `external_directory` deny (see
- * {@link replacesExternalDirectoryDeny}).
+ * would change what v1's tool-output check finds (see
+ * {@link changesToolOutputDeny}).
  */
 function lowerStarRules(
   rules: readonly PermissionRuleTriple[],
@@ -355,13 +357,11 @@ function lowerStarRules(
     const entry: V1Entry = new Map()
     for (const rule of rules.slice(first)) {
       if (rule.permission !== permission && rule.permission !== '*') continue
-      if (replacesExternalDirectoryDeny(permission, rule, entry)) {
-        return undefined
-      }
       entry.delete(rule.pattern)
       entry.set(rule.pattern, rule.setting)
     }
     if (!keepsWrittenOrder(entry)) return undefined
+    if (changesToolOutputDeny(permission, own, entry)) return undefined
     lowered.set(permission, entry)
   }
   return lowered
@@ -378,7 +378,7 @@ function lowerStarRules(
  * is copied into that name's entry (see {@link lowerStarRules}). When that
  * cannot be done soundly, because an integer-like pattern would make the
  * language reorder such an entry, another name holds a wildcard, or a copy would
- * replace an `external_directory` deny, the agent
+ * add or replace a deny of the host's tool-output directory, the agent
  * keeps the grouping alone and `onFallback` is called.
  *
  * Integer-like keys are hoisted by a plain object, so a skills list such as
@@ -430,7 +430,7 @@ export function toV1AgentConfig(
       if (reported.has(planned.name)) return
       reported.add(planned.name)
       console.warn(
-        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and a permission name holds a wildcard, an integer-like pattern would be reordered, or an external_directory deny would be replaced); applied the rules grouped by permission name instead.`,
+        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold (a rule named * is written after another rule, and a permission name holds a wildcard, an integer-like pattern would be reordered, or a deny of the tool-output directory would be added or replaced); applied the rules grouped by permission name instead.`,
       )
     },
   )

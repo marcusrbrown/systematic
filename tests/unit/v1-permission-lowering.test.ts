@@ -151,40 +151,78 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
     ])
   })
 
-  test("a star rule that would replace an external_directory deny keeps today's fold, so the host still finds the deny", () => {
-    const written = [
-      rule('external_directory', '/tmp/out/*', 'deny'),
-      rule('*', '/tmp/out/*', 'ask'),
-    ]
+  const OUTPUT_GLOB = '/home/u/.local/share/opencode/tool-output/*'
+  const foldReporting = (rules: PermissionRule[]) => {
     let fellBack = false
-    const folded = foldPermissionRulesToV1Map(written, () => {
+    const folded = foldPermissionRulesToV1Map(rules, () => {
       fellBack = true
     })
+    return { folded, fellBack }
+  }
+
+  test("a star rule that would replace a deny of the host tool-output directory keeps today's fold, so the host still finds the deny", () => {
+    const { folded, fellBack } = foldReporting([
+      rule('external_directory', OUTPUT_GLOB, 'deny'),
+      rule('*', OUTPUT_GLOB, 'ask'),
+    ])
 
     expect(fellBack).toBe(true)
     expect(entriesOf(folded)).toEqual([
-      ['external_directory', [['/tmp/out/*', 'deny']]],
-      ['*', [['/tmp/out/*', 'ask']]],
+      ['external_directory', [[OUTPUT_GLOB, 'deny']]],
+      ['*', [[OUTPUT_GLOB, 'ask']]],
     ])
   })
 
-  test('a star deny written after an external_directory deny for the same pattern is still copied', () => {
-    let fellBack = false
-    const folded = foldPermissionRulesToV1Map(
-      [
-        rule('external_directory', '/tmp/out/*', 'deny'),
-        rule('*', '/tmp/out/*', 'deny'),
-      ],
-      () => {
-        fellBack = true
-      },
-    )
+  test("a star deny of the host tool-output directory that would add a named deny keeps today's fold", () => {
+    const { fellBack } = foldReporting([
+      rule('external_directory', 'docs/**', 'allow'),
+      rule('*', OUTPUT_GLOB, 'deny'),
+    ])
+
+    expect(fellBack).toBe(true)
+  })
+
+  test('a tool-output deny that a later named rule restores is lowered, not grouped', () => {
+    const { folded, fellBack } = foldReporting([
+      rule('external_directory', OUTPUT_GLOB, 'deny'),
+      rule('*', OUTPUT_GLOB, 'ask'),
+      rule('external_directory', OUTPUT_GLOB, 'deny'),
+    ])
 
     expect(fellBack).toBe(false)
     expect(entriesOf(folded)).toEqual([
-      ['*', [['/tmp/out/*', 'deny']]],
-      ['external_directory', [['/tmp/out/*', 'deny']]],
+      ['*', [[OUTPUT_GLOB, 'ask']]],
+      ['external_directory', [[OUTPUT_GLOB, 'deny']]],
     ])
+  })
+
+  test('an external_directory deny for any other pattern does not stop the lowering: a later agent deny still beats the category wildcard', () => {
+    const written = [
+      rule('bash', '*', 'deny'),
+      rule('external_directory', '*', 'deny'),
+      rule('*', '*', 'allow'),
+      rule('external_directory', '*', 'deny'),
+      rule('bash', '*', 'deny'),
+    ]
+    const { folded, fellBack } = foldReporting(written)
+    const read = flattenV1Permission(folded ?? {})
+
+    expect(fellBack).toBe(false)
+    expect(isToolHidden(read, 'bash')).toBe(true)
+    expect(evaluate(read, 'external_directory', '/x')).toBe('deny')
+    expect(evaluate(read, 'read', '/x')).toBe('allow')
+  })
+
+  test('a star rule written after an external_directory deny for another pattern wins, as written', () => {
+    const { folded, fellBack } = foldReporting([
+      rule('external_directory', '*', 'deny'),
+      rule('*', '*', 'allow'),
+    ])
+
+    expect(fellBack).toBe(false)
+    expect(
+      evaluate(flattenV1Permission(folded ?? {}), 'external_directory', '/x'),
+    ).toBe('allow')
   })
 
   test('a wildcard name written after every star rule needs no copy and does not fall back', () => {
