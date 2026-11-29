@@ -1649,7 +1649,10 @@ describe('v1 bootstrap skips child sessions', () => {
     output: { system: string[] },
   ) => Promise<void>
 
-  type SessionGet = (args: { path: { id: string } }) => Promise<unknown>
+  type SessionGet = (args: {
+    path: { id: string }
+    signal?: AbortSignal
+  }) => Promise<unknown>
 
   const MARKER = '<SYSTEMATIC_WORKFLOWS>'
   let tempDir: string
@@ -1885,20 +1888,25 @@ describe('v1 bootstrap skips child sessions', () => {
     expect(lookups).toBe(0)
   })
 
-  test('a lookup that never settles returns at the deadline with the bootstrap, caches nothing, and is tried again', async () => {
-    let lookups = 0
+  test('a lookup that never settles is aborted at the deadline, keeps the bootstrap, caches nothing, and is tried again', async () => {
+    const signals: (AbortSignal | undefined)[] = []
     const transform = await loadTransformWith(
-      () => {
-        lookups += 1
-        return new Promise<unknown>(() => {})
+      (options) => {
+        signals.push(options.signal)
+        if (signals.length === 1) return new Promise<unknown>(() => {})
+        return Promise.resolve({ data: { id: 's', parentID: 'parent' } })
       },
       { lookupDeadlineMs: 20 },
     )
 
     expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
-    expect(lookups).toBe(1)
-    expect(countMarker(await run(transform, { sessionID: 's' }))).toBe(1)
-    expect(lookups).toBe(2)
+    expect(signals).toHaveLength(1)
+    expect(signals[0]?.aborted).toBe(true)
+    expect(await run(transform, { sessionID: 's' })).toEqual([
+      'base system prompt',
+    ])
+    expect(signals).toHaveLength(2)
+    expect(signals[1]?.aborted).toBe(false)
   }, 2000)
 
   test('a lookup that settles after the deadline does not populate the cache', async () => {

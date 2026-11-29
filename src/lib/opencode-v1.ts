@@ -106,16 +106,17 @@ export const createOpenCodeV1Hooks = async (
    * requested session (an empty object, another session's record) all read as
    * `false` and are not remembered, so the next request asks again and a
    * session whose parent cannot be read keeps the bootstrap. A lookup still
-   * pending at the deadline is a failed lookup too, and its late answer is
-   * not remembered.
+   * pending at the deadline is aborted and counts as a failed lookup, and a
+   * late answer is not remembered.
    */
   const readHasParent = async (
     sessionID: string,
-    isExpired: () => boolean,
+    signal: AbortSignal,
   ): Promise<boolean> => {
     try {
       const result: unknown = await client.session.get({
         path: { id: sessionID },
+        signal,
       })
       if (
         !isRecord(result) ||
@@ -126,7 +127,7 @@ export const createOpenCodeV1Hooks = async (
         return false
       }
       const hasParent = typeof result.data.parentID === 'string'
-      if (isExpired()) return false
+      if (signal.aborted) return false
       hasParentBySession.set(sessionID, hasParent)
       if (hasParentBySession.size > REMEMBERED_SESSIONS) {
         const oldest = hasParentBySession.keys().next()
@@ -141,17 +142,17 @@ export const createOpenCodeV1Hooks = async (
   const sessionHasParent = async (sessionID: string): Promise<boolean> => {
     const known = hasParentBySession.get(sessionID)
     if (known !== undefined) return known
-    let expired = false
+    const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const deadline = new Promise<false>((resolve) => {
       timer = setTimeout(() => {
-        expired = true
+        controller.abort()
         resolve(false)
       }, lookupDeadlineMs)
     })
     try {
       return await Promise.race([
-        readHasParent(sessionID, () => expired),
+        readHasParent(sessionID, controller.signal),
         deadline,
       ])
     } finally {
