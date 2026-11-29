@@ -331,23 +331,23 @@ function withStarCopies(
 }
 
 /**
- * Whether two of these permission names can match the same tool on v1. A name
- * that holds a wildcard, such as `mcp_*`, overlaps a name it matches, and names
- * are compared without regard to case, as v1 does on Windows. Two wildcard
- * names are taken to overlap without comparing them.
+ * Whether two of these permission names can match the same tool on v1.
+ *
+ * This is a safe over-estimate, not v1's matcher. A name that holds a wildcard,
+ * such as `mcp_*`, is taken to overlap every name that starts with the text
+ * before its first wildcard. Names are compared without regard to case or to
+ * slash direction, as v1 does on Windows, and that text loses trailing spaces
+ * because v1 lets a trailing ` *` match nothing. Two wildcard names are taken
+ * to overlap without comparing them.
  */
 function canMatchOneTool(names: readonly string[]): boolean {
-  const lowered = names.map((name) => name.toLowerCase())
-  const wildcards = lowered.filter((name) => /[*?]/.test(name))
+  const plain = names.map((name) => name.toLowerCase().replaceAll('\\', '/'))
+  const wildcards = plain.filter((name) => /[*?]/.test(name))
   if (wildcards.length > 1) return true
-  if (new Set(lowered).size < lowered.length) return true
+  if (new Set(plain).size < plain.length) return true
   return wildcards.some((wildcard) => {
-    const escaped = wildcard.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    const matcher = new RegExp(
-      `^${escaped.replace(/\*/g, '.*').replace(/\?/g, '.')}$`,
-      's',
-    )
-    return lowered.some((name) => name !== wildcard && matcher.test(name))
+    const start = wildcard.slice(0, wildcard.search(/[*?]/)).trimEnd()
+    return plain.some((name) => name !== wildcard && name.startsWith(start))
   })
 }
 

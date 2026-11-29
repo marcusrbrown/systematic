@@ -285,6 +285,36 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
     expect(fellBack).toBe(true)
   })
 
+  test.each([
+    ['a trailing " *", which v1 treats as optional', 'read', 'read *'],
+    ['case', 'READ_file', 'read_*'],
+    ['a backslash where the other name has a slash', 'a/bc', 'a\\b*'],
+    [
+      'a wildcard with no literal start, which is not compared',
+      'edit',
+      '*_tool',
+    ],
+    ['a question mark', 'ab', 'a?'],
+  ])(
+    "a wildcard name that may match another name, through %s, keeps today's fold",
+    (_case, exact, wildcard) => {
+      const written = [
+        rule('*', '*', 'ask'),
+        rule(exact, '*', 'allow'),
+        rule(wildcard, '*', 'allow'),
+        rule('*', '*', 'deny'),
+        rule(exact, '*', 'allow'),
+      ]
+      const { folded, fellBack } = foldReporting(written)
+
+      expect(fellBack).toBe(true)
+      expect(folded).toEqual(groupedObject(groupByName(written)))
+      expect(evaluate(flattenV1Permission(folded ?? {}), exact, 'x')).toBe(
+        'allow',
+      )
+    },
+  )
+
   test('a wildcard name written after every star rule needs no copy and does not fall back', () => {
     let fellBack = false
     const folded = foldPermissionRulesToV1Map(
