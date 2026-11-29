@@ -4,6 +4,22 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.38.7](https://github.com/marcusrbrown/systematic/compare/v3.38.6...v3.38.7) (2026-11-29)
+
+### Bug Fixes
+
+* keep a tool's final deny effective on OpenCode v1 when another permission name can match it ([#1571](https://github.com/marcusrbrown/systematic/issues/1571)) ([a3d6d71](https://github.com/marcusrbrown/systematic/commit/a3d6d71e95fbf3a7c192e66b752146c017623705))
+* let a later permission layer win, by keeping an agent's rules in written order ([#1564](https://github.com/marcusrbrown/systematic/issues/1564)) ([a230c71](https://github.com/marcusrbrown/systematic/commit/a230c716f7a356411762cf39f4610430c438cd0a))
+* lower v1 permission rules when a wildcard name matches no other name ([#1570](https://github.com/marcusrbrown/systematic/issues/1570)) ([fbe96e4](https://github.com/marcusrbrown/systematic/commit/fbe96e425423b6d0ad3bef8b0c221dbfa3741b98))
+* stop offering review agents the write, dispatch and skill tools on OpenCode ([#1561](https://github.com/marcusrbrown/systematic/issues/1561)) ([e8b4469](https://github.com/marcusrbrown/systematic/commit/e8b4469ad1f60464c06b7b3b172b549b4c1add8f))
+
+### Miscellaneous Chores
+
+* **deps:** update fro-bot/agent to v0.153.0 ([#1559](https://github.com/marcusrbrown/systematic/issues/1559)) ([5945502](https://github.com/marcusrbrown/systematic/commit/594550289c2bade17a72114dc3775ca3525d9e71))
+* **deps:** update fro-bot/agent to v0.154.0 ([#1569](https://github.com/marcusrbrown/systematic/issues/1569)) ([0d70356](https://github.com/marcusrbrown/systematic/commit/0d70356be22b174d478196701d3b2339b6b996fb))
+* **deps:** update fro-bot/agent to v0.155.0 ([#1572](https://github.com/marcusrbrown/systematic/issues/1572)) ([fb34d24](https://github.com/marcusrbrown/systematic/commit/fb34d240d49b93e324e2f48ffbab02cd801cdeda))
+* **dev:** update dependency @types/node to v24.19.3 ([#1558](https://github.com/marcusrbrown/systematic/issues/1558)) ([d86563b](https://github.com/marcusrbrown/systematic/commit/d86563b54d33f144228db5c9c6ccc72307288bb5))
+
 ## [3.38.6](https://github.com/marcusrbrown/systematic/compare/v3.38.5...v3.38.6) (2026-11-28)
 
 ### Bug Fixes
