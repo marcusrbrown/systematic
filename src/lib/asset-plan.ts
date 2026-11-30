@@ -18,6 +18,12 @@ import type {
 import { MAX_ORCHESTRATION_ROUTING_BYTES } from './config-schema.js'
 import { type DiscoveredSkill, discoverSkills } from './discovered-skills.js'
 import { parseFrontmatter } from './frontmatter.js'
+import { permissionMapToTriples } from './opencode-v2-permissions.js'
+import {
+  finalDeniesFor,
+  type ReadOnlyConfigView,
+  readOnlyPolicyOf,
+} from './read-only-policy.js'
 import { type RoutingResolution, resolveRouting } from './routing-resolver.js'
 import { readBytesBounded } from './search-bounded-read.js'
 import {
@@ -311,14 +317,68 @@ function loadSkillAsCommand(loaded: LoadedSkill): PlannedCommand {
   return config
 }
 
+/** The last rule written for exactly this permission name denies every resource. */
+function deniesEverything(
+  rules: readonly PermissionRuleTriple[],
+  name: string,
+): boolean {
+  const last = rules.findLast((rule) => rule.permission === name)
+  return last?.pattern === '*' && last.setting === 'deny'
+}
+
+/**
+ * Re-assert a read-only agent's denies after every overlay. The denies come
+ * from the shared policy (`read-only-policy.ts`), so no host restates a tool
+ * list. An agent whose own frontmatter already ends on every deny and that no
+ * overlay manages is returned as it is; any other read-only agent gets the
+ * denies appended to its rules as the last word, so an overlay that allows
+ * `edit`, `bash`, dispatch or `*` cannot re-enable them. A `'*'` deny is never
+ * written: it would hide MCP and every unnamed tool.
+ */
+function withReadOnlyDenies(
+  planned: PlannedAgent,
+  config: ReadOnlyConfigView,
+): PlannedAgent {
+  const policy = readOnlyPolicyOf(planned.name, config)
+  if (policy === undefined) return planned
+  const denies = finalDeniesFor(policy)
+  const rules =
+    planned.permission.kind === 'managed'
+      ? planned.permission.rules
+      : permissionMapToTriples(planned.config.permission)
+  if (
+    planned.permission.kind === 'unmanaged' &&
+    denies.every((name) => deniesEverything(rules, name))
+  ) {
+    return planned
+  }
+  return {
+    ...planned,
+    permission: {
+      kind: 'managed',
+      rules: [
+        ...rules,
+        ...denies.map(
+          (permission): PermissionRuleTriple => ({
+            permission,
+            pattern: '*',
+            setting: 'deny',
+          }),
+        ),
+      ],
+    },
+  }
+}
+
 function collectAgents(
   dir: string,
   disabledAgents: string[],
   nativeAgentNames: ReadonlySet<string>,
   overlays: ResolvedAgentOverlaySet,
   rawOverlays: SourcedOverlayConfigMap,
-  orchestrationEnabled: boolean,
+  readOnlyConfig: ReadOnlyConfigView,
 ): Record<string, PlannedAgent> {
+  const orchestrationEnabled = readOnlyConfig.orchestration?.enabled === true
   const agents: Record<string, PlannedAgent> = {}
   const agentList = findAgentsInDir(dir)
   const disabledSet = new Set(disabledAgents)
@@ -342,11 +402,9 @@ function collectAgents(
 
     const config = loadAgentAsConfig(agentInfo)
     if (config) {
-      agents[agentInfo.name] = applyAgentOverlays(
-        config,
-        agentInfo,
-        overlays,
-        rawOverlays,
+      agents[agentInfo.name] = withReadOnlyDenies(
+        applyAgentOverlays(config, agentInfo, overlays, rawOverlays),
+        readOnlyConfig,
       )
     }
   }
@@ -719,6 +777,7 @@ function collectSeatAgents(
   nativeAgentNames: ReadonlySet<string>,
   overlays: ResolvedAgentOverlaySet,
   rawOverlays: SourcedOverlayConfigMap,
+  readOnlyConfig: ReadOnlyConfigView,
 ): Record<string, PlannedAgent> {
   const names = Object.keys(seats).sort()
   const planned: Record<string, PlannedAgent> = {}
@@ -753,15 +812,18 @@ function collectSeatAgents(
     const copy = applyAgentOverlays(config, info, overlays, rawOverlays)
     // The seat's own routing replaces whatever the councillor's overlays said.
     const { variant: _inherited, ...rest } = copy.config
-    planned[name] = {
-      name,
-      config: {
-        ...rest,
-        model: seat.model,
-        ...(seat.variant !== undefined && { variant: seat.variant }),
+    planned[name] = withReadOnlyDenies(
+      {
+        name,
+        config: {
+          ...rest,
+          model: seat.model,
+          ...(seat.variant !== undefined && { variant: seat.variant }),
+        },
+        permission: copy.permission,
       },
-      permission: copy.permission,
-    }
+      readOnlyConfig,
+    )
   }
   return planned
 }
@@ -846,7 +908,7 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
     nativeAgentNames,
     resolvedOverlays,
     overlays,
-    orchestrationEnabled,
+    config,
   )
   if (orchestrationEnabled) {
     Object.assign(
@@ -857,6 +919,7 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
         nativeAgentNames,
         resolvedOverlays,
         overlays,
+        config,
       ),
     )
   }

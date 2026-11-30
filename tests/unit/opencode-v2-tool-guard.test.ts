@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import type { Plugin } from '@opencode/plugin'
 
+import type { AssetPlan, PlannedAgent } from '../../src/lib/asset-plan.js'
+import { DEFAULT_CONFIG, type SystematicConfig } from '../../src/lib/config.js'
 import { createSafeGuard, type V2Snapshot } from '../../src/lib/opencode-v2.js'
 import {
+  buildGuardTable,
   decideToolCall,
   installToolGuard,
   READ_ONLY_AGENT_NAMES,
@@ -31,10 +34,45 @@ function createFakeContext(options: { hookRejects?: boolean } = {}): {
   return { ctx, hooks }
 }
 
-async function install(ctx: Plugin.Context, report = (_message: string) => {}) {
+function planned(
+  name: string,
+  permission: PlannedAgent['permission'] = { kind: 'unmanaged' },
+  configPermission?: PlannedAgent['config']['permission'],
+): PlannedAgent {
+  return {
+    name,
+    config: {
+      description: name,
+      prompt: name,
+      ...(configPermission !== undefined && { permission: configPermission }),
+    },
+    permission,
+  }
+}
+
+function snapshotOf(
+  config: Partial<SystematicConfig>,
+  agents: PlannedAgent[],
+): V2Snapshot {
+  return {
+    config: { ...DEFAULT_CONFIG, ...config },
+    plan: {
+      agents: Object.fromEntries(agents.map((agent) => [agent.name, agent])),
+    } as unknown as AssetPlan,
+    bootstrapContent: null,
+    directory: '/tmp/project',
+    packageRoot: '/tmp/package',
+  }
+}
+
+async function install(
+  ctx: Plugin.Context,
+  report = (_message: string) => {},
+  snapshot: V2Snapshot = snapshotOf({}, []),
+) {
   await installToolGuard({
     ctx,
-    snapshot: {} as V2Snapshot,
+    snapshot,
     guard: createSafeGuard(),
     report,
   })
@@ -176,5 +214,276 @@ describe('installToolGuard', () => {
     const { ctx } = createFakeContext({ hookRejects: true })
 
     await expect(install(ctx)).rejects.toThrow('hook registry unavailable')
+  })
+})
+
+describe('the guard table', () => {
+  const ON: Partial<SystematicConfig> = {
+    orchestration: {
+      enabled: true,
+      seats: { 'seat-a': { model: 'a/b' } },
+    },
+  }
+  const AGENTS = [
+    planned('oracle'),
+    planned('explorer'),
+    planned('councillor'),
+    planned('seat-a'),
+    planned('designer'),
+    planned('fixer'),
+    planned(RESEARCHER),
+  ]
+
+  test('guards the researcher and every emitted role and seat', () => {
+    const table = buildGuardTable(snapshotOf(ON, AGENTS))
+    expect([...table.keys()].sort()).toEqual([
+      RESEARCHER,
+      'councillor',
+      'explorer',
+      'oracle',
+      'seat-a',
+    ])
+  })
+
+  test('guards only the researcher when the profile is off, whatever the plan holds', () => {
+    const table = buildGuardTable(snapshotOf({}, AGENTS))
+    expect([...table.keys()]).toEqual([RESEARCHER])
+  })
+
+  test('guards a role only when the plan emits it', () => {
+    const table = buildGuardTable(snapshotOf(ON, [planned('oracle')]))
+    expect([...table.keys()].sort()).toEqual([RESEARCHER, 'oracle'])
+  })
+
+  test('a seat configured but missing from the plan is not guarded by name', () => {
+    const table = buildGuardTable(snapshotOf(ON, []))
+    expect(table.has('seat-a')).toBe(false)
+  })
+
+  test('the default table, with no snapshot, names the researcher alone', () => {
+    expect(decideToolCall('oracle', 'shell')).toEqual({ allowed: true })
+    expect(decideToolCall(RESEARCHER, 'shell').allowed).toBe(false)
+  })
+
+  describe('decideToolCall with a table', () => {
+    const table = buildGuardTable(snapshotOf(ON, AGENTS))
+
+    test.each(['oracle', 'explorer', 'councillor', 'seat-a'])(
+      'lets %s read, search and fetch a web page',
+      (agent) => {
+        for (const tool of [...READ_ONLY_TOOL_ALLOWLIST, 'webfetch']) {
+          expect(decideToolCall(agent, tool, { table })).toEqual({
+            allowed: true,
+          })
+        }
+      },
+    )
+
+    test.each(['oracle', 'explorer', 'councillor', 'seat-a'])(
+      'refuses %s a write, a shell, a dispatch and Code Mode',
+      (agent) => {
+        for (const tool of [
+          'shell',
+          'edit',
+          'write',
+          'apply_patch',
+          'subagent',
+          'execute',
+          'opencode_worktree_create',
+          'websearch',
+          'never_heard_of_it',
+        ]) {
+          const verdict = decideToolCall(agent, tool, { table })
+          expect(verdict.allowed).toBe(false)
+          if (!verdict.allowed) expect(verdict.message).toContain(agent)
+        }
+      },
+    )
+
+    test('the researcher keeps its verdicts: no web fetch, no passthrough', () => {
+      expect(decideToolCall(RESEARCHER, 'webfetch', { table }).allowed).toBe(
+        false,
+      )
+      expect(
+        decideToolCall(RESEARCHER, 'github_search', {
+          table,
+          namespace: 'github',
+        }).allowed,
+      ).toBe(false)
+    })
+
+    test('designer and fixer are left alone', () => {
+      for (const agent of ['designer', 'fixer']) {
+        expect(decideToolCall(agent, 'shell', { table })).toEqual({
+          allowed: true,
+        })
+        expect(decideToolCall(agent, 'edit', { table })).toEqual({
+          allowed: true,
+        })
+      }
+    })
+
+    test('a refusal message lists the tools this agent may call', () => {
+      const verdict = decideToolCall('oracle', 'shell', { table })
+      expect(verdict.allowed).toBe(false)
+      if (!verdict.allowed) expect(verdict.message).toContain('webfetch')
+      const researcher = decideToolCall(RESEARCHER, 'shell', { table })
+      if (!researcher.allowed) {
+        expect(researcher.message).not.toContain('webfetch')
+      }
+    })
+  })
+
+  describe('MCP passthrough', () => {
+    const grantRules = [
+      { permission: 'github_search', pattern: '*', setting: 'allow' as const },
+    ]
+
+    test('lets an operator-granted namespaced tool through, from managed rules', () => {
+      const table = buildGuardTable(
+        snapshotOf(ON, [
+          planned('oracle', { kind: 'managed', rules: grantRules }),
+        ]),
+      )
+      expect(
+        decideToolCall('oracle', 'github_search', {
+          table,
+          namespace: 'github',
+        }),
+      ).toEqual({ allowed: true })
+    })
+
+    test('lets it through from an unmanaged permission map', () => {
+      const table = buildGuardTable(
+        snapshotOf(ON, [
+          planned('oracle', { kind: 'unmanaged' }, {
+            github_search: 'allow',
+          } as unknown as PlannedAgent['config']['permission']),
+        ]),
+      )
+      expect(
+        decideToolCall('oracle', 'github_search', {
+          table,
+          namespace: 'github',
+        }),
+      ).toEqual({ allowed: true })
+    })
+
+    test('refuses a namespaced tool nobody granted', () => {
+      const table = buildGuardTable(snapshotOf(ON, [planned('oracle')]))
+      expect(
+        decideToolCall('oracle', 'github_search', {
+          table,
+          namespace: 'github',
+        }).allowed,
+      ).toBe(false)
+    })
+
+    test('a grant for one agent does not carry to another', () => {
+      const table = buildGuardTable(
+        snapshotOf(ON, [
+          planned('oracle', { kind: 'managed', rules: grantRules }),
+          planned('explorer'),
+        ]),
+      )
+      expect(
+        decideToolCall('explorer', 'github_search', {
+          table,
+          namespace: 'github',
+        }).allowed,
+      ).toBe(false)
+    })
+
+    test('a seat inherits the councillor grants through its copied rules', () => {
+      const table = buildGuardTable(
+        snapshotOf(ON, [
+          planned('seat-a', { kind: 'managed', rules: grantRules }),
+        ]),
+      )
+      expect(
+        decideToolCall('seat-a', 'github_search', {
+          table,
+          namespace: 'github',
+        }),
+      ).toEqual({ allowed: true })
+    })
+
+    test('an allow for a core tool never lets it through', () => {
+      const table = buildGuardTable(
+        snapshotOf(ON, [
+          planned('oracle', {
+            kind: 'managed',
+            rules: [
+              { permission: 'bash', pattern: '*', setting: 'allow' },
+              { permission: '*', pattern: '*', setting: 'allow' },
+            ],
+          }),
+        ]),
+      )
+      for (const tool of ['shell', 'edit', 'write', 'execute']) {
+        expect(decideToolCall('oracle', tool, { table }).allowed).toBe(false)
+      }
+    })
+  })
+
+  describe('the hook', () => {
+    test('guards a seat by its name and reads the tool namespace from the event info', async () => {
+      const { ctx, hooks } = createFakeContext()
+      await install(
+        ctx,
+        undefined,
+        snapshotOf(ON, [
+          planned('seat-a', {
+            kind: 'managed',
+            rules: [
+              {
+                permission: 'github_search',
+                pattern: '*',
+                setting: 'allow',
+              },
+            ],
+          }),
+        ]),
+      )
+      const hook = hooks[0]?.callback
+
+      expect(() => hook?.({ agent: 'seat-a', tool: 'shell' })).toThrow(/shell/)
+      expect(() => hook?.({ agent: 'seat-a', tool: 'read' })).not.toThrow()
+      expect(() =>
+        hook?.({
+          agent: 'seat-a',
+          tool: 'github_search',
+          info: { options: { namespace: 'github' } },
+        }),
+      ).not.toThrow()
+      expect(() => hook?.({ agent: 'seat-a', tool: 'github_search' })).toThrow(
+        /github_search/,
+      )
+      expect(() =>
+        hook?.({
+          agent: 'seat-a',
+          tool: 'github_search',
+          info: { options: {} },
+        }),
+      ).toThrow(/github_search/)
+    })
+
+    test('leaves an agent that shares a role name alone when the plan does not emit it', async () => {
+      const { ctx, hooks } = createFakeContext()
+      await install(ctx, undefined, snapshotOf(ON, []))
+
+      expect(() =>
+        hooks[0]?.callback({ agent: 'oracle', tool: 'shell' }),
+      ).not.toThrow()
+    })
+
+    test('leaves a user agent named like a role alone when the profile is off', async () => {
+      const { ctx, hooks } = createFakeContext()
+      await install(ctx, undefined, snapshotOf({}, [planned('oracle')]))
+
+      expect(() =>
+        hooks[0]?.callback({ agent: 'oracle', tool: 'shell' }),
+      ).not.toThrow()
+    })
   })
 })

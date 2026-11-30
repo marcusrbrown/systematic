@@ -4,7 +4,7 @@
  *
  * Auto-generates skill and agent components in `registry/registry.jsonc` from the
  * filesystem. Bundles, profiles, and plugin entries are hand-curated and preserved
- * (with bundle `dependencies` arrays auto-populated for bundles named `skills` or `agents`).
+ * (with bundle `dependencies` arrays auto-populated for bundles named `skills`, `agents` or `orchestration`; the orchestration agents are listed only in the last).
  *
  * Output is V2 OCX format:
  *   - Unprefixed types (skill, agent, bundle, profile, plugin)
@@ -175,12 +175,36 @@ function generateSkillComponents(rootDir: string): ComponentEntry[] {
   return components
 }
 
-function generateAgentComponents(rootDir: string): ComponentEntry[] {
+/**
+ * The agent category that ships only in the opt-in `orchestration` bundle. The
+ * default `agents` bundle never lists it: those agents are inert on OpenCode
+ * until `orchestration.enabled` is set, but an OCX install copies the files, so
+ * a user who did not ask for the profile must not receive them.
+ */
+export const ORCHESTRATION_CATEGORY = 'orchestration'
+
+interface AgentComponents {
+  /** Every agent component, orchestration included: each is installable on its own. */
+  all: ComponentEntry[]
+  /** Names of the components the default `agents` bundle lists. */
+  defaultNames: string[]
+  /** Names of the components the opt-in `orchestration` bundle lists. */
+  orchestrationNames: string[]
+}
+
+function generateAgentComponents(rootDir: string): AgentComponents {
   const agentsDir = path.join(rootDir, 'agents')
-  if (!fs.existsSync(agentsDir)) return []
+  const none: AgentComponents = {
+    all: [],
+    defaultNames: [],
+    orchestrationNames: [],
+  }
+  if (!fs.existsSync(agentsDir)) return none
 
   const agents = findAgentsInDir(agentsDir)
   const components: ComponentEntry[] = []
+  const orchestrationNames: string[] = []
+  const defaultNames: string[] = []
 
   for (const agent of agents) {
     const stem = sanitizeComponentName(agent.name)
@@ -197,9 +221,14 @@ function generateAgentComponents(rootDir: string): ComponentEntry[] {
       description: frontmatter.description,
       files: [path.relative(rootDir, agent.file)],
     })
+    if (agent.category === ORCHESTRATION_CATEGORY) {
+      orchestrationNames.push(componentName)
+    } else {
+      defaultNames.push(componentName)
+    }
   }
 
-  return components
+  return { all: components, defaultNames, orchestrationNames }
 }
 
 function migrateCuratedType(component: ComponentEntry): ComponentEntry {
@@ -234,7 +263,7 @@ function loadCuratedComponents(registryPath: string): {
 function autoPopulateBundleDependencies(
   curated: ComponentEntry[],
   skillNames: string[],
-  agentNames: string[],
+  agents: AgentComponents,
 ): ComponentEntry[] {
   return curated.map((component) => {
     if (component.type !== 'bundle') return component
@@ -242,7 +271,13 @@ function autoPopulateBundleDependencies(
       return { ...component, dependencies: [...skillNames].sort() }
     }
     if (component.name === 'agents') {
-      return { ...component, dependencies: [...agentNames].sort() }
+      return { ...component, dependencies: [...agents.defaultNames].sort() }
+    }
+    if (component.name === ORCHESTRATION_CATEGORY) {
+      return {
+        ...component,
+        dependencies: [...agents.orchestrationNames].sort(),
+      }
     }
     return component
   })
@@ -306,17 +341,16 @@ export function generateRegistryContent(rootDir: string): string {
   const registryPath = path.join(rootDir, 'registry/registry.jsonc')
   const skillComponents = generateSkillComponents(rootDir)
   const agentComponents = generateAgentComponents(rootDir)
-  const generated = [...skillComponents, ...agentComponents].sort((a, b) =>
+  const generated = [...skillComponents, ...agentComponents.all].sort((a, b) =>
     a.name.localeCompare(b.name),
   )
 
   const { curated, source } = loadCuratedComponents(registryPath)
   const skillNames = skillComponents.map((c) => c.name)
-  const agentNames = agentComponents.map((c) => c.name)
   const updatedCurated = autoPopulateBundleDependencies(
     curated,
     skillNames,
-    agentNames,
+    agentComponents,
   )
 
   const registry = buildRegistryOutput(source, generated, updatedCurated)

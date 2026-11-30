@@ -43,9 +43,14 @@ guard, agents, skills, search, commands, bootstrap. The order is `INSTALLER_ORDE
 installer lives in its own module and registers through a native v2 domain, not a mutable config object:
 
 - **toolGuard** (`opencode-v2-tool-guard.ts`) — runs first. One `ctx.tool.hook('execute.before')` refuses every tool call
-  from a read-only agent (today `connections-researcher`) that is not on a fixed allowlist: read, grep,
-  glob, skill, `systematic_search` and `systematic_skill`. The hook runs for direct calls and for calls
-  made from inside Code Mode, and a session-level allow rule does not reach it. Other agents are left alone.
+  from a read-only agent that is not on its allowlist: read, grep, glob, skill, `systematic_search` and
+  `systematic_skill`, plus `webfetch` for the orchestration roles and seats and an MCP tool the operator
+  granted that agent in its planned permission rules (a namespaced tool, never `opencode_*`). Who is
+  read-only, and with which allowlist, comes from `read-only-policy.ts`: `connections-researcher` always,
+  and with `orchestration.enabled` on, `explorer`, `oracle`, `councillor` and every seat the plan emits.
+  The hook runs for direct calls and for calls made from inside Code Mode, and a session-level allow rule
+  does not reach it. Other agents are left alone. If the hook cannot register, every one of those agents
+  is left out of the plan.
 - **agents** (`opencode-v2.ts`) — one `ctx.agent.transform` creates the planned agents. Permissions go
   through `opencode-v2-permissions.ts`, which turns the plan's ordered triples into v2
   `{action, resource, effect}` rules and appends them to the host defaults.
@@ -146,7 +151,8 @@ OpenCode v1 adapter
 
 OpenCode v2 adapter
   src/lib/opencode-v2.ts     — setupOpenCodeV2: loads config once, builds one frozen snapshot (asset plan + bootstrap content), runs the per-domain installer slots in order, tool guard first; every installer except the tool guard runs through createSafeGuard; installAgents registers the planned agents through one ctx.agent.transform; invalid config rejects
-  src/lib/opencode-v2-tool-guard.ts — installToolGuard: one execute.before hook that refuses any tool call from a read-only agent outside a fixed allowlist, direct or from Code Mode, whatever the session's permission rules say
+  src/lib/opencode-v2-tool-guard.ts — installToolGuard: one execute.before hook that refuses any tool call from a read-only agent outside its allowlist, direct or from Code Mode, whatever the session's permission rules say; the guarded agents and allowlists come from read-only-policy.ts
+  src/lib/read-only-policy.ts — the one source of who is read-only (researcher, the three orchestration roles with the key on, every seat) and what each may call; v1 turns it into explicit denies after overlays, v2 into the guard's allowlist and MCP grant rule; imports nothing at runtime
   src/lib/opencode-v2-skills.ts — installSkills: registers the enabled bundled skills via ctx.skill.transform, ports systematic_skill through ctx.tool.transform, and restores the host-truncated skill output in the context hook (from memory, and after a restart from loads kept, best effort, in the plugin's `ctx.storage`)
   src/lib/opencode-v2-commands.ts — installCommands: registers the planned commands through ctx.command.transform; expands arguments and submits one prompt on the invoking session; refuses a command that declares agent, model or subtask, which v2 plugin commands cannot route; never runs !-backtick blocks
   src/lib/opencode-v2-bootstrap.ts — installBootstrap: puts the composed bootstrap as one keyed instruction entry per session from the prompt hook; OPENCODE_V2_USAGE_TEMPLATE names only tools registered on v2; an entry over 256 KiB is skipped with a diagnostic
@@ -223,6 +229,7 @@ Key symbols:
 | `createOpenCodeV1Hooks` | `src/lib/opencode-v1.ts` | OpenCode v1 adapter: the five v1 hooks |
 | `setupOpenCodeV2` | `src/lib/opencode-v2.ts` | OpenCode v2 adapter scaffold: one config load, one shared snapshot, installer slots in order, tool guard first; every installer but the tool guard runs behind a never-throw guard |
 | `installToolGuard` | `src/lib/opencode-v2-tool-guard.ts` | OpenCode v2 read-only tool guard: an allowlist enforced in the `execute.before` hook for named agents; fails closed |
+| `readOnlyPolicyOf` | `src/lib/read-only-policy.ts` | Shared read-only policy: which agents are read-only and what each may call; feeds the v1 deny list and the v2 guard |
 | `installSkills` | `src/lib/opencode-v2-skills.ts` | OpenCode v2 skills: native skill registration, the `systematic_skill` port, and full-output restoration, loads kept across a restart in the host's plugin storage by session, calling message and call, best effort (newest 32, 7 days, one deadline per write, writes stop after a failed cleanup or a timed-out write) |
 | `installCommands` | `src/lib/opencode-v2-commands.ts` | OpenCode v2 commands: argument expansion, one prompt per invocation, refusal of routing fields |
 | `installBootstrap` | `src/lib/opencode-v2-bootstrap.ts` | OpenCode v2 bootstrap: one instruction entry per session, put from the prompt hook |

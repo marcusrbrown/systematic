@@ -25,6 +25,7 @@ import {
   installToolGuard,
   READ_ONLY_AGENT_NAMES,
 } from './opencode-v2-tool-guard.js'
+import { readOnlyAgentNames } from './read-only-policy.js'
 import { installSearch } from './search-tool.js'
 import { isRecord } from './validation.js'
 
@@ -283,7 +284,8 @@ function replaceReadOnlyAgent(
 /**
  * Create one planned agent on a transform editor. An id that already exists
  * belongs to the host or another plugin and is left alone, except for an agent
- * in `READ_ONLY_AGENT_NAMES`: that definition is replaced by ours. A same-named
+ * in `readOnlyNames` (the researcher, plus the roles and seats the profile
+ * adds): that definition is replaced by ours. A same-named
  * user agent needs no check for an ordinary agent: user config applies after
  * every plugin transform and overlays what is created here.
  */
@@ -291,11 +293,12 @@ export function applyPlannedAgent(
   editor: V2AgentEditor,
   planned: PlannedAgent,
   reported: Set<string> = new Set(),
+  readOnlyNames: readonly string[] = READ_ONLY_AGENT_NAMES,
 ): void {
   if (planned.config.disable === true) return
   const existing = editor.get(planned.name)
   if (existing !== undefined) {
-    if (READ_ONLY_AGENT_NAMES.includes(planned.name)) {
+    if (readOnlyNames.includes(planned.name)) {
       replaceReadOnlyAgent(editor, planned, existing, reported)
       return
     }
@@ -321,6 +324,10 @@ export function applyPlannedAgent(
 export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
   const reported = new Set<string>()
   const { defaultAgent } = snapshot.plan
+  const readOnlyNames = readOnlyAgentNames(
+    snapshot.config,
+    snapshot.plan.agents,
+  )
   await ctx.agent.transform(
     guard.sync('agent transform', (editor) => {
       // An id another definition already holds is skipped below, and the
@@ -329,7 +336,7 @@ export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
         defaultAgent !== undefined && editor.get(defaultAgent) === undefined
       for (const planned of Object.values(snapshot.plan.agents)) {
         const apply = guard.sync(`agent "${planned.name}"`, applyPlannedAgent)
-        apply(editor, planned, reported)
+        apply(editor, planned, reported, readOnlyNames)
       }
       // The host applies a `default_agent` from the user's own config after
       // every plugin transform, so naming it here never overrides that choice.
@@ -535,8 +542,9 @@ async function installGuardOrReport(
     })
     return true
   } catch (error) {
+    const withheld = readOnlyAgentNames(snapshot.config, snapshot.plan.agents)
     reportDiagnostic(
-      `tool guard registration failed: ${messageOf(error)}; the read-only agents (${READ_ONLY_AGENT_NAMES.join(', ')}) are not installed`,
+      `tool guard registration failed: ${messageOf(error)}; the read-only agents (${withheld.join(', ')}) are not installed`,
     )
     return false
   }
@@ -544,9 +552,10 @@ async function installGuardOrReport(
 
 /** The snapshot with the agents the tool guard protects taken out of the plan. */
 function withoutGuardedAgents(snapshot: V2Snapshot): V2Snapshot {
+  const guarded = readOnlyAgentNames(snapshot.config, snapshot.plan.agents)
   const agents = Object.fromEntries(
     Object.entries(snapshot.plan.agents).filter(
-      ([name]) => !READ_ONLY_AGENT_NAMES.includes(name),
+      ([name]) => !guarded.includes(name),
     ),
   )
   return Object.freeze({

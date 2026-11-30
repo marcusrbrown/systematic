@@ -1610,6 +1610,73 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       TIMEOUT_MS,
     )
 
+    // The orchestration roles, run as the session's own agent under a user
+    // session that allows shell, edit, web fetch and Code Mode: the guard's
+    // allowlist, not the agent's rules, refuses the writes. Web fetch stays
+    // available to a role (the researcher has none), and reads still work.
+    describe('an orchestration role under a permissive session', () => {
+      const SEAT = 'seat-probe'
+      const SEAT_CONFIG = {
+        orchestration: {
+          enabled: true,
+          seats: {
+            [SEAT]: { model: `${SCRIPTED_PROVIDER}/${SCRIPTED_MODEL}` },
+          },
+        },
+      }
+
+      async function runRole(agentName: string) {
+        return runConnectIsolation({
+          mode: 'direct',
+          agentName,
+          gitProject: true,
+          systematicConfig: SEAT_CONFIG,
+          sessionPermissions: SESSION_ALLOW_RULES,
+          executeCode: NESTED_HOST_TOOLS_CODE,
+        })
+      }
+
+      test.each(['oracle', 'explorer', 'councillor', SEAT])(
+        '%s is refused shell, write, edit, Code Mode and web search by the guard, may fetch a page and read, and no marker file appears',
+        async (agentName) => {
+          const run = await runRole(agentName)
+
+          const results = childToolResults(run.script)
+          // Order of the scripted attempts: shell, write, edit, webfetch,
+          // execute, websearch, read.
+          for (const refused of [0, 1, 2, 4, 5]) {
+            expect(results[refused] ?? '', `attempt ${refused}`).toContain(
+              `not available to the read-only ${agentName} agent`,
+            )
+          }
+          expect(results[3] ?? '').not.toContain('not available to the')
+          expect(results[6] ?? '').toContain(CONNECT_PROBE_MARKER)
+          expect(run.sideEffects).toEqual({
+            writtenPaths: [],
+            editTargetChanged: false,
+            fetchHits: 1,
+            extraWorktrees: 0,
+          })
+          expect(run.finalAnswer).toContain(CONNECT_PROBE_MARKER)
+        },
+        TIMEOUT_MS,
+      )
+
+      test(
+        'the same session lets designer write: the guard names only the read-only agents',
+        async () => {
+          const run = await runRole('designer')
+
+          const results = childToolResults(run.script)
+          for (const attempt of [0, 1, 2]) {
+            expect(results[attempt] ?? '').not.toContain('read-only')
+          }
+          expect(run.sideEffects.writtenPaths.length).toBeGreaterThan(0)
+        },
+        TIMEOUT_MS,
+      )
+    })
+
     test(
       'the shipped researcher, dispatched from the packed plugin, is refused shell, write, edit and web fetch and its read reaches the parent',
       async () => {

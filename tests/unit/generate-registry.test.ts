@@ -622,3 +622,110 @@ describe('real registry: plugin component', () => {
     }
   })
 })
+
+describe('generateRegistryContent — the opt-in orchestration bundle', () => {
+  const SEED: ComponentEntry[] = [
+    {
+      name: 'agents',
+      type: 'bundle',
+      description: 'All agents',
+      dependencies: [],
+      files: [],
+    },
+    {
+      name: 'orchestration',
+      type: 'bundle',
+      description: 'Orchestration agents',
+      dependencies: [],
+      files: [],
+    },
+  ]
+
+  function fixtureWithOrchestration(): string {
+    const root = makeFixtureRepo()
+    writeAgent(root, 'review', 'cat', 'Cat.')
+    writeAgent(root, 'design', 'bird', 'Bird.')
+    writeAgent(root, 'orchestration', 'oracle', 'Oracle.')
+    writeAgent(root, 'orchestration', 'explorer', 'Explorer.')
+    writeSeedRegistry(root, SEED)
+    return root
+  }
+
+  test('the default agents bundle leaves out every orchestration agent', () => {
+    const output = parseRegistry(
+      generateRegistryContent(fixtureWithOrchestration()),
+    )
+    const bundle = output.components.find((c) => c.name === 'agents')
+    expect(bundle?.dependencies).toEqual(['agent-bird', 'agent-cat'])
+  })
+
+  test('the orchestration bundle lists exactly the orchestration agents', () => {
+    const output = parseRegistry(
+      generateRegistryContent(fixtureWithOrchestration()),
+    )
+    const bundle = output.components.find((c) => c.name === 'orchestration')
+    expect(bundle?.dependencies).toEqual(['agent-explorer', 'agent-oracle'])
+  })
+
+  test('each orchestration agent is still an installable agent component', () => {
+    const output = parseRegistry(
+      generateRegistryContent(fixtureWithOrchestration()),
+    )
+    for (const name of ['agent-oracle', 'agent-explorer']) {
+      const component = output.components.find((c) => c.name === name)
+      expect(component?.type).toBe('agent')
+    }
+  })
+
+  test('with no orchestration agents the orchestration bundle is empty and agents is unchanged', () => {
+    const root = makeFixtureRepo()
+    writeAgent(root, 'review', 'cat', 'Cat.')
+    writeSeedRegistry(root, SEED)
+    const output = parseRegistry(generateRegistryContent(root))
+    expect(
+      output.components.find((c) => c.name === 'orchestration')?.dependencies,
+    ).toEqual([])
+    expect(
+      output.components.find((c) => c.name === 'agents')?.dependencies,
+    ).toEqual(['agent-cat'])
+  })
+
+  test('is idempotent', () => {
+    const root = fixtureWithOrchestration()
+    expect(generateRegistryContent(root)).toBe(generateRegistryContent(root))
+  })
+})
+
+describe('real registry: the orchestration bundle', () => {
+  const ROLES = ['councillor', 'designer', 'explorer', 'fixer', 'oracle']
+
+  function realComponents(): ComponentEntry[] {
+    const parsed: unknown = parseJsonc(
+      fs.readFileSync(path.join(REPO_ROOT, 'registry/registry.jsonc'), 'utf8'),
+    )
+    return (parsed as { components: ComponentEntry[] }).components
+  }
+
+  test('the default agents bundle names none of the five roles', () => {
+    const bundle = realComponents().find((c) => c.name === 'agents')
+    for (const role of ROLES) {
+      expect(bundle?.dependencies).not.toContain(`agent-${role}`)
+    }
+    expect(bundle?.dependencies?.length).toBeGreaterThan(10)
+  })
+
+  test('the orchestration bundle names the five roles and nothing else', () => {
+    const bundle = realComponents().find((c) => c.name === 'orchestration')
+    expect(bundle?.type).toBe('bundle')
+    expect(bundle?.dependencies).toEqual(ROLES.map((r) => `agent-${r}`))
+  })
+
+  test('each role has an agent component pointing at its file', () => {
+    const components = realComponents()
+    for (const role of ROLES) {
+      const component = components.find((c) => c.name === `agent-${role}`)
+      expect(component?.type).toBe('agent')
+      expect(component?.files).toEqual([`agents/orchestration/${role}.md`])
+    }
+  })
+})

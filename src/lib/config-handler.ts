@@ -9,7 +9,7 @@ import {
 } from './asset-plan.js'
 import { loadConfigWithSources } from './config.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
-import { READ_ONLY_AGENT_NAMES } from './opencode-v2-tool-guard.js'
+import { readOnlyAgentNames } from './read-only-policy.js'
 import { formatSkillCommandName } from './skill-loader.js'
 import { isRecord, type PermissionSetting } from './validation.js'
 
@@ -108,11 +108,14 @@ function mergeSystematicEntries<T>(
 /**
  * Bundled agents whose safety is their own definition: the permission denies,
  * the tool limits and the prompt. Another entry of the same name must never
- * replace it. This is the list the v2 tool guard keys on, so the two harnesses
- * name the same agents.
+ * replace it. The names come from the shared read-only policy, the same list
+ * the v2 tool guard keys on, so the two harnesses name the same agents.
  */
-function isSecuritySensitiveAgent(name: string): boolean {
-  return READ_ONLY_AGENT_NAMES.includes(name)
+function isSecuritySensitiveAgent(
+  name: string,
+  protectedNames: readonly string[],
+): boolean {
+  return protectedNames.includes(name)
 }
 
 /** The string `model` and `variant` of another entry, nothing else. */
@@ -152,8 +155,9 @@ function enforceSecuritySensitiveAgent(
   name: string,
   present: AgentConfig | undefined,
   emitted: AgentConfig,
+  protectedNames: readonly string[],
 ): AgentConfig {
-  if (!isSecuritySensitiveAgent(name)) return present ?? emitted
+  if (!isSecuritySensitiveAgent(name, protectedNames)) return present ?? emitted
 
   const captured = foreignRoutingByConfig.get(config) ?? new Map()
   foreignRoutingByConfig.set(config, captured)
@@ -759,11 +763,20 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     const existingAgents = { ...(config.agent ?? {}) }
     const existingCommands = { ...(config.command ?? {}) }
     // A security-sensitive agent is never a native replacement: its own
-    // definition is applied over any entry of the same name (see below).
+    // definition is applied over any entry of the same name (see below). A
+    // seat is the exception: it is the operator's own new name, so an existing
+    // agent of that name is a collision the plan reports, never replaced.
+    const seatNames = new Set(
+      Object.keys(systematicConfig.orchestration?.seats ?? {}),
+    )
+    const roleNames = readOnlyAgentNames(systematicConfig).filter(
+      (name) => !seatNames.has(name),
+    )
     const nativeAgentNames = Object.entries(existingAgents)
       .filter(
         ([name, agent]) =>
-          !isSystematicAgentConfig(agent) && !isSecuritySensitiveAgent(name),
+          !isSystematicAgentConfig(agent) &&
+          !isSecuritySensitiveAgent(name, roleNames),
       )
       .map(([name]) => name)
 
@@ -797,15 +810,22 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     // only triggers when the user also reuses an emitted key — which already
     // signals an intentional override.
     const bundledAgentKeys = new Set(Object.keys(bundledAgents))
+    const protectedNames = readOnlyAgentNames(systematicConfig, bundledAgents)
     config.agent = mergeSystematicEntries(
       existingAgents as Record<string, AgentConfig>,
       bundledAgents,
       (key, agent) =>
         bundledAgentKeys.has(key) &&
         isSystematicAgentConfig(agent) &&
-        !isSecuritySensitiveAgent(key),
+        !isSecuritySensitiveAgent(key, protectedNames),
       (key, present, emitted) =>
-        enforceSecuritySensitiveAgent(config, key, present, emitted),
+        enforceSecuritySensitiveAgent(
+          config,
+          key,
+          present,
+          emitted,
+          protectedNames,
+        ),
     )
 
     // Only with `orchestration.enabled` on and the orchestrator emitted does the

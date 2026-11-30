@@ -3463,6 +3463,33 @@ describe('checkDispatchIdentifiers', () => {
     }
   })
 
+  test('does not flag `review-fixer`, a ce:review owner route that the bundled `fixer` agent shadows', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeAgent(root, 'orchestration', 'fixer')
+      writeSkill(
+        root,
+        'foo',
+        'Route: `safe_auto -> review-fixer`\n' +
+          'Genuine near miss: `ce-nonexistent-fixer`\n',
+      )
+
+      const violations = checkDispatchIdentifiers(
+        root,
+        collectScanTargets(root).markdown,
+      )
+
+      expect(violations).toHaveLength(1)
+      expect(violations[0]).toMatchObject({
+        kind: 'near-miss-agent-identifier',
+        identifier: 'ce-nonexistent-fixer',
+        matchedStem: 'fixer',
+      })
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test('does not flag a skill directory name that shadows an agent stem', () => {
     const root = makeFixtureRepo()
     try {

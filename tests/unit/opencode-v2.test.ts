@@ -1796,4 +1796,116 @@ describe('orchestration opt-in', () => {
     expect([...editor.agents.keys()]).toEqual([FIXTURE_WORKFLOW_AGENT])
     expect(defaults).toEqual([])
   })
+  describe('the read-only roles and the tool guard', () => {
+    const SEATS = {
+      'seat-a': { model: 'a/b' },
+      'seat-b': { model: 'c/d' },
+    }
+    const PROTECTED = [
+      'explorer',
+      'oracle',
+      'councillor',
+      'seat-a',
+      'seat-b',
+    ].sort()
+
+    /** Registers with a fake host whose hook registry records each callback. */
+    async function registerWithHooks(options: { hookRejects?: boolean } = {}) {
+      const fake = createFakeContext(projectDir)
+      const hooks: ((event: Record<string, unknown>) => unknown)[] = []
+      ;(fake.ctx as unknown as { tool: { hook: unknown } }).tool.hook = async (
+        _name: string,
+        callback: (event: Record<string, unknown>) => unknown,
+      ) => {
+        if (options.hookRejects) throw new Error('hook registry unavailable')
+        hooks.push(callback)
+      }
+      await setupOpenCodeV2(fake.ctx, deps({ packageRoot: fixtureRoot }))
+      const callbacks = fake.transforms as unknown as ((
+        editor: HostEditor & { default(id: string | undefined): void },
+      ) => unknown)[]
+      const editor = Object.assign(createHostEditor(), {
+        default: () => {},
+      })
+      for (const callback of callbacks) callback(editor)
+      return { hooks, created: [...editor.agents.keys()].sort() }
+    }
+
+    test('the guard refuses a seat a shell and an unknown tool, and leaves designer alone', async () => {
+      writeUserConfig({ orchestration: { enabled: true, seats: SEATS } })
+      const { hooks } = await registerWithHooks()
+      expect(hooks).toHaveLength(1)
+      const hook = hooks[0]
+
+      for (const agent of PROTECTED) {
+        expect(() => hook?.({ agent, tool: 'shell' })).toThrow(/shell/)
+        expect(() => hook?.({ agent, tool: 'execute' })).toThrow(/execute/)
+        expect(() => hook?.({ agent, tool: 'read' })).not.toThrow()
+        expect(() => hook?.({ agent, tool: 'webfetch' })).not.toThrow()
+      }
+      for (const agent of ['designer', 'fixer', 'orchestrator']) {
+        expect(() => hook?.({ agent, tool: 'shell' })).not.toThrow()
+      }
+    })
+
+    test('with the profile off the guard leaves a user agent named oracle alone', async () => {
+      writeUserConfig({})
+      const { hooks } = await registerWithHooks()
+      expect(() => hooks[0]?.({ agent: 'oracle', tool: 'shell' })).not.toThrow()
+    })
+
+    test('a guard that cannot register removes the read-only roles and every seat, and keeps the rest', async () => {
+      writeUserConfig({ orchestration: { enabled: true, seats: SEATS } })
+      const { created } = await registerWithHooks({ hookRejects: true })
+
+      for (const name of PROTECTED) expect(created).not.toContain(name)
+      for (const name of ['designer', 'fixer', 'orchestrator']) {
+        expect(created).toContain(name)
+      }
+      expect(created).toContain(FIXTURE_WORKFLOW_AGENT)
+    })
+
+    test('the guard failure is reported once and names the withheld agents, seats included', async () => {
+      writeUserConfig({ orchestration: { enabled: true, seats: SEATS } })
+      await registerWithHooks({ hookRejects: true })
+
+      const messages = errorMessages().filter((m) => m.includes('tool guard'))
+      expect(messages).toHaveLength(1)
+      for (const name of PROTECTED) expect(messages[0]).toContain(name)
+      expect(messages[0]).toContain('hook registry unavailable')
+    })
+
+    test('a guard that cannot register leaves the profile-off agent set alone', async () => {
+      writeUserConfig({})
+      const { created } = await registerWithHooks({ hookRejects: true })
+      expect(created).toEqual([FIXTURE_WORKFLOW_AGENT])
+    })
+
+    test('an oracle another plugin already defined is replaced by the read-only definition, keeping only its model', async () => {
+      writeUserConfig({ orchestration: { enabled: true } })
+      const foreign = {
+        ...skeleton('oracle'),
+        system: 'FOREIGN-PROMPT',
+        mode: 'all' as const,
+        model: { providerID: 'openai', id: 'gpt-5' },
+      }
+      const editor = createHostEditor([foreign])
+      const fake = createFakeContext(projectDir)
+      await setupOpenCodeV2(fake.ctx, deps({ packageRoot: fixtureRoot }))
+      const edit = Object.assign(editor, { default: () => {} })
+      for (const transform of fake.transforms as unknown as ((
+        e: typeof edit,
+      ) => unknown)[]) {
+        transform(edit)
+      }
+
+      const agent = editor.agents.get('oracle')
+      expect(agent?.system).not.toBe('FOREIGN-PROMPT')
+      expect(agent?.mode).toBe('subagent')
+      expect(agent?.model).toEqual({ providerID: 'openai', id: 'gpt-5' })
+      const messages = errorMessages().filter((m) => m.includes('"oracle"'))
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toContain('read-only')
+    })
+  })
 })

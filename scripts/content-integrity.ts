@@ -2268,6 +2268,16 @@ function collectBundledSkillNames(rootDir: string): Set<string> {
   return names
 }
 
+/**
+ * Identifiers that end in a bundled agent stem but name something else.
+ * `review-fixer` is the `ce:review` owner route for safe automatic fixes, not an
+ * agent; the bundled `fixer` role (agents/orchestration) makes it look like a
+ * near miss. Keep this list to routes and labels, never to agent names.
+ */
+const NEAR_MISS_EXEMPT_IDENTIFIERS: ReadonlySet<string> = new Set([
+  'review-fixer',
+])
+
 function findNearMissAgentStem(
   identifier: string,
   bundledAgentStems: ReadonlySet<string>,
@@ -2276,6 +2286,7 @@ function findNearMissAgentStem(
   if (!NEAR_MISS_AGENT_IDENTIFIER_REGEX.test(identifier)) return null
   if (bundledAgentStems.has(identifier)) return null
   if (bundledSkillNames.has(identifier)) return null
+  if (NEAR_MISS_EXEMPT_IDENTIFIERS.has(identifier)) return null
 
   return (
     [...bundledAgentStems]

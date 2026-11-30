@@ -187,6 +187,13 @@
             }
           ]
         },
+        "councillor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
         "data-migrations-reviewer": {
           "allOf": [
             {
@@ -215,7 +222,28 @@
             }
           ]
         },
+        "designer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "explorer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
         "feasibility-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "fixer": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -258,6 +286,13 @@
           ]
         },
         "maintainability-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "oracle": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -419,6 +454,41 @@
           ]
         },
         "document-review/security-lens-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "orchestration/councillor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "orchestration/designer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "orchestration/explorer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "orchestration/fixer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "orchestration/oracle": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -1348,6 +1418,13 @@
             }
           ]
         },
+        "councillor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
         "data-migrations-reviewer": {
           "allOf": [
             {
@@ -1376,7 +1453,28 @@
             }
           ]
         },
+        "designer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "explorer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
         "feasibility-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "fixer": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -1419,6 +1517,13 @@
           ]
         },
         "maintainability-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "oracle": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -1580,6 +1685,41 @@
           ]
         },
         "document-review/security-lens-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "orchestration/councillor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "orchestration/designer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "orchestration/explorer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "orchestration/fixer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "orchestration/oracle": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -2468,17 +2608,22 @@
           "coherence-reviewer",
           "connections-researcher",
           "correctness-reviewer",
+          "councillor",
           "data-migrations-reviewer",
           "deployment-verification-agent",
           "design-iterator",
           "design-lens-reviewer",
+          "designer",
+          "explorer",
           "feasibility-reviewer",
+          "fixer",
           "framework-docs-researcher",
           "git-history-analyzer",
           "issue-intelligence-analyst",
           "kieran-typescript-reviewer",
           "learnings-researcher",
           "maintainability-reviewer",
+          "oracle",
           "pattern-recognition-specialist",
           "performance-reviewer",
           "pr-comment-resolver",
@@ -2502,6 +2647,11 @@
           "document-review/product-lens-reviewer",
           "document-review/scope-guardian-reviewer",
           "document-review/security-lens-reviewer",
+          "orchestration/councillor",
+          "orchestration/designer",
+          "orchestration/explorer",
+          "orchestration/fixer",
+          "orchestration/oracle",
           "research/best-practices-researcher",
           "research/connections-researcher",
           "research/framework-docs-researcher",
