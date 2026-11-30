@@ -133,7 +133,7 @@ On v2 a grant must go through a Systematic overlay. Name the tool and allow it w
 }
 ```
 
-A grant written only in OpenCode's own `agent.<name>.permission` is refused on v2: the host applies it after this plugin, so the guard never sees it. A bare `'*': allow` is not a grant either. The v2 rule that recognizes an MCP tool has not been run against a real MCP server. It fails closed, so the worst case is a tool you granted being refused. If a granted tool is refused on v2, tell us.
+A grant written only in OpenCode's own `agent.<name>.permission` is refused on v2: the host applies it after this plugin, so the guard never sees it. A bare `'*': allow` is not a grant either, and a later blanket deny revokes an earlier grant: the last rule that matches the tool decides. The v2 rule that recognizes an MCP tool has not been run against a real MCP server. It fails closed, so the worst case is a tool you granted being refused. If a granted tool is refused on v2, tell us.
 
 MCP side effects are outside the read-only guarantee on both hosts. A role that can call a server's tools (every one on v1, the ones you grant on v2) can use whatever those tools do, including writes. The guarantee covers the host's own shell, edit and write tools, and nothing else. What an MCP tool may do is your choice.
 

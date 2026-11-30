@@ -94,8 +94,8 @@ export function renderRoster(
 export function renderHostSection(host: OrchestrationHost): string {
   const dispatch =
     host === 'opencode-v1'
-      ? 'Dispatch a child with `task`. To continue a finished child, call `task` again with its `task_id`. Background dispatch needs `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` in the environment this host started from. Without it a `task` call blocks until the child finishes and `background: true` fails; if a background dispatch fails that way, repeat the dispatch in the foreground.'
-      : 'Dispatch a child with `subagent`. To continue a finished child, call `subagent` again with its `sessionID`. Background dispatch is built in: the call returns a handle, and a report reaches you when the child goes idle.'
+      ? "Dispatch a child with `task`. To continue a finished child, call `task` again with its `task_id`. Background dispatch needs `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` in the environment this host started from. Without it a `task` call blocks until the child finishes and `background: true` fails; if a background dispatch fails that way, repeat the dispatch in the foreground. The work you need before your next step goes in the foreground: the call returns the child's report. The work you do not need before your next step goes in the background: the call returns at once and the report reaches you as a completion notice."
+      : "Dispatch a child with `subagent`. To continue a finished child, call `subagent` again with its `sessionID`. A dispatch always returns a handle at once, and the child's report reaches you when it goes idle. There is no blocking call: work that depends on a child's result waits for that report, so do other useful work or end your turn until it arrives."
   const states =
     host === 'opencode-v1'
       ? 'busy, retry, idle or gone'

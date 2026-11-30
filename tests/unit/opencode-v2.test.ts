@@ -1959,11 +1959,14 @@ describe('orchestration opt-in', () => {
       const callbacks = fake.transforms as unknown as ((
         editor: HostEditor & { default(id: string | undefined): void },
       ) => unknown)[]
+      const defaults: (string | undefined)[] = []
       const editor = Object.assign(createHostEditor(), {
-        default: () => {},
+        default: (id: string | undefined) => {
+          defaults.push(id)
+        },
       })
       for (const callback of callbacks) callback(editor)
-      return { hooks, created: [...editor.agents.keys()].sort() }
+      return { hooks, created: [...editor.agents.keys()].sort(), defaults }
     }
 
     test('the guard refuses a seat a shell and an unknown tool, refuses designer and fixer only a dispatch, and leaves the orchestrator alone', async () => {
@@ -1999,15 +2002,30 @@ describe('orchestration opt-in', () => {
       expect(() => hooks[0]?.({ agent: 'oracle', tool: 'shell' })).not.toThrow()
     })
 
-    test('a guard that cannot register removes the read-only roles, every seat and the writer roles, and keeps the rest', async () => {
+    test('a guard that cannot register removes the read-only roles, every seat, the writer roles and the orchestrator, and keeps the rest', async () => {
       writeUserConfig({ orchestration: { enabled: true, seats: SEATS } })
       const { created } = await registerWithHooks({ hookRejects: true })
 
-      for (const name of [...PROTECTED, 'designer', 'fixer']) {
+      for (const name of [...PROTECTED, 'designer', 'fixer', 'orchestrator']) {
         expect(created).not.toContain(name)
       }
-      expect(created).toContain('orchestrator')
       expect(created).toContain(FIXTURE_WORKFLOW_AGENT)
+    })
+
+    test('a guard that cannot register leaves no orchestrator to name the default', async () => {
+      writeUserConfig({ orchestration: { enabled: true, seats: SEATS } })
+      const { created, defaults } = await registerWithHooks({
+        hookRejects: true,
+      })
+      expect(created).not.toContain('orchestrator')
+      expect(defaults).toEqual([])
+    })
+
+    test('with the guard registered the orchestrator is created and named the default', async () => {
+      writeUserConfig({ orchestration: { enabled: true, seats: SEATS } })
+      const { created, defaults } = await registerWithHooks()
+      expect(created).toContain('orchestrator')
+      expect(defaults).toEqual(['orchestrator'])
     })
 
     test('the guard failure is reported once and names the withheld agents, seats included', async () => {
@@ -2016,7 +2034,7 @@ describe('orchestration opt-in', () => {
 
       const messages = errorMessages().filter((m) => m.includes('tool guard'))
       expect(messages).toHaveLength(1)
-      for (const name of [...PROTECTED, 'designer', 'fixer']) {
+      for (const name of [...PROTECTED, 'designer', 'fixer', 'orchestrator']) {
         expect(messages[0]).toContain(name)
       }
       expect(messages[0]).toContain('hook registry unavailable')

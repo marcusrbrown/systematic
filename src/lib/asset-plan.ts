@@ -25,6 +25,7 @@ import {
 } from './orchestration.js'
 import {
   finalDeniesFor,
+  RESEARCHER_AGENT,
   type ReadOnlyConfigView,
   readOnlyPolicyOf,
 } from './read-only-policy.js'
@@ -345,7 +346,11 @@ function deniesEverything(
 }
 
 /**
- * Re-assert a read-only agent's denies after every overlay. The denies come
+ * Re-assert an orchestration role's or seat's read-only denies after every
+ * overlay. The researcher is not one of them: its v1 permissions stay what
+ * they were before the profile existed (its own frontmatter denies, then the
+ * operator's overlays, with the profile off or on), and the v2 guard is what
+ * protects it. The denies come
  * from the shared policy (`read-only-policy.ts`), so no host restates a tool
  * list. An agent whose own frontmatter already ends on every deny and that no
  * overlay manages is returned as it is; any other read-only agent gets the
@@ -357,6 +362,7 @@ function withReadOnlyDenies(
   planned: PlannedAgent,
   config: ReadOnlyConfigView,
 ): PlannedAgent {
+  if (planned.name === RESEARCHER_AGENT) return planned
   const policy = readOnlyPolicyOf(planned.name, config)
   if (policy === undefined) return planned
   const denies = finalDeniesFor(policy)
@@ -884,7 +890,8 @@ function composeOrchestrator(
 
 /**
  * Read `orchestration.routing_file` once. A path under the home directory
- * resolves against the plan's `homeDir`. A file that is missing, is not a
+ * resolves against the plan's `homeDir`. A path that is not absolute on the
+ * running platform is refused before it is opened. A file that is missing, is not a
  * regular file, is over the cap or is not UTF-8 stops the plan with an error
  * that names the field and the path as written.
  */
@@ -892,9 +899,17 @@ function readRoutingAppend(routingFile: string, homeDir: string): string {
   const resolved = routingFile.startsWith('~/')
     ? path.join(homeDir, routingFile.slice(2))
     : routingFile
-  const read = readBytesBounded(resolved, MAX_ORCHESTRATION_ROUTING_BYTES)
   const failure = (reason: string): Error =>
     new Error(`orchestration.routing_file "${routingFile}" ${reason}`)
+  // The config accepts a drive-letter path on every platform. Where it is not
+  // absolute (a POSIX host), opening it would resolve against the working
+  // directory and could read an unintended local file into the prompt.
+  if (!path.isAbsolute(resolved)) {
+    throw failure(
+      'is not absolute here: expected an absolute path or a path starting with ~/',
+    )
+  }
+  const read = readBytesBounded(resolved, MAX_ORCHESTRATION_ROUTING_BYTES)
   switch (read.kind) {
     case 'bytes':
       try {

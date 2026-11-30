@@ -212,6 +212,64 @@ describe('grantsTool', () => {
     ).toBe(true)
   })
 
+  test('a later blanket deny revokes an earlier tool-specific grant', () => {
+    expect(
+      grantsTool(
+        [rule('github_search', 'allow'), rule('*', 'deny')],
+        'github_search',
+      ),
+    ).toBe(false)
+  })
+
+  test('a later wildcard deny revokes an earlier exact grant', () => {
+    expect(
+      grantsTool(
+        [rule('github_search', 'allow'), rule('github_*', 'deny')],
+        'github_search',
+      ),
+    ).toBe(false)
+  })
+
+  test('a later narrower deny on the same tool still revokes', () => {
+    expect(
+      grantsTool(
+        [
+          rule('github_search', 'allow'),
+          rule('github_search', 'deny', 'repo/*'),
+        ],
+        'github_search',
+      ),
+    ).toBe(false)
+  })
+
+  test('an earlier blanket deny does not revoke a later grant', () => {
+    expect(
+      grantsTool(
+        [rule('*', 'deny'), rule('github_search', 'allow')],
+        'github_search',
+      ),
+    ).toBe(true)
+  })
+
+  test('a later blanket allow keeps an earlier specific grant', () => {
+    expect(
+      grantsTool(
+        [rule('github_search', 'allow'), rule('*', 'allow')],
+        'github_search',
+      ),
+    ).toBe(true)
+  })
+
+  test('a blanket allow alone, or after a specific deny, grants nothing', () => {
+    expect(grantsTool([rule('*', 'allow')], 'github_search')).toBe(false)
+    expect(
+      grantsTool(
+        [rule('github_search', 'deny'), rule('*', 'allow')],
+        'github_search',
+      ),
+    ).toBe(false)
+  })
+
   test('a rule for another tool does not grant, and names match exactly', () => {
     expect(grantsTool([rule('github_search', 'allow')], 'github_issues')).toBe(
       false,

@@ -783,6 +783,51 @@ describe('v1 port', () => {
     },
   })
 
+  test('state: a recognized idle entry reads idle, and an omitted entry reads idle', async () => {
+    const port = createV1ChildPort(
+      v1Stub({ statusMap: { data: { [CHILD]: { type: 'idle' } } } }).client,
+    )
+    expect(await port.state(CHILD, signal)).toEqual({
+      label: 'idle',
+      phase: 'settled',
+    })
+    expect(await port.state(OTHER, signal)).toEqual({
+      label: 'idle',
+      phase: 'settled',
+    })
+  })
+
+  test.each([
+    ['an entry that is not an object', 'busy'],
+    ['a null entry', null],
+    ['an array', ['busy']],
+    ['an entry with no type', {}],
+    ['an unrecognized type', { type: 'compacting' }],
+    ['a type that is not text', { type: 7 }],
+  ])('state: %s is unknown, not idle', async (_name, entry) => {
+    const port = createV1ChildPort(
+      v1Stub({ statusMap: { data: { [CHILD]: entry } } }).client,
+    )
+    const state = await port.state(CHILD, signal)
+    expect(state.phase).toBe('unknown')
+    expect(state.label).toBe('unknown')
+  })
+
+  test('cancel still interrupts a child whose status entry is unrecognized, and does not confirm the stop', async () => {
+    const stub = v1Stub({
+      session: { data: { id: CHILD, parentID: CALLER } },
+      statusMap: { data: { [CHILD]: { type: 'compacting' } } },
+    })
+    const result = await control(createV1ChildPort(stub.client)).cancel(
+      CALLER,
+      CHILD,
+    )
+    expect(stub.calls.some((call) => call.method === 'abort')).toBe(true)
+    expect(result).toContain('abort accepted, stop unconfirmed')
+    expect(result).not.toContain('stop confirmed')
+    expect(result).not.toContain('nothing to cancel')
+  })
+
   test("deliver: passes the child's agent and model from its latest assistant message, with noReply", async () => {
     const stub = v1Stub({
       messages: {

@@ -508,6 +508,33 @@ function pendingPermissionIds(
 }
 
 /**
+ * One entry of the v1 status map. The host's own spellings read as they are
+ * (idle is a stop, busy and retry are work). Anything else, a malformed entry
+ * or a type this code does not know, is not a stop: it reads unknown, so cancel
+ * still interrupts and never confirms.
+ */
+function readV1StatusEntry(entry: unknown): ChildState {
+  if (isRecord(entry)) {
+    if (entry.type === 'idle') return { label: 'idle', phase: 'settled' }
+    if (entry.type === 'busy') return { label: 'busy', phase: 'running' }
+    if (entry.type === 'retry') {
+      return {
+        label: 'retry',
+        phase: 'running',
+        ...(typeof entry.attempt === 'number' && {
+          note: `attempt ${entry.attempt}`,
+        }),
+      }
+    }
+  }
+  return {
+    label: 'unknown',
+    phase: 'unknown',
+    note: 'the host status entry is not recognized',
+  }
+}
+
+/**
  * The v1 port. Existence and ownership come from `session.get`; `session.status`
  * lists only busy and retrying sessions, so an absent entry reads `idle` for a
  * session already known to exist.
@@ -527,19 +554,10 @@ export function createV1ChildPort(client: V1ChildClient): ChildPort {
   const state: ChildPort['state'] = async (id, signal) => {
     const data = dataOf(await client.session.status({ signal }))
     if (!isRecord(data)) throw new Error('no status map')
-    const entry = data[id]
-    if (!isRecord(entry)) return { label: 'idle', phase: 'settled' }
-    if (entry.type === 'busy') return { label: 'busy', phase: 'running' }
-    if (entry.type === 'retry') {
-      return {
-        label: 'retry',
-        phase: 'running',
-        ...(typeof entry.attempt === 'number' && {
-          note: `attempt ${entry.attempt}`,
-        }),
-      }
-    }
-    return { label: 'idle', phase: 'settled' }
+    // `session.status` lists only busy and retrying sessions, so an omitted
+    // entry for a session known to exist is idle.
+    if (!Object.hasOwn(data, id)) return { label: 'idle', phase: 'settled' }
+    return readV1StatusEntry(data[id])
   }
 
   const deliver: ChildPort['deliver'] = async (id, text, signal) => {

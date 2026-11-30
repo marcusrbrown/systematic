@@ -114,9 +114,11 @@ describe('composeOrchestratorPrompt: routing', () => {
     expect(BASE).toMatch(/do not start a replacement child/i)
   })
 
-  test('runs background work only where the host allows it, and otherwise dispatches in the foreground', () => {
-    expect(BASE).toMatch(/where the host allows it/i)
-    expect(BASE).toMatch(/foreground otherwise/i)
+  test('the base text is host-neutral on dispatch mode: dependent work waits for the report, and it never says foreground', () => {
+    expect(BASE).toMatch(
+      /depends on a child's result waits for the child's report/i,
+    )
+    expect(BASE).not.toMatch(/foreground/i)
   })
 
   test('dispatches independent work in parallel, never polls, and wakes on a completion notice', () => {
@@ -272,9 +274,18 @@ describe('the host section (child-control tools)', () => {
     expect(v1).toMatch(/without it/i)
     expect(v1).toMatch(/foreground/i)
     expect(v1).toMatch(/repeat the dispatch in the foreground/i)
+    // The foreground guidance lives here: a foreground call returns the
+    // report, so dependent work uses it and independent work goes to the
+    // background.
+    expect(v1).toMatch(/work you need before your next step.*foreground/i)
+    expect(v1).toMatch(
+      /work you do not need before your next step.*background/i,
+    )
     const v2 = renderHostSection('opencode-v2')
     expect(v2).not.toContain('OPENCODE_')
-    expect(v2).toMatch(/background dispatch is built in/i)
+    expect(v2).not.toMatch(/foreground/i)
+    expect(v2).toMatch(/returns a handle/i)
+    expect(v2).toMatch(/waits for that report/i)
   })
 
   test('the composed v2 prompt never names the v1 resume field', () => {

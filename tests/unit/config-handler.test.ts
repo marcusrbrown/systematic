@@ -4613,14 +4613,31 @@ describe('config-handler: the shipped orchestration roles on OpenCode v1', () =>
     )
   })
 
-  test('an overlay can no longer re-allow the researcher shell', async () => {
-    writeUserConfig({
-      agents: {
-        'connections-researcher': {
-          permission: { bash: 'allow', edit: 'allow' },
+  // The researcher's v1 permissions are the same as before the profile
+  // existed: its own frontmatter denies come first and an operator overlay that
+  // allows a tool is honored, with the profile off and on alike.
+  test.each([
+    ['off', undefined],
+    ['on', { enabled: true }],
+  ])(
+    'a v1 overlay that allows bash and edit on the researcher is honored with the profile %s',
+    async (_name, orchestration) => {
+      writeUserConfig({
+        ...(orchestration !== undefined && { orchestration }),
+        agents: {
+          'connections-researcher': {
+            permission: { bash: 'allow', edit: 'allow' },
+          },
         },
-      },
-    })
+      })
+      const config = await run()
+      expect(hidden(config, 'connections-researcher', 'bash')).toBe(false)
+      expect(hidden(config, 'connections-researcher', 'edit')).toBe(false)
+    },
+  )
+
+  test('the researcher keeps its frontmatter denies when no overlay touches it', async () => {
+    writeUserConfig({})
     const config = await run()
     expect(hidden(config, 'connections-researcher', 'bash')).toBe(true)
     expect(hidden(config, 'connections-researcher', 'edit')).toBe(true)

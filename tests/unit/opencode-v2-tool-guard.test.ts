@@ -424,6 +424,56 @@ describe('the guard table', () => {
       ).toEqual({ allowed: true })
     })
 
+    test('refuses a granted tool once a later blanket deny revokes it, whatever the session allows', () => {
+      // The guard reads only the agent's planned rules, so a permissive
+      // session rule that lifts the host's own deny cannot reopen the tool.
+      const table = buildGuardTable(
+        snapshotOf(ON, [
+          planned('oracle', {
+            kind: 'managed',
+            rules: [
+              ...grantRules,
+              { permission: '*', pattern: '*', setting: 'deny' },
+            ],
+          }),
+        ]),
+      )
+      expect(
+        decideToolCall('oracle', 'github_search', {
+          table,
+          namespace: 'github',
+        }).allowed,
+      ).toBe(false)
+    })
+
+    test('a specific grant alone passes, and a blanket allow alone does not', () => {
+      const granted = buildGuardTable(
+        snapshotOf(ON, [
+          planned('oracle', { kind: 'managed', rules: grantRules }),
+        ]),
+      )
+      expect(
+        decideToolCall('oracle', 'github_search', {
+          table: granted,
+          namespace: 'github',
+        }),
+      ).toEqual({ allowed: true })
+      const blanket = buildGuardTable(
+        snapshotOf(ON, [
+          planned('oracle', {
+            kind: 'managed',
+            rules: [{ permission: '*', pattern: '*', setting: 'allow' }],
+          }),
+        ]),
+      )
+      expect(
+        decideToolCall('oracle', 'github_search', {
+          table: blanket,
+          namespace: 'github',
+        }).allowed,
+      ).toBe(false)
+    })
+
     test('refuses a namespaced tool nobody granted', () => {
       const table = buildGuardTable(snapshotOf(ON, [planned('oracle')]))
       expect(

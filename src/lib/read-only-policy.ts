@@ -2,9 +2,11 @@ import type { PermissionRuleTriple } from './asset-plan.js'
 
 /**
  * The one place a read-only agent's tools are defined. OpenCode v1 turns it
- * into explicit denies (`finalDeniesFor`, appended after every overlay) and
- * OpenCode v2 turns it into an `execute.before` allowlist
- * (`decideReadOnlyCall`). Neither host restates the tool lists.
+ * into explicit denies (`finalDeniesFor`, appended after every overlay, for the
+ * orchestration roles and seats only: the researcher's v1 permissions are its
+ * own frontmatter plus the operator's overlays) and OpenCode v2 turns it into
+ * an `execute.before` allowlist (`decideReadOnlyCall`, which covers the
+ * researcher too). Neither host restates the tool lists.
  *
  * Who is read-only:
  * - `connections-researcher`, always. No web access and no MCP passthrough.
@@ -24,10 +26,14 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  *      is a non-empty string other than `opencode`, the host-native Code Mode
  *      namespace). MCP tools and other plugins' namespaced tools carry one;
  *      `shell`, `edit`, `write`, `execute` and `subagent` never do.
- *   2. the agent's own planned permission rules name the tool (exactly, or
- *      with a `*`/`?` wildcard that is not the bare `*`) with a resource of
- *      `*`, and the last such rule is not a deny. The operator wrote that
- *      rule in `agents.<name>.permission` (or a category overlay).
+ *   2. the agent's own planned permission rules, read in order with the last
+ *      match winning, end on a rule for the tool that covers every resource
+ *      and is not a deny, and a rule naming the tool (exactly, or with a
+ *      `*`/`?` wildcard that is not the bare `*`) allowed it with a resource
+ *      of `*`. Every rule that matches the tool counts for the last match, a
+ *      bare `*` blanket included, so a later blanket deny revokes an earlier
+ *      grant. The operator wrote those rules in `agents.<name>.permission` (or
+ *      a category overlay).
  *   3. the policy has `mcp: true` (the researcher's does not).
  *
  * A blanket `*` rule is not a per-tool grant. A grant written only in
@@ -36,7 +42,7 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * through a Systematic overlay.
  *
  * On v1 there is no MCP rule: the deny list names only `bash`, `edit` and
- * `task` (and the web tools for the researcher), so every MCP tool the host
+ * `task`, so every MCP tool the host
  * exposes stays offered and only v2 needs an operator grant. "Read-only"
  * covers the host's own shell and local file mutation. What an MCP tool does
  * is the operator's choice on both hosts; nothing here enforces it.
@@ -61,7 +67,9 @@ export const READ_ONLY_ROLE_NAMES: readonly string[] = [
   'councillor',
 ]
 
-const RESEARCHER = 'connections-researcher'
+/** The researcher: read-only on every host, whatever the config says. */
+export const RESEARCHER_AGENT = 'connections-researcher'
+const RESEARCHER = RESEARCHER_AGENT
 
 /** The host-native namespace of Code Mode's nested calls. Never an MCP tool. */
 const HOST_NATIVE_NAMESPACE = 'opencode'
@@ -148,18 +156,29 @@ function nameMatches(pattern: string, tool: string): boolean {
 }
 
 /**
- * Whether the operator granted `tool` in these rules: the last rule naming it
- * covers every resource and does not deny. A bare `*` name is a blanket rule,
- * not a grant of one tool, so it never counts.
+ * Whether the operator granted `tool` in these rules. The rules are read in
+ * order, last match wins, and every rule that names the tool counts, a bare
+ * `*` blanket and a wildcard included, so a later blanket deny revokes an
+ * earlier grant. The call passes only when that last matching rule covers every
+ * resource and does not deny, and a rule that names the tool (exactly or by
+ * wildcard, never the bare `*`) allowed it somewhere in the list: a blanket
+ * allow alone is not a grant of one tool.
  */
 export function grantsTool(
   rules: readonly PermissionRuleTriple[],
   tool: string,
 ): boolean {
-  const last = rules.findLast(
-    (rule) => rule.permission !== '*' && nameMatches(rule.permission, tool),
+  const last = rules.findLast((rule) => nameMatches(rule.permission, tool))
+  if (last === undefined || last.pattern !== '*' || last.setting === 'deny') {
+    return false
+  }
+  return rules.some(
+    (rule) =>
+      rule.permission !== '*' &&
+      nameMatches(rule.permission, tool) &&
+      rule.pattern === '*' &&
+      rule.setting !== 'deny',
   )
-  return last !== undefined && last.pattern === '*' && last.setting !== 'deny'
 }
 
 export interface ReadOnlyCall {

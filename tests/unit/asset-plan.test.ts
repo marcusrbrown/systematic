@@ -1127,6 +1127,35 @@ describe('buildAssetPlan: orchestration gate', () => {
       expect(() => buildAssetPlan(planInput())).toThrow(missing)
     })
 
+    // The config accepts a drive-letter path on any platform. Where it is not
+    // absolute, opening it would resolve against the working directory and
+    // could pull an unintended local file into the prompt.
+    test.skipIf(process.platform === 'win32')(
+      'a drive-letter path is rejected on a platform where it is not absolute, and nothing is opened',
+      () => {
+        const foreign = 'C:\\x\\routing.md'
+        // A relative file of that very name is the bait: opened as a relative
+        // path, it would be read.
+        const originalCwd = process.cwd()
+        process.chdir(fixture.root)
+        fs.writeFileSync(foreign, 'LOCAL-TEXT')
+        try {
+          writeSystematicConfig({
+            orchestration: { enabled: true, routing_file: foreign },
+          })
+          expect(() => buildAssetPlan(planInput())).toThrow(
+            /orchestration\.routing_file/,
+          )
+          expect(() => buildAssetPlan(planInput())).toThrow(
+            /absolute path or a path starting with ~\//,
+          )
+        } finally {
+          fs.rmSync(foreign, { force: true })
+          process.chdir(originalCwd)
+        }
+      },
+    )
+
     test('a directory fails with a clear error', () => {
       const dir = path.join(fixture.root, 'a-directory')
       fs.mkdirSync(dir)

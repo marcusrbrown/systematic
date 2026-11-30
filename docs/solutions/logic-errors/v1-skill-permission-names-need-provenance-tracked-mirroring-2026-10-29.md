@@ -85,7 +85,7 @@ The marker records who wrote a rule, which is the fact the mirror needs. "The na
 
 Checking explicit settings before mirroring keeps the order of authority simple: the user's rules, then generated rules. A generated rule can add coverage for the other name but cannot contradict anything the user said about that name.
 
-Not every generated rule yields to the user. The read-only roles' final denies (`finalDeniesFor` in `src/lib/read-only-policy.ts`: `bash`, `edit` and `task`, plus the web tools for the researcher) are written after every overlay and after this mirror, and a user rule cannot lift them. They name no skill, so the skill-provenance rules here never touch them. The two classes are separate on purpose: provenance rules decide who wins between a user's skill rule and a generated one, while the final denies are a safety floor that no author outranks.
+Not every generated rule yields to the user. The orchestration roles' and seats' final denies (`finalDeniesFor` in `src/lib/read-only-policy.ts`: `bash`, `edit` and `task`) are written after every overlay and after this mirror, and a user rule cannot lift them. They name no skill, so the skill-provenance rules here never touch them. The two classes are separate on purpose: provenance rules decide who wins between a user's skill rule and a generated one, while the final denies are a safety floor that no author outranks.
 
 Holding the map identities answers the ownership question without guessing. If both maps are the ones the plugin wrote into, its record is accurate. If either was replaced, the record is stale and nothing is removed.
 

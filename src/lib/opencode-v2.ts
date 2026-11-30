@@ -628,7 +628,7 @@ async function installGuardOrReport(
     })
     return true
   } catch (error) {
-    const withheld = guardedAgentNames(snapshot.config, snapshot.plan.agents)
+    const withheld = withheldAgentNames(snapshot)
     reportDiagnostic(
       `tool guard registration failed: ${messageOf(error)}; the guarded agents (${withheld.join(', ')}) are not installed`,
     )
@@ -638,14 +638,39 @@ async function installGuardOrReport(
 
 /** The snapshot with the agents the tool guard protects taken out of the plan. */
 function withoutGuardedAgents(snapshot: V2Snapshot): V2Snapshot {
-  const guarded = guardedAgentNames(snapshot.config, snapshot.plan.agents)
+  const withheld = withheldAgentNames(snapshot)
   const agents = Object.fromEntries(
     Object.entries(snapshot.plan.agents).filter(
-      ([name]) => !guarded.includes(name),
+      ([name]) => !withheld.includes(name),
     ),
   )
+  // The default is withheld with the orchestrator: it must never be named.
+  const { defaultAgent, ...rest } = snapshot.plan
   return Object.freeze({
     ...snapshot,
-    plan: { ...snapshot.plan, agents },
+    plan: {
+      ...rest,
+      agents,
+      ...(defaultAgent !== undefined &&
+        !withheld.includes(defaultAgent) && { defaultAgent }),
+    },
   })
+}
+
+/**
+ * What a failed guard registration leaves out: every guarded agent, and with
+ * the profile on the orchestrator too. The orchestrator routes to the roles and
+ * seats by name, so without them it would send work to agents that are not
+ * there, and it must not become the default.
+ */
+function withheldAgentNames(snapshot: V2Snapshot): string[] {
+  const { config, plan } = snapshot
+  const names = guardedAgentNames(config, plan.agents)
+  if (
+    config.orchestration?.enabled === true &&
+    Object.hasOwn(plan.agents, ORCHESTRATOR_AGENT)
+  ) {
+    names.push(ORCHESTRATOR_AGENT)
+  }
+  return names
 }
