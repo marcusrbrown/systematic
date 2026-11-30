@@ -614,7 +614,7 @@ if (HOST === 'v1') {
 
         afterAll(async () => {
           await shared.stop()
-        })
+        }, TIMEOUT_MS)
 
         /** Dispatches one gated child from a fresh parent and returns the ids once the child's request is held. */
         async function dispatchHeldChild(
@@ -1698,12 +1698,12 @@ if (HOST === 'v2') {
               'every session to go idle',
             )
             active = undefined
-          })
+          }, TIMEOUT_MS)
 
           afterAll(async () => {
             for (const gate of gates) gate.open()
             await started.stop()
-          })
+          }, TIMEOUT_MS)
 
           function gate(): Gate {
             const created = createGate()

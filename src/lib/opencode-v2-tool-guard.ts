@@ -1,6 +1,7 @@
 import type { PermissionRuleTriple, PlannedAgent } from './asset-plan.js'
 import type { V2Installer, V2Snapshot } from './opencode-v2.js'
 import { permissionMapToTriples } from './opencode-v2-permissions.js'
+import { CHILD_CONTROL_TOOL_NAMES } from './orchestration.js'
 import {
   decideReadOnlyCall,
   READ_ONLY_BASE_TOOLS,
@@ -31,6 +32,12 @@ import {
  * listed agents are the researcher and, with `orchestration.enabled` on, the
  * roles and seats the plan emits.
  *
+ * The writer roles (`designer`, `fixer`) are guarded for dispatch only. Their
+ * own `task: deny` is an agent rule, and a session-level allow lifts it, so
+ * without this a writer could start or control other agents. The guard refuses
+ * the dispatch tool and the three child-control tools for them and nothing
+ * else: their write tools stay allowed.
+ *
  * The throw is deliberate and is not routed through the adapter's never-throw
  * guard, which would swallow it and let the call run.
  *
@@ -58,12 +65,30 @@ export type ToolCallVerdict =
 
 const ALLOWED: ToolCallVerdict = { allowed: true }
 
-/** What the guard keeps for one read-only agent. */
-export interface GuardEntry {
-  readonly policy: ReadOnlyPolicy
-  /** The agent's planned permission rules, read for the MCP grant check. */
-  readonly rules: readonly PermissionRuleTriple[]
-}
+/**
+ * The bundled roles that may write files and so are not read-only, but must
+ * never dispatch. Guarded only while the profile is on and the plan emits them.
+ */
+const WRITER_ROLE_NAMES: readonly string[] = ['designer', 'fixer']
+
+/** The tools a writer role is refused: the v2 dispatch tool and the child-control tools. */
+const DISPATCH_TOOLS: readonly string[] = [
+  'subagent',
+  ...CHILD_CONTROL_TOOL_NAMES,
+]
+
+/** What the guard keeps for one guarded agent. */
+export type GuardEntry =
+  | {
+      readonly kind: 'read-only'
+      readonly policy: ReadOnlyPolicy
+      /** The agent's planned permission rules, read for the MCP grant check. */
+      readonly rules: readonly PermissionRuleTriple[]
+    }
+  | {
+      /** Refused the dispatch tools only; every other tool is left to the host. */
+      readonly kind: 'no-dispatch'
+    }
 
 export type GuardTable = ReadonlyMap<string, GuardEntry>
 
@@ -71,7 +96,11 @@ export type GuardTable = ReadonlyMap<string, GuardEntry>
 const RESEARCHER_TABLE: GuardTable = new Map(
   READ_ONLY_AGENT_NAMES.map((name) => [
     name,
-    { policy: { webfetch: false, mcp: false }, rules: [] },
+    {
+      kind: 'read-only',
+      policy: { webfetch: false, mcp: false },
+      rules: [],
+    } satisfies GuardEntry,
   ]),
 )
 
@@ -96,11 +125,39 @@ export function buildGuardTable(snapshot: V2Snapshot): GuardTable {
     if (policy === undefined) continue
     const planned = Object.hasOwn(agents, name) ? agents[name] : undefined
     table.set(name, {
+      kind: 'read-only',
       policy,
       rules: planned === undefined ? [] : plannedRules(planned),
     })
   }
+  for (const name of writerRoleNames(snapshot.config, agents)) {
+    table.set(name, { kind: 'no-dispatch' })
+  }
   return table
+}
+
+/** The writer roles the guard covers: the profile on and the plan emitting the role. */
+function writerRoleNames(
+  config: V2Snapshot['config'],
+  emitted: Readonly<Record<string, unknown>>,
+): string[] {
+  if (config.orchestration?.enabled !== true) return []
+  return WRITER_ROLE_NAMES.filter((name) => Object.hasOwn(emitted, name))
+}
+
+/**
+ * Every agent the guard protects under this config and plan: the read-only
+ * agents and the writer roles. Setup leaves exactly these out of the plan when
+ * the guard cannot register.
+ */
+export function guardedAgentNames(
+  config: V2Snapshot['config'],
+  emitted: Readonly<Record<string, unknown>>,
+): string[] {
+  return [
+    ...readOnlyAgentNames(config, emitted),
+    ...writerRoleNames(config, emitted),
+  ]
 }
 
 export interface DecideOptions {
@@ -119,6 +176,14 @@ export function decideToolCall(
   const table = options.table ?? RESEARCHER_TABLE
   const entry = typeof agent === 'string' ? table.get(agent) : undefined
   if (typeof agent !== 'string' || entry === undefined) return ALLOWED
+  if (entry.kind === 'no-dispatch') {
+    return typeof tool === 'string' && DISPATCH_TOOLS.includes(tool)
+      ? {
+          allowed: false,
+          message: `The tool "${tool}" is not available to the ${agent} agent: it may not start or control other agents.`,
+        }
+      : ALLOWED
+  }
   return decideReadOnlyCall(agent, entry.policy, {
     tool,
     namespace: options.namespace,

@@ -173,6 +173,14 @@ export interface AssetPlan {
    * prompt composer appends it.
    */
   routingAppend?: string
+  /**
+   * The orchestrator agent file's body as the plan composed from, before the
+   * roster, host section and append were added. Present only when the plan
+   * emits the orchestrator. A host that drops a seat after planning (v2, when
+   * another definition already holds the seat's name) composes the prompt again
+   * from this, so the roster never lists a seat that was not created.
+   */
+  orchestratorBase?: string
 }
 
 export interface AssetPlanInput {
@@ -853,10 +861,10 @@ function composeOrchestrator(
     host: OrchestrationHost
     routingAppend: string | undefined
   },
-): void {
+): string | undefined {
   const planned = agents[ORCHESTRATOR_AGENT]
   const base = planned?.config.prompt
-  if (planned === undefined || base === undefined) return
+  if (planned === undefined || base === undefined) return undefined
   agents[ORCHESTRATOR_AGENT] = {
     ...planned,
     config: {
@@ -871,6 +879,7 @@ function composeOrchestrator(
       }),
     },
   }
+  return base
 }
 
 /**
@@ -975,8 +984,9 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
     routingFile === undefined
       ? undefined
       : readRoutingAppend(routingFile, input.homeDir)
+  let orchestratorBase: string | undefined
   if (orchestrationEnabled) {
-    composeOrchestrator(agents, {
+    orchestratorBase = composeOrchestrator(agents, {
       seats: orchestration.seats,
       host: input.host ?? 'opencode-v1',
       routingAppend,
@@ -1014,5 +1024,6 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
         defaultAgent: ORCHESTRATOR_AGENT,
       }),
     ...(routingAppend !== undefined && { routingAppend }),
+    ...(orchestratorBase !== undefined && { orchestratorBase }),
   }
 }

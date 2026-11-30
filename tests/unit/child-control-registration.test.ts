@@ -160,6 +160,66 @@ describe('OpenCode v1 registration', () => {
     ).toBe(CHILD_CONTROL_REFUSAL)
   })
 
+  describe('one orchestration snapshot, taken at init, serves the tools, the hook and the agents', () => {
+    const ORCHESTRATION_AGENTS = [
+      'orchestrator',
+      'explorer',
+      'oracle',
+      'designer',
+      'fixer',
+      'councillor',
+    ]
+
+    async function configuredAgents(hooks: Record<string, unknown>) {
+      const config: { agent?: Record<string, unknown> } = {}
+      await (hooks.config as (config: unknown) => Promise<void>)(config)
+      return Object.keys(config.agent ?? {})
+    }
+
+    test('a profile turned off after init still gets its agents beside the tools it registered', async () => {
+      writeConfig({ orchestration: { enabled: true } })
+      const { hooks } = await v1Hooks()
+      writeConfig({ orchestration: { enabled: false } })
+
+      const agents = await configuredAgents(hooks)
+      for (const name of ORCHESTRATION_AGENTS) expect(agents).toContain(name)
+      expect(Object.keys(hooks.tool as object)).toContain(CHILD_STATUS_TOOL)
+    })
+
+    test('a profile turned on after init gets no agents, matching the tools it never registered', async () => {
+      writeConfig({})
+      const { hooks } = await v1Hooks()
+      writeConfig({ orchestration: { enabled: true } })
+
+      const agents = await configuredAgents(hooks)
+      for (const name of ORCHESTRATION_AGENTS) {
+        expect(agents).not.toContain(name)
+      }
+      expect(Object.keys(hooks.tool as object)).not.toContain(CHILD_STATUS_TOOL)
+      expect(Object.keys(hooks)).not.toContain('tool.execute.before')
+    })
+
+    test('seats changed after init do not reach the plan', async () => {
+      writeConfig({
+        orchestration: {
+          enabled: true,
+          seats: { 'seat-a': { model: 'anthropic/claude-opus-5-5' } },
+        },
+      })
+      const { hooks } = await v1Hooks()
+      writeConfig({
+        orchestration: {
+          enabled: true,
+          seats: { 'seat-b': { model: 'openai/gpt-6-astra' } },
+        },
+      })
+
+      const agents = await configuredAgents(hooks)
+      expect(agents).toContain('seat-a')
+      expect(agents).not.toContain('seat-b')
+    })
+  })
+
   test('a project config that sets the key is ignored: the tools stay off', async () => {
     fs.mkdirSync(path.join(projectDir, '.opencode'), { recursive: true })
     fs.writeFileSync(

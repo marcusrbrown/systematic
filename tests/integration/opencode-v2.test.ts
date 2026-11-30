@@ -1663,7 +1663,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       )
 
       test(
-        'the same session lets designer write: the guard names only the read-only agents',
+        'the same session lets designer write: the guard refuses a writer role only a dispatch',
         async () => {
           const run = await runRole('designer')
 

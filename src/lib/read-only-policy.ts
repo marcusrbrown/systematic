@@ -33,7 +33,15 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * A blanket `*` rule is not a per-tool grant. A grant written only in
  * OpenCode's own config (`agent.<name>.permission`) is applied by the host
  * after this plugin and is not seen here, so it is refused: grant MCP access
- * through a Systematic overlay. This module imports nothing at runtime.
+ * through a Systematic overlay.
+ *
+ * On v1 there is no MCP rule: the deny list names only `bash`, `edit` and
+ * `task` (and the web tools for the researcher), so every MCP tool the host
+ * exposes stays offered and only v2 needs an operator grant. "Read-only"
+ * covers the host's own shell and local file mutation. What an MCP tool does
+ * is the operator's choice on both hosts; nothing here enforces it.
+ *
+ * This module imports nothing at runtime.
  */
 
 /** Tools every read-only agent may call. */

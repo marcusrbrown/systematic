@@ -4,6 +4,7 @@ import type { Plugin } from '@opencode/plugin'
 import {
   type AssetPlan,
   buildAssetPlan,
+  ORCHESTRATOR_AGENT,
   type PlannedAgent,
 } from './asset-plan.js'
 import { composeBootstrapContent } from './bootstrap.js'
@@ -23,9 +24,11 @@ import {
 } from './opencode-v2-permissions.js'
 import { installSkills } from './opencode-v2-skills.js'
 import {
+  guardedAgentNames,
   installToolGuard,
   READ_ONLY_AGENT_NAMES,
 } from './opencode-v2-tool-guard.js'
+import { composeOrchestratorPrompt } from './orchestration.js'
 import { readOnlyAgentNames } from './read-only-policy.js'
 import { installSearch } from './search-tool.js'
 import { isRecord } from './validation.js'
@@ -318,6 +321,77 @@ export function applyPlannedAgent(
 }
 
 /**
+ * The council seats another definition already holds a name for. A seat takes
+ * no part in the read-only replacement a role gets: an agent of the same name
+ * belongs to the host or another plugin, so the seat is skipped and that agent
+ * stays exactly as it is. Reported once per name.
+ */
+function findCollidingSeats(
+  editor: V2AgentEditor,
+  snapshot: V2Snapshot,
+  reported: Set<string>,
+): Set<string> {
+  const colliding = new Set<string>()
+  const { config, plan } = snapshot
+  if (config.orchestration?.enabled !== true) return colliding
+  const seats = config.orchestration.seats ?? {}
+  for (const planned of Object.values(plan.agents)) {
+    if (!Object.hasOwn(seats, planned.name)) continue
+    if (planned.config.disable === true) continue
+    if (editor.get(planned.name) === undefined) continue
+    colliding.add(planned.name)
+    const key = `seat-clash:${planned.name}`
+    if (reported.has(key)) continue
+    reported.add(key)
+    console.error(
+      `${DIAGNOSTIC_PREFIX} agent "${planned.name}" is also defined by the host or another plugin; skipping the council seat of that name and leaving that agent untouched`,
+    )
+  }
+  return colliding
+}
+
+/**
+ * The orchestrator with its roster composed again without the skipped seats,
+ * so the prompt never names a seat that was not created. The same pure
+ * composer and the same inputs as the plan, less those seats: the bytes depend
+ * only on which names the host already holds, which is stable across replays.
+ */
+function withoutSkippedSeats(
+  planned: PlannedAgent,
+  snapshot: V2Snapshot,
+  skipped: ReadonlySet<string>,
+): PlannedAgent {
+  const { config, plan } = snapshot
+  const { orchestratorBase } = plan
+  if (
+    planned.name !== ORCHESTRATOR_AGENT ||
+    skipped.size === 0 ||
+    orchestratorBase === undefined
+  ) {
+    return planned
+  }
+  const seats = Object.fromEntries(
+    Object.entries(config.orchestration?.seats ?? {}).filter(
+      ([name]) => !skipped.has(name),
+    ),
+  )
+  return {
+    ...planned,
+    config: {
+      ...planned.config,
+      prompt: composeOrchestratorPrompt({
+        base: orchestratorBase,
+        host: 'opencode-v2',
+        seats,
+        ...(plan.routingAppend !== undefined && {
+          routingAppend: plan.routingAppend,
+        }),
+      }),
+    },
+  }
+}
+
+/**
  * Registers the planned agents through one transform. Each agent runs under
  * its own guard, so one failing `update` leaves the others registered. The
  * diagnostic set belongs to this `setup`; it only keeps a replay from
@@ -336,9 +410,16 @@ export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
       // default must not name an agent this plugin did not create.
       const ownsDefault =
         defaultAgent !== undefined && editor.get(defaultAgent) === undefined
+      const skippedSeats = findCollidingSeats(editor, snapshot, reported)
       for (const planned of Object.values(snapshot.plan.agents)) {
+        if (skippedSeats.has(planned.name)) continue
         const apply = guard.sync(`agent "${planned.name}"`, applyPlannedAgent)
-        apply(editor, planned, reported, readOnlyNames)
+        apply(
+          editor,
+          withoutSkippedSeats(planned, snapshot, skippedSeats),
+          reported,
+          readOnlyNames,
+        )
       }
       // The host applies a `default_agent` from the user's own config after
       // every plugin transform, so naming it here never overrides that choice.
@@ -547,9 +628,9 @@ async function installGuardOrReport(
     })
     return true
   } catch (error) {
-    const withheld = readOnlyAgentNames(snapshot.config, snapshot.plan.agents)
+    const withheld = guardedAgentNames(snapshot.config, snapshot.plan.agents)
     reportDiagnostic(
-      `tool guard registration failed: ${messageOf(error)}; the read-only agents (${withheld.join(', ')}) are not installed`,
+      `tool guard registration failed: ${messageOf(error)}; the guarded agents (${withheld.join(', ')}) are not installed`,
     )
     return false
   }
@@ -557,7 +638,7 @@ async function installGuardOrReport(
 
 /** The snapshot with the agents the tool guard protects taken out of the plan. */
 function withoutGuardedAgents(snapshot: V2Snapshot): V2Snapshot {
-  const guarded = readOnlyAgentNames(snapshot.config, snapshot.plan.agents)
+  const guarded = guardedAgentNames(snapshot.config, snapshot.plan.agents)
   const agents = Object.fromEntries(
     Object.entries(snapshot.plan.agents).filter(
       ([name]) => !guarded.includes(name),

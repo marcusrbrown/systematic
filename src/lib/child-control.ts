@@ -12,9 +12,11 @@
  * - The caller is the session the host says is calling (tool context or hook
  *   input). The tools take only the child id (and the message text).
  * - A child is owned when the host reports it with `parentID` equal to the
- *   caller. Every other outcome (a foreign, unknown, deleted, grandchild,
- *   malformed id, a failed or timed-out lookup) gets the one fixed refusal,
- *   which names no session.
+ *   caller. Every confirmed other outcome (a foreign, unknown, deleted,
+ *   grandchild or malformed id) gets the one fixed refusal, which names no
+ *   session. A failed or timed-out lookup is never owned either, but it gets a
+ *   different answer: ownership "could not be verified", and one retry of the
+ *   same call is allowed.
  * - Every host call has a deadline. A message write that errors or times out is
  *   never resent: the host may already have stored it.
  * - Results say only what is known: "stored, consumption unconfirmed",
@@ -43,6 +45,14 @@ export { CHILD_CANCEL_TOOL, CHILD_MESSAGE_TOOL, CHILD_STATUS_TOOL }
 /** The one answer for every child the caller may not control. It names no session. */
 export const CHILD_CONTROL_REFUSAL =
   'That id is not a child session this session dispatched, so it cannot be controlled from here.'
+
+/**
+ * The answer when the host did not answer the ownership lookup. It is not a
+ * verdict on the id, so it differs from the refusal and allows one retry. It
+ * names no session.
+ */
+export const CHILD_CONTROL_UNVERIFIED =
+  'Ownership of that id could not be verified: the host did not answer the lookup. Retry the same call once; if it fails again, treat the id as not controllable and stop.'
 
 /** What a result says when the outcome is known. Fixed so a caller can rely on the words. */
 export const CHILD_CONTROL_RESULT = {
@@ -74,10 +84,18 @@ export type Lookup =
   | { readonly kind: 'absent' }
   | { readonly kind: 'failed' }
 
-/** A child's state in the host's own words. `live` is true while the child is working. */
+/**
+ * Where a child is: `running` while it works, `settled` once it stopped
+ * (finished, interrupted or idle), `unknown` when the host's signals are missing
+ * or disagree. Only `settled` is a fact about a stopped child; `unknown` is not
+ * a stop and never skips an interrupt or confirms one.
+ */
+export type ChildPhase = 'running' | 'settled' | 'unknown'
+
+/** A child's state in the host's own words, with its phase. */
 export interface ChildState {
   readonly label: string
-  readonly live: boolean
+  readonly phase: ChildPhase
   readonly note?: string
 }
 
@@ -109,6 +127,15 @@ export interface ChildPort {
     signal: AbortSignal,
   ) => Promise<DeliverOutcome>
   readonly stop: (id: string, signal: AbortSignal) => Promise<StopOutcome>
+  /**
+   * Clears what a stop can leave standing (v1: pending permission requests),
+   * for a cancel that finds the child already settled. Absent on a host with
+   * nothing to clear.
+   */
+  readonly clearPending?: (
+    id: string,
+    signal: AbortSignal,
+  ) => Promise<{ readonly note?: string }>
 }
 
 // --- The core ------------------------------------------------------------------
@@ -171,7 +198,17 @@ function isCaller(value: unknown): value is string {
 type Ownership =
   | { readonly kind: 'owned' }
   | { readonly kind: 'gone' }
+  /** Confirmed not this caller's child, or an id that is not even well formed. */
   | { readonly kind: 'refused' }
+  /** The lookup failed or timed out, so nothing is confirmed either way. */
+  | { readonly kind: 'unverified' }
+
+/** The fixed text for an ownership outcome that stops the call, or `undefined` when the call goes on. */
+function refusalFor(owner: Ownership): string | undefined {
+  if (owner.kind === 'refused') return CHILD_CONTROL_REFUSAL
+  if (owner.kind === 'unverified') return CHILD_CONTROL_UNVERIFIED
+  return undefined
+}
 
 function describeState(state: ChildState): string {
   return state.note === undefined
@@ -202,7 +239,7 @@ function describeDelivery(outcome: DeliverOutcome): string {
 
 /** The cancel result for the state read after an accepted abort. */
 function describeStop(after: ChildState | undefined, note: string): string {
-  if (after === undefined || after.live) {
+  if (after === undefined || after.phase !== 'settled') {
     const reading = after === undefined ? 'unreadable' : describeState(after)
     return `${CHILD_CONTROL_RESULT.abortUnconfirmed} (the child reads ${reading}).${note}`
   }
@@ -237,7 +274,9 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
   ): Promise<Ownership> => {
     if (!isCaller(caller) || !isChildId(childId)) return { kind: 'refused' }
     const looked = await run((signal) => port.lookup(childId, signal))
-    if (!looked.ok || looked.value.kind === 'failed') return { kind: 'refused' }
+    if (!looked.ok || looked.value.kind === 'failed') {
+      return { kind: 'unverified' }
+    }
     if (looked.value.kind === 'absent') {
       return owned.get(caller)?.has(childId) === true
         ? { kind: 'gone' }
@@ -264,7 +303,8 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     if (problem !== undefined)
       return `${CHILD_CONTROL_RESULT.notSent} ${problem}`
     const owner = await ownership(caller, childId)
-    if (owner.kind === 'refused') return CHILD_CONTROL_REFUSAL
+    const refusal = refusalFor(owner)
+    if (refusal !== undefined) return refusal
     if (owner.kind === 'gone') {
       return `${CHILD_CONTROL_RESULT.notSent} The child no longer exists.`
     }
@@ -273,7 +313,12 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     if (state === undefined) {
       return `${CHILD_CONTROL_RESULT.notSent} The child's state could not be read.`
     }
-    if (!state.live) {
+    if (state.phase === 'unknown') {
+      // Not a stop: the host's signals are missing or disagree, so the child
+      // may still be working. Say that, rather than call it finished.
+      return `${CHILD_CONTROL_RESULT.notSent} The child's state could not be read (${describeState(state)}). Read its status again before sending anything.`
+    }
+    if (state.phase === 'settled') {
       return `${CHILD_CONTROL_RESULT.notSent} The child is not running (${describeState(state)}). Continue a finished child by calling the dispatch tool again with its id.`
     }
     // One attempt. Whatever happens next, this write is never repeated.
@@ -287,7 +332,8 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
 
   const status = async (caller: unknown, childId: unknown): Promise<string> => {
     const owner = await ownership(caller, childId)
-    if (owner.kind === 'refused') return CHILD_CONTROL_REFUSAL
+    const refusal = refusalFor(owner)
+    if (refusal !== undefined) return refusal
     if (owner.kind === 'gone')
       return 'Status: gone. The child no longer exists.'
     const state = await readState(childId as string)
@@ -297,27 +343,42 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     return `Status: ${describeState(state)}.`
   }
 
-  /** Reads the state after an abort until the child is no longer live or the waits run out. */
+  /** The note, with its leading space, for what a settled child's cleanup left standing; empty when clean. */
+  const clearStranded = async (id: string): Promise<string> => {
+    const { clearPending } = port
+    if (clearPending === undefined) return ''
+    const cleared = await run((signal) => clearPending(id, signal))
+    if (!cleared.ok) return ' Pending permission requests could not be cleared.'
+    return cleared.value.note === undefined ? '' : ` ${cleared.value.note}`
+  }
+
+  /** Reads the state after an abort until the child reads settled or the waits run out. */
   const settle = async (id: string): Promise<ChildState | undefined> => {
     let last: ChildState | undefined
     for (const delay of settleDelays) {
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
       last = await readState(id)
-      if (last !== undefined && !last.live) return last
+      if (last?.phase === 'settled') return last
     }
     return last
   }
 
   const cancel = async (caller: unknown, childId: unknown): Promise<string> => {
     const owner = await ownership(caller, childId)
-    if (owner.kind === 'refused') return CHILD_CONTROL_REFUSAL
+    const refusal = refusalFor(owner)
+    if (refusal !== undefined) return refusal
     if (owner.kind === 'gone') {
       return `${CHILD_CONTROL_RESULT.nothingToCancel} It no longer exists.`
     }
     const id = childId as string
     const before = await readState(id)
-    if (before !== undefined && !before.live) {
-      return `${CHILD_CONTROL_RESULT.nothingToCancel} (${describeState(before)})`
+    // Only a settled child skips the interrupt. An unknown or unreadable state
+    // is not a stop, so the abort is still attempted.
+    if (before?.phase === 'settled') {
+      // An earlier abort may have left a permission request standing: clear it
+      // here, so a second cancel can recover what the first could not.
+      const note = await clearStranded(id)
+      return `${CHILD_CONTROL_RESULT.nothingToCancel} (${describeState(before)})${note}`
     }
     const stopped = await run((signal) => port.stop(id, signal))
     if (!stopped.ok || !stopped.value.accepted) {
@@ -335,6 +396,7 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     // No id: a new dispatch, which this check has no say in.
     if (taskId === undefined || taskId === null || taskId === '') return
     const owner = await ownership(caller, taskId)
+    if (owner.kind === 'unverified') throw new Error(CHILD_CONTROL_UNVERIFIED)
     if (owner.kind !== 'owned') throw new Error(CHILD_CONTROL_REFUSAL)
   }
 
@@ -429,9 +491,13 @@ function latestAssistantRouting(
   return undefined
 }
 
-function pendingPermissionIds(listed: unknown, childId: string): string[] {
+/** The child's pending permission ids, or `undefined` when the host's answer is not a list. */
+function pendingPermissionIds(
+  listed: unknown,
+  childId: string,
+): string[] | undefined {
   const data = dataOf(listed)
-  if (!Array.isArray(data)) return []
+  if (!Array.isArray(data)) return undefined
   return data.flatMap((entry) =>
     isRecord(entry) &&
     entry.sessionID === childId &&
@@ -462,18 +528,18 @@ export function createV1ChildPort(client: V1ChildClient): ChildPort {
     const data = dataOf(await client.session.status({ signal }))
     if (!isRecord(data)) throw new Error('no status map')
     const entry = data[id]
-    if (!isRecord(entry)) return { label: 'idle', live: false }
-    if (entry.type === 'busy') return { label: 'busy', live: true }
+    if (!isRecord(entry)) return { label: 'idle', phase: 'settled' }
+    if (entry.type === 'busy') return { label: 'busy', phase: 'running' }
     if (entry.type === 'retry') {
       return {
         label: 'retry',
-        live: true,
+        phase: 'running',
         ...(typeof entry.attempt === 'number' && {
           note: `attempt ${entry.attempt}`,
         }),
       }
     }
-    return { label: 'idle', live: false }
+    return { label: 'idle', phase: 'settled' }
   }
 
   const deliver: ChildPort['deliver'] = async (id, text, signal) => {
@@ -508,7 +574,10 @@ export function createV1ChildPort(client: V1ChildClient): ChildPort {
     return { accepted: true, ...(await rejectPending(client, id, signal)) }
   }
 
-  return { lookup, state, deliver, stop }
+  const clearPending: NonNullable<ChildPort['clearPending']> = (id, signal) =>
+    rejectPending(client, id, signal)
+
+  return { lookup, state, deliver, stop, clearPending }
 }
 
 /**
@@ -530,6 +599,10 @@ async function rejectPending(
       await raw.get({ url: '/permission', signal }),
       childId,
     )
+    // A listing the host failed is not an empty list: nothing was cleared.
+    if (ids === undefined) {
+      return { note: 'Pending permission requests could not be listed.' }
+    }
     let failed = 0
     for (const requestID of ids) {
       const replied = await raw.post({
@@ -597,7 +670,7 @@ export function readV2State(
 ): ChildState {
   const unknown: ChildState = {
     label: 'unknown',
-    live: false,
+    phase: 'unknown',
     note: 'the host signals are missing or disagree',
   }
   if (!isRecord(info)) return unknown
@@ -607,14 +680,14 @@ export function readV2State(
   if (outcome === undefined) {
     const running = busy !== undefined && idle === undefined
     if (!running || active === false) return unknown
-    return { label: 'running', live: true }
+    return { label: 'running', phase: 'running' }
   }
   if (typeof outcome !== 'string' || idle === undefined || active === true) {
     return unknown
   }
   return outcome === 'interrupted'
-    ? { label: 'interrupted', live: false }
-    : { label: 'finished', live: false, note: outcome }
+    ? { label: 'interrupted', phase: 'settled' }
+    : { label: 'finished', phase: 'settled', note: outcome }
 }
 
 export function createV2ChildPort(session: V2ChildSession): ChildPort {
@@ -664,7 +737,7 @@ const MESSAGE_ARG = 'message'
 const MESSAGE_DESCRIPTION =
   "Send a note to a child you dispatched while it is still running. The note is queued behind the child's current round; the result says it is stored, not that the child read it. A child that is not running is not sent anything: continue it through the dispatch tool instead. Never resend after an uncertain result."
 const STATUS_DESCRIPTION =
-  'Read the state of a child you dispatched. Refuses any id this session did not dispatch.'
+  'Read the state of a child you dispatched. Refuses any id this session did not dispatch. An answer that says ownership could not be verified is a failed lookup, not a refusal: retry the same call once.'
 const CANCEL_DESCRIPTION =
   'Stop a running child you dispatched. The result says whether the stop is confirmed; an accepted abort is not a confirmed stop until the child reads settled.'
 

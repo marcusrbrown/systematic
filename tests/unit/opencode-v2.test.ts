@@ -1793,6 +1793,111 @@ describe('orchestration opt-in', () => {
     }
   })
 
+  describe('a seat named like an agent the host or another plugin already defined', () => {
+    const SEAT_CONFIG = {
+      orchestration: {
+        enabled: true,
+        seats: {
+          'seat-a': { model: 'anthropic/claude-opus-5-5' },
+          'seat-b': { model: 'openai/gpt-6-astra' },
+        },
+      },
+    }
+
+    test('is skipped and the other agent is left exactly as it was, model included', async () => {
+      writeUserConfig(SEAT_CONFIG)
+      const { replay } = await register()
+      const foreign = {
+        ...skeleton('seat-a'),
+        system: 'FOREIGN-PROMPT',
+        mode: 'all' as const,
+        model: { providerID: 'openai', id: 'gpt-5' },
+      }
+      const fake = createFakeContext(projectDir)
+      await setupOpenCodeV2(fake.ctx, deps({ packageRoot: fixtureRoot }))
+      const editor = Object.assign(createHostEditor([foreign]), {
+        default: () => {},
+      })
+      for (const transform of fake.transforms as unknown as ((
+        e: typeof editor,
+      ) => unknown)[]) {
+        transform(editor)
+      }
+      expect(editor.agents.get('seat-a')).toEqual(foreign)
+      // The other seat and the roles still register.
+      expect(editor.agents.get('seat-b')?.model).toEqual({
+        providerID: 'openai',
+        id: 'gpt-6-astra',
+      })
+      expect(editor.agents.has('oracle')).toBe(true)
+      expect(replay(['seat-a']).editor.agents.get('seat-a')).toEqual(
+        skeleton('seat-a'),
+      )
+    })
+
+    test('is reported once by name, even across replays', async () => {
+      writeUserConfig(SEAT_CONFIG)
+      const { replay } = await register()
+      for (let attempt = 0; attempt < 3; attempt++) replay(['seat-a'])
+      const reports = errorMessages().filter((message) =>
+        message.includes('"seat-a"'),
+      )
+      expect(reports).toHaveLength(1)
+      expect(reports[0]).toStartWith('systematic: ')
+      expect(reports[0]).toContain('skipping the council seat')
+      expect(reports[0]).toContain('untouched')
+      expect(reports[0]).not.toContain('seat-b')
+    })
+
+    test('is left out of the orchestrator roster, and a seat that was created stays in it', async () => {
+      writeUserConfig(SEAT_CONFIG)
+      const { replay } = await register()
+      const collided = replay(['seat-a']).editor.agents.get('orchestrator')
+      expect(collided?.system).not.toContain('seat-a')
+      expect(collided?.system).toContain('`seat-b` (provider `openai`)')
+      // The rest of the prompt is what the plan composed.
+      expect(collided?.system).toContain('`sessionID`')
+      expect(collided?.system).toContain('systematic_task_status')
+    })
+
+    test('leaves the councillor as the single seat when every seat is skipped', async () => {
+      writeUserConfig(SEAT_CONFIG)
+      const { replay } = await register()
+      const system =
+        replay(['seat-a', 'seat-b']).editor.agents.get('orchestrator')
+          ?.system ?? ''
+      expect(system).not.toContain('seat-a')
+      expect(system).not.toContain('seat-b')
+      expect(system).toContain('`councillor` (runs on the session')
+    })
+
+    test('the roster with no collision is the plan prompt, byte for byte, and a collision gives the same bytes on every replay', async () => {
+      writeUserConfig(SEAT_CONFIG)
+      const { replay } = await register()
+      const clean = replay().editor.agents.get('orchestrator')?.system
+      expect(clean).toContain('`seat-a` (provider `anthropic`)')
+      expect(clean).toContain('`seat-b` (provider `openai`)')
+      const first = replay(['seat-a']).editor.agents.get('orchestrator')?.system
+      const second = replay(['seat-a']).editor.agents.get(
+        'orchestrator',
+      )?.system
+      expect(second).toBe(first)
+      expect(first).not.toBe(clean)
+    })
+
+    test('a role another plugin defined is still replaced by the read-only definition', async () => {
+      writeUserConfig(SEAT_CONFIG)
+      const { replay } = await register()
+      const { editor } = replay(['oracle'])
+      expect(editor.agents.get('oracle')?.system).not.toBe(
+        skeleton('oracle').system,
+      )
+      expect(editor.agents.get('oracle')?.mode).toBe('subagent')
+      // A role is not a seat: its collision never touches the roster.
+      expect(editor.agents.get('orchestrator')?.system).toContain('`seat-a`')
+    })
+  })
+
   test('a seat that collides with a bundled agent reports a clear diagnostic and installs no agent', async () => {
     writeUserConfig({
       orchestration: { enabled: true, seats: { oracle: { model: 'a/b' } } },
@@ -1861,7 +1966,7 @@ describe('orchestration opt-in', () => {
       return { hooks, created: [...editor.agents.keys()].sort() }
     }
 
-    test('the guard refuses a seat a shell and an unknown tool, and leaves designer alone', async () => {
+    test('the guard refuses a seat a shell and an unknown tool, refuses designer and fixer only a dispatch, and leaves the orchestrator alone', async () => {
       writeUserConfig({ orchestration: { enabled: true, seats: SEATS } })
       const { hooks } = await registerWithHooks()
       expect(hooks).toHaveLength(1)
@@ -1875,7 +1980,17 @@ describe('orchestration opt-in', () => {
       }
       for (const agent of ['designer', 'fixer', 'orchestrator']) {
         expect(() => hook?.({ agent, tool: 'shell' })).not.toThrow()
+        expect(() => hook?.({ agent, tool: 'write' })).not.toThrow()
       }
+      for (const agent of ['designer', 'fixer']) {
+        expect(() => hook?.({ agent, tool: 'subagent' })).toThrow(/subagent/)
+        expect(() =>
+          hook?.({ agent, tool: 'systematic_task_message' }),
+        ).toThrow(/systematic_task_message/)
+      }
+      expect(() =>
+        hook?.({ agent: 'orchestrator', tool: 'subagent' }),
+      ).not.toThrow()
     })
 
     test('with the profile off the guard leaves a user agent named oracle alone', async () => {
@@ -1884,14 +1999,14 @@ describe('orchestration opt-in', () => {
       expect(() => hooks[0]?.({ agent: 'oracle', tool: 'shell' })).not.toThrow()
     })
 
-    test('a guard that cannot register removes the read-only roles and every seat, and keeps the rest', async () => {
+    test('a guard that cannot register removes the read-only roles, every seat and the writer roles, and keeps the rest', async () => {
       writeUserConfig({ orchestration: { enabled: true, seats: SEATS } })
       const { created } = await registerWithHooks({ hookRejects: true })
 
-      for (const name of PROTECTED) expect(created).not.toContain(name)
-      for (const name of ['designer', 'fixer', 'orchestrator']) {
-        expect(created).toContain(name)
+      for (const name of [...PROTECTED, 'designer', 'fixer']) {
+        expect(created).not.toContain(name)
       }
+      expect(created).toContain('orchestrator')
       expect(created).toContain(FIXTURE_WORKFLOW_AGENT)
     })
 
@@ -1901,7 +2016,9 @@ describe('orchestration opt-in', () => {
 
       const messages = errorMessages().filter((m) => m.includes('tool guard'))
       expect(messages).toHaveLength(1)
-      for (const name of PROTECTED) expect(messages[0]).toContain(name)
+      for (const name of [...PROTECTED, 'designer', 'fixer']) {
+        expect(messages[0]).toContain(name)
+      }
       expect(messages[0]).toContain('hook registry unavailable')
     })
 

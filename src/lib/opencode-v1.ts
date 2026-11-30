@@ -180,6 +180,8 @@ export const createOpenCodeV1Hooks = async (
     bundledSkillsDir,
     bundledAgentsDir,
     bundledCommandsDir,
+    // The same orchestration settings that decide the tools and the hook below.
+    pinnedOrchestration: { value: config.orchestration },
   })
 
   // The orchestration profile adds child control and the resume check. Off, none

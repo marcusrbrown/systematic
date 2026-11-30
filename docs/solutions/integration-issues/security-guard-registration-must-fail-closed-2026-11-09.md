@@ -1,6 +1,7 @@
 ---
 title: A guard whose registration can fail must fail closed, so do not run a safety installer through the never-throw wrapper
 date: 2026-11-09
+last_updated: 2026-11-30
 category: integration-issues
 module: opencode-v2-adapter
 problem_type: integration_issue
@@ -48,6 +49,8 @@ Make the guard a prerequisite of the agents it protects, and take it out of the 
 1. **Install the guard first.** `INSTALLER_ORDER` starts with `toolGuard`, with a comment saying the protected agents are exposed only after it has registered (`src/lib/opencode-v2.ts:338-349`).
 2. **Run it outside `guard.async`.** In `setupOpenCodeV2` the `toolGuard` slot is handled by `installGuardOrReport`, not by the wrapper (`src/lib/opencode-v2.ts:480-503`).
 3. **On failure, log once and remove the protected agents from the plan.** `installGuardOrReport` catches the rejection, reports `tool guard registration failed: <message>; the read-only agents (connections-researcher) are not installed`, and returns `false` (`src/lib/opencode-v2.ts:505-525`). `withoutGuardedAgents` then returns a snapshot whose plan has no agent in `READ_ONLY_AGENT_NAMES`, and the later `agents` installer never sees it (`src/lib/opencode-v2.ts:527-538`).
+
+   *Update 2026-11-30:* the withheld set is no longer the researcher alone. It is computed from the config and the plan by `guardedAgentNames`: the researcher always, and with `orchestration.enabled` on, the read-only roles, every seat the plan emits and the writer roles `designer` and `fixer`, which the guard covers for dispatch. The diagnostic now reads `the guarded agents (<names>) are not installed` and names that dynamic set.
 4. **Let registration reject.** `installToolGuard` does not catch the failed `hook` call; it awaits it and lets the rejection out (`src/lib/opencode-v2-tool-guard.ts:77-79`). Only the registration is allowed to fail loudly; every other agent still installs.
 
 ## Why This Works

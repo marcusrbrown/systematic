@@ -1,6 +1,7 @@
 ---
 title: Project-local Systematic output overrides global Systematic output
 date: 2026-05-14
+last_updated: 2026-11-30
 category: developer-experience
 module: config-handler
 problem_type: developer_experience
@@ -119,11 +120,18 @@ agent-observable config surface.
 
 ## Caveats
 
-- A security-sensitive bundled agent (today `connections-researcher`) is the
-  exception to preserving a native entry: the v1 config hook applies Systematic's
-  definition over any entry of the same name and keeps only that entry's `model`
-  and `variant`, because the agent is safe only through its own `permission`
-  denies and prompt.
+- A security-sensitive bundled agent is the exception to preserving a native
+  entry: the v1 config hook applies Systematic's definition over any entry of
+  the same name and keeps only that entry's `model` and `variant`, because the
+  agent is safe only through its own `permission` denies and prompt. That set
+  was `connections-researcher` alone. It is now the researcher plus, with
+  `orchestration.enabled` on, the enabled read-only roles (`explorer`, `oracle`,
+  `councillor`). A council seat is the exception to the exception: it is the
+  operator's own new name, so an existing agent of that name is a collision the
+  plan reports and is never replaced (`src/lib/config-handler.ts`, the
+  `seatNames` and `roleNames` split before `nativeAgentNames`). On v2 a seat
+  whose name another definition already holds is skipped and that agent is left
+  untouched.
 - Systematic-origin detection is currently heuristic. Tighten it when changing
   these predicates so user-authored entries that merely look Systematic-branded
   are not discarded by accident.

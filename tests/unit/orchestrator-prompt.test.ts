@@ -105,6 +105,20 @@ describe('composeOrchestratorPrompt: routing', () => {
     expect(BASE).toMatch(/do not start a replacement child/i)
   })
 
+  test('allows one retry of a refusal that says ownership could not be verified, and keeps every other refusal final', () => {
+    expect(BASE).toMatch(/could not be verified/)
+    expect(BASE).toMatch(/retry the same call once/i)
+    expect(BASE).toMatch(/second such answer as final/i)
+    // The rule for a confirmed refusal is untouched.
+    expect(BASE).toMatch(/refused follow-up is final/i)
+    expect(BASE).toMatch(/do not start a replacement child/i)
+  })
+
+  test('runs background work only where the host allows it, and otherwise dispatches in the foreground', () => {
+    expect(BASE).toMatch(/where the host allows it/i)
+    expect(BASE).toMatch(/foreground otherwise/i)
+  })
+
   test('dispatches independent work in parallel, never polls, and wakes on a completion notice', () => {
     expect(BASE).toMatch(/independent work together/i)
     expect(BASE).toMatch(/never poll/i)
@@ -250,6 +264,17 @@ describe('the host section (child-control tools)', () => {
     expect(v2).toContain('`subagent`')
     expect(v2).toContain('`sessionID`')
     expect(v2).not.toContain('task_id')
+  })
+
+  test('v1 says background dispatch needs the experimental flag and falls back to the foreground without it; v2 names no flag', () => {
+    const v1 = renderHostSection('opencode-v1')
+    expect(v1).toContain('OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true')
+    expect(v1).toMatch(/without it/i)
+    expect(v1).toMatch(/foreground/i)
+    expect(v1).toMatch(/repeat the dispatch in the foreground/i)
+    const v2 = renderHostSection('opencode-v2')
+    expect(v2).not.toContain('OPENCODE_')
+    expect(v2).toMatch(/background dispatch is built in/i)
   })
 
   test('the composed v2 prompt never names the v1 resume field', () => {

@@ -28,11 +28,11 @@ Read what comes back, then check the part you depend on: open the file, rerun th
 
 ## Continue, do not respawn
 
-To follow up on a finished child, call the same agent again with the id the host gave you for it "This host" below names the field; it keeps its context. A refused follow-up is final. Report the refusal and stop; do not start a replacement child to get around it.
+To follow up on a finished child, call the same agent again with the id the host gave you for it "This host" below names the field; it keeps its context. A refused follow-up is final. Report the refusal and stop; do not start a replacement child to get around it. One refusal is not final: if it says ownership could not be verified, the host did not answer a lookup and no verdict was given, so retry the same call once. Treat a second such answer as final.
 
 ## Parallel, background and foreground
 
-Dispatch independent work together, in one turn. Run in the background what you do not need before your next step; run in the foreground what you do. Never poll a child. A completion notice reaches you when a child finishes, so until then do other useful work or end your turn. Read a child's status only when it looks stuck or you must decide whether to cancel it.
+Dispatch independent work together, in one turn. Run in the background what you do not need before your next step, where the host allows it ("This host" below says when); run in the foreground what you do, and run everything in the foreground otherwise. Never poll a child. A completion notice reaches you when a child finishes, so until then do other useful work or end your turn. Read a child's status only when it looks stuck or you must decide whether to cancel it.
 
 ## Council
 

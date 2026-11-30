@@ -7,7 +7,7 @@ import {
   type PermissionRuleTriple,
   type PlannedAgent,
 } from './asset-plan.js'
-import { loadConfigWithSources } from './config.js'
+import { loadConfigWithSources, type SystematicConfig } from './config.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
 import { readOnlyAgentNames } from './read-only-policy.js'
 import { formatSkillCommandName } from './skill-loader.js'
@@ -26,6 +26,16 @@ export interface ConfigHandlerDeps {
   homeDir?: string
   /** OpenCode global config directory override for discovered-skill lookups. Defaults to `$XDG_CONFIG_HOME/opencode` when set, else `<homeDir>/.config/opencode`. */
   opencodeConfigDir?: string
+  /**
+   * The orchestration settings the adapter read at init, which already decided
+   * which tools and hooks it registered. When set, the plan uses these instead
+   * of reading the key again, so a config saved during startup cannot enable
+   * the agents without their tools or the reverse. Wrapped so "profile off"
+   * (`value` undefined) differs from "not pinned".
+   */
+  pinnedOrchestration?: {
+    readonly value: SystematicConfig['orchestration']
+  }
 }
 
 type CommandConfig = NonNullable<Config['command']>[string]
@@ -731,6 +741,16 @@ function applyDiscoveredRouting(
   }
 }
 
+/** The loaded config with its `orchestration` key replaced by the pinned one, when there is a pin. */
+function pinOrchestration(
+  loaded: SystematicConfig,
+  pin: ConfigHandlerDeps['pinnedOrchestration'],
+): SystematicConfig {
+  if (pin === undefined) return loaded
+  const { orchestration: _reread, ...rest } = loaded
+  return pin.value === undefined ? rest : { ...rest, orchestration: pin.value }
+}
+
 /**
  * Create the config hook handler for the Systematic plugin.
  *
@@ -758,8 +778,11 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
 
   return async (config: Config): Promise<void> => {
     // An invalid user-level config throws here, before any plan is built (not fail-open).
-    const { config: systematicConfig, overlays } =
-      loadConfigWithSources(directory)
+    const { config: loadedConfig, overlays } = loadConfigWithSources(directory)
+    const systematicConfig = pinOrchestration(
+      loadedConfig,
+      deps.pinnedOrchestration,
+    )
     const existingAgents = { ...(config.agent ?? {}) }
     const existingCommands = { ...(config.command ?? {}) }
     // A security-sensitive agent is never a native replacement: its own

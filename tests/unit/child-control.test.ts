@@ -25,8 +25,8 @@ const CHILD = 'ses_child00000000000000001'
 const OTHER = 'ses_other00000000000000001'
 const GRAND = 'ses_grand00000000000000001'
 
-const RUNNING: ChildState = { label: 'busy', live: true }
-const IDLE: ChildState = { label: 'idle', live: false }
+const RUNNING: ChildState = { label: 'busy', phase: 'running' }
+const IDLE: ChildState = { label: 'idle', phase: 'settled' }
 
 interface FakePort extends ChildPort {
   calls: string[]
@@ -141,7 +141,7 @@ describe('ownership: one fixed refusal for every child the caller may not contro
     expect(await c.status(CALLER, CALLER)).toBe(CHILD_CONTROL_REFUSAL)
   })
 
-  test('a failed lookup and a lookup that throws are refused, never allowed', async () => {
+  test('a failed lookup and a lookup that throws are never allowed, and say ownership could not be verified, not that the id is foreign', async () => {
     const failed = control(
       fakePort({}, { lookup: async () => ({ kind: 'failed' }) }),
     )
@@ -156,16 +156,52 @@ describe('ownership: one fixed refusal for every child the caller may not contro
       ),
     )
     for (const c of [failed, thrown]) {
-      expect(await c.status(CALLER, CHILD)).toBe(CHILD_CONTROL_REFUSAL)
-      expect(await c.message(CALLER, CHILD, 'x')).toBe(CHILD_CONTROL_REFUSAL)
-      expect(await c.cancel(CALLER, CHILD)).toBe(CHILD_CONTROL_REFUSAL)
+      const answers = [
+        await c.status(CALLER, CHILD),
+        await c.message(CALLER, CHILD, 'x'),
+        await c.cancel(CALLER, CHILD),
+      ]
+      for (const answer of answers) {
+        expect(answer).toContain('could not be verified')
+        expect(answer).toContain('Retry')
+        expect(answer).not.toBe(CHILD_CONTROL_REFUSAL)
+        expect(answer).not.toMatch(/ses_/)
+      }
       await expect(c.assertResumable(CALLER, CHILD)).rejects.toThrow(
-        CHILD_CONTROL_REFUSAL,
+        'could not be verified',
       )
     }
   })
 
-  test('a lookup that never answers is refused at the deadline, and its signal aborts', async () => {
+  test('a lookup that fails once and then answers lets the same call through on retry', async () => {
+    let lookups = 0
+    const c = control(
+      fakePort(
+        { [CHILD]: CALLER },
+        {
+          lookup: async (): Promise<Lookup> => {
+            lookups += 1
+            return lookups === 1
+              ? { kind: 'failed' }
+              : { kind: 'found', parentID: CALLER }
+          },
+        },
+      ),
+    )
+    expect(await c.status(CALLER, CHILD)).toContain('could not be verified')
+    expect(await c.status(CALLER, CHILD)).toStartWith('Status:')
+  })
+
+  test('a confirmed foreign or unknown child still gets the final refusal, never the retry text', async () => {
+    const c = control(fakePort({ [OTHER]: 'ses_someoneelse00000000001' }))
+    for (const id of [OTHER, 'ses_0000000000000000000000000']) {
+      const answer = await c.status(CALLER, id)
+      expect(answer).toBe(CHILD_CONTROL_REFUSAL)
+      expect(answer).not.toContain('Retry')
+    }
+  })
+
+  test('a lookup that never answers is unverified at the deadline, and its signal aborts', async () => {
     let seen: AbortSignal | undefined
     const c = control(
       fakePort(
@@ -180,7 +216,7 @@ describe('ownership: one fixed refusal for every child the caller may not contro
       30,
     )
     const started = Date.now()
-    expect(await c.status(CALLER, CHILD)).toBe(CHILD_CONTROL_REFUSAL)
+    expect(await c.status(CALLER, CHILD)).toContain('could not be verified')
     expect(Date.now() - started).toBeLessThan(500)
     expect(seen?.aborted).toBe(true)
   })
@@ -281,8 +317,8 @@ describe('message', () => {
 
   test.each([
     ['idle', IDLE],
-    ['finished', { label: 'finished', live: false }],
-    ['interrupted', { label: 'interrupted', live: false }],
+    ['finished', { label: 'finished', phase: 'settled' }],
+    ['interrupted', { label: 'interrupted', phase: 'settled' }],
   ] as const)(
     'a %s child is refused, and nothing is sent',
     async (_name, state) => {
@@ -298,7 +334,7 @@ describe('message', () => {
 
   test('a retrying child counts as running', async () => {
     const port = fakePort()
-    port.setState({ label: 'retry', live: true })
+    port.setState({ label: 'retry', phase: 'running' })
     expect(await control(port).message(CALLER, CHILD, 'x')).toContain('stored')
   })
 
@@ -404,7 +440,7 @@ describe('status', () => {
   test('words the host state and says nothing else', async () => {
     const port = fakePort()
     expect(await control(port).status(CALLER, CHILD)).toBe('Status: busy.')
-    port.setState({ label: 'retry', live: true, note: 'attempt 2' })
+    port.setState({ label: 'retry', phase: 'running', note: 'attempt 2' })
     expect(await control(port).status(CALLER, CHILD)).toBe(
       'Status: retry (attempt 2).',
     )
@@ -520,6 +556,18 @@ describe('cancel', () => {
 })
 
 describe('the tool surface', () => {
+  test('the status tool tells the caller an unverified answer is a failed lookup that may be retried once', () => {
+    const tools = createChildControlV1Tools(control(fakePort()))
+    expect(tools[CHILD_STATUS_TOOL].description).toContain(
+      'could not be verified',
+    )
+    expect(tools[CHILD_STATUS_TOOL].description).toContain('retry')
+    const v2 = createChildControlV2Tools(control(fakePort()))
+    expect(
+      v2.find((tool) => tool.name === CHILD_STATUS_TOOL)?.description,
+    ).toContain('could not be verified')
+  })
+
   test('v1: three tools, id and text only, caller from the context', async () => {
     const port = fakePort()
     const tools = createChildControlV1Tools(control(port))
@@ -696,7 +744,7 @@ describe('v1 port', () => {
     ).rejects.toThrow('down')
   })
 
-  test('state: busy and retry are live; an absent entry reads idle for a known session', async () => {
+  test('state: busy and retry are running; an absent entry reads idle for a known session', async () => {
     const map = {
       data: {
         [CHILD]: { type: 'busy' },
@@ -706,16 +754,16 @@ describe('v1 port', () => {
     const port = createV1ChildPort(v1Stub({ statusMap: map }).client)
     expect(await port.state(CHILD, signal)).toEqual({
       label: 'busy',
-      live: true,
+      phase: 'running',
     })
     expect(await port.state(OTHER, signal)).toEqual({
       label: 'retry',
-      live: true,
+      phase: 'running',
       note: 'attempt 3',
     })
     expect(await port.state(GRAND, signal)).toEqual({
       label: 'idle',
-      live: false,
+      phase: 'settled',
     })
     await expect(
       createV1ChildPort(v1Stub({ statusMap: { error: {} } }).client).state(
@@ -847,6 +895,73 @@ describe('v1 port', () => {
     expect(stub.raw.gets).toEqual([])
   })
 
+  test('stop: a permission listing the host answers with an error is reported, not read as an empty list', async () => {
+    const stub = v1Stub({ pending: { error: {}, response: { status: 500 } } })
+    const outcome = await createV1ChildPort(stub.client).stop(CHILD, signal)
+    expect(outcome.accepted).toBe(true)
+    expect(outcome.note).toContain('could not be listed')
+    expect(stub.raw.posts).toEqual([])
+  })
+
+  describe('cancel on a child that already reads idle', () => {
+    const idleChild = (extra: Parameters<typeof v1Stub>[0] = {}) =>
+      v1Stub({
+        session: { data: { id: CHILD, parentID: CALLER } },
+        statusMap: { data: {} },
+        ...extra,
+      })
+
+    test('still rejects the permission requests an earlier abort stranded, and does not abort again', async () => {
+      const stub = idleChild({
+        pending: { data: [{ id: 'per_stuck', sessionID: CHILD }] },
+      })
+      const result = await control(createV1ChildPort(stub.client)).cancel(
+        CALLER,
+        CHILD,
+      )
+      expect(result).toContain('nothing to cancel')
+      expect(stub.calls.some((call) => call.method === 'abort')).toBe(false)
+      expect(stub.raw.posts.map((post) => post.path)).toEqual([
+        { requestID: 'per_stuck' },
+      ])
+    })
+
+    test('says so when the permission listing fails, so a later cancel can try again', async () => {
+      const stub = idleChild({
+        pending: { error: {}, response: { status: 500 } },
+      })
+      const result = await control(createV1ChildPort(stub.client)).cancel(
+        CALLER,
+        CHILD,
+      )
+      expect(result).toContain('nothing to cancel')
+      expect(result).toContain('could not be listed')
+    })
+
+    test('a second cancel recovers a prompt the first one could not clear', async () => {
+      let failing = true
+      const stub = idleChild({
+        pending: { data: [{ id: 'per_stuck', sessionID: CHILD }] },
+      })
+      const raw = (
+        stub.client as unknown as {
+          _client: { get: (args: { url: string }) => Promise<unknown> }
+        }
+      )._client
+      const originalGet = raw.get
+      raw.get = async (args) =>
+        failing ? { error: {}, response: { status: 500 } } : originalGet(args)
+      const c = control(createV1ChildPort(stub.client))
+      expect(await c.cancel(CALLER, CHILD)).toContain('could not be listed')
+      expect(stub.raw.posts).toEqual([])
+      failing = false
+      await c.cancel(CALLER, CHILD)
+      expect(stub.raw.posts.map((post) => post.path)).toEqual([
+        { requestID: 'per_stuck' },
+      ])
+    })
+  })
+
   test('stop: permission trouble is reported in a note, not hidden and not fatal', async () => {
     const noRaw = await createV1ChildPort(
       v1Stub({ withRaw: false }).client,
@@ -878,7 +993,7 @@ describe('v2 state from the session record', () => {
   test('running: a busy time, no idle time, no outcome', () => {
     expect(
       readV2State(v2Info({ time: { created: 1, busy: 5 } }), undefined),
-    ).toEqual({ label: 'running', live: true })
+    ).toEqual({ label: 'running', phase: 'running' })
   })
 
   test('finished: an outcome and an idle time', () => {
@@ -889,7 +1004,7 @@ describe('v2 state from the session record', () => {
       ),
     ).toEqual({
       label: 'finished',
-      live: false,
+      phase: 'settled',
       note: 'succeeded',
     })
   })
@@ -902,7 +1017,7 @@ describe('v2 state from the session record', () => {
       ),
     ).toEqual({
       label: 'interrupted',
-      live: false,
+      phase: 'settled',
     })
   })
 
@@ -921,7 +1036,7 @@ describe('v2 state from the session record', () => {
   ])('unknown: %s', (_name, info) => {
     const state = readV2State(info, undefined)
     expect(state.label).toBe('unknown')
-    expect(state.live).toBe(false)
+    expect(state.phase).toBe('unknown')
   })
 
   test('a host that also reports activity and disagrees is unknown', () => {
@@ -1044,6 +1159,92 @@ describe('v2 port', () => {
     expect(stub.calls).toEqual([
       { method: 'interrupt', input: { sessionID: CHILD } },
     ])
+  })
+
+  describe('a child whose state the host signals leave unknown', () => {
+    // No times and no outcome: neither running nor settled.
+    const unknownInfo = () => v2Info({})
+
+    test('readV2State keeps running, settled and unknown apart', () => {
+      expect(
+        readV2State(v2Info({ time: { busy: 5 } }), undefined),
+      ).toMatchObject({ phase: 'running' })
+      expect(
+        readV2State(
+          v2Info({ outcome: 'succeeded', time: { busy: 5, idle: 9 } }),
+          undefined,
+        ),
+      ).toMatchObject({ phase: 'settled' })
+      expect(
+        readV2State(
+          v2Info({ outcome: 'interrupted', time: { busy: 5, idle: 9 } }),
+          undefined,
+        ),
+      ).toMatchObject({ phase: 'settled' })
+      expect(readV2State(unknownInfo(), undefined)).toMatchObject({
+        label: 'unknown',
+        phase: 'unknown',
+      })
+    })
+
+    test('cancel still attempts the interrupt, and says the stop is unconfirmed while the state stays unreadable', async () => {
+      const stub = v2Stub(unknownInfo())
+      const result = await control(createV2ChildPort(stub.session)).cancel(
+        CALLER,
+        CHILD,
+      )
+      expect(stub.calls.some((call) => call.method === 'interrupt')).toBe(true)
+      expect(result).toContain('abort accepted, stop unconfirmed')
+      expect(result).not.toContain('stop confirmed')
+      expect(result).not.toContain('nothing to cancel')
+    })
+
+    test('cancel confirms the stop only when the state afterwards reads settled', async () => {
+      let interrupted = false
+      const stub = v2Stub(null, {
+        async get() {
+          return interrupted
+            ? v2Info({ outcome: 'interrupted', time: { busy: 5, idle: 9 } })
+            : unknownInfo()
+        },
+        async interrupt() {
+          interrupted = true
+          return { interrupted: true }
+        },
+      })
+      const result = await control(createV2ChildPort(stub.session)).cancel(
+        CALLER,
+        CHILD,
+      )
+      expect(interrupted).toBe(true)
+      expect(result).toContain('abort accepted, stop confirmed')
+    })
+
+    test('cancel on a settled child still skips the interrupt', async () => {
+      const stub = v2Stub(
+        v2Info({ outcome: 'succeeded', time: { busy: 5, idle: 9 } }),
+      )
+      const result = await control(createV2ChildPort(stub.session)).cancel(
+        CALLER,
+        CHILD,
+      )
+      expect(result).toContain('nothing to cancel')
+      expect(stub.calls.some((call) => call.method === 'interrupt')).toBe(false)
+    })
+
+    test('message says the state could not be read, not that the child finished, and stores nothing', async () => {
+      const stub = v2Stub(unknownInfo())
+      const result = await control(createV2ChildPort(stub.session)).message(
+        CALLER,
+        CHILD,
+        'steer',
+      )
+      expect(result).toContain(CHILD_CONTROL_RESULT.notSent)
+      expect(result).toContain('could not be read')
+      expect(result).not.toContain('not running')
+      expect(result).not.toContain('Continue a finished child')
+      expect(stub.calls.some((call) => call.method === 'prompt')).toBe(false)
+    })
   })
 
   test('a v2 settled child is refused a message and nothing is stored in it', async () => {

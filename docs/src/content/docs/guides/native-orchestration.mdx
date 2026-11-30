@@ -109,7 +109,7 @@ The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a mess
 
 ## Read-only roles
 
-`explorer`, `oracle`, `councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch`, `systematic_search`, the skill tools and the MCP tools you grant them. They cannot dispatch children.
+`explorer`, `oracle`, `councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch`, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
 
 The two hosts enforce this differently:
 
@@ -118,7 +118,10 @@ The two hosts enforce this differently:
 
 ### MCP access
 
-MCP access is yours to grant. A read-only role is not offered an MCP tool unless you allow it.
+MCP access differs by host:
+
+- **v1** offers a read-only role every MCP tool the host exposes. The deny list names only `bash`, `edit` and `task`, so no grant is needed and nothing narrows the set.
+- **v2** needs an operator grant. A read-only role is not offered an MCP tool unless you allow it.
 
 On v2 a grant must go through a Systematic overlay. Name the tool and allow it with a resource of `*`:
 
@@ -132,7 +135,7 @@ On v2 a grant must go through a Systematic overlay. Name the tool and allow it w
 
 A grant written only in OpenCode's own `agent.<name>.permission` is refused on v2: the host applies it after this plugin, so the guard never sees it. A bare `'*': allow` is not a grant either. The v2 rule that recognizes an MCP tool has not been run against a real MCP server. It fails closed, so the worst case is a tool you granted being refused. If a granted tool is refused on v2, tell us.
 
-MCP writes are outside the read-only guarantee. A role that you grant a server's tools can use whatever those tools do, including writes. The guarantee covers the host's own shell, edit and write tools.
+MCP side effects are outside the read-only guarantee on both hosts. A role that can call a server's tools (every one on v1, the ones you grant on v2) can use whatever those tools do, including writes. The guarantee covers the host's own shell, edit and write tools, and nothing else. What an MCP tool may do is your choice.
 
 ## Council
 

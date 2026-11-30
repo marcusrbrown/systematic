@@ -234,15 +234,22 @@ describe('the guard table', () => {
     planned(RESEARCHER),
   ]
 
-  test('guards the researcher and every emitted role and seat', () => {
+  test('guards the researcher and every emitted role and seat, and the writer roles for dispatch', () => {
     const table = buildGuardTable(snapshotOf(ON, AGENTS))
     expect([...table.keys()].sort()).toEqual([
       RESEARCHER,
       'councillor',
+      'designer',
       'explorer',
+      'fixer',
       'oracle',
       'seat-a',
     ])
+  })
+
+  test('guards a writer role only when the plan emits it', () => {
+    const table = buildGuardTable(snapshotOf(ON, [planned('fixer')]))
+    expect([...table.keys()].sort()).toEqual([RESEARCHER, 'fixer'])
   })
 
   test('guards only the researcher when the profile is off, whatever the plan holds', () => {
@@ -312,15 +319,63 @@ describe('the guard table', () => {
       ).toBe(false)
     })
 
-    test('designer and fixer are left alone', () => {
-      for (const agent of ['designer', 'fixer']) {
-        expect(decideToolCall(agent, 'shell', { table })).toEqual({
-          allowed: true,
-        })
-        expect(decideToolCall(agent, 'edit', { table })).toEqual({
+    test.each(['designer', 'fixer'])(
+      '%s keeps its write tools: shell, edit, write and reads stay allowed',
+      (agent) => {
+        for (const tool of [
+          'shell',
+          'edit',
+          'write',
+          'apply_patch',
+          'read',
+          'grep',
+          'webfetch',
+          'execute',
+        ]) {
+          expect(decideToolCall(agent, tool, { table })).toEqual({
+            allowed: true,
+          })
+        }
+      },
+    )
+
+    test.each(['designer', 'fixer'])(
+      '%s is refused the dispatch tool and the three child-control tools, naming the tool and the agent',
+      (agent) => {
+        for (const tool of [
+          'subagent',
+          'systematic_task_message',
+          'systematic_task_status',
+          'systematic_task_cancel',
+        ]) {
+          const verdict = decideToolCall(agent, tool, { table })
+          expect(verdict.allowed, `${agent} ${tool}`).toBe(false)
+          if (!verdict.allowed) {
+            expect(verdict.message).toContain(tool)
+            expect(verdict.message).toContain(agent)
+            expect(verdict.message).not.toContain('read-only')
+          }
+        }
+      },
+    )
+
+    test('the orchestrator and an unlisted agent still dispatch', () => {
+      for (const agent of ['orchestrator', 'build']) {
+        expect(decideToolCall(agent, 'subagent', { table })).toEqual({
           allowed: true,
         })
       }
+    })
+
+    test('a writer role is not guarded when the profile is off or the plan does not emit it', () => {
+      const off = buildGuardTable(snapshotOf({}, AGENTS))
+      expect(decideToolCall('designer', 'subagent', { table: off })).toEqual({
+        allowed: true,
+      })
+      const unemitted = buildGuardTable(snapshotOf(ON, [planned('oracle')]))
+      expect(decideToolCall('fixer', 'subagent', { table: unemitted })).toEqual(
+        { allowed: true },
+      )
     })
 
     test('a refusal message lists the tools this agent may call', () => {
@@ -466,6 +521,25 @@ describe('the guard table', () => {
           info: { options: {} },
         }),
       ).toThrow(/github_search/)
+    })
+
+    test('refuses a writer role a dispatch under a permissive session, and lets its write tools run', async () => {
+      const { ctx, hooks } = createFakeContext()
+      await install(
+        ctx,
+        undefined,
+        snapshotOf(ON, [planned('designer'), planned('fixer')]),
+      )
+      const hook = hooks[0]?.callback
+
+      for (const agent of ['designer', 'fixer']) {
+        expect(() => hook?.({ agent, tool: 'subagent' })).toThrow(/subagent/)
+        expect(() => hook?.({ agent, tool: 'systematic_task_cancel' })).toThrow(
+          /systematic_task_cancel/,
+        )
+        expect(() => hook?.({ agent, tool: 'write' })).not.toThrow()
+        expect(() => hook?.({ agent, tool: 'shell' })).not.toThrow()
+      }
     })
 
     test('leaves an agent that shares a role name alone when the plan does not emit it', async () => {

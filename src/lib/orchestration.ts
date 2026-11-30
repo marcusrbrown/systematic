@@ -94,8 +94,8 @@ export function renderRoster(
 export function renderHostSection(host: OrchestrationHost): string {
   const dispatch =
     host === 'opencode-v1'
-      ? 'Dispatch a child with `task`. To continue a finished child, call `task` again with its `task_id`.'
-      : 'Dispatch a child with `subagent`. To continue a finished child, call `subagent` again with its `sessionID`.'
+      ? 'Dispatch a child with `task`. To continue a finished child, call `task` again with its `task_id`. Background dispatch needs `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` in the environment this host started from. Without it a `task` call blocks until the child finishes and `background: true` fails; if a background dispatch fails that way, repeat the dispatch in the foreground.'
+      : 'Dispatch a child with `subagent`. To continue a finished child, call `subagent` again with its `sessionID`. Background dispatch is built in: the call returns a handle, and a report reaches you when the child goes idle.'
   const states =
     host === 'opencode-v1'
       ? 'busy, retry, idle or gone'
