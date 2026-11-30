@@ -525,9 +525,10 @@ function withFinalDeniesLast(
  * A rule reaches only the tool whose form it uses. A bare allow whose rule came
  * from a managed `skills` list (`fromSkillsList`) is followed by the same allow
  * for the prefixed form, so the list reaches both tools. A rule the user wrote
- * by hand is never mirrored, and a mirror never replaces a deny or ask the user
- * wrote for the prefixed name, wherever it sits in the list: explicit rules
- * beat generated ones. A hand-written prefixed allow agrees with the mirror, so
+ * by hand is never mirrored. The list is a later layer than any prefixed rule
+ * written before it, so the mirror overrides that rule; a deny or ask the user
+ * writes for the prefixed name after the list still wins, and no mirror is
+ * added. A hand-written prefixed allow agrees with the mirror, so
  * the mirror still moves it after the list's `*` deny. Only the last rule
  * written for a name and pattern is mirrored.
  */

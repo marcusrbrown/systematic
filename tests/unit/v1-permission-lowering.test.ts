@@ -450,6 +450,27 @@ describe('foldPermissionRulesToV1Map: the skills mirror reads surviving rules on
     ])
   })
 
+  test('a later prefixed wildcard ask still applies after the mirror', () => {
+    const folded = foldPermissionRulesToV1Map([
+      rule('skill', 'systematic:x', 'deny'),
+      fromList('skill', '*', 'deny'),
+      fromList('skill', 'x', 'allow'),
+      rule('skill', 'systematic:*', 'ask'),
+    ])
+
+    expect(entriesOf(folded)).toEqual([
+      [
+        'skill',
+        [
+          ['*', 'deny'],
+          ['x', 'allow'],
+          ['systematic:x', 'allow'],
+          ['systematic:*', 'ask'],
+        ],
+      ],
+    ])
+  })
+
   test('a skills list then a hand-written deny for the same skill emits no prefixed allow', () => {
     const folded = foldPermissionRulesToV1Map([
       fromList('skill', '*', 'deny'),
