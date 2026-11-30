@@ -2118,6 +2118,8 @@ describe('Combined-path bounded execution: real pi-subagents top-level + nested 
       // Desired behaviour: the child request carries no bootstrap.
       expect(childSystem).not.toContain('<SYSTEMATIC_WORKFLOWS>')
       expect(childSystem).not.toContain('# Pi Capability Profile')
+      // The skip drops the prompt bootstrap only; the child still offers the skill tool.
+      expect(childTools).toContain('systematic_skill')
     },
     TIMEOUT_MS,
   )

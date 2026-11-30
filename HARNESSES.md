@@ -155,7 +155,7 @@ Only a primary session receives Systematic's bootstrap. A dispatched subagent wo
 |---|---|---|
 | OpenCode v1 and v2 | No bootstrap. The adapter reads the session's parent once and skips a session that has one. When the lookup fails, the session keeps the bootstrap. | [SB-1] |
 | Pi, `systematic_delegate` | No bootstrap. The child session loads no extensions, and the persona body is its whole system prompt. | [SB-2] |
-| Pi, pi-subagents | No bootstrap. Systematic's extension loads again in the child. Its `before_agent_start` handler recognises the child by the `<active_agent name="…"/>` tag that pi-subagents adds for extensions to read, and adds nothing. A prompt without a well-formed tag keeps the bootstrap. The child is still offered Systematic's tools. | [SB-2] |
+| Pi, pi-subagents | No bootstrap. Systematic's extension loads again in the child. Its `before_agent_start` handler recognises the child by the `<active_agent name="…"/>` tag that pi-subagents puts in the child's own prompt (`systemPromptOptions.customPrompt`, never project context), and adds nothing. A prompt without a well-formed tag keeps the bootstrap. The child is still offered Systematic's tools. An append-mode child whose working directory differs from its parent's inherits the parent's whole prompt, and with it the bootstrap. | [SB-2] |
 | Claude Code | No bootstrap. The forced output style and the `SessionStart` hook output reach only the main session. A subagent sees the plugin's skill index only when the Skill tool is in its tool set. | [SB-3] |
 
 ## Review synthesis pipeline validator — packaged paths

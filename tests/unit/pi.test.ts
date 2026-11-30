@@ -528,25 +528,34 @@ describe('src/pi.ts before_agent_start bootstrap injection', () => {
   })
 
   describe('pi-subagents child sessions', () => {
-    async function run(systemPrompt: string): Promise<string | undefined> {
+    // The tag is read from `systemPromptOptions.customPrompt` (pi-subagents' `systemPromptOverride`), never from the rendered `systemPrompt`, which also carries project context.
+    async function run(
+      systemPrompt: string,
+      customPrompt?: unknown,
+    ): Promise<string | undefined> {
       const api = createFakeExtensionApi()
       await piExtension(api)
       const handler = api.handlers.before_agent_start as ExtensionHandler<
         BeforeAgentStartEvent,
         BeforeAgentStartEventResult
       >
-      const result = await handler(
-        userEvent(systemPrompt),
-        fakeExtensionContext,
-      )
+      const base = userEvent(systemPrompt)
+      const event = {
+        ...base,
+        systemPromptOptions: (customPrompt === undefined
+          ? {}
+          : { customPrompt }) as BeforeAgentStartEvent['systemPromptOptions'],
+      }
+      const result = await handler(event, fakeExtensionContext)
       return result?.systemPrompt
     }
     const bootstrapCount = (prompt: string): number =>
       prompt.split('<SYSTEMATIC_WORKFLOWS>').length - 1
+    const tag = '<active_agent name="systematic-x"/>'
 
-    test('a well-formed active_agent tag gets no bootstrap', async () => {
+    test('a customPrompt carrying a well-formed active_agent tag gets no bootstrap', async () => {
       expect(
-        await run('<active_agent name="systematic-x"/>\n\nPersona body.'),
+        await run('Rendered child prompt.', `${tag}\n\nPersona body.`),
       ).toBeUndefined()
     })
 
@@ -556,20 +565,48 @@ describe('src/pi.ts before_agent_start bootstrap injection', () => {
       expect(bootstrapCount(prompt as string)).toBe(1)
     })
 
-    test.each([
-      ['no name attribute', '<active_agent>'],
-      ['an unclosed tag', '<active_agent name="systematic-x"'],
-      ['an empty name', '<active_agent name=""/>'],
-    ])('a malformed tag (%s) keeps the bootstrap', async (_label, tag) => {
-      const prompt = await run(`Inherited content.\n\n${tag}\n\nBody.`)
+    test('a primary session whose project context quotes the tag keeps its bootstrap', async () => {
+      const prompt = await run(
+        `Preamble.\n\n<project_context>\nAGENTS.md says: ${tag}\n</project_context>`,
+      )
       expect(prompt).toBeDefined()
       expect(bootstrapCount(prompt as string)).toBe(1)
     })
 
-    test('a tag after other content, as in append mode, still counts', async () => {
+    test.each([
+      ['no name attribute', '<active_agent>'],
+      ['an unclosed tag', '<active_agent name="systematic-x"'],
+      ['an empty name', '<active_agent name=""/>'],
+    ])(
+      'a malformed tag (%s) in customPrompt keeps the bootstrap',
+      async (_label, malformed) => {
+        const prompt = await run(
+          'Rendered prompt.',
+          `Inherited content.\n\n${malformed}\n\nBody.`,
+        )
+        expect(prompt).toBeDefined()
+        expect(bootstrapCount(prompt as string)).toBe(1)
+      },
+    )
+
+    test.each([
+      ['a number', 42],
+      ['null', null],
+      ['an object', { text: tag }],
+    ])(
+      'a non-string customPrompt (%s) keeps the bootstrap',
+      async (_label, value) => {
+        const prompt = await run('Rendered prompt.', value)
+        expect(prompt).toBeDefined()
+        expect(bootstrapCount(prompt as string)).toBe(1)
+      },
+    )
+
+    test('a tag after inherited content in customPrompt, as in append mode, still counts', async () => {
       expect(
         await run(
-          'Inherited parent prompt.\n\n<active_agent name="systematic-x"/>\n\nBody.',
+          'Rendered prompt.',
+          `Inherited parent prompt.\n\n${tag}\n\nBody.`,
         ),
       ).toBeUndefined()
     })

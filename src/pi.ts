@@ -208,9 +208,16 @@ export default async function systematicPiExtension(
   pi.on(
     'before_agent_start',
     (event: BeforeAgentStartEvent): BeforeAgentStartEventResult | undefined => {
-      // A pi-subagents child carries the `<active_agent/>` tag pi-subagents
-      // provides for extensions. It may follow inherited content.
-      if (PI_SUBAGENT_CHILD_TAG.test(event.systemPrompt)) return undefined
+      // A pi-subagents child is recognised by the `<active_agent/>` tag pi-subagents
+      // provides for extensions. The tag sits in `customPrompt` (its system-prompt
+      // override), not in `systemPrompt`, which also renders project context a primary
+      // session may quote. In append mode it follows inherited content.
+      const customPrompt: unknown = event.systemPromptOptions?.customPrompt
+      if (
+        typeof customPrompt === 'string' &&
+        PI_SUBAGENT_CHILD_TAG.test(customPrompt)
+      )
+        return undefined
       const systemPrompt = composeSystemPromptWithBootstrap(
         event.systemPrompt,
         bootstrapContent,
