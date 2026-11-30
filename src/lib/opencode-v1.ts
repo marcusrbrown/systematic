@@ -6,6 +6,13 @@ import {
   composeBootstrapContent,
   INTERNAL_AGENT_SIGNATURES,
 } from './bootstrap.js'
+import {
+  createChildControl,
+  createChildControlV1Tools,
+  createResumeGuard,
+  createV1ChildPort,
+  type V1ChildClient,
+} from './child-control.js'
 import { loadConfig } from './config.js'
 import { createConfigHandler } from './config-handler.js'
 import { createSearchTool, isSearchEnabled } from './search-tool.js'
@@ -23,14 +30,21 @@ import { isRecord } from './validation.js'
 const REGISTERED_PLUGIN_HOOKS = [
   'config',
   'tool',
+  'tool.execute.before',
   'tool.execute.after',
   'experimental.chat.messages.transform',
   'experimental.chat.system.transform',
 ] as const satisfies readonly (keyof Hooks)[]
 
+// `tool.execute.before` is registered only with `orchestration.enabled` on, so
+// with the key off the plugin returns the same five hooks it always has.
 type RegisteredPluginHooks = Required<
-  Pick<Hooks, (typeof REGISTERED_PLUGIN_HOOKS)[number]>
->
+  Pick<
+    Hooks,
+    Exclude<(typeof REGISTERED_PLUGIN_HOOKS)[number], 'tool.execute.before'>
+  >
+> &
+  Pick<Hooks, 'tool.execute.before'>
 
 export interface OpenCodeV1Deps {
   /**
@@ -167,6 +181,16 @@ export const createOpenCodeV1Hooks = async (
     bundledCommandsDir,
   })
 
+  // The orchestration profile adds child control and the resume check. Off, none
+  // of it exists: no tool, no hook.
+  const childControl =
+    config.orchestration?.enabled === true
+      ? createChildControl({
+          port: createV1ChildPort(client as unknown as V1ChildClient),
+          deadlineMs: lookupDeadlineMs,
+        })
+      : undefined
+
   const hooks: RegisteredPluginHooks = {
     config: async (incomingConfig: Config): Promise<void> => {
       // Host doesn't type tool_output in Config yet; recompute on every call.
@@ -192,7 +216,13 @@ export const createOpenCodeV1Hooks = async (
           unreadable: config.searchUnreadable,
         }),
       }),
+      ...(childControl !== undefined &&
+        createChildControlV1Tools(childControl)),
     },
+
+    ...(childControl !== undefined && {
+      'tool.execute.before': createResumeGuard(childControl),
+    }),
 
     'tool.execute.after': async (input: unknown, output: unknown) => {
       try {

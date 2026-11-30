@@ -25,6 +25,9 @@ A v1 host calls `server`, and the plugin registers these hooks:
 - **`tool`** — registers the `systematic_skill` tool, which lets agents load skill content on demand
   (an optional `arguments` string is text-substituted into `$ARGUMENTS`/`$N` placeholders via
   `substituteSkillArguments` in `src/lib/skill-resolver.ts`, or appended when none exist).
+- **`tool.execute.before`** — registered only with `orchestration.enabled`: refuses a `task` call whose `task_id` is not a
+  child session of the calling session (`createResumeGuard` in `src/lib/child-control.ts`). Without the key it is absent and
+  the plugin registers the same hooks as before.
 - **`tool.execute.after`** — restores the full `systematic_skill` output when OpenCode truncated it,
   unless the user set `tool_output` limits. Best effort; never blocks the host.
 - **`experimental.chat.messages.transform`** — clears the prune placeholder flag on completed
@@ -39,7 +42,7 @@ A v2 host calls `setup(ctx)`. A v1 host also calls `setup` on an object default,
 that has no `ctx.location` or `ctx.session`; `setup` returns at once there. On a real v2 context,
 `setupOpenCodeV2` (`src/lib/opencode-v2.ts`) loads config once for `ctx.location.directory`, builds one
 frozen snapshot (the asset plan plus the composed bootstrap), and runs the installers in order: tool
-guard, agents, skills, search, commands, bootstrap. The order is `INSTALLER_ORDER` in that file. Each
+guard, agents, skills, search, child control, commands, bootstrap. The order is `INSTALLER_ORDER` in that file. Each
 installer lives in its own module and registers through a native v2 domain, not a mutable config object:
 
 - **toolGuard** (`opencode-v2-tool-guard.ts`) — runs first. One `ctx.tool.hook('execute.before')` refuses every tool call
@@ -152,6 +155,7 @@ OpenCode v1 adapter
 OpenCode v2 adapter
   src/lib/opencode-v2.ts     — setupOpenCodeV2: loads config once, builds one frozen snapshot (asset plan + bootstrap content), runs the per-domain installer slots in order, tool guard first; every installer except the tool guard runs through createSafeGuard; installAgents registers the planned agents through one ctx.agent.transform; invalid config rejects
   src/lib/opencode-v2-tool-guard.ts — installToolGuard: one execute.before hook that refuses any tool call from a read-only agent outside its allowlist, direct or from Code Mode, whatever the session's permission rules say; the guarded agents and allowlists come from read-only-policy.ts
+  src/lib/child-control.ts — child control for the orchestration profile: `createChildControl` (host-neutral: ownership by `session.get` `parentID`, one fixed refusal, a deadline on every host call, results that say only what is known, no resend of an uncertain write), a v1 port and a v2 port, the three tools `systematic_task_message`, `systematic_task_status` and `systematic_task_cancel` for each host, the v1 `tool.execute.before` resume guard and the v2 `installChildControl` installer; registers only with `orchestration.enabled`; imports no `@opencode-ai/*` module at runtime
   src/lib/orchestration.ts — composeOrchestratorPrompt: the orchestrator's system prompt, built once per host at init from the agent file body, the council roster (seats in sorted order with providers, shared-provider groups marked), a host section naming only that host's child-control tools, and the operator's routing append; pure, no date, id or count, so the prefix is the same bytes every turn; imports nothing at runtime
   src/lib/read-only-policy.ts — the one source of who is read-only (researcher, the three orchestration roles with the key on, every seat) and what each may call; v1 turns it into explicit denies after overlays, v2 into the guard's allowlist and MCP grant rule; imports nothing at runtime
   src/lib/opencode-v2-skills.ts — installSkills: registers the enabled bundled skills via ctx.skill.transform, ports systematic_skill through ctx.tool.transform, and restores the host-truncated skill output in the context hook (from memory, and after a restart from loads kept, best effort, in the plugin's `ctx.storage`)
@@ -230,6 +234,7 @@ Key symbols:
 | `createOpenCodeV1Hooks` | `src/lib/opencode-v1.ts` | OpenCode v1 adapter: the five v1 hooks |
 | `setupOpenCodeV2` | `src/lib/opencode-v2.ts` | OpenCode v2 adapter scaffold: one config load, one shared snapshot, installer slots in order, tool guard first; every installer but the tool guard runs behind a never-throw guard |
 | `installToolGuard` | `src/lib/opencode-v2-tool-guard.ts` | OpenCode v2 read-only tool guard: an allowlist enforced in the `execute.before` hook for named agents; fails closed |
+| `createChildControl` | `src/lib/child-control.ts` | Child control core: message, status and cancel for a child the caller dispatched, and the v1 resume-ownership check |
 | `composeOrchestratorPrompt` | `src/lib/orchestration.ts` | The orchestrator prompt for one OpenCode host: base text, council roster, host section, routing append |
 | `readOnlyPolicyOf` | `src/lib/read-only-policy.ts` | Shared read-only policy: which agents are read-only and what each may call; feeds the v1 deny list and the v2 guard |
 | `installSkills` | `src/lib/opencode-v2-skills.ts` | OpenCode v2 skills: native skill registration, the `systematic_skill` port, and full-output restoration, loads kept across a restart in the host's plugin storage by session, calling message and call, best effort (newest 32, 7 days, one deadline per write, writes stop after a failed cleanup or a timed-out write) |
@@ -373,6 +378,7 @@ OpenCode v2 loads plugin
             ├─ installAgents     → ctx.agent.transform   (+ opencode-v2-permissions.ts)
             ├─ installSkills     → ctx.skill.transform, ctx.tool.transform, session.hook('context')
             ├─ installSearch     → ctx.tool.transform (systematic_search)
+            ├─ installChildControl → ctx.tool.transform (systematic_task_message/status/cancel, only with orchestration.enabled)
             ├─ installCommands   → ctx.command.transform
             └─ installBootstrap  → session.hook('prompt') → instructions.entry.put
 ```

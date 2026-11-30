@@ -79,6 +79,7 @@ const V2_SUITE_FILES: readonly string[] = [
   'tests/integration/eval-fixture.test.ts',
   'tests/integration/opencode-v2.test.ts',
   'tests/integration/opencode.test.ts',
+  'tests/integration/orchestration-child-control.test.ts',
   'tests/integration/orchestration-probe.test.ts',
   'tests/integration/pi.test.ts',
   'tests/integration/release-notes-ci.test.ts',
@@ -125,10 +126,14 @@ const V1_SMOKE_FILES: readonly string[] = [
  *   running child (status, `noReply` messages, abort, the `task` resume hook).
  *   Those answers are recorded for the current pin only. The same file runs on
  *   the v2 host with its own describe, so a v2 job runs the v2 half.
+ * - `orchestration-child-control.test.ts` runs the child-control tools and the
+ *   resume check against the current v1 pin, with a scripted model. The same
+ *   file runs on the v2 host with its own describe.
  */
 const V1_CURRENT_ONLY_FILES: readonly string[] = [
   'tests/integration/eval-runner.test.ts',
   'tests/integration/opencode-v1-isolation.test.ts',
+  'tests/integration/orchestration-child-control.test.ts',
   'tests/integration/orchestration-probe.test.ts',
 ]
 

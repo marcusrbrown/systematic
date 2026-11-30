@@ -7,6 +7,7 @@ import {
   type PlannedAgent,
 } from './asset-plan.js'
 import { composeBootstrapContent } from './bootstrap.js'
+import { installChildControl } from './child-control.js'
 import { loadConfigWithSources, type SystematicConfig } from './config.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
 import {
@@ -132,6 +133,7 @@ export interface V2Installers {
   toolGuard: V2Installer
   skills: V2Installer
   search: V2Installer
+  childControl: V2Installer
   commands: V2Installer
   bootstrap: V2Installer
 }
@@ -357,6 +359,7 @@ const DEFAULT_INSTALLERS: V2Installers = {
   toolGuard: installToolGuard,
   skills: installSkills,
   search: installSearch,
+  childControl: installChildControl,
   commands: installCommands,
   bootstrap: installBootstrap,
 }
@@ -370,6 +373,7 @@ const INSTALLER_ORDER = [
   'agents',
   'skills',
   'search',
+  'childControl',
   'commands',
   'bootstrap',
 ] as const satisfies readonly (keyof V2Installers)[]
