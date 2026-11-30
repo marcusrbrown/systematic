@@ -8,6 +8,11 @@ import {
   runBuildPiPackageAgents,
 } from '../../scripts/build-pi-package-agents.js'
 import { generateAll } from '../../src/lib/pi-subagents-personas.js'
+import {
+  findOrchestrationLeaks,
+  orchestrationOnlyMarkers,
+  ROLE_NAMES,
+} from '../helpers/orchestration-roles.js'
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..')
 const FIXTURE_DIR = path.join(
@@ -250,5 +255,92 @@ describe('build-pi-package-agents', () => {
     const written = buildPiPackageAgents({ repoRoot: ROOT_DIR, outDir })
 
     expect(written.sort()).toEqual([...expectedFiles().keys()].sort())
+  })
+})
+
+describe('build-pi-package-agents: orchestration agents stay out', () => {
+  const ORCHESTRATION_FILE_STEMS = ['orchestrator', ...ROLE_NAMES].map(
+    (name) => `systematic-${name}`,
+  )
+
+  test('the packaged directory holds no orchestrator and no role persona', () => {
+    const outDir = path.join(mkTmp(), 'agents')
+
+    expect(runBuildPiPackageAgents({ repoRoot: ROOT_DIR, outDir })).toBe(0)
+
+    const stems = listDir(outDir).map((name) => name.replace(/\.md$/, ''))
+    for (const stem of ORCHESTRATION_FILE_STEMS) {
+      expect(stems).not.toContain(stem)
+    }
+  })
+
+  test('the packaged personas carry no child-control tool name and no council procedure', () => {
+    const outDir = path.join(mkTmp(), 'agents')
+    runBuildPiPackageAgents({ repoRoot: ROOT_DIR, outDir })
+    const markers = orchestrationOnlyMarkers(ROOT_DIR)
+
+    for (const name of listDir(outDir)) {
+      const text = fs.readFileSync(path.join(outDir, name), 'utf-8')
+      expect(findOrchestrationLeaks(text, markers)).toEqual([])
+    }
+  })
+
+  test('a primary agent that reaches the generator fails the build and writes nothing', () => {
+    const root = mkTmp()
+    fs.mkdirSync(path.join(root, 'agents/orchestration'), { recursive: true })
+    fs.writeFileSync(
+      path.join(root, 'agents/orchestration/orchestrator.md'),
+      '---\nname: orchestrator\ndescription: "Primary."\nmode: primary\n---\n\nYou are the orchestrator.\n',
+    )
+    const outDir = path.join(mkTmp(), 'agents')
+    const errors: string[] = []
+
+    const exitCode = runBuildPiPackageAgents({
+      repoRoot: root,
+      outDir,
+      generate: () => [
+        {
+          filename: 'systematic-orchestrator.md',
+          status: 'exported',
+          sourceRelPath: 'agents/orchestration/orchestrator.md',
+          hash: 'x',
+          content:
+            '---\ndescription: "Primary."\n---\n\nYou are the orchestrator.\n',
+        },
+      ],
+      onError: (message) => errors.push(message),
+    })
+
+    expect(exitCode).not.toBe(0)
+    expect(errors.join('\n')).toContain('agents/orchestration/orchestrator.md')
+    expect(errors.join('\n')).toContain('mode: primary')
+    expect(fs.existsSync(outDir)).toBe(false)
+  })
+
+  test('a subagent role that reaches the generator is not refused by the primary rule', () => {
+    const root = mkTmp()
+    fs.mkdirSync(path.join(root, 'agents/orchestration'), { recursive: true })
+    fs.writeFileSync(
+      path.join(root, 'agents/orchestration/explorer.md'),
+      '---\nname: explorer\ndescription: "Scout."\nmode: subagent\n---\n\nYou scout.\n',
+    )
+    const outDir = path.join(mkTmp(), 'agents')
+
+    const exitCode = runBuildPiPackageAgents({
+      repoRoot: root,
+      outDir,
+      generate: () => [
+        {
+          filename: 'systematic-explorer.md',
+          status: 'exported',
+          sourceRelPath: 'agents/orchestration/explorer.md',
+          hash: 'x',
+          content: '---\ndescription: "Scout."\n---\n\nYou scout.\n',
+        },
+      ],
+    })
+
+    expect(exitCode).toBe(0)
+    expect(listDir(outDir)).toEqual(['systematic-explorer.md'])
   })
 })

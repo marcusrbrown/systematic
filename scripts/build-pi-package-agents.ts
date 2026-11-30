@@ -25,6 +25,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseFrontmatter } from '../src/lib/frontmatter.js'
 import type { ManifestEntry } from '../src/lib/pi-subagents-personas.js'
 import {
   generateAll,
@@ -58,6 +59,29 @@ export interface RunBuildPiPackageAgentsOptions
 }
 
 /**
+ * A primary agent (today the orchestrator) is an OpenCode session agent, and
+ * Pi has no orchestrator. The packaged set is the curated list, which names no
+ * primary agent; this refuses one that is added later, by the mode in its file
+ * and not by its name. A source that cannot be read is left to the generator.
+ */
+function assertNoPrimaryAgent(repoRoot: string, entry: ManifestEntry): void {
+  let mode: unknown
+  try {
+    const { data } = parseFrontmatter<Record<string, unknown>>(
+      fs.readFileSync(path.join(repoRoot, entry.sourceRelPath), 'utf8'),
+    )
+    mode = data.mode
+  } catch {
+    return
+  }
+  if (mode === 'primary') {
+    throw new Error(
+      `Packaged persona "${entry.filename}" comes from ${entry.sourceRelPath}, which is \`mode: primary\`. Pi ships no orchestrator; remove it from the curated list.`,
+    )
+  }
+}
+
+/**
  * Write the packaged personas to `outDir`, replacing whatever was there.
  *
  * The files are fully staged in a temporary sibling before the target is
@@ -75,6 +99,7 @@ export function buildPiPackageAgents(
   const entries = generate(repoRoot).filter(isWrittenEntry)
 
   for (const entry of entries) {
+    assertNoPrimaryAgent(repoRoot, entry)
     if (entry.filename.includes(':')) {
       throw new Error(
         `Packaged persona file name "${entry.filename}" contains ":", which pi-subagents cannot load`,
