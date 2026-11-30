@@ -170,6 +170,14 @@ describe('skill-specific collect behavior', () => {
     expect(text).toMatch(/waiting for a report is not a failure/)
   })
 
+  test('slfg hands its parallel agents the profile section, since a dispatched agent gets no bootstrap', () => {
+    const text = normalize(read('skills/slfg/SKILL.md'))
+    expect(text).toMatch(
+      /Copy the active harness profile's \*Dispatch results and continuation\* section into each agent's brief/,
+    )
+    expect(text).toMatch(/a dispatched agent receives no bootstrap/)
+  })
+
   test('slfg waits for the final reports of both parallel agents', () => {
     const text = normalize(read('skills/slfg/SKILL.md'))
     expect(text).toMatch(/Wait for both final reports before continuing/)
