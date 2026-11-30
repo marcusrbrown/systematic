@@ -30,6 +30,11 @@ import {
   GOLDEN_ASSET_FILES,
   GOLDEN_DISCOVERED_SKILL_FILES,
 } from '../fixtures/opencode-v1-goldens/assets.js'
+import {
+  FIXTURE_WORKFLOW_AGENT,
+  ORCHESTRATION_AGENT_NAMES,
+  ORCHESTRATION_FIXTURE_FILES,
+} from '../helpers/orchestration-fixture.js'
 import { createTempDirTracker } from '../helpers/temp-dirs.js'
 
 const tempDirs = createTempDirTracker()
@@ -815,5 +820,338 @@ describe('buildAssetPlan: an overlay rule for a tool the shipped reviewer block 
 
     expect(outcome(rules, 'edit')).toBe('deny')
     expect(outcome(rules, 'webfetch')).toBe('allow')
+  })
+})
+
+describe('buildAssetPlan: orchestration gate', () => {
+  const GOLDEN_AGENTS = [
+    'adversarial-reviewer',
+    'correctness-reviewer',
+    'repo-research-analyst',
+    'security-reviewer',
+  ]
+  const WORKFLOW_AGENTS = [...GOLDEN_AGENTS, FIXTURE_WORKFLOW_AGENT].sort()
+
+  beforeEach(() => {
+    writeTree(fixture.bundledRoot, ORCHESTRATION_FIXTURE_FILES)
+  })
+
+  function names(plan: AssetPlan): string[] {
+    return Object.keys(plan.agents).sort()
+  }
+
+  test('with the key absent the orchestration category is not in the plan', () => {
+    const plan = planWith(undefined)
+    expect(names(plan)).toEqual(WORKFLOW_AGENTS)
+    expect(plan).not.toHaveProperty('defaultAgent')
+    expect(plan).not.toHaveProperty('routingAppend')
+  })
+
+  test('with the key absent the plan is byte-identical to one built without the category (AE1)', () => {
+    const withCategory = planWith(undefined)
+    fs.rmSync(path.join(fixture.bundledRoot, 'agents/orchestration'), {
+      recursive: true,
+    })
+    const withoutCategory = buildAssetPlan(planInput())
+    expect(JSON.stringify(withCategory)).toBe(JSON.stringify(withoutCategory))
+  })
+
+  test('enabled: false is the same as the key absent, and a bad routing_file or seat is not looked at', () => {
+    const baseline = planWith(undefined)
+    const off = planWith({
+      orchestration: {
+        enabled: false,
+        seats: { oracle: { model: 'a/b' } },
+        routing_file: '/no/such/file.md',
+      },
+    })
+    expect(JSON.stringify(off)).toBe(JSON.stringify(baseline))
+  })
+
+  test('enabled: true adds the six orchestration agents and leaves the workflow agents', () => {
+    const plan = planWith({ orchestration: { enabled: true } })
+    expect(names(plan)).toEqual(
+      [...WORKFLOW_AGENTS, ...ORCHESTRATION_AGENT_NAMES].sort(),
+    )
+    expect(agentNamed(plan, 'orchestrator').config.mode).toBe('primary')
+    expect(agentNamed(plan, 'oracle').config.mode).toBe('subagent')
+    expect(agentNamed(plan, 'oracle').config.description).toEndWith(
+      '(Oracle - Systematic)',
+    )
+  })
+
+  test('enabled: true names the orchestrator the default agent', () => {
+    const plan = planWith({ orchestration: { enabled: true } })
+    expect(plan.defaultAgent).toBe('orchestrator')
+  })
+
+  test('the orchestrator in disabled_agents leaves no orchestrator and no default', () => {
+    writeSystematicConfig({ orchestration: { enabled: true } })
+    const input = planInput()
+    for (const entry of ['orchestrator', 'orchestration/orchestrator']) {
+      const plan = buildAssetPlan({
+        ...input,
+        config: { ...input.config, disabled_agents: [entry] },
+      })
+      expect(plan.agents).not.toHaveProperty('orchestrator')
+      expect(plan).not.toHaveProperty('defaultAgent')
+      expect(names(plan)).toContain('oracle')
+    }
+  })
+
+  test('an overlay with disable: true on the orchestrator leaves no orchestrator and no default', () => {
+    writeSystematicConfig({ orchestration: { enabled: true } })
+    const input = planInput()
+    const plan = buildAssetPlan({
+      ...input,
+      overlays: {
+        ...input.overlays,
+        agents: {
+          orchestrator: {
+            value: { disable: true },
+            sourcePath: 'test',
+            keyPath: 'agents.orchestrator',
+          },
+        },
+      },
+    })
+    expect(plan.agents).not.toHaveProperty('orchestrator')
+    expect(plan).not.toHaveProperty('defaultAgent')
+  })
+
+  test('a native agent named orchestrator replaces the bundled one and no default is named', () => {
+    writeSystematicConfig({ orchestration: { enabled: true } })
+    const plan = buildAssetPlan(planInput(['orchestrator']))
+    expect(plan.agents).not.toHaveProperty('orchestrator')
+    expect(plan).not.toHaveProperty('defaultAgent')
+  })
+
+  test('an orchestrator an overlay moved off primary is not named the default', () => {
+    writeSystematicConfig({
+      orchestration: { enabled: true },
+      categories: { orchestration: { mode: 'subagent' } },
+    })
+    const plan = buildAssetPlan(planInput())
+    expect(agentNamed(plan, 'orchestrator').config.mode).toBe('subagent')
+    expect(plan).not.toHaveProperty('defaultAgent')
+  })
+
+  describe('seats', () => {
+    const SEATS = {
+      'seat-b': { model: 'openai/gpt-6-astra' },
+      'seat-a': { model: 'anthropic/claude-opus-5-5', variant: 'high' },
+    }
+
+    test('each seat is a copy of the bundled councillor with the seat model and variant', () => {
+      const plan = planWith({
+        orchestration: { enabled: true, seats: SEATS },
+      })
+      const councillor = agentNamed(plan, 'councillor')
+      const a = agentNamed(plan, 'seat-a')
+      const b = agentNamed(plan, 'seat-b')
+
+      expect(a.config.model).toBe('anthropic/claude-opus-5-5')
+      expect(a.config.variant).toBe('high')
+      expect(b.config.model).toBe('openai/gpt-6-astra')
+      expect(b.config).not.toHaveProperty('variant')
+      for (const seat of [a, b]) {
+        expect(seat.config.prompt).toBe(councillor.config.prompt)
+        expect(seat.config.mode).toBe('subagent')
+        expect(seat.config.tools).toEqual(councillor.config.tools)
+        expect(seat.config.permission).toEqual(councillor.config.permission)
+        expect(seat.permission).toEqual(councillor.permission)
+      }
+      // The bundled councillor stays model-free.
+      expect(councillor.config).not.toHaveProperty('model')
+    })
+
+    test("a seat description carries its own Systematic marker, not the councillor's", () => {
+      const plan = planWith({
+        orchestration: { enabled: true, seats: SEATS },
+      })
+      expect(agentNamed(plan, 'seat-a').config.description).toEndWith(
+        '(Seat-A - Systematic)',
+      )
+      expect(agentNamed(plan, 'seat-a').config.description).not.toContain(
+        'Councillor - Systematic',
+      )
+    })
+
+    test('seats follow the bundled agents in name order, whatever order they were written', () => {
+      const plan = planWith({
+        orchestration: { enabled: true, seats: SEATS },
+      })
+      const order = Object.keys(plan.agents)
+      expect(order.slice(-2)).toEqual(['seat-a', 'seat-b'])
+    })
+
+    test('a seat inherits permission rules an overlay gave the category', () => {
+      const plan = planWith({
+        orchestration: { enabled: true, seats: SEATS },
+        categories: { orchestration: { permission: { webfetch: 'allow' } } },
+      })
+      const rules = managedRules(plan, 'seat-a')
+      expect(rules).toContainEqual({
+        permission: 'webfetch',
+        pattern: '*',
+        setting: 'allow',
+      })
+      expect(rules).toEqual(managedRules(plan, 'councillor'))
+    })
+
+    test('seats are still emitted when the bundled councillor is disabled', () => {
+      writeSystematicConfig({ orchestration: { enabled: true, seats: SEATS } })
+      const input = planInput()
+      const plan = buildAssetPlan({
+        ...input,
+        config: { ...input.config, disabled_agents: ['councillor'] },
+      })
+      expect(plan.agents).not.toHaveProperty('councillor')
+      expect(plan.agents).toHaveProperty('seat-a')
+      expect(plan.agents).toHaveProperty('seat-b')
+    })
+
+    test('no seats emits no seat agents', () => {
+      const plan = planWith({ orchestration: { enabled: true } })
+      expect(names(plan)).toEqual(
+        [...WORKFLOW_AGENTS, ...ORCHESTRATION_AGENT_NAMES].sort(),
+      )
+    })
+
+    test.each([
+      ['a bundled orchestration agent', 'oracle', /"oracle".*bundled agent/],
+      ['the orchestrator', 'orchestrator', /"orchestrator".*bundled agent/],
+      [
+        'a bundled workflow agent',
+        FIXTURE_WORKFLOW_AGENT,
+        /"fixture-reviewer".*bundled agent/,
+      ],
+      ['a host built-in agent', 'build', /"build".*host agent/],
+      ['another host built-in agent', 'explore', /"explore".*host agent/],
+    ])(
+      'a seat named like %s fails with a clear error',
+      (_label, name, message) => {
+        writeSystematicConfig({
+          orchestration: { enabled: true, seats: { [name]: { model: 'a/b' } } },
+        })
+        expect(() => buildAssetPlan(planInput())).toThrow(message)
+      },
+    )
+
+    test('a seat named like a native agent fails with a clear error', () => {
+      writeSystematicConfig({
+        orchestration: {
+          enabled: true,
+          seats: { 'my-agent': { model: 'a/b' } },
+        },
+      })
+      expect(() => buildAssetPlan(planInput(['my-agent']))).toThrow(
+        /"my-agent".*host agent/,
+      )
+    })
+
+    test('a seat named like a disabled bundled agent still fails', () => {
+      writeSystematicConfig({
+        orchestration: {
+          enabled: true,
+          seats: { councillor: { model: 'a/b' } },
+        },
+      })
+      const input = planInput()
+      expect(() =>
+        buildAssetPlan({
+          ...input,
+          config: { ...input.config, disabled_agents: ['councillor'] },
+        }),
+      ).toThrow(/"councillor".*bundled agent/)
+    })
+
+    test('seats with no bundled councillor fail with a clear error', () => {
+      fs.rmSync(
+        path.join(fixture.bundledRoot, 'agents/orchestration/councillor.md'),
+      )
+      writeSystematicConfig({ orchestration: { enabled: true, seats: SEATS } })
+      expect(() => buildAssetPlan(planInput())).toThrow(
+        /orchestration\.seats.*councillor/,
+      )
+    })
+  })
+
+  describe('routing_file', () => {
+    function writeRouting(content: string | Buffer): string {
+      const file = path.join(fixture.root, 'routing.md')
+      fs.writeFileSync(file, content)
+      return file
+    }
+
+    test('the file text is read once into the plan', () => {
+      const file = writeRouting('Route design questions to the designer.\n')
+      const plan = planWith({
+        orchestration: { enabled: true, routing_file: file },
+      })
+      expect(plan.routingAppend).toBe(
+        'Route design questions to the designer.\n',
+      )
+    })
+
+    test('a home-relative path resolves against the input home directory', () => {
+      fs.writeFileSync(path.join(fixture.homeDir, 'routing.md'), 'HOME-ROUTING')
+      const plan = planWith({
+        orchestration: { enabled: true, routing_file: '~/routing.md' },
+      })
+      expect(plan.routingAppend).toBe('HOME-ROUTING')
+    })
+
+    test('the plan keeps the text it read, whatever the file does afterwards', () => {
+      const file = writeRouting('FIRST')
+      const plan = planWith({
+        orchestration: { enabled: true, routing_file: file },
+      })
+      fs.writeFileSync(file, 'SECOND')
+      expect(plan.routingAppend).toBe('FIRST')
+    })
+
+    test('no routing_file leaves no routingAppend', () => {
+      const plan = planWith({ orchestration: { enabled: true } })
+      expect(plan).not.toHaveProperty('routingAppend')
+    })
+
+    test('a missing file fails with a clear error naming the field and the path', () => {
+      const missing = path.join(fixture.root, 'missing.md')
+      writeSystematicConfig({
+        orchestration: { enabled: true, routing_file: missing },
+      })
+      expect(() => buildAssetPlan(planInput())).toThrow(
+        /orchestration\.routing_file/,
+      )
+      expect(() => buildAssetPlan(planInput())).toThrow(missing)
+    })
+
+    test('a directory fails with a clear error', () => {
+      const dir = path.join(fixture.root, 'a-directory')
+      fs.mkdirSync(dir)
+      writeSystematicConfig({
+        orchestration: { enabled: true, routing_file: dir },
+      })
+      expect(() => buildAssetPlan(planInput())).toThrow(
+        /orchestration\.routing_file/,
+      )
+    })
+
+    test('a file over the size cap fails with a clear error', () => {
+      const file = writeRouting(Buffer.alloc(64 * 1024 + 1, 'a'))
+      writeSystematicConfig({
+        orchestration: { enabled: true, routing_file: file },
+      })
+      expect(() => buildAssetPlan(planInput())).toThrow(/larger than 65536/)
+    })
+
+    test('a file exactly at the size cap is read', () => {
+      const file = writeRouting(Buffer.alloc(64 * 1024, 'a'))
+      const plan = planWith({
+        orchestration: { enabled: true, routing_file: file },
+      })
+      expect(plan.routingAppend?.length).toBe(64 * 1024)
+    })
   })
 })

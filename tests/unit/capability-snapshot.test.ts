@@ -234,6 +234,33 @@ describe('capability snapshot contract', () => {
     }
   })
 
+  test('reports a project-blocked orchestration block through the shared protected-field list', () => {
+    const config: ConfigObservationMetadata = {
+      authorities: [],
+      protectedFields: [
+        {
+          fieldPath: 'orchestration',
+          outcome: 'blocked',
+          sourceKind: 'project',
+        },
+      ],
+      sources: [
+        { kind: 'project', path: PROJECT_CONFIG_PATH, presence: 'present' },
+      ],
+    }
+
+    const snapshot = buildCapabilitySnapshot(baseOptions({ config }))
+
+    expect(snapshot.facts).toContainEqual({
+      factId: 'config-protected-field',
+      fieldPath: 'orchestration',
+      kind: 'protection',
+      outcome: 'blocked',
+      sourceId: 'config:project',
+      status: 'available',
+    })
+  })
+
   test('projects bounded config source presence and proven field authority', () => {
     const config: ConfigObservationMetadata = {
       authorities: [

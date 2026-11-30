@@ -57,6 +57,7 @@ const TOP_LEVEL_KEYS = [
   'allow_project_profiles',
   'search',
   'connect',
+  'orchestration',
 ] as const
 
 /**
@@ -132,6 +133,12 @@ const CONNECT_SUB_FIELDS = ['allow_projects', 'groups', 'pins'] as const
 
 /** Fields of one `connect.pins[]` entry, in display order. */
 const CONNECT_PIN_ENTRY_FIELDS = ['project', 'upstream', 'file', 'key'] as const
+
+/** `orchestration` sub-fields, in display order. */
+const ORCHESTRATION_SUB_FIELDS = ['enabled', 'seats', 'routing_file'] as const
+
+/** Fields of one `orchestration.seats.<name>` entry, in display order. */
+const ORCHESTRATION_SEAT_ENTRY_FIELDS = ['model', 'variant'] as const
 
 /** Fields of one `search.sources[]` entry, in display order. */
 const SEARCH_SOURCE_ENTRY_FIELDS = [
@@ -344,6 +351,42 @@ function renderConnectSubFields(
     .join('\n\n')}`
 }
 
+/**
+ * Render the `orchestration` sub-field sections under `###`, and the entry
+ * fields of one seat under `####` with a `seats.<name>.` prefix.
+ */
+function renderOrchestrationSubFields(
+  orchestrationSchema: Record<string, unknown>,
+): string {
+  const props = orchestrationSchema.properties as
+    | Record<string, unknown>
+    | undefined
+  if (!props) return ''
+  return `\n\n${ORCHESTRATION_SUB_FIELDS.map((subKey) => {
+    const subSchema = props[subKey] as Record<string, unknown> | undefined
+    if (!subSchema) return null
+    const own = renderFieldSection(`### ${subKey}`, subSchema)
+    const entry = subSchema.additionalProperties as
+      | Record<string, unknown>
+      | undefined
+    const entryProps = entry?.properties as Record<string, unknown> | undefined
+    if (subKey !== 'seats' || !entryProps) return own
+    const entries = ORCHESTRATION_SEAT_ENTRY_FIELDS.map((entryKey) => {
+      const entrySchema = entryProps[entryKey] as
+        | Record<string, unknown>
+        | undefined
+      return entrySchema
+        ? renderFieldSection(`#### seats.<name>.${entryKey}`, entrySchema)
+        : null
+    })
+      .filter(Boolean)
+      .join('\n\n')
+    return `${own}\n${entries}`
+  })
+    .filter(Boolean)
+    .join('\n\n')}`
+}
+
 function renderSearchSubSections(props: Record<string, unknown>): string {
   return SEARCH_SUB_FIELDS.map((subKey) => {
     const subSchema = props[subKey] as Record<string, unknown> | undefined
@@ -448,6 +491,11 @@ function renderTopLevelSection(
 
   // connect sub-fields (`allow_projects`, `groups`).
   if (key === 'connect') subFields = renderConnectSubFields(propSchema)
+
+  // orchestration sub-fields (`enabled`, `seats` and its entry, `routing_file`).
+  if (key === 'orchestration') {
+    subFields = renderOrchestrationSubFields(propSchema)
+  }
 
   // Cross-reference for agent/category overlay sections.
   // The Overlay Fields block renders before the agents/categories sections in

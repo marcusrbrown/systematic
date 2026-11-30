@@ -18,6 +18,11 @@ import {
 } from '../../src/lib/config-handler.js'
 import { formatFrontmatter } from '../../src/lib/frontmatter.js'
 import {
+  FIXTURE_WORKFLOW_AGENT,
+  ORCHESTRATION_AGENT_NAMES,
+  ORCHESTRATION_FIXTURE_FILES,
+} from '../helpers/orchestration-fixture.js'
+import {
   evaluate,
   flattenV1Permission,
   type PermissionRule,
@@ -4144,6 +4149,258 @@ Discovered body for hidden.`,
           '{"correctness-reviewer":{"description":"Variant reviewer (Correctness-Reviewer - Systematic)","prompt":"# correctness-reviewer\\n\\nAgent prompt for correctness-reviewer.","model":"openai/gpt-4o","variant":"v2"}}',
         )
       })
+    })
+  })
+})
+
+describe('config-handler: orchestration opt-in', () => {
+  let testDir: string
+  let bundledDir: string
+  let projectDir: string
+  let customDir: string
+  let originalOsHomedir: () => string
+  let originalConfigDir: string | undefined
+
+  /** The v1 `Config` has no `default_agent` member; the host reads it all the same. */
+  type HostConfig = Config & { default_agent?: string }
+
+  function writeTree(files: Readonly<Record<string, string>>): void {
+    for (const [relative, content] of Object.entries(files)) {
+      const target = path.join(bundledDir, relative)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, content)
+    }
+  }
+
+  beforeEach(() => {
+    testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-orch-v1-'))
+    bundledDir = path.join(testDir, 'bundled')
+    projectDir = path.join(testDir, 'project')
+    customDir = path.join(testDir, 'custom')
+    originalOsHomedir = os.homedir
+    originalConfigDir = process.env.OPENCODE_CONFIG_DIR
+    os.homedir = () => path.join(testDir, 'home')
+    for (const dir of ['skills', 'commands']) {
+      fs.mkdirSync(path.join(bundledDir, dir), { recursive: true })
+    }
+    fs.mkdirSync(projectDir, { recursive: true })
+    fs.mkdirSync(customDir, { recursive: true })
+    writeTree(ORCHESTRATION_FIXTURE_FILES)
+  })
+
+  afterEach(() => {
+    os.homedir = originalOsHomedir
+    if (originalConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = originalConfigDir
+    fs.rmSync(testDir, { recursive: true, force: true })
+  })
+
+  function writeUserConfig(value: Record<string, unknown>): void {
+    fs.writeFileSync(
+      path.join(customDir, 'systematic.json'),
+      JSON.stringify(value),
+    )
+    process.env.OPENCODE_CONFIG_DIR = customDir
+  }
+
+  function handler() {
+    return createConfigHandler({
+      directory: projectDir,
+      bundledSkillsDir: path.join(bundledDir, 'skills'),
+      bundledAgentsDir: path.join(bundledDir, 'agents'),
+      bundledCommandsDir: path.join(bundledDir, 'commands'),
+      homeDir: path.join(testDir, 'home'),
+    })
+  }
+
+  async function run(incoming: HostConfig = {}): Promise<HostConfig> {
+    await handler()(incoming)
+    return incoming
+  }
+
+  const enabled = { orchestration: { enabled: true } }
+
+  describe('the gate', () => {
+    test('with the key absent no orchestration agent is emitted and no default is set', async () => {
+      const config = await run()
+      expect(Object.keys(config.agent ?? {})).toEqual([FIXTURE_WORKFLOW_AGENT])
+      expect(config).not.toHaveProperty('default_agent')
+    })
+
+    test('with the key absent the output is byte-identical to a bundle without the category (AE1)', async () => {
+      const withCategory = await run({ default_agent: 'plan' })
+      fs.rmSync(path.join(bundledDir, 'agents/orchestration'), {
+        recursive: true,
+      })
+      const withoutCategory = await run({ default_agent: 'plan' })
+      expect(JSON.stringify(withCategory)).toBe(JSON.stringify(withoutCategory))
+    })
+
+    test('enabled: false behaves as the key absent', async () => {
+      writeUserConfig({ orchestration: { enabled: false } })
+      const config = await run()
+      expect(Object.keys(config.agent ?? {})).toEqual([FIXTURE_WORKFLOW_AGENT])
+      expect(config).not.toHaveProperty('default_agent')
+    })
+
+    test('enabled: true emits the six orchestration agents beside the workflow agent', async () => {
+      writeUserConfig(enabled)
+      const config = await run()
+      expect(Object.keys(config.agent ?? {}).sort()).toEqual(
+        [FIXTURE_WORKFLOW_AGENT, ...ORCHESTRATION_AGENT_NAMES].sort(),
+      )
+      expect(config.agent?.orchestrator?.mode).toBe('primary')
+      expect(config.agent?.oracle?.mode).toBe('subagent')
+    })
+
+    test('a project config enabling the profile changes nothing', async () => {
+      fs.mkdirSync(path.join(projectDir, '.opencode'), { recursive: true })
+      fs.writeFileSync(
+        path.join(projectDir, '.opencode/systematic.json'),
+        JSON.stringify(enabled),
+      )
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const config = await run()
+        expect(Object.keys(config.agent ?? {})).toEqual([
+          FIXTURE_WORKFLOW_AGENT,
+        ])
+        expect(config).not.toHaveProperty('default_agent')
+      } finally {
+        warn.mockRestore()
+      }
+    })
+  })
+
+  describe('the default agent', () => {
+    test.each([
+      ['is unset', undefined, 'orchestrator'],
+      ['names the built-in subagent general', 'general', 'orchestrator'],
+      ['names the built-in subagent explore', 'explore', 'orchestrator'],
+      ['names a user agent with mode subagent', 'my-worker', 'orchestrator'],
+      ['names the built-in primary plan', 'plan', 'plan'],
+      ['names the built-in primary build', 'build', 'build'],
+      ['names a user agent with mode primary', 'my-primary', 'my-primary'],
+      ['names a user agent with mode all', 'my-flex', 'my-flex'],
+      ['names an agent that does not exist', 'ghost', 'ghost'],
+      ['already names the orchestrator', 'orchestrator', 'orchestrator'],
+    ])(
+      'with the key on and default_agent that %s the result is %s',
+      async (_label, named, expected) => {
+        writeUserConfig(enabled)
+        const incoming: HostConfig = {
+          agent: {
+            'my-worker': { mode: 'subagent', prompt: 'w' },
+            'my-primary': { mode: 'primary', prompt: 'p' },
+            'my-flex': { mode: 'all', prompt: 'f' },
+          },
+          ...(named !== undefined && { default_agent: named }),
+        }
+        const config = await run(incoming)
+        expect(config.default_agent).toBe(expected)
+      },
+    )
+
+    test('a user agent that redefines a built-in subagent as primary is preserved', async () => {
+      writeUserConfig(enabled)
+      const config = await run({
+        default_agent: 'general',
+        agent: { general: { mode: 'primary', prompt: 'mine' } },
+      })
+      expect(config.default_agent).toBe('general')
+    })
+
+    test('running the hook again keeps the first result', async () => {
+      writeUserConfig(enabled)
+      const incoming: HostConfig = { default_agent: 'general' }
+      await run(incoming)
+      const first = JSON.stringify(incoming)
+      await run(incoming)
+      expect(JSON.stringify(incoming)).toBe(first)
+      expect(incoming.default_agent).toBe('orchestrator')
+    })
+
+    test('a native agent named orchestrator wins and no default is set', async () => {
+      writeUserConfig(enabled)
+      const config = await run({
+        agent: { orchestrator: { mode: 'primary', prompt: 'mine' } },
+      })
+      expect(config.agent?.orchestrator?.prompt).toBe('mine')
+      expect(config).not.toHaveProperty('default_agent')
+    })
+
+    test('an overlay that moves the orchestrator off primary leaves default_agent alone', async () => {
+      writeUserConfig({
+        ...enabled,
+        categories: { orchestration: { mode: 'subagent' } },
+      })
+      const config = await run({ default_agent: 'general' })
+      expect(config.default_agent).toBe('general')
+    })
+  })
+
+  describe('seats', () => {
+    const seats = {
+      'seat-a': { model: 'anthropic/claude-opus-5-5', variant: 'high' },
+      'seat-b': { model: 'openai/gpt-6-astra' },
+    }
+
+    test('each seat is emitted as a councillor copy with its model and variant', async () => {
+      writeUserConfig({ orchestration: { enabled: true, seats } })
+      const config = await run()
+      const councillor = config.agent?.councillor
+      expect(config.agent?.['seat-a']).toMatchObject({
+        prompt: councillor?.prompt,
+        mode: 'subagent',
+        model: 'anthropic/claude-opus-5-5',
+        variant: 'high',
+      })
+      expect(config.agent?.['seat-a']?.tools).toEqual(councillor?.tools)
+      expect(config.agent?.['seat-a']?.permission).toEqual(
+        councillor?.permission,
+      )
+      expect(config.agent?.['seat-b']?.model).toBe('openai/gpt-6-astra')
+      expect(config.agent?.['seat-b']).not.toHaveProperty('variant')
+    })
+
+    test('a seat named like an agent the host config already defines fails with a clear error', async () => {
+      writeUserConfig({
+        orchestration: {
+          enabled: true,
+          seats: { 'my-agent': { model: 'a/b' } },
+        },
+      })
+      await expect(
+        run({ agent: { 'my-agent': { prompt: 'mine' } } }),
+      ).rejects.toThrow(/"my-agent".*host agent/)
+    })
+
+    test('seats with the key off are not emitted', async () => {
+      writeUserConfig({ orchestration: { enabled: false, seats } })
+      const config = await run()
+      expect(config.agent).not.toHaveProperty('seat-a')
+    })
+  })
+
+  describe('routing_file', () => {
+    test('a missing file fails the hook with a clear error', async () => {
+      writeUserConfig({
+        orchestration: {
+          enabled: true,
+          routing_file: path.join(testDir, 'missing.md'),
+        },
+      })
+      await expect(run()).rejects.toThrow(/orchestration\.routing_file/)
+    })
+
+    test('with the key off a missing file is never read', async () => {
+      writeUserConfig({
+        orchestration: {
+          enabled: false,
+          routing_file: path.join(testDir, 'missing.md'),
+        },
+      })
+      await expect(run()).resolves.toBeDefined()
     })
   })
 })

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { buildAgentCatalog } from '../../src/lib/agent-resolver.js'
 import { isAgentDisabled, loadConfigWithSources } from '../../src/lib/config.js'
 import { createConfigHandler } from '../../src/lib/config-handler.js'
+import { ORCHESTRATION_FIXTURE_FILES } from '../helpers/orchestration-fixture.js'
 
 /**
  * Pi decides which personas are disabled with `isAgentDisabled`; OpenCode
@@ -179,5 +180,73 @@ describe('disable parity between Pi and OpenCode', () => {
     for (const entry of catalog) {
       expect(entry.name).toBe(entry.key)
     }
+  })
+  describe('the orchestration category', () => {
+    /** A fixture bundle: the orchestration category and one workflow agent. */
+    function writeFixtureAgents(): string {
+      const root = path.join(testDir, 'fixture-package')
+      for (const [relative, content] of Object.entries(
+        ORCHESTRATION_FIXTURE_FILES,
+      )) {
+        const target = path.join(root, relative)
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.writeFileSync(target, content)
+      }
+      return path.join(root, 'agents')
+    }
+
+    async function omittedFrom(agentsDir: string): Promise<string[]> {
+      const handler = createConfigHandler({
+        directory: process.cwd(),
+        bundledSkillsDir,
+        bundledAgentsDir: agentsDir,
+        bundledCommandsDir,
+        homeDir: testDir,
+      })
+      const config: Record<string, unknown> = {}
+      await handler(config)
+      const emitted = new Set(Object.keys(config.agent ?? {}))
+      return buildAgentCatalog(agentsDir)
+        .map((entry) => entry.key)
+        .filter((stem) => !emitted.has(stem))
+        .sort()
+    }
+
+    test('with the key on OpenCode emits every persona the Pi catalog lists', async () => {
+      const agentsDir = writeFixtureAgents()
+      writeUserConfig({ orchestration: { enabled: true } })
+
+      expect(await omittedFrom(agentsDir)).toEqual([])
+    })
+
+    test('with the key off OpenCode withholds the orchestration personas while Pi still lists them', async () => {
+      const agentsDir = writeFixtureAgents()
+      writeUserConfig({ orchestration: { enabled: false } })
+
+      expect(await omittedFrom(agentsDir)).toEqual(
+        [
+          'councillor',
+          'designer',
+          'explorer',
+          'fixer',
+          'oracle',
+          'orchestrator',
+        ].sort(),
+      )
+      // Pi ships the roles statically and reads no `orchestration` key, so its
+      // disable predicate is unaffected by the key.
+      const { config, overlays } = loadConfigWithSources(process.cwd())
+      const pi = buildAgentCatalog(agentsDir)
+        .filter((entry) =>
+          isAgentDisabled(
+            new Set(config.disabled_agents),
+            overlays.agents,
+            entry.category,
+            entry.key,
+          ),
+        )
+        .map((entry) => entry.key)
+      expect(pi).toEqual([])
+    })
   })
 })

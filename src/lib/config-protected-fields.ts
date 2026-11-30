@@ -24,6 +24,7 @@ export const CONFIG_PROTECTED_FIELD_PATHS = [
   'search.enabled',
   'search.allow_project_sources',
   'connect',
+  'orchestration',
   'agents.*.model',
   'agents.*.permission',
   'agents.*.skills',

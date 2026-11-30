@@ -320,11 +320,25 @@ export function applyPlannedAgent(
  */
 export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
   const reported = new Set<string>()
+  const { defaultAgent } = snapshot.plan
   await ctx.agent.transform(
     guard.sync('agent transform', (editor) => {
+      // An id another definition already holds is skipped below, and the
+      // default must not name an agent this plugin did not create.
+      const ownsDefault =
+        defaultAgent !== undefined && editor.get(defaultAgent) === undefined
       for (const planned of Object.values(snapshot.plan.agents)) {
         const apply = guard.sync(`agent "${planned.name}"`, applyPlannedAgent)
         apply(editor, planned, reported)
+      }
+      // The host applies a `default_agent` from the user's own config after
+      // every plugin transform, so naming it here never overrides that choice.
+      if (
+        defaultAgent !== undefined &&
+        ownsDefault &&
+        editor.get(defaultAgent) !== undefined
+      ) {
+        editor.default(defaultAgent)
       }
     }),
   )

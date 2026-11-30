@@ -26,26 +26,29 @@
     "connect": {
       "$ref": "#/definitions/__schema86"
     },
-    "disabled_skills": {
+    "orchestration": {
       "$ref": "#/definitions/__schema98"
     },
+    "disabled_skills": {
+      "$ref": "#/definitions/__schema106"
+    },
     "disabled_agents": {
-      "$ref": "#/definitions/__schema100"
+      "$ref": "#/definitions/__schema108"
     },
     "disabled_commands": {
-      "$ref": "#/definitions/__schema102"
-    },
-    "bootstrap": {
-      "$ref": "#/definitions/__schema104"
-    },
-    "workflow_guard": {
       "$ref": "#/definitions/__schema110"
     },
-    "pi_subagents": {
+    "bootstrap": {
       "$ref": "#/definitions/__schema112"
     },
+    "workflow_guard": {
+      "$ref": "#/definitions/__schema118"
+    },
+    "pi_subagents": {
+      "$ref": "#/definitions/__schema120"
+    },
     "skills_as_commands": {
-      "$ref": "#/definitions/__schema123"
+      "$ref": "#/definitions/__schema131"
     }
   },
   "additionalProperties": false,
@@ -2259,16 +2262,123 @@
       "additionalProperties": false
     },
     "__schema98": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "$ref": "#/definitions/__schema99"
+        },
+        "seats": {
+          "$ref": "#/definitions/__schema101"
+        },
+        "routing_file": {
+          "$ref": "#/definitions/__schema104"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Native orchestration profile. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the whole block ignored with a warning, because a repository cannot switch the profile on for the people who open it.",
+      "examples": [
+        {
+          "enabled": true
+        },
+        {
+          "enabled": true,
+          "seats": {
+            "seat-openai": {
+              "model": "openai/gpt-6-astra"
+            }
+          },
+          "routing_file": "~/.config/opencode/routing.md"
+        }
+      ],
+      "trust": "project-or-higher"
+    },
+    "__schema99": {
+      "description": "Turn the native orchestration profile on: a primary orchestrator agent, the five role agents (explorer, oracle, designer, fixer, councillor) and the child-control tools. Off by default; with it off, nothing in the agent list, the bootstrap or the tools changes. The last user-level file that sets it decides.",
+      "examples": [true, false],
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema100"
+        }
+      ]
+    },
+    "__schema100": {
+      "type": "boolean"
+    },
+    "__schema101": {
+      "description": "Councillor seats for the council procedure, keyed by seat name. Each seat is emitted as a copy of the bundled `councillor` agent with its own model and variant, so it is read-only like the councillor. A seat name is 1 to 64 characters of lowercase letters, digits and hyphens, led by a letter or digit (`^[a-z0-9][a-z0-9-]{0,63}$`), and must not match any bundled or host agent name: such a name stops the plugin from building its agent plan with an error that names the seat. Seats merge by name across user, user.local, custom and custom.local config, and a later file replaces a same-named seat whole. Ignored while `enabled` is not true.",
+      "examples": [
+        {
+          "seat-anthropic": {
+            "model": "anthropic/claude-opus-5-5"
+          },
+          "seat-openai": {
+            "model": "openai/gpt-6-astra",
+            "variant": "high"
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema102"
+        }
+      ]
+    },
+    "__schema102": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits.",
+            "examples": ["anthropic/claude-opus-5-5"]
+          },
+          "variant": {
+            "description": "Optional variant of the seat model, such as a reasoning level. Left out, the seat uses the model default.",
+            "examples": ["high"],
+            "allOf": [
+              {
+                "$ref": "#/definitions/__schema103"
+              }
+            ]
+          }
+        },
+        "required": ["model"],
+        "additionalProperties": false
+      }
+    },
+    "__schema103": {
+      "type": "string",
+      "minLength": 1
+    },
+    "__schema104": {
+      "description": "Path to a text file whose contents are appended to the orchestrator prompt, for routing guidance about your own agents. Absolute, or starting with `~/`. Read once when the plugin builds its agent plan, at most 65536 bytes; a file that is missing, is not a regular file or is larger stops the plugin with an error that names the field. The text is sent to the model provider with every request. Ignored while `enabled` is not true.",
+      "examples": ["~/.config/opencode/routing.md"],
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema105"
+        }
+      ]
+    },
+    "__schema105": {
+      "type": "string",
+      "pattern": "^(?:~\\/|\\/|[A-Za-z]:[\\\\/]).+$"
+    },
+    "__schema106": {
       "default": [],
       "description": "Array of bundled skill names to disable globally. Unknown skill names are rejected at parse time.",
       "examples": [["ce:plan", "ce:review"]],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema99"
+          "$ref": "#/definitions/__schema107"
         }
       ]
     },
-    "__schema99": {
+    "__schema107": {
       "type": "array",
       "items": {
         "type": "string",
@@ -2328,7 +2438,7 @@
         ]
       }
     },
-    "__schema100": {
+    "__schema108": {
       "default": [],
       "description": "Array of bundled agent names (bare or qualified category/name) to disable globally. Unknown agent names are rejected at parse time.",
       "examples": [
@@ -2337,11 +2447,11 @@
       ],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema101"
+          "$ref": "#/definitions/__schema109"
         }
       ]
     },
-    "__schema101": {
+    "__schema109": {
       "type": "array",
       "items": {
         "type": "string",
@@ -2453,23 +2563,23 @@
         ]
       }
     },
-    "__schema102": {
+    "__schema110": {
       "default": [],
       "description": "Array of command names to disable globally",
       "examples": [["deprecated-migration-helper"]],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema103"
+          "$ref": "#/definitions/__schema111"
         }
       ]
     },
-    "__schema103": {
+    "__schema111": {
       "type": "array",
       "items": {
         "type": "string"
       }
     },
-    "__schema104": {
+    "__schema112": {
       "default": {
         "enabled": true
       },
@@ -2484,18 +2594,18 @@
       ],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema105"
+          "$ref": "#/definitions/__schema113"
         }
       ]
     },
-    "__schema105": {
+    "__schema113": {
       "type": "object",
       "properties": {
         "enabled": {
-          "$ref": "#/definitions/__schema106"
+          "$ref": "#/definitions/__schema114"
         },
         "file": {
-          "$ref": "#/definitions/__schema108"
+          "$ref": "#/definitions/__schema116"
         }
       },
       "additionalProperties": false,
@@ -2509,42 +2619,42 @@
         }
       ]
     },
-    "__schema106": {
+    "__schema114": {
       "default": true,
       "description": "Enable bootstrap prompt injection into every conversation",
       "examples": [true, false],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema107"
+          "$ref": "#/definitions/__schema115"
         }
       ]
     },
-    "__schema107": {
+    "__schema115": {
       "type": "boolean"
     },
-    "__schema108": {
+    "__schema116": {
       "description": "Path to a custom bootstrap prompt file",
       "examples": ["~/.config/opencode/bootstrap.md"],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema109"
+          "$ref": "#/definitions/__schema117"
         }
       ]
     },
-    "__schema109": {
+    "__schema117": {
       "type": "string"
     },
-    "__schema110": {
+    "__schema118": {
       "description": "Removed. The workflow guard no longer exists, so this setting has no effect and is ignored. Delete it from your config to silence the warning it triggers.",
       "deprecated": true,
       "allOf": [
         {
-          "$ref": "#/definitions/__schema111"
+          "$ref": "#/definitions/__schema119"
         }
       ]
     },
-    "__schema111": {},
-    "__schema112": {
+    "__schema119": {},
+    "__schema120": {
       "default": {
         "categories": {},
         "agents": {}
@@ -2566,11 +2676,11 @@
       ],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema113"
+          "$ref": "#/definitions/__schema121"
         }
       ]
     },
-    "__schema113": {
+    "__schema121": {
       "type": "object",
       "properties": {
         "categories": {
@@ -2586,7 +2696,7 @@
           ],
           "allOf": [
             {
-              "$ref": "#/definitions/__schema114"
+              "$ref": "#/definitions/__schema122"
             }
           ]
         },
@@ -2603,14 +2713,14 @@
           ],
           "allOf": [
             {
-              "$ref": "#/definitions/__schema122"
+              "$ref": "#/definitions/__schema130"
             }
           ]
         }
       },
       "additionalProperties": false
     },
-    "__schema114": {
+    "__schema122": {
       "type": "object",
       "propertyNames": {
         "type": "string"
@@ -2624,12 +2734,12 @@
         ],
         "allOf": [
           {
-            "$ref": "#/definitions/__schema121"
+            "$ref": "#/definitions/__schema129"
           }
         ]
       }
     },
-    "__schema115": {
+    "__schema123": {
       "trust": "project-or-higher",
       "allOf": [
         {
@@ -2637,7 +2747,7 @@
         }
       ]
     },
-    "__schema116": {
+    "__schema124": {
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991,
@@ -2645,48 +2755,48 @@
       "examples": [0, 10, 25],
       "trust": "any"
     },
-    "__schema117": {
+    "__schema125": {
       "type": "string",
       "minLength": 1,
       "description": "pi-subagents comma-selector tool string (built-ins, */all/none, or extension selectors)",
       "examples": ["*", "read,grep,glob", "none"],
       "trust": "project-or-higher"
     },
-    "__schema118": {
+    "__schema126": {
       "anyOf": [
         {
-          "$ref": "#/definitions/__schema119"
+          "$ref": "#/definitions/__schema127"
         },
         {
-          "$ref": "#/definitions/__schema120"
+          "$ref": "#/definitions/__schema128"
         }
       ],
       "description": "pi-subagents skills selector: true (all) or a comma-separated list of skill names",
       "examples": [true, "ce:plan,ce:review"],
       "trust": "project-or-higher"
     },
-    "__schema119": {
+    "__schema127": {
       "type": "boolean",
       "const": true
     },
-    "__schema120": {
+    "__schema128": {
       "type": "string",
       "minLength": 1
     },
-    "__schema121": {
+    "__schema129": {
       "type": "object",
       "properties": {
         "thinking": {
-          "$ref": "#/definitions/__schema115"
+          "$ref": "#/definitions/__schema123"
         },
         "max_turns": {
-          "$ref": "#/definitions/__schema116"
+          "$ref": "#/definitions/__schema124"
         },
         "tools": {
-          "$ref": "#/definitions/__schema117"
+          "$ref": "#/definitions/__schema125"
         },
         "skills": {
-          "$ref": "#/definitions/__schema118"
+          "$ref": "#/definitions/__schema126"
         }
       },
       "additionalProperties": false,
@@ -2698,26 +2808,26 @@
         }
       ]
     },
-    "__schema122": {
+    "__schema130": {
       "type": "object",
       "propertyNames": {
         "type": "string"
       },
       "additionalProperties": {
-        "$ref": "#/definitions/__schema121"
+        "$ref": "#/definitions/__schema129"
       }
     },
-    "__schema123": {
+    "__schema131": {
       "default": true,
       "description": "Register skills discovered from user/project skill directories (OpenCode config and other agent-harness-standard locations) as slash commands. Default true.",
       "examples": [true, false],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema124"
+          "$ref": "#/definitions/__schema132"
         }
       ]
     },
-    "__schema124": {
+    "__schema132": {
       "type": "boolean"
     }
   }

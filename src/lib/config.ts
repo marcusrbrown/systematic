@@ -259,6 +259,28 @@ export interface PiSubagentsOverlayMap {
   agents?: OverlayConfigMap
 }
 
+/** One `orchestration.seats` entry: a councillor copy on its own model. */
+export interface OrchestrationSeat {
+  model: string
+  variant?: string
+}
+
+/**
+ * The orchestration profile settings as one file writes them. `enabled` is
+ * optional here because a file may carry only `seats`; the merged value always
+ * has it.
+ */
+export interface OrchestrationBlock {
+  enabled?: boolean
+  seats?: Record<string, OrchestrationSeat>
+  routing_file?: string
+}
+
+/** The merged `orchestration` settings. */
+export interface OrchestrationSettings extends OrchestrationBlock {
+  enabled: boolean
+}
+
 export interface SystematicConfig {
   disabled_skills: string[]
   disabled_agents: string[]
@@ -294,6 +316,17 @@ export interface SystematicConfig {
    * (`loadConnectAllowList`) and never consults this value.
    */
   connect?: ConnectSettings
+  /**
+   * Merged `orchestration` settings from user and custom config only:
+   * `enabled` (last-defining, off unless a file turns it on), `seats` by name
+   * (a later layer replacing a same-named seat whole) and `routing_file`
+   * (last-defining). Absent when no layer sets the block, which means off:
+   * like `connect` and `search`, there is no default entry, so a config that
+   * never mentions the key loads exactly as it did before the key existed.
+   * A project config's `orchestration` is stripped at load with a warning and
+   * never appears here.
+   */
+  orchestration?: OrchestrationSettings
 }
 
 export const DEFAULT_CONFIG: SystematicConfig = {
@@ -325,13 +358,20 @@ interface RawProfileBundle {
 interface RawSystematicConfig
   extends Omit<
     Partial<SystematicConfig>,
-    'agents' | 'categories' | 'pi_subagents' | 'search' | 'searchUnreadable'
+    | 'agents'
+    | 'categories'
+    | 'pi_subagents'
+    | 'search'
+    | 'searchUnreadable'
+    | 'orchestration'
   > {
   agents?: unknown
   categories?: unknown
   pi_subagents?: { categories?: unknown; agents?: unknown }
   /** Raw and unvalidated: `splitSearchBlock` validates it apart from the rest of the file. */
   search?: unknown
+  /** As the file wrote it (schema-validated for a user-level file, stripped from a project file). */
+  orchestration?: OrchestrationBlock
   profiles?: Record<string, RawProfileBundle>
   profile?: string | null
 }
@@ -468,6 +508,7 @@ const PROTECTED_OVERLAY_FIELD_PATHS = {
 const PROJECT_ALWAYS_PROTECTED_FIELDS = new Set([
   'allow_project_profiles',
   'connect',
+  'orchestration',
 ])
 
 /** The `search` fields only user and custom config may set. */
@@ -1309,6 +1350,15 @@ function collectProjectProtectedFields(
       ? [
           {
             fieldPath: 'connect' as const,
+            outcome: 'blocked' as const,
+            sourceKind: 'project' as const,
+          },
+        ]
+      : []),
+    ...(Object.hasOwn(rawConfig, 'orchestration')
+      ? [
+          {
+            fieldPath: 'orchestration' as const,
             outcome: 'blocked' as const,
             sourceKind: 'project' as const,
           },
@@ -2254,6 +2304,45 @@ function mergeConnect(
   }
 }
 
+/**
+ * The `orchestration` block of the chain: `enabled` and `routing_file` from the
+ * last file that sets them, `seats` by name with a later file replacing a
+ * same-named seat whole. Nothing when no file sets the block; the key is then
+ * absent, which reads as off. A block that sets none of the three loads as
+ * `{ enabled: false }`. The project's block was stripped before this point.
+ */
+function mergeOrchestration(
+  sources: readonly FileConfigSource[],
+): { orchestration: OrchestrationSettings } | Record<string, never> {
+  const blocks = sources.flatMap((source) =>
+    source.config.orchestration === undefined
+      ? []
+      : [source.config.orchestration],
+  )
+  if (blocks.length === 0) return {}
+  const seats: Record<string, OrchestrationSeat> = {}
+  let hasSeats = false
+  for (const block of blocks) {
+    if (block.seats === undefined) continue
+    hasSeats = true
+    for (const [name, seat] of Object.entries(block.seats)) {
+      seats[name] = { ...seat }
+    }
+  }
+  const routingFile = blocks.findLast(
+    (block) => block.routing_file !== undefined,
+  )?.routing_file
+  return {
+    orchestration: {
+      enabled:
+        blocks.findLast((block) => block.enabled !== undefined)?.enabled ??
+        false,
+      ...(hasSeats && { seats }),
+      ...(routingFile !== undefined && { routing_file: routingFile }),
+    },
+  }
+}
+
 /** `bootstrap` fields spread in chain order, each file's fields over the ones before it. */
 function mergeBootstrap(sources: readonly FileConfigSource[]): BootstrapConfig {
   const merged: BootstrapConfig = { ...DEFAULT_CONFIG.bootstrap }
@@ -2446,6 +2535,15 @@ function loadConfigLayers(
     boundedProjectStrip.sink,
   )
 
+  // Same rule for the orchestration profile: a repository cannot switch it on.
+  // The message never names the block's contents (seats, routing_file).
+  emitTopLevelProtectedFieldWarning(
+    projectSource,
+    'orchestration',
+    `\`orchestration\` in project config (%PATH%) is only valid in user config or OPENCODE_CONFIG_DIR config and has been ignored.`,
+    boundedProjectStrip.sink,
+  )
+
   emitProjectSearchProtectedWarnings(projectSource, boundedProjectStrip.sink)
 
   const suppressedStripCount = boundedProjectStrip.suppressedCount()
@@ -2575,6 +2673,7 @@ function loadConfigLayers(
     ...(mergedSearch.settings && { search: mergedSearch.settings }),
     ...(mergedSearch.unreadable && { searchUnreadable: true }),
     ...mergeConnect(sources),
+    ...mergeOrchestration(sources),
   }
 
   // Drop removed names from the effective config and warn about each one.

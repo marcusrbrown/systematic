@@ -592,6 +592,47 @@ const OPENCODE_V1_BUILT_IN_AGENTS = [
   'explore',
 ] as const
 
+/** The built-ins above that run only as a child: the host refuses them as a default. */
+const OPENCODE_V1_BUILT_IN_SUBAGENTS: readonly string[] = ['general', 'explore']
+
+/**
+ * The host config with the one top-level key this hook may write that the v1
+ * SDK types leave out. The host reads it all the same.
+ */
+type ConfigWithDefaultAgent = Config & { default_agent?: string }
+
+/**
+ * Whether OpenCode would run `name` only as a child: its entry says
+ * `mode: subagent`, or it has no `mode` and is a built-in subagent (an entry
+ * of the same name merges over the built-in, which keeps its mode). An unknown
+ * name is not a subagent here; the host reports that one itself.
+ */
+function namesSubagent(
+  agents: Record<string, AgentConfig | undefined> | undefined,
+  name: string,
+): boolean {
+  const mode = agents?.[name]?.mode
+  if (mode !== undefined) return mode === 'subagent'
+  return OPENCODE_V1_BUILT_IN_SUBAGENTS.includes(name)
+}
+
+/**
+ * Make the plan's default agent the host's default, but never over a choice
+ * the user made. The host refuses a subagent as the default, so a
+ * `default_agent` that names one is replaced; a primary agent, `build` and an
+ * unknown name are left alone.
+ */
+function applyDefaultAgent(
+  config: ConfigWithDefaultAgent,
+  planned: string | undefined,
+): void {
+  if (planned === undefined) return
+  const named = config.default_agent
+  if (named === undefined || namesSubagent(config.agent, named)) {
+    config.default_agent = planned
+  }
+}
+
 /**
  * Agent names a command can route to once every plugin has merged its agents:
  * the built-ins plus every key of `config.agent`, except an agent switched off
@@ -766,6 +807,11 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
       (key, present, emitted) =>
         enforceSecuritySensitiveAgent(config, key, present, emitted),
     )
+
+    // Only with `orchestration.enabled` on and the orchestrator emitted does the
+    // plan name a default; otherwise the host config's `default_agent` is not
+    // touched, so a user without the key sees no change.
+    applyDefaultAgent(config, plan.defaultAgent)
 
     // Bundled commands/skills carry the `(Systematic) ` marker and are
     // dropped-then-re-emitted every load (refresh semantics). Discovered-skill

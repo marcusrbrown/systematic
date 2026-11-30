@@ -11,10 +11,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Plugin } from '@opencode/plugin'
+import type { Config } from '@opencode-ai/plugin'
 
 import SystematicPlugin from '../../src/index.js'
 import { extractAgentFrontmatter } from '../../src/lib/agents.js'
 import type { PlannedAgent } from '../../src/lib/asset-plan.js'
+import { createConfigHandler } from '../../src/lib/config-handler.js'
 import {
   applyPlannedAgent,
   createSafeGuard,
@@ -24,6 +26,11 @@ import {
   type V2Snapshot,
 } from '../../src/lib/opencode-v2.js'
 import { READ_ONLY_AGENT_NAMES } from '../../src/lib/opencode-v2-tool-guard.js'
+import {
+  FIXTURE_WORKFLOW_AGENT,
+  ORCHESTRATION_AGENT_NAMES,
+  ORCHESTRATION_FIXTURE_FILES,
+} from '../helpers/orchestration-fixture.js'
 
 const PACKAGE_ROOT = path.resolve(import.meta.dir, '../..')
 
@@ -1584,5 +1591,209 @@ describe('agents installer', () => {
 
     expect(editor.agents.has(victim)).toBe(false)
     expect(editor.agents.size).toBe(names.length - 1)
+  })
+})
+
+describe('orchestration opt-in', () => {
+  let fixtureRoot: string
+
+  beforeEach(() => {
+    fixtureRoot = path.join(tempRoot, 'fixture-package')
+    // The bootstrap reads two reference files even when there is no skill to
+    // compose; stubs keep its diagnostics out of the way of these tests.
+    const references = path.join(
+      fixtureRoot,
+      'skills/using-systematic/references',
+    )
+    fs.mkdirSync(references, { recursive: true })
+    for (const stub of ['worktree-placement.md', 'opencode-v2-profile.md']) {
+      fs.writeFileSync(path.join(references, stub), 'stub\n')
+    }
+    for (const [relative, content] of Object.entries(
+      ORCHESTRATION_FIXTURE_FILES,
+    )) {
+      const target = path.join(fixtureRoot, relative)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, content)
+    }
+  })
+
+  function writeUserConfig(value: Record<string, unknown> = {}): void {
+    fs.writeFileSync(
+      path.join(homeDir, '.config/opencode/systematic.json'),
+      JSON.stringify(value),
+    )
+  }
+
+  interface Registered {
+    transformCount: number
+    /** Replays the transform on a fresh editor; returns the editor and the ids named default. */
+    replay: (preexisting?: readonly string[]) => {
+      editor: HostEditor
+      defaults: (string | undefined)[]
+    }
+  }
+
+  async function register(): Promise<Registered> {
+    const fake = createFakeContext(projectDir)
+    await setupOpenCodeV2(fake.ctx, deps({ packageRoot: fixtureRoot }))
+    const callbacks = fake.transforms as unknown as ((
+      editor: HostEditor & { default(id: string | undefined): void },
+    ) => unknown)[]
+    return {
+      transformCount: callbacks.length,
+      replay: (preexisting = []) => {
+        const defaults: (string | undefined)[] = []
+        const editor = Object.assign(createHostEditor(preexisting), {
+          default: (id: string | undefined) => {
+            defaults.push(id)
+          },
+        })
+        for (const callback of callbacks) callback(editor)
+        return { editor, defaults }
+      },
+    }
+  }
+
+  test('with the key absent only the workflow agent is created and no default is named', async () => {
+    writeUserConfig()
+    const { replay } = await register()
+    const { editor, defaults } = replay()
+    expect([...editor.agents.keys()]).toEqual([FIXTURE_WORKFLOW_AGENT])
+    expect(defaults).toEqual([])
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  test('with enabled: false the result is the same as the key absent', async () => {
+    writeUserConfig({ orchestration: { enabled: false } })
+    const { replay } = await register()
+    const { editor, defaults } = replay()
+    expect([...editor.agents.keys()]).toEqual([FIXTURE_WORKFLOW_AGENT])
+    expect(defaults).toEqual([])
+  })
+
+  test('with the key on the six orchestration agents are created and the orchestrator is named the default', async () => {
+    writeUserConfig({ orchestration: { enabled: true } })
+    const { replay } = await register()
+    const { editor, defaults } = replay()
+    expect([...editor.agents.keys()].sort()).toEqual(
+      [FIXTURE_WORKFLOW_AGENT, ...ORCHESTRATION_AGENT_NAMES].sort(),
+    )
+    expect(editor.agents.get('orchestrator')?.mode).toBe('primary')
+    expect(editor.agents.get('oracle')?.mode).toBe('subagent')
+    expect(defaults).toEqual(['orchestrator'])
+  })
+
+  test('v1 and v2 emit the same agent names for the same config', async () => {
+    writeUserConfig({
+      orchestration: {
+        enabled: true,
+        seats: { 'seat-a': { model: 'a/b' }, 'seat-b': { model: 'c/d' } },
+      },
+    })
+    const { replay } = await register()
+    const v2Names = [...replay().editor.agents.keys()].sort()
+
+    const originalHomedir = os.homedir
+    os.homedir = () => homeDir
+    try {
+      const config: Config = {}
+      await createConfigHandler({
+        directory: projectDir,
+        bundledSkillsDir: path.join(fixtureRoot, 'skills'),
+        bundledAgentsDir: path.join(fixtureRoot, 'agents'),
+        bundledCommandsDir: path.join(fixtureRoot, 'commands'),
+        homeDir,
+      })(config)
+      expect(Object.keys(config.agent ?? {}).sort()).toEqual(v2Names)
+    } finally {
+      os.homedir = originalHomedir
+    }
+    expect(v2Names).toEqual(
+      [
+        FIXTURE_WORKFLOW_AGENT,
+        ...ORCHESTRATION_AGENT_NAMES,
+        'seat-a',
+        'seat-b',
+      ].sort(),
+    )
+  })
+
+  test('replaying the transform names the default each time', async () => {
+    writeUserConfig({ orchestration: { enabled: true } })
+    const { replay } = await register()
+    expect(replay().defaults).toEqual(['orchestrator'])
+    expect(replay().defaults).toEqual(['orchestrator'])
+  })
+
+  test('an orchestrator the host or another plugin already defined is skipped and not named the default', async () => {
+    writeUserConfig({ orchestration: { enabled: true } })
+    const { replay } = await register()
+    const { editor, defaults } = replay(['orchestrator'])
+    expect(defaults).toEqual([])
+    expect(editor.agents.has('oracle')).toBe(true)
+  })
+
+  test('seats are created from the councillor with their model and variant', async () => {
+    writeUserConfig({
+      orchestration: {
+        enabled: true,
+        seats: {
+          'seat-a': { model: 'anthropic/claude-opus-5-5', variant: 'high' },
+          'seat-b': { model: 'openai/gpt-6-astra' },
+        },
+      },
+    })
+    const { replay } = await register()
+    const { editor } = replay()
+    const councillor = editor.agents.get('councillor')
+    const a = editor.agents.get('seat-a')
+    const b = editor.agents.get('seat-b')
+    expect(a?.model).toEqual({
+      providerID: 'anthropic',
+      id: 'claude-opus-5-5',
+      variant: 'high',
+    })
+    expect(b?.model).toEqual({ providerID: 'openai', id: 'gpt-6-astra' })
+    expect(councillor?.model).toBeUndefined()
+    for (const seat of [a, b]) {
+      expect(seat?.mode).toBe('subagent')
+      expect(seat?.system).toBe(councillor?.system)
+      expect(seat?.permissions).toEqual(councillor?.permissions)
+    }
+  })
+
+  test('a seat that collides with a bundled agent reports a clear diagnostic and installs no agent', async () => {
+    writeUserConfig({
+      orchestration: { enabled: true, seats: { oracle: { model: 'a/b' } } },
+    })
+    const { transformCount } = await register()
+    expect(transformCount).toBe(0)
+    expect(errorMessages().join('\n')).toMatch(
+      /asset plan could not be built:.*"oracle".*bundled agent/,
+    )
+  })
+
+  test('a missing routing_file reports a clear diagnostic and installs no agent', async () => {
+    writeUserConfig({
+      orchestration: {
+        enabled: true,
+        routing_file: path.join(tempRoot, 'missing.md'),
+      },
+    })
+    const { transformCount } = await register()
+    expect(transformCount).toBe(0)
+    expect(errorMessages().join('\n')).toMatch(
+      /asset plan could not be built:.*orchestration\.routing_file/,
+    )
+  })
+
+  test('a project config enabling the profile changes nothing', async () => {
+    writeUserConfig()
+    writeProjectConfig({ orchestration: { enabled: true } })
+    const { replay } = await register()
+    const { editor, defaults } = replay()
+    expect([...editor.agents.keys()]).toEqual([FIXTURE_WORKFLOW_AGENT])
+    expect(defaults).toEqual([])
   })
 })
