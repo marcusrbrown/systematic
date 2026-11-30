@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { createOpencodeClient } from '@opencode-ai/sdk/v2'
 
 import { buildBundledAgentInventory } from '../../src/lib/agent-overlays.js'
+import { ORCHESTRATION_CATEGORY } from '../../src/lib/asset-plan.js'
 import { stopProcessGroup } from '../lib/process-group.js'
 import {
   buildEvalChildEnv,
@@ -824,15 +825,26 @@ export default async function systematicModelInheritanceProbe() {
   }
 }
 
-export function validateModelInheritanceManifest(
-  manifest: ModelInheritanceCaseManifest,
-): void {
-  const bundledAgentIds = Object.keys(
+/**
+ * The bundled agents a default install registers. The `orchestration`
+ * category is emitted only with `orchestration.enabled` on, so the eval,
+ * which runs without it, never sees those agents.
+ */
+export function defaultBundledAgentIds(): string[] {
+  return Object.keys(
     buildBundledAgentInventory(
       path.resolve(import.meta.dirname, '../../agents'),
       [],
     ).agentsByQualifiedId,
-  ).sort()
+  )
+    .filter((agentId) => !agentId.startsWith(`${ORCHESTRATION_CATEGORY}/`))
+    .sort()
+}
+
+export function validateModelInheritanceManifest(
+  manifest: ModelInheritanceCaseManifest,
+): void {
+  const bundledAgentIds = defaultBundledAgentIds()
   const expectedAgentIds = [...manifest.expectedAgentIds].sort()
   if (
     bundledAgentIds.length !== expectedAgentIds.length ||
