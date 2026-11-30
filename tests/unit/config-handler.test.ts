@@ -2130,7 +2130,7 @@ model: gpt-4
         ])
       })
 
-      test('an explicit prefixed deny set before the list is not mirrored over', async () => {
+      test('a list written after an explicit prefixed deny is mirrored over it, so the list wins', async () => {
         seedReviewers()
         writeCustomSystematicConfig({
           categories: {
@@ -2143,10 +2143,85 @@ model: gpt-4
         await newHandler()(config)
 
         expect(skillRulesOf(config, 'security-reviewer')).toEqual([
-          ['systematic:skill-a', 'deny'],
           ['*', 'deny'],
           ['skill-a', 'allow'],
+          ['systematic:skill-a', 'allow'],
         ])
+      })
+
+      test('a list written after an explicit prefixed ask allows the skill under both name forms', async () => {
+        createSkill(
+          path.join(bundledDir, 'skills'),
+          'git-worktree',
+          'Worktrees',
+        )
+        createCategorizedAgent('review', 'security-reviewer', {
+          name: 'security-reviewer',
+          description: 'Security reviewer',
+        })
+        writeCustomSystematicConfig({
+          categories: {
+            review: {
+              permission: { skill: { 'systematic:git-worktree': 'ask' } },
+            },
+          },
+          agents: { 'security-reviewer': { skills: ['git-worktree'] } },
+        })
+
+        const config: Config = {}
+        await newHandler()(config)
+
+        const rules = emittedRules(
+          readEmittedAgentPermission(config.agent?.['security-reviewer']),
+        )
+        expect(evaluate(rules, 'skill', 'systematic:git-worktree')).toBe(
+          'allow',
+        )
+        expect(evaluate(rules, 'skill', 'git-worktree')).toBe('allow')
+        expect(evaluate(rules, 'skill', 'skill-b')).toBe('deny')
+      })
+
+      test('an explicit prefixed ask or deny written after the list still wins', async () => {
+        createSkill(
+          path.join(bundledDir, 'skills'),
+          'git-worktree',
+          'Worktrees',
+        )
+        createCategorizedAgent('review', 'security-reviewer', {
+          name: 'security-reviewer',
+          description: 'Security reviewer',
+        })
+        createCategorizedAgent('review', 'correctness-reviewer', {
+          name: 'correctness-reviewer',
+          description: 'Reviews correctness',
+        })
+        writeCustomSystematicConfig({
+          categories: { review: { skills: ['git-worktree'] } },
+          agents: {
+            'security-reviewer': {
+              permission: { skill: { 'systematic:git-worktree': 'ask' } },
+            },
+            'correctness-reviewer': {
+              permission: { skill: { 'systematic:git-worktree': 'deny' } },
+            },
+          },
+        })
+
+        const config: Config = {}
+        await newHandler()(config)
+
+        const asked = emittedRules(
+          readEmittedAgentPermission(config.agent?.['security-reviewer']),
+        )
+        const denied = emittedRules(
+          readEmittedAgentPermission(config.agent?.['correctness-reviewer']),
+        )
+        expect(evaluate(asked, 'skill', 'systematic:git-worktree')).toBe('ask')
+        expect(evaluate(asked, 'skill', 'git-worktree')).toBe('allow')
+        expect(evaluate(denied, 'skill', 'systematic:git-worktree')).toBe(
+          'deny',
+        )
+        expect(evaluate(denied, 'skill', 'git-worktree')).toBe('allow')
       })
 
       test('a list allow followed by a hand-written prefixed deny keeps the deny', async () => {

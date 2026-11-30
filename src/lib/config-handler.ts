@@ -235,46 +235,46 @@ function groupByPermission(
 /**
  * The list with the `systematic:`-prefixed allow written after each bare allow
  * a managed `skills` list wrote. Only a rule that survives, the last one for its
- * permission and pattern, is mirrored, and never over a deny or ask the user
- * wrote for the prefixed name. A rule a later rule replaces is not mirrored.
+ * permission and pattern, is mirrored. The list is the later layer, so it wins
+ * over a prefixed rule written before it, and the mirror is still left out when
+ * the user wrote a deny or ask for the prefixed name after the list. A rule a
+ * later rule replaces is not mirrored.
  */
 function withSkillMirrors(
   rules: readonly PermissionRuleTriple[],
 ): PermissionRuleTriple[] {
-  const survivors = new Map<string, PermissionRuleTriple>()
-  for (const rule of rules) {
-    survivors.set(JSON.stringify([rule.permission, rule.pattern]), rule)
-  }
-  const explicitSkillSettings = new Map<string, PermissionSetting>()
-  for (const rule of survivors.values()) {
-    if (rule.permission === 'skill' && !rule.fromSkillsList) {
-      explicitSkillSettings.set(rule.pattern, rule.setting)
-    }
-  }
+  const survivorIndex = new Map<string, number>()
+  rules.forEach((rule, index) => {
+    survivorIndex.set(JSON.stringify([rule.permission, rule.pattern]), index)
+  })
 
   const mirrored: PermissionRuleTriple[] = []
-  for (const rule of rules) {
+  rules.forEach((rule, index) => {
     mirrored.push(rule)
     if (
       rule.permission !== 'skill' ||
       rule.setting !== 'allow' ||
       !rule.fromSkillsList ||
-      survivors.get(JSON.stringify([rule.permission, rule.pattern])) !== rule
+      survivorIndex.get(JSON.stringify([rule.permission, rule.pattern])) !==
+        index
     ) {
-      continue
+      return
     }
     const prefixed = formatSkillCommandName(rule.pattern)
+    if (prefixed === rule.pattern) return
+    const laterIndex =
+      survivorIndex.get(JSON.stringify(['skill', prefixed])) ?? -1
+    const later = rules[laterIndex]
     if (
-      prefixed !== rule.pattern &&
-      (explicitSkillSettings.get(prefixed) ?? 'allow') === 'allow'
+      laterIndex > index &&
+      later !== undefined &&
+      !later.fromSkillsList &&
+      later.setting !== 'allow'
     ) {
-      mirrored.push({
-        permission: 'skill',
-        pattern: prefixed,
-        setting: 'allow',
-      })
+      return
     }
-  }
+    mirrored.push({ permission: 'skill', pattern: prefixed, setting: 'allow' })
+  })
   return mirrored
 }
 
@@ -525,9 +525,10 @@ function withFinalDeniesLast(
  * A rule reaches only the tool whose form it uses. A bare allow whose rule came
  * from a managed `skills` list (`fromSkillsList`) is followed by the same allow
  * for the prefixed form, so the list reaches both tools. A rule the user wrote
- * by hand is never mirrored, and a mirror never replaces a deny or ask the user
- * wrote for the prefixed name, wherever it sits in the list: explicit rules
- * beat generated ones. A hand-written prefixed allow agrees with the mirror, so
+ * by hand is never mirrored. The list is a later layer than any prefixed rule
+ * written before it, so the mirror overrides that rule; a deny or ask the user
+ * writes for the prefixed name after the list still wins, and no mirror is
+ * added. A hand-written prefixed allow agrees with the mirror, so
  * the mirror still moves it after the list's `*` deny. Only the last rule
  * written for a name and pattern is mirrored.
  */

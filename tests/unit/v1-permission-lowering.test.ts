@@ -431,7 +431,7 @@ describe('foldPermissionRulesToV1Map: lowering edge cases', () => {
 })
 
 describe('foldPermissionRulesToV1Map: the skills mirror reads surviving rules only', () => {
-  test('a category deny on the prefixed name stays denied under a later skills list', () => {
+  test('a later skills list overrides an earlier deny on the prefixed name', () => {
     const folded = foldPermissionRulesToV1Map([
       rule('skill', 'systematic:x', 'deny'),
       fromList('skill', '*', 'deny'),
@@ -442,9 +442,30 @@ describe('foldPermissionRulesToV1Map: the skills mirror reads surviving rules on
       [
         'skill',
         [
-          ['systematic:x', 'deny'],
           ['*', 'deny'],
           ['x', 'allow'],
+          ['systematic:x', 'allow'],
+        ],
+      ],
+    ])
+  })
+
+  test('a later prefixed wildcard ask still applies after the mirror', () => {
+    const folded = foldPermissionRulesToV1Map([
+      rule('skill', 'systematic:x', 'deny'),
+      fromList('skill', '*', 'deny'),
+      fromList('skill', 'x', 'allow'),
+      rule('skill', 'systematic:*', 'ask'),
+    ])
+
+    expect(entriesOf(folded)).toEqual([
+      [
+        'skill',
+        [
+          ['*', 'deny'],
+          ['x', 'allow'],
+          ['systematic:x', 'allow'],
+          ['systematic:*', 'ask'],
         ],
       ],
     ])
