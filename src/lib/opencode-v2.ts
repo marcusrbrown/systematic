@@ -479,6 +479,7 @@ function buildSnapshot(
       homeDir,
       opencodeConfigDir,
       opencodeConfigDirOverride,
+      host: 'opencode-v2',
     })
   } catch (error) {
     reportDiagnostic(`asset plan could not be built: ${messageOf(error)}`)

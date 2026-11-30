@@ -2962,6 +2962,90 @@ describe('checkAgentMode', () => {
     }
   })
 
+  describe('the one primary agent', () => {
+    function check(files: Record<string, string>) {
+      const root = makeFixtureRepo()
+      try {
+        for (const [relPath, content] of Object.entries(files)) {
+          writeFile(root, relPath, content)
+        }
+        return checkAgentMode(root, collectScanTargets(root).markdown)
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+      }
+    }
+
+    const PRIMARY = '---\nname: orchestrator\nmode: primary\n---\nbody'
+
+    test('accepts agents/orchestration/orchestrator.md with mode: primary', () => {
+      expect(
+        check({ 'agents/orchestration/orchestrator.md': PRIMARY }),
+      ).toEqual([])
+    })
+
+    test('accepts it beside subagents', () => {
+      expect(
+        check({
+          'agents/orchestration/orchestrator.md': PRIMARY,
+          'agents/orchestration/oracle.md':
+            '---\nname: oracle\nmode: subagent\n---\nbody',
+          'agents/research/a.md': '---\nname: a\nmode: subagent\n---\nbody',
+        }),
+      ).toEqual([])
+    })
+
+    test.each(['primary', 'all'])(
+      'still flags mode: %s on any other agent in the orchestration category',
+      (mode) => {
+        const violations = check({
+          'agents/orchestration/oracle.md': `---\nname: oracle\nmode: ${mode}\n---\nbody`,
+        })
+        expect(violations).toHaveLength(1)
+        expect(violations[0]?.file).toBe('agents/orchestration/oracle.md')
+        expect(violations[0]?.message).toContain('mode: subagent')
+      },
+    )
+
+    test('still flags mode: primary on an agent in another category, whatever its name', () => {
+      for (const file of [
+        'agents/research/orchestrator.md',
+        'agents/review/other.md',
+        'agents/orchestration2/orchestrator.md',
+      ]) {
+        const violations = check({ [file]: PRIMARY })
+        expect(violations, file).toHaveLength(1)
+        expect(violations[0]?.file).toBe(file)
+      }
+    })
+
+    test('flags the orchestrator itself when it is not primary, naming the requirement', () => {
+      for (const mode of ['subagent', 'all']) {
+        const violations = check({
+          'agents/orchestration/orchestrator.md': `---\nname: orchestrator\nmode: ${mode}\n---\nbody`,
+        })
+        expect(violations, mode).toHaveLength(1)
+        expect(violations[0]?.message).toContain('mode: primary')
+      }
+      const missing = check({
+        'agents/orchestration/orchestrator.md':
+          '---\nname: orchestrator\n---\nbody',
+      })
+      expect(missing).toHaveLength(1)
+      expect(missing[0]?.message).toContain('mode: primary')
+    })
+
+    test('is exactly one exception: no other file gets the pass in the same run', () => {
+      const violations = check({
+        'agents/orchestration/orchestrator.md': PRIMARY,
+        'agents/orchestration/second.md':
+          '---\nname: second\nmode: primary\n---\nbody',
+      })
+      expect(violations.map((v) => v.file)).toEqual([
+        'agents/orchestration/second.md',
+      ])
+    })
+  })
+
   test('does not flag non-agent markdown files under agents/ (e.g. README-style files excluded by isAgentFile)', () => {
     const root = makeFixtureRepo()
     try {

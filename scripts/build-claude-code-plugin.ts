@@ -35,7 +35,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findAgentsInDir } from '../src/lib/agents.js'
+import { findPortableAgentsInDir } from '../src/lib/agents.js'
 import { formatFrontmatter, parseFrontmatter } from '../src/lib/frontmatter.js'
 import { findSkillsInDir } from '../src/lib/skills.js'
 import { walkDir } from '../src/lib/walk-dir.js'
@@ -178,7 +178,9 @@ ${profileContent}`
  */
 export function buildHookFacts(rootDir: string): string {
   const skillCount = findSkillsInDir(path.join(rootDir, 'skills')).length
-  const agentCount = findAgentsInDir(path.join(rootDir, 'agents')).length
+  const agentCount = findPortableAgentsInDir(
+    path.join(rootDir, 'agents'),
+  ).length
 
   const facts = `Systematic active. ${skillCount} skills and ${agentCount} subagents are available via Claude Code's native Skill and subagent tools; the "systematic" output style carries workflow-enforcement discipline.`
   if (facts.length <= HOOK_PAYLOAD_CAP) return facts
@@ -269,7 +271,7 @@ export interface SourceInventory {
 
 export function buildSourceInventory(rootDir: string): SourceInventory {
   const skills = findSkillsInDir(path.join(rootDir, 'skills'))
-  const agents = findAgentsInDir(path.join(rootDir, 'agents'))
+  const agents = findPortableAgentsInDir(path.join(rootDir, 'agents'))
 
   return {
     skillDirs: new Set(skills.map((s) => path.basename(s.path))),
@@ -451,7 +453,7 @@ function foldIdentity(value: string): string {
  */
 export function flattenAgents(rootDir: string): FlattenedAgent[] {
   const agentsDir = path.join(rootDir, 'agents')
-  const agents = findAgentsInDir(agentsDir)
+  const agents = findPortableAgentsInDir(agentsDir)
 
   const parsed = agents.map((agent) => {
     const content = fs.readFileSync(agent.file)

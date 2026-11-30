@@ -2104,6 +2104,9 @@ export function checkAgentModel(
   return violations
 }
 
+/** The one bundled agent allowed (and required) to be `mode: primary`. */
+export const PRIMARY_AGENT_PATH = 'agents/orchestration/orchestrator.md'
+
 export function checkAgentMode(
   rootDir: string,
   markdownFiles: readonly string[],
@@ -2115,11 +2118,25 @@ export function checkAgentMode(
     const content = readFileSafe(path.join(rootDir, relPath))
     if (content === null) continue
     const parsed = parseFrontmatter(content)
-    if (!isRecord(parsed.data) || parsed.data.mode !== 'subagent') {
+    const mode = isRecord(parsed.data) ? parsed.data.mode : undefined
+    // Exactly one bundled agent is the exception, and it must be primary: a
+    // subagent orchestrator would not be an orchestrator. No other file, in
+    // the same category or elsewhere, may declare anything but a subagent.
+    if (relPath === PRIMARY_AGENT_PATH) {
+      if (mode !== 'primary') {
+        violations.push({
+          file: relPath,
+          message:
+            'The bundled orchestrator must declare `mode: primary`. It is the one bundled agent that is not a subagent: the profile makes it the default agent, and as a subagent it could not be.',
+        })
+      }
+      continue
+    }
+    if (mode !== 'subagent') {
       violations.push({
         file: relPath,
         message:
-          "Bundled agents must declare `mode: subagent` explicitly. The runtime applies no default; without an explicit `mode`, agents would fall back to OpenCode's native default (`all`), making internal agents primary-visible.",
+          "Bundled agents must declare `mode: subagent` explicitly. The runtime applies no default; without an explicit `mode`, agents would fall back to OpenCode's native default (`all`), making internal agents primary-visible. The one exception is agents/orchestration/orchestrator.md, which must be `mode: primary`.",
       })
     }
   }

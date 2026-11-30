@@ -299,6 +299,13 @@
             }
           ]
         },
+        "orchestrator": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
         "pattern-recognition-specialist": {
           "allOf": [
             {
@@ -489,6 +496,13 @@
           ]
         },
         "orchestration/oracle": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "orchestration/orchestrator": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -1530,6 +1544,13 @@
             }
           ]
         },
+        "orchestrator": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
         "pattern-recognition-specialist": {
           "allOf": [
             {
@@ -1720,6 +1741,13 @@
           ]
         },
         "orchestration/oracle": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "orchestration/orchestrator": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -2624,6 +2652,7 @@
           "learnings-researcher",
           "maintainability-reviewer",
           "oracle",
+          "orchestrator",
           "pattern-recognition-specialist",
           "performance-reviewer",
           "pr-comment-resolver",
@@ -2652,6 +2681,7 @@
           "orchestration/explorer",
           "orchestration/fixer",
           "orchestration/oracle",
+          "orchestration/orchestrator",
           "research/best-practices-researcher",
           "research/connections-researcher",
           "research/framework-docs-researcher",

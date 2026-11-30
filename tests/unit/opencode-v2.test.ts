@@ -1655,6 +1655,36 @@ describe('orchestration opt-in', () => {
     }
   }
 
+  test('the orchestrator system prompt is composed for v2: base, roster, the v2 host section, the routing append', async () => {
+    const routing = path.join(homeDir, 'routing.md')
+    fs.writeFileSync(routing, 'V2-ROUTING-APPEND-MARKER')
+    writeUserConfig({
+      orchestration: {
+        enabled: true,
+        seats: { 'seat-a': { model: 'anthropic/claude-opus-5-5' } },
+        routing_file: routing,
+      },
+    })
+    const { replay } = await register()
+    const system = replay().editor.agents.get('orchestrator')?.system ?? ''
+
+    expect(system.startsWith('FIXTURE-PROMPT-orchestrator')).toBe(true)
+    expect(system).toContain('`seat-a` (provider `anthropic`)')
+    expect(system).toContain('`sessionID`')
+    expect(system).not.toContain('task_id')
+    expect(system).toContain('systematic_task_status')
+    expect(system.endsWith('V2-ROUTING-APPEND-MARKER')).toBe(true)
+  })
+
+  test('the composed prompt is the same bytes on every replay of the transform', async () => {
+    writeUserConfig({ orchestration: { enabled: true } })
+    const { replay } = await register()
+    const first = replay().editor.agents.get('orchestrator')?.system
+    const second = replay().editor.agents.get('orchestrator')?.system
+    expect(first).toBeDefined()
+    expect(second).toBe(first)
+  })
+
   test('with the key absent only the workflow agent is created and no default is named', async () => {
     writeUserConfig()
     const { replay } = await register()

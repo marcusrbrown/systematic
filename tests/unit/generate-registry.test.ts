@@ -697,7 +697,14 @@ describe('generateRegistryContent — the opt-in orchestration bundle', () => {
 })
 
 describe('real registry: the orchestration bundle', () => {
-  const ROLES = ['councillor', 'designer', 'explorer', 'fixer', 'oracle']
+  const ROLES = [
+    'councillor',
+    'designer',
+    'explorer',
+    'fixer',
+    'oracle',
+    'orchestrator',
+  ]
 
   function realComponents(): ComponentEntry[] {
     const parsed: unknown = parseJsonc(
@@ -706,7 +713,7 @@ describe('real registry: the orchestration bundle', () => {
     return (parsed as { components: ComponentEntry[] }).components
   }
 
-  test('the default agents bundle names none of the five roles', () => {
+  test('the default agents bundle names none of the orchestration agents', () => {
     const bundle = realComponents().find((c) => c.name === 'agents')
     for (const role of ROLES) {
       expect(bundle?.dependencies).not.toContain(`agent-${role}`)
@@ -714,7 +721,7 @@ describe('real registry: the orchestration bundle', () => {
     expect(bundle?.dependencies?.length).toBeGreaterThan(10)
   })
 
-  test('the orchestration bundle names the five roles and nothing else', () => {
+  test('the orchestration bundle names the five roles and the orchestrator, and nothing else', () => {
     const bundle = realComponents().find((c) => c.name === 'orchestration')
     expect(bundle?.type).toBe('bundle')
     expect(bundle?.dependencies).toEqual(ROLES.map((r) => `agent-${r}`))

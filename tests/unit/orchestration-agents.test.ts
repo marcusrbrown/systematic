@@ -3,9 +3,18 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  buildHookFacts,
+  buildSourceInventory,
+  flattenAgents,
+} from '../../scripts/build-claude-code-plugin.js'
+import {
   buildAgentCatalog,
   resolveToolAllowlist,
 } from '../../src/lib/agent-resolver.js'
+import {
+  findAgentsInDir,
+  findPortableAgentsInDir,
+} from '../../src/lib/agents.js'
 import { parseFrontmatter } from '../../src/lib/frontmatter.js'
 import { CURATED_PERSONAS } from '../../src/lib/pi-subagents-personas.js'
 import {
@@ -14,6 +23,7 @@ import {
 } from '../../src/lib/read-only-policy.js'
 
 const AGENTS_DIR = fileURLToPath(new URL('../../agents', import.meta.url))
+const PROJECT_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 const CATEGORY_DIR = path.join(AGENTS_DIR, 'orchestration')
 
 const READ_ONLY_ROLES: string[] = ['explorer', 'oracle', 'councillor']
@@ -43,13 +53,77 @@ function permissionOf(data: Record<string, unknown>): Record<string, unknown> {
 }
 
 describe('the orchestration role files', () => {
-  test('the category holds the five roles', () => {
+  test('the category holds the five roles and the orchestrator', () => {
     const files = fs
       .readdirSync(CATEGORY_DIR)
       .filter((file) => file.endsWith('.md'))
       .map((file) => file.replace(/\.md$/, ''))
       .sort()
-    expect(files).toEqual([...ROLES].sort())
+    expect(files).toEqual([...ROLES, 'orchestrator'].sort())
+  })
+
+  test('the orchestrator is the one primary file in the category', () => {
+    const modes = fs
+      .readdirSync(CATEGORY_DIR)
+      .filter((file) => file.endsWith('.md'))
+      .map((file) => [
+        file.replace(/\.md$/, ''),
+        parseFrontmatter(fs.readFileSync(path.join(CATEGORY_DIR, file), 'utf8'))
+          .data.mode,
+      ])
+    expect(modes.filter(([, mode]) => mode === 'primary')).toEqual([
+      ['orchestrator', 'primary'],
+    ])
+  })
+
+  test('Pi and Claude Code never list the orchestrator, and still list the five roles', () => {
+    const pi = buildAgentCatalog(AGENTS_DIR).map((entry) => entry.key)
+    expect(pi).not.toContain('orchestrator')
+    for (const role of ROLES) expect(pi).toContain(role)
+
+    const claude = flattenAgents(PROJECT_ROOT).map((agent) => agent.stem)
+    expect(claude).not.toContain('orchestrator')
+    for (const role of ROLES) expect(claude).toContain(role)
+    const inventory = buildSourceInventory(PROJECT_ROOT)
+    expect(inventory.agentStems.has('orchestrator')).toBe(false)
+    expect(inventory.agentStems.has('oracle')).toBe(true)
+  })
+
+  test('the Claude Code hook facts count the roles and not the orchestrator', () => {
+    const subagents = findPortableAgentsInDir(AGENTS_DIR).length
+    expect(subagents).toBe(findAgentsInDir(AGENTS_DIR).length - 1)
+    expect(buildHookFacts(PROJECT_ROOT)).toContain(`${subagents} subagents`)
+  })
+
+  test('the Pi package agent output never holds the orchestrator', () => {
+    const personas = CURATED_PERSONAS.map((entry) => entry.relPath)
+    expect(personas.some((file) => file.includes('orchestrator'))).toBe(false)
+  })
+
+  test('a primary agent anywhere is left out of the Pi catalog, not only this one', () => {
+    const root = fs.mkdtempSync(
+      path.join(
+        fs.realpathSync(process.env.TMPDIR ?? '/tmp'),
+        'primary-sentinel-',
+      ),
+    )
+    try {
+      const dir = path.join(root, 'review')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(
+        path.join(dir, 'boss.md'),
+        '---\nname: boss\ndescription: boss\nmode: primary\ntools: Read, Grep, Glob\n---\nbody text\n',
+      )
+      fs.writeFileSync(
+        path.join(dir, 'peer.md'),
+        '---\nname: peer\ndescription: peer\nmode: subagent\ntools: Read, Grep, Glob\n---\nbody text\n',
+      )
+      expect(buildAgentCatalog(root).map((entry) => entry.key)).toEqual([
+        'peer',
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
   })
 
   describe.each(ROLES)('%s', (name) => {

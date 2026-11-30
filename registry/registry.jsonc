@@ -216,6 +216,12 @@
       "files": ["agents/orchestration/oracle.md"]
     },
     {
+      "name": "agent-orchestrator",
+      "type": "agent",
+      "description": "Primary agent that coordinates work: it routes bounded pieces to explorer, oracle, designer, fixer, council seats and the workflow agents, briefs each child, verifies what comes back, and reports. Active only with orchestration.enabled.",
+      "files": ["agents/orchestration/orchestrator.md"]
+    },
+    {
       "name": "agent-pattern-recognition-specialist",
       "type": "agent",
       "description": "Analyzes code for design patterns, anti-patterns, naming conventions, and duplication. Use when checking codebase consistency or verifying new code follows established patterns. Dispatched by deepen-plan, ce:plan's deepening workflow, and ce:compound, not by ce:review.",
@@ -698,7 +704,8 @@
         "agent-designer",
         "agent-explorer",
         "agent-fixer",
-        "agent-oracle"
+        "agent-oracle",
+        "agent-orchestrator"
       ],
       "files": []
     },

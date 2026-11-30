@@ -4472,6 +4472,46 @@ describe('config-handler: the shipped orchestration roles on OpenCode v1', () =>
     return isToolHidden(emittedRules(normalized), tool)
   }
 
+  test('the orchestrator is a primary agent, the default agent, with the v1 composed prompt', async () => {
+    writeUserConfig({
+      orchestration: {
+        enabled: true,
+        seats: { 'seat-a': { model: 'anthropic/claude-opus-5-5' } },
+      },
+    })
+    const config = await run()
+    const orchestrator = config.agent?.orchestrator
+    expect(orchestrator?.mode).toBe('primary')
+    expect(orchestrator).not.toHaveProperty('model')
+    expect(config.default_agent).toBe('orchestrator')
+    const prompt = orchestrator?.prompt ?? ''
+    expect(prompt).toContain('You are the orchestrator.')
+    expect(prompt).toContain('`seat-a` (provider `anthropic`)')
+    expect(prompt).toContain('`task_id`')
+    expect(prompt).not.toContain('sessionID')
+    for (const tool of [
+      'systematic_task_message',
+      'systematic_task_status',
+      'systematic_task_cancel',
+    ]) {
+      expect(prompt).toContain(tool)
+    }
+  })
+
+  test('the composed prompt is identical across two runs of the hook', async () => {
+    writeUserConfig({ orchestration: { enabled: true } })
+    const first = (await run()).agent?.orchestrator?.prompt
+    const second = (await run()).agent?.orchestrator?.prompt
+    expect(first).toBeDefined()
+    expect(second).toBe(first)
+  })
+
+  test('with the key off no orchestrator and no default agent', async () => {
+    const config = await run()
+    expect(config.agent).not.toHaveProperty('orchestrator')
+    expect(config).not.toHaveProperty('default_agent')
+  })
+
   test('with the key off none of the five roles is emitted', async () => {
     const config = await run()
     for (const name of [...READ_ONLY, ...WRITERS]) {

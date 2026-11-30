@@ -1155,3 +1155,91 @@ describe('buildAssetPlan: orchestration gate', () => {
     })
   })
 })
+
+describe('buildAssetPlan: the composed orchestrator prompt', () => {
+  const ON = { orchestration: { enabled: true } }
+  const SEATS = {
+    'seat-b': { model: 'openai/gpt-6-astra' },
+    'seat-a': { model: 'anthropic/claude-opus-5-5' },
+  }
+
+  beforeEach(() => {
+    writeTree(fixture.bundledRoot, ORCHESTRATION_FIXTURE_FILES)
+  })
+
+  function promptOf(
+    config: Record<string, unknown>,
+    host?: 'opencode-v1' | 'opencode-v2',
+  ): string {
+    writeSystematicConfig(config)
+    const plan = buildAssetPlan({
+      ...planInput(),
+      ...(host !== undefined && { host }),
+    })
+    return agentNamed(plan, 'orchestrator').config.prompt ?? ''
+  }
+
+  test('starts with the agent file body and ends with the host section', () => {
+    const prompt = promptOf(ON, 'opencode-v1')
+    expect(prompt.startsWith('FIXTURE-PROMPT-orchestrator')).toBe(true)
+    expect(prompt).toContain('## Council roster')
+    expect(prompt).toContain('## This host')
+    expect(prompt).toContain('systematic_task_cancel')
+  })
+
+  test('names the host the plan was built for', () => {
+    expect(promptOf(ON, 'opencode-v1')).toContain('`task_id`')
+    expect(promptOf(ON, 'opencode-v2')).toContain('`sessionID`')
+    expect(promptOf(ON, 'opencode-v2')).not.toContain('`task_id`')
+  })
+
+  test('the roster lists the configured seats in sorted order and the bundled councillor with none', () => {
+    const withSeats = promptOf({
+      orchestration: { enabled: true, seats: SEATS },
+    })
+    expect(withSeats.indexOf('`seat-a`')).toBeLessThan(
+      withSeats.indexOf('`seat-b`'),
+    )
+    expect(promptOf(ON)).toContain("`councillor` (runs on the session's model)")
+  })
+
+  test('appends the routing file last and only the routing file', () => {
+    const file = path.join(fixture.homeDir, 'routing.md')
+    fs.writeFileSync(file, 'ROUTE-GUIDANCE-MARKER for fast-generic\n')
+    const without = promptOf(ON, 'opencode-v1')
+    const withAppend = promptOf(
+      { orchestration: { enabled: true, routing_file: file } },
+      'opencode-v1',
+    )
+    expect(withAppend.endsWith('ROUTE-GUIDANCE-MARKER for fast-generic')).toBe(
+      true,
+    )
+    expect(withAppend.startsWith(without)).toBe(true)
+  })
+
+  test('is built once: a second plan from the same config has the same bytes', () => {
+    writeSystematicConfig({ orchestration: { enabled: true, seats: SEATS } })
+    const first = buildAssetPlan(planInput())
+    const second = buildAssetPlan(planInput())
+    expect(agentNamed(first, 'orchestrator').config.prompt).toBe(
+      agentNamed(second, 'orchestrator').config.prompt,
+    )
+  })
+
+  test('no other agent prompt is touched', () => {
+    writeSystematicConfig({ orchestration: { enabled: true, seats: SEATS } })
+    const plan = buildAssetPlan(planInput())
+    expect(agentNamed(plan, 'oracle').config.prompt).toBe(
+      'FIXTURE-PROMPT-oracle',
+    )
+    expect(agentNamed(plan, 'seat-a').config.prompt).toBe(
+      'FIXTURE-PROMPT-councillor',
+    )
+  })
+
+  test('with the key off no orchestrator and no prompt composition happens', () => {
+    writeSystematicConfig({})
+    const plan = buildAssetPlan(planInput())
+    expect(plan.agents).not.toHaveProperty('orchestrator')
+  })
+})

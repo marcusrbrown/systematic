@@ -20,6 +20,10 @@ import { type DiscoveredSkill, discoverSkills } from './discovered-skills.js'
 import { parseFrontmatter } from './frontmatter.js'
 import { permissionMapToTriples } from './opencode-v2-permissions.js'
 import {
+  composeOrchestratorPrompt,
+  type OrchestrationHost,
+} from './orchestration.js'
+import {
   finalDeniesFor,
   type ReadOnlyConfigView,
   readOnlyPolicyOf,
@@ -191,6 +195,12 @@ export interface AssetPlanInput {
   homeDir: string
   opencodeConfigDir: string
   opencodeConfigDirOverride?: string
+  /**
+   * The OpenCode host the plan is for. Only the composed orchestrator prompt
+   * reads it (its host section names that host's resume id and tools). Defaults
+   * to `opencode-v1`; both OpenCode adapters pass theirs.
+   */
+  host?: OrchestrationHost
 }
 
 export function toTitleCase(name: string): string {
@@ -829,6 +839,41 @@ function collectSeatAgents(
 }
 
 /**
+ * Replace the orchestrator's prompt with the composed one: the agent file's
+ * body, the council roster, the host section and the operator's append. Done
+ * once, when the plan is built, so every turn of the session sees the same
+ * bytes. Only the bundled orchestrator is touched, and only when the plan
+ * emitted it (a native agent of that name, `disabled_agents` and an overlay's
+ * `disable` all leave nothing to compose).
+ */
+function composeOrchestrator(
+  agents: Record<string, PlannedAgent>,
+  options: {
+    seats: Readonly<Record<string, OrchestrationSeat>> | undefined
+    host: OrchestrationHost
+    routingAppend: string | undefined
+  },
+): void {
+  const planned = agents[ORCHESTRATOR_AGENT]
+  const base = planned?.config.prompt
+  if (planned === undefined || base === undefined) return
+  agents[ORCHESTRATOR_AGENT] = {
+    ...planned,
+    config: {
+      ...planned.config,
+      prompt: composeOrchestratorPrompt({
+        base,
+        host: options.host,
+        ...(options.seats !== undefined && { seats: options.seats }),
+        ...(options.routingAppend !== undefined && {
+          routingAppend: options.routingAppend,
+        }),
+      }),
+    },
+  }
+}
+
+/**
  * Read `orchestration.routing_file` once. A path under the home directory
  * resolves against the plan's `homeDir`. A file that is missing, is not a
  * regular file, is over the cap or is not UTF-8 stops the plan with an error
@@ -926,6 +971,17 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
   const routingFile = orchestrationEnabled
     ? orchestration.routing_file
     : undefined
+  const routingAppend =
+    routingFile === undefined
+      ? undefined
+      : readRoutingAppend(routingFile, input.homeDir)
+  if (orchestrationEnabled) {
+    composeOrchestrator(agents, {
+      seats: orchestration.seats,
+      host: input.host ?? 'opencode-v1',
+      routingAppend,
+    })
+  }
 
   const bundledCommands = collectCommands(
     input.bundledCommandsDir,
@@ -957,8 +1013,6 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
       agents[ORCHESTRATOR_AGENT]?.config.mode === 'primary' && {
         defaultAgent: ORCHESTRATOR_AGENT,
       }),
-    ...(routingFile !== undefined && {
-      routingAppend: readRoutingAppend(routingFile, input.homeDir),
-    }),
+    ...(routingAppend !== undefined && { routingAppend }),
   }
 }

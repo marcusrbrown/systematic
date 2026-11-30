@@ -791,6 +791,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
       homeDir,
       opencodeConfigDir,
       opencodeConfigDirOverride,
+      host: 'opencode-v1',
     })
     const bundledAgents: Record<string, AgentConfig> = Object.fromEntries(
       Object.entries(plan.agents).map(([name, planned]) => [

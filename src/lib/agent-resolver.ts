@@ -1,7 +1,7 @@
 /** Runtime persona catalog for `systematic_delegate`. Pi has no agent-discovery of its own, so category is dropped when flattening `agents/<category>/<name>.md` into this catalog. */
 
 import fs from 'node:fs'
-import { findAgentsInDir } from './agents.js'
+import { findPortableAgentsInDir } from './agents.js'
 import { parseFrontmatter } from './frontmatter.js'
 import { SEARCH_TOOL_NAME } from './search-core.js'
 import { extractString } from './validation.js'
@@ -26,7 +26,7 @@ export interface AgentCatalogEntry {
 
 /** Fails closed if the same persona name appears under more than one category. */
 export function buildAgentCatalog(agentsDir: string): AgentCatalogEntry[] {
-  const infos = findAgentsInDir(agentsDir)
+  const infos = findPortableAgentsInDir(agentsDir)
   const byName = new Map<string, string[]>()
   const entries: AgentCatalogEntry[] = []
 
