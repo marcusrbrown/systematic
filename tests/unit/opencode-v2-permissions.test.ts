@@ -559,6 +559,35 @@ describe('v2 emits the written list, so a later layer wins', () => {
     expect(evaluateV2(rules, 'shell', 'ls')).toBe('deny')
   })
 
+  test('a category skill ask for the prefixed id, then an agent skills list: the skill is allowed, as on v1', async () => {
+    const rules = await reviewerRules({
+      categories: {
+        review: {
+          permission: { skill: { 'systematic:git-worktree': 'ask' } },
+        },
+      },
+      agents: { 'correctness-reviewer': { skills: ['git-worktree'] } },
+    })
+
+    expect(evaluateV2(rules, 'skill', 'git-worktree')).toBe('allow')
+    expect(evaluateV2(rules, 'skill', 'fixture-alpha')).toBe('deny')
+  })
+
+  test('an agent skill ask or deny written after the list wins over it', async () => {
+    for (const effect of ['ask', 'deny'] as const) {
+      const rules = await reviewerRules({
+        categories: { review: { skills: ['git-worktree'] } },
+        agents: {
+          'correctness-reviewer': {
+            permission: { skill: { 'systematic:git-worktree': effect } },
+          },
+        },
+      })
+
+      expect(evaluateV2(rules, 'skill', 'git-worktree')).toBe(effect)
+    }
+  })
+
   test('an agent with a frontmatter block and no overlay keeps its own rules', async () => {
     const rules = await reviewerRules({})
 
