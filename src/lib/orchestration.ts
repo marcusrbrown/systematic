@@ -17,11 +17,19 @@
 
 export type OrchestrationHost = 'opencode-v1' | 'opencode-v2'
 
+/**
+ * The child-control tool names, defined once here: this module imports nothing
+ * at runtime, so `child-control.ts` imports from it without a cycle.
+ */
+export const CHILD_MESSAGE_TOOL = 'systematic_task_message'
+export const CHILD_STATUS_TOOL = 'systematic_task_status'
+export const CHILD_CANCEL_TOOL = 'systematic_task_cancel'
+
 /** The child-control tools both OpenCode hosts register with the profile on. */
 export const CHILD_CONTROL_TOOL_NAMES = [
-  'systematic_task_message',
-  'systematic_task_status',
-  'systematic_task_cancel',
+  CHILD_MESSAGE_TOOL,
+  CHILD_STATUS_TOOL,
+  CHILD_CANCEL_TOOL,
 ] as const
 
 /** A seat as the roster reads it. Only the model's provider is used. */

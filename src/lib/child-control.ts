@@ -27,13 +27,18 @@ import type { ToolDefinition } from '@opencode-ai/plugin'
 import { z } from 'zod'
 import type { V2Installer } from './opencode-v2.js'
 import type { V2ToolDefinition, V2ToolEditor } from './opencode-v2-skills.js'
+import {
+  CHILD_CANCEL_TOOL,
+  CHILD_MESSAGE_TOOL,
+  CHILD_STATUS_TOOL,
+} from './orchestration.js'
 import { isRecord } from './validation.js'
 
 // --- Names and fixed text ----------------------------------------------------
 
-export const CHILD_MESSAGE_TOOL = 'systematic_task_message'
-export const CHILD_STATUS_TOOL = 'systematic_task_status'
-export const CHILD_CANCEL_TOOL = 'systematic_task_cancel'
+// The tool names live in `orchestration.ts` (the one definition); re-exported
+// here for the callers that already import them from this module.
+export { CHILD_CANCEL_TOOL, CHILD_MESSAGE_TOOL, CHILD_STATUS_TOOL }
 
 /** The one answer for every child the caller may not control. It names no session. */
 export const CHILD_CONTROL_REFUSAL =

@@ -2502,6 +2502,7 @@
         "properties": {
           "model": {
             "type": "string",
+            "pattern": "^[^/]+\\/[\\s\\S]+$",
             "description": "The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits.",
             "examples": ["anthropic/claude-opus-5-5"]
           },

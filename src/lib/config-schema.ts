@@ -636,19 +636,21 @@ export const MAX_ORCHESTRATION_ROUTING_BYTES = 64 * 1024
 /** An absolute path (POSIX or drive-letter) or one under the home directory. */
 const ORCHESTRATION_ROUTING_PATH_PATTERN = /^(?:~\/|\/|[A-Za-z]:[\\/]).+$/
 
-/** `provider/model` with both sides non-empty, the form every agent model takes. */
-function isProviderModel(model: string): boolean {
-  const slash = model.indexOf('/')
-  return slash > 0 && slash < model.length - 1
-}
+/**
+ * `provider/model` with both sides non-empty: no `/` in the provider, and at
+ * least one character after the first `/`. A regex rather than a `.refine()` so
+ * the constraint reaches the published JSON Schema as a `pattern`.
+ */
+const ORCHESTRATION_SEAT_MODEL_PATTERN = /^[^/]+\/[\s\S]+$/
 
 const OrchestrationSeatSchema = z
   .object({
     model: z
       .string()
-      .refine(isProviderModel, {
-        message: 'Expected a model in provider/model form',
-      })
+      .regex(
+        ORCHESTRATION_SEAT_MODEL_PATTERN,
+        'Expected a model in provider/model form',
+      )
       .meta({
         description:
           'The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits.',
