@@ -25,6 +25,8 @@ After work completes, launch steps 5 and 6 as **parallel swarm agents** (both on
 5. `/ce:review mode:report-only` — spawn as a parallel Task agent
 6. `/systematic:test-browser` — spawn as a parallel Task agent
 
+Copy the active harness profile's *Dispatch results and continuation* section into each agent's brief: a dispatched agent receives no bootstrap, and `ce:review` needs that section to re-ask a reviewer.
+
 Wait for both final reports before continuing. A launch handle is not a report: do not re-dispatch while a report is owed (see the active harness profile's *Dispatch results and continuation* section).
 
 ## Autofix Phase
