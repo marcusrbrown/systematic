@@ -15,6 +15,7 @@ import {
 } from './child-control.js'
 import { loadConfig } from './config.js'
 import { createConfigHandler } from './config-handler.js'
+import { createSlimPreflight } from './orchestration-preflight.js'
 import { createSearchTool, isSearchEnabled } from './search-tool.js'
 import {
   createSkillOutputStore,
@@ -191,8 +192,15 @@ export const createOpenCodeV1Hooks = async (
         })
       : undefined
 
+  // Warns once per init when Slim is declared next to the orchestration profile.
+  const slimPreflight = createSlimPreflight({
+    enabled: config.orchestration?.enabled === true,
+    directory,
+  })
+
   const hooks: RegisteredPluginHooks = {
     config: async (incomingConfig: Config): Promise<void> => {
+      slimPreflight(incomingConfig)
       // Host doesn't type tool_output in Config yet; recompute on every call.
       const configUnknown: unknown = incomingConfig
       userOutputLimitSet =
