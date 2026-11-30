@@ -1,7 +1,9 @@
 {
   "version": 1,
   "files": {
+    "tests/integration/orchestration-child-control.test.ts": 83100,
     "tests/integration/opencode-v2.test.ts": 59616,
+    "tests/integration/orchestration-probe.test.ts": 54780,
     "tests/integration/eval-artifact.test.ts": 44445,
     "tests/integration/pi.test.ts": 20933,
     "tests/integration/release-notes-ci.test.ts": 8015,

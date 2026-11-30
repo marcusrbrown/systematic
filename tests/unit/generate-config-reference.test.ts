@@ -217,8 +217,8 @@ describe('generateConfigReference', () => {
     for (const heading of [
       '### enabled',
       '### seats',
-      '#### seats.<name>.model',
-      '#### seats.<name>.variant',
+      '#### `seats.<name>.model`',
+      '#### `seats.<name>.variant`',
       '### routing_file',
     ]) {
       expect(section).toContain(heading)
@@ -227,6 +227,15 @@ describe('generateConfigReference', () => {
     expect(section.match(/\*\*Examples:\*\*/g)?.length).toBeGreaterThanOrEqual(
       4,
     )
+  })
+
+  test('no heading carries an angle bracket outside backticks, which MDX reads as an unclosed tag', () => {
+    const content = generateFn('2.11.0')
+    const bare = content
+      .split('\n')
+      .filter((line) => /^#{1,6} /.test(line))
+      .filter((line) => line.replaceAll(/`[^`]*`/g, '').includes('<'))
+    expect(bare).toEqual([])
   })
 
   test('every described field has a non-empty description', () => {

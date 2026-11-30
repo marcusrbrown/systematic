@@ -376,7 +376,7 @@ function renderOrchestrationSubFields(
         | Record<string, unknown>
         | undefined
       return entrySchema
-        ? renderFieldSection(`#### seats.<name>.${entryKey}`, entrySchema)
+        ? renderFieldSection(`#### \`seats.<name>.${entryKey}\``, entrySchema)
         : null
     })
       .filter(Boolean)

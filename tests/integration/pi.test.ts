@@ -1099,7 +1099,7 @@ describe('Pi subprocess integration', () => {
   // OpenCode-only orchestrator, its council procedure or its child-control
   // tools. The model is scripted: this shows what the host offers a role, not
   // what a live model does with it.
-  describe('orchestration roles (AE9)', () => {
+  describe('orchestration roles', () => {
     const PROBE_FILE = 'role-write-probe.txt'
 
     interface RoleRun {

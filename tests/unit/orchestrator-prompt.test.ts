@@ -113,7 +113,7 @@ describe('composeOrchestratorPrompt: routing', () => {
   })
 })
 
-describe('composeOrchestratorPrompt: no skill authority (R5)', () => {
+describe('composeOrchestratorPrompt: no skill authority', () => {
   test.each(HOSTS)(
     '%s: no skill index and no load-first instruction',
     (host) => {
@@ -127,7 +127,7 @@ describe('composeOrchestratorPrompt: no skill authority (R5)', () => {
   )
 })
 
-describe('composeOrchestratorPrompt: council procedure (AE7)', () => {
+describe('composeOrchestratorPrompt: council procedure', () => {
   test('one entry per seat with a status from the four', () => {
     expect(BASE).toMatch(/one entry per seat/i)
     for (const status of ['valid', 'failed', 'malformed', 'unavailable']) {
@@ -275,7 +275,7 @@ describe('the host section (child-control tools)', () => {
   })
 })
 
-describe('composeOrchestratorPrompt: assembly and stability (R16)', () => {
+describe('composeOrchestratorPrompt: assembly and stability', () => {
   test.each(HOSTS)(
     '%s: base text, roster, host section, then the append, in that order',
     (host) => {

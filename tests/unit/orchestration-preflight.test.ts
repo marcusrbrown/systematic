@@ -457,7 +457,7 @@ describe('OpenCode v1 config hook', () => {
     expect(config.default_agent).toBe('orchestrator')
   })
 
-  test('with the key off and Slim declared there is no warning and no change (AE1)', async () => {
+  test('with the key off and Slim declared there is no warning and no change', async () => {
     writeConfig({})
     const hooks = await v1Hooks()
     const withSlim: Record<string, unknown> = {

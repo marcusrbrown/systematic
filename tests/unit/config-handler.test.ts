@@ -4228,7 +4228,7 @@ describe('config-handler: orchestration opt-in', () => {
       expect(config).not.toHaveProperty('default_agent')
     })
 
-    test('with the key absent the output is byte-identical to a bundle without the category (AE1)', async () => {
+    test('with the key absent the output is byte-identical to a bundle without the category', async () => {
       const withCategory = await run({ default_agent: 'plan' })
       fs.rmSync(path.join(bundledDir, 'agents/orchestration'), {
         recursive: true,

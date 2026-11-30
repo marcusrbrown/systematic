@@ -466,6 +466,42 @@ offered and is not enforcement. `tests/unit/reviewer-tool-deny-list-contract.tes
 shipped file and holds the 18 blocks equal. The per-host result and its limits are in `HARNESSES.md`
 (RT-1, RT-2). Pi and Claude Code read the `tools:` line instead.
 
+## Native Orchestration Profile
+
+An opt-in OpenCode profile: one primary agent, five role agents, councillor seats and three child-control
+tools. Everything below is off unless the user-owned `orchestration.enabled` is true.
+
+- **Config key.** `orchestration` (`enabled`, `seats`, `routing_file`) is in `CONFIG_PROTECTED_FIELD_PATHS`
+  and `PROJECT_ALWAYS_PROTECTED_FIELDS`, so a project config never sets it: the block is stripped before
+  validation with the shared top-level warning. It has no `DEFAULT_CONFIG` entry, so absent means off and a
+  user who never sets it sees the same `loadConfig()` result as before.
+- **Agents.** `agents/orchestration/` holds the `orchestrator` (the one primary agent `checkAgentMode`
+  allows, by exact path) and the roles `explorer`, `oracle`, `designer`, `fixer` and `councillor`. The
+  category is skipped by `collectAgents` unless the key is on, so v1 and v2 emit the same set. Each entry
+  of `seats` is emitted as a copy of `councillor` on its own model, with overlays applied; a name that
+  clashes with a bundled, native or host agent stops `buildAssetPlan` with an error naming the seat. The
+  orchestrator prompt is composed once per plan from the agent body, the council roster, a host section and
+  the `routing_file` text (read once, at most 64 KiB), so the system prefix is stable across requests. Pi
+  and Claude Code take the five roles as ordinary subagents; `findPortableAgentsInDir` skips any `mode:
+  primary` file, so the orchestrator never reaches their catalogs, personas or bundle. The OCX `orchestration`
+  bundle is separate from the default `agents` bundle.
+- **One read-only policy.** `src/lib/read-only-policy.ts` defines who is read-only (the researcher, `explorer`,
+  `oracle`, `councillor` and every seat) and what each may call. v1 turns it into explicit `bash`, `edit` and
+  `task` denies appended after every overlay; v2 turns it into the tool guard's allowlist, which also decides
+  whether a namespaced tool the operator granted may pass. The guard fails closed: if it cannot register,
+  the protected agents, seats included, are removed from the plan.
+- **Child control.** `src/lib/child-control.ts` is one host-neutral core and two ports. Ownership is the
+  host's own `parentID` read against the caller the host supplies; every other outcome gets one fixed
+  refusal; each host call has a deadline; a write is attempted once and never repeated. v1 registers a
+  `tool.execute.before` hook that refuses a `task_id` the caller did not dispatch; v2 relies on the host's
+  own `subagent` check and registers only the tools. With the key off neither the hook nor a tool exists, and
+  the v1 goldens and the hook inventory are unchanged.
+- **Slim preflight.** On v1 the config hook warns once per start when `oh-my-opencode-slim` is in the merged
+  `plugin` list (`orchestration-preflight.ts`). It never blocks. v2 has no preflight.
+- **Host differences.** v1 sets `default_agent` only when it is unset or names a subagent, and v2 leaves the
+  user's value in force. v1 background dispatch needs `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`. The
+  per-host evidence is in `HARNESSES.md` (ORCH-1 to ORCH-10); the operator view is the Native orchestration guide.
+
 ## Skill Discovery and Fallbacks
 
 Skill discovery is harness-owned and does not depend on the bootstrap prompt carrying a catalog:

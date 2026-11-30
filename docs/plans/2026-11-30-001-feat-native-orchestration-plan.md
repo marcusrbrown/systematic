@@ -1,7 +1,7 @@
 ---
 title: "feat: Replace oh-my-opencode-slim with native Systematic orchestration on OpenCode"
 type: feat
-status: active
+status: completed
 date: 2026-11-30
 origin: docs/brainstorms/2026-08-01-systematic-native-orchestration-requirements.md
 ---
@@ -274,7 +274,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 ### Phase 2: Opt-in foundation and roles
 
-- [ ] **Unit 2: Config key and opt-in agent gating**
+- [x] **Unit 2: Config key and opt-in agent gating**
 
 **Goal:** One user-owned key gates every orchestration agent on both OpenCode hosts, and sets the default agent safely.
 
@@ -315,7 +315,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 **Verification:**
 - A user without the key sees no difference in either host's agent list, and `bun run surfaces:affected --run` then `bun run surfaces:drift` pass.
 
-- [ ] **Unit 3: Role agents, read-only policy and guard generalization**
+- [x] **Unit 3: Role agents, read-only policy and guard generalization**
 
 **Goal:** Five role files, with read-only roles enforced by one policy on v1 and v2.
 
@@ -358,7 +358,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 ### Phase 3: Orchestrator and child control
 
-- [ ] **Unit 4: Orchestrator agent, routing, council and cache pin**
+- [x] **Unit 4: Orchestrator agent, routing, council and cache pin**
 
 **Goal:** A primary orchestrator whose prompt carries routing and the council procedure, with a stable prefix.
 
@@ -397,7 +397,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 **Verification:**
 - The pinned prompt and the byte-identical capture pass. Council behavior is verified at the prompt-contract level only (see Risks).
 
-- [ ] **Unit 5: Child-control tools and resume ownership**
+- [x] **Unit 5: Child-control tools and resume ownership**
 
 **Goal:** Message, status and cancel on both OpenCode hosts for children the caller dispatched, plus the v1 resume refusal.
 
@@ -447,7 +447,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 ### Phase 4: Coexistence, packaging and docs
 
-- [ ] **Unit 6: Slim warning on v1**
+- [x] **Unit 6: Slim warning on v1**
 
 **Goal:** Warn on OpenCode v1 when Slim is declared alongside the orchestration profile.
 
@@ -477,7 +477,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 **Verification:**
 - The warning text names the declaration and the fix.
 
-- [ ] **Unit 7: Pi and Claude Code packaging and role-only parity**
+- [x] **Unit 7: Pi and Claude Code packaging and role-only parity**
 
 **Goal:** Roles ship on both hosts, the orchestrator and child-control guidance do not.
 
@@ -508,7 +508,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 **Verification:**
 - Packaging and persona-drift gates pass; the Pi catalog still registers `systematic_delegate`.
 
-- [ ] **Unit 8: Documentation and cutover runbook**
+- [x] **Unit 8: Documentation and cutover runbook**
 
 **Goal:** Record the evidence, the architecture and the operator runbook.
 

@@ -847,7 +847,7 @@ describe('buildAssetPlan: orchestration gate', () => {
     expect(plan).not.toHaveProperty('routingAppend')
   })
 
-  test('with the key absent the plan is byte-identical to one built without the category (AE1)', () => {
+  test('with the key absent the plan is byte-identical to one built without the category', () => {
     const withCategory = planWith(undefined)
     fs.rmSync(path.join(fixture.bundledRoot, 'agents/orchestration'), {
       recursive: true,

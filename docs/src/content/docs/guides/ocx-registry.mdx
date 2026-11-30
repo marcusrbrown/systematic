@@ -74,7 +74,12 @@ ocx add systematic/skills
 
 # Install all bundled Systematic agents
 ocx add systematic/agents
+
+# Install the orchestrator and its five role agents (opt-in, not part of `agents`)
+ocx add systematic/orchestration
 ```
+
+The `orchestration` bundle copies the agent files into your project and nothing else. The profile that runs them, with the child-control tools and the v2 read-only guard, comes from the plugin and `orchestration.enabled`. See [Native orchestration](/systematic/guides/native-orchestration/).
 
 ## Using Profiles
 
