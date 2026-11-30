@@ -4,6 +4,32 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.39.0](https://github.com/marcusrbrown/systematic/compare/v3.38.8...v3.39.0) (2026-11-30)
+
+### Features
+
+* **skills:** choose a re-review's conditional reviewers from what changed since the last review ([#1581](https://github.com/marcusrbrown/systematic/issues/1581)) ([124a29f](https://github.com/marcusrbrown/systematic/commit/124a29f51144d6d4fa29bec8920a7ad9c2f22dd4))
+
+### Bug Fixes
+
+* **skills:** give slfg's parallel agents the dispatch-results section a subagent no longer receives ([#1585](https://github.com/marcusrbrown/systematic/issues/1585)) ([9521fe2](https://github.com/marcusrbrown/systematic/commit/9521fe25d285b1a2ef641d843b38bd7d98cca8f9))
+* **skills:** stop a dispatched subagent from loading using-systematic as its first act ([#1583](https://github.com/marcusrbrown/systematic/issues/1583)) ([58edb84](https://github.com/marcusrbrown/systematic/commit/58edb84afe60bb725f1562bdee2337bfaf1aa203))
+
+### Build System
+
+* **deps:** update Pi to v1.6.1 ([#1562](https://github.com/marcusrbrown/systematic/issues/1562)) ([28eab7e](https://github.com/marcusrbrown/systematic/commit/28eab7ea412ac1595ae3c46872c8bfb21a36cbfe))
+
+### Documentation
+
+* add a trace recipe for sizing the tool definitions a model call is offered ([#1578](https://github.com/marcusrbrown/systematic/issues/1578)) ([8d224b3](https://github.com/marcusrbrown/systematic/commit/8d224b333bc23c4d768be0283ddb3aa09ff65170))
+
+### Miscellaneous Chores
+
+* **deps:** update fro-bot/agent to v0.155.1 ([#1577](https://github.com/marcusrbrown/systematic/issues/1577)) ([29a578b](https://github.com/marcusrbrown/systematic/commit/29a578b2963bf918479d5b219eb2dd40719702d3))
+* **deps:** update fro-bot/agent to v0.156.0 ([#1579](https://github.com/marcusrbrown/systematic/issues/1579)) ([7ea27a4](https://github.com/marcusrbrown/systematic/commit/7ea27a485483e5d8249352db080689bf6ae528cc))
+* **deps:** update fro-bot/agent to v0.156.1 ([#1582](https://github.com/marcusrbrown/systematic/issues/1582)) ([0cf9a17](https://github.com/marcusrbrown/systematic/commit/0cf9a177410e53823712f1f1cb673a33b4ddc141))
+* **deps:** update fro-bot/agent to v0.157.0 ([#1584](https://github.com/marcusrbrown/systematic/issues/1584)) ([7ea940c](https://github.com/marcusrbrown/systematic/commit/7ea940c0c0040d06381da7e47ac12b6421624195))
+
 ## [3.38.8](https://github.com/marcusrbrown/systematic/compare/v3.38.7...v3.38.8) (2026-11-29)
 
 ### Bug Fixes
