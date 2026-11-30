@@ -2067,6 +2067,60 @@ describe('Combined-path bounded execution: real pi-subagents top-level + nested 
     },
     TIMEOUT_MS,
   )
+
+  test(
+    'a pi-subagents child session on a Systematic persona carries no Systematic bootstrap in its first request',
+    async () => {
+      const { requests } = await dispatchAgent(PACKAGED_TYPE)
+
+      expect(requests.length).toBe(3)
+      const children = childRequestsOf(requests)
+      expect(children.length).toBeGreaterThanOrEqual(1)
+      const parentSystem = systemTextOf(requests[0])
+      const childSystem = systemTextOf(children[0])
+      const toolNamesOf = (request: unknown): string[] =>
+        ((request as ChatRequest).tools ?? [])
+          .map((t) => t.function?.name)
+          .filter((name): name is string => typeof name === 'string')
+      const childTools = toolNamesOf(children[0])
+
+      // Evidence for the report, independent of which assertion fails below.
+      const lineWith = (text: string, needle: string): string =>
+        text.split('\n').find((line) => line.includes(needle)) ?? '<absent>'
+      process.stderr.write(
+        `${JSON.stringify({
+          bootstrapEvidence: {
+            parentHasWorkflows: parentSystem.includes('<SYSTEMATIC_WORKFLOWS>'),
+            parentHasCapabilityProfile: parentSystem.includes(
+              '# Pi Capability Profile',
+            ),
+            parentTools: toolNamesOf(requests[0]),
+            childHasWorkflows: childSystem.includes('<SYSTEMATIC_WORKFLOWS>'),
+            childHasCapabilityProfile: childSystem.includes(
+              '# Pi Capability Profile',
+            ),
+            childHasSystematicSkillTool:
+              childTools.includes('systematic_skill'),
+            childTools,
+            childWorkflowsLine: lineWith(childSystem, '<SYSTEMATIC_WORKFLOWS>'),
+            childProfileLine: lineWith(childSystem, '# Pi Capability Profile'),
+            childSystemLength: childSystem.length,
+          },
+        })}\n`,
+      )
+
+      // Control: the parent's first request does carry the bootstrap.
+      expect(parentSystem).toContain('<SYSTEMATIC_WORKFLOWS>')
+      expect(parentSystem).toContain('# Pi Capability Profile')
+      // The child is a real persona session, not a fallback.
+      expect(childSystem).toContain(PACKAGED_BODY_MARKERS[0])
+
+      // Desired behaviour: the child request carries no bootstrap.
+      expect(childSystem).not.toContain('<SYSTEMATIC_WORKFLOWS>')
+      expect(childSystem).not.toContain('# Pi Capability Profile')
+    },
+    TIMEOUT_MS,
+  )
 })
 
 describe('Combined-path characterization: scope statement', () => {

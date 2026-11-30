@@ -526,6 +526,54 @@ describe('src/pi.ts before_agent_start bootstrap injection', () => {
     expect(prompt.split('<SYSTEMATIC_WORKFLOWS>')).toHaveLength(2)
     expect(prompt).toContain('# Pi Capability Profile')
   })
+
+  describe('pi-subagents child sessions', () => {
+    async function run(systemPrompt: string): Promise<string | undefined> {
+      const api = createFakeExtensionApi()
+      await piExtension(api)
+      const handler = api.handlers.before_agent_start as ExtensionHandler<
+        BeforeAgentStartEvent,
+        BeforeAgentStartEventResult
+      >
+      const result = await handler(
+        userEvent(systemPrompt),
+        fakeExtensionContext,
+      )
+      return result?.systemPrompt
+    }
+    const bootstrapCount = (prompt: string): number =>
+      prompt.split('<SYSTEMATIC_WORKFLOWS>').length - 1
+
+    test('a well-formed active_agent tag gets no bootstrap', async () => {
+      expect(
+        await run('<active_agent name="systematic-x"/>\n\nPersona body.'),
+      ).toBeUndefined()
+    })
+
+    test('a prompt without the tag gets exactly one bootstrap', async () => {
+      const prompt = await run('Primary session prompt.')
+      expect(prompt).toBeDefined()
+      expect(bootstrapCount(prompt as string)).toBe(1)
+    })
+
+    test.each([
+      ['no name attribute', '<active_agent>'],
+      ['an unclosed tag', '<active_agent name="systematic-x"'],
+      ['an empty name', '<active_agent name=""/>'],
+    ])('a malformed tag (%s) keeps the bootstrap', async (_label, tag) => {
+      const prompt = await run(`Inherited content.\n\n${tag}\n\nBody.`)
+      expect(prompt).toBeDefined()
+      expect(bootstrapCount(prompt as string)).toBe(1)
+    })
+
+    test('a tag after other content, as in append mode, still counts', async () => {
+      expect(
+        await run(
+          'Inherited parent prompt.\n\n<active_agent name="systematic-x"/>\n\nBody.',
+        ),
+      ).toBeUndefined()
+    })
+  })
 })
 
 describe('src/pi.ts config loading', () => {

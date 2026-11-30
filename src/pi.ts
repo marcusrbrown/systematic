@@ -38,6 +38,8 @@ const PI_BOOTSTRAP_USAGE_TEMPLATE = `**Skills usage:**
 - Use \`systematic_skill\` for Systematic skills.
 - For non-Systematic skills, follow Pi's native skill instructions and read the listed SKILL.md path.`
 
+const PI_SUBAGENT_CHILD_TAG = /<active_agent name="[^"<>]+"\s*\/>/
+
 const reportPiBootstrapFailure = (): void => {
   process.stderr.write(
     '[systematic] Failed to compute Pi bootstrap; continuing without injection.\n',
@@ -206,6 +208,9 @@ export default async function systematicPiExtension(
   pi.on(
     'before_agent_start',
     (event: BeforeAgentStartEvent): BeforeAgentStartEventResult | undefined => {
+      // A pi-subagents child carries the `<active_agent/>` tag pi-subagents
+      // provides for extensions. It may follow inherited content.
+      if (PI_SUBAGENT_CHILD_TAG.test(event.systemPrompt)) return undefined
       const systemPrompt = composeSystemPromptWithBootstrap(
         event.systemPrompt,
         bootstrapContent,
