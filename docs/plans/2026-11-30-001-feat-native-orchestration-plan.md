@@ -12,7 +12,7 @@ origin: docs/brainstorms/2026-08-01-systematic-native-orchestration-requirements
 
 Add an opt-in orchestration profile for OpenCode in which Systematic supplies what oh-my-opencode-slim supplied: a primary orchestrator, five model-free role agents (explorer, oracle, designer, fixer, councillor) and three child-control tools (message, status, cancel). One new user-owned config key turns the whole profile on. Without it nothing changes on OpenCode. Pi and Claude Code gain the five roles additively; the orchestrator is excluded.
 
-The work is gated by a pinned-host probe (U1). Its findings decide whether the child-control tools can be built on OpenCode v1, and what OpenCode v2 can report.
+A pinned-host probe (U1) has run. Its findings shape the child-control tools (U5) and the default-agent rule (U2).
 
 ---
 
@@ -48,7 +48,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 **Child control (OpenCode)**
 
-- R12. On v1 the orchestrator can message a running child it dispatched, read its status and cancel it. This is the cutover gate. On v2 this plan registers a status tool only, which reports unknown unless U1 finds a usable signal; v2 message and cancel are a follow-up.
+- R12. On both OpenCode hosts the orchestrator can message a running child it dispatched, read its status and cancel it. v1 is the cutover gate. v2 status reads `session.get` and `session.active()` and reports `unknown` only when those signals are missing or disagree.
 - R13. Child-control tools act only on children the calling session dispatched. A foreign, unknown or malformed id is refused without naming other sessions. An uncertain message is never resent.
 - R14. Follow-up to a finished child goes through the host's `task_id`. There is no revive identity.
 
@@ -72,7 +72,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 - AE2. Covers R1, R3. Verified manually by the U8 runbook cutover. With a translated preset, Slim removed and a fresh session, the orchestrator and five roles resolve with the preset's models, skills and MCP access, and exactly one Systematic bootstrap is present.
 - AE3. Covers R8. Oracle or explorer asked to edit a file or run a mutating command is refused by the host; reads, search and analysis still work, including on a v2 session with a session-level allow.
 - AE4. Covers R12, R13. On v1 a message reaches a running child, status reflects it and cancel stops it. An id from another session is refused by each tool with a fixed message.
-- AE5. Covers R12. A v2 child whose state the host cannot report yields `unknown`, not running or done.
+- AE5. Covers R12. A v2 status read reports the child's real state (running, finished, interrupted or gone), and reports `unknown` only when the signals are missing or disagree.
 - AE6. Covers R14. A follow-up through a finished child's `task_id` resumes it. A refused follow-up ends there and is not replaced by a new dispatch.
 - AE7. Covers R11. Three seats on different providers yield one synthesis plus three views; a dissenting view is preserved.
 - AE8. Covers R16. Across a multi-turn v1 session with reads, edits, background dispatches and completion notices, every captured orchestrator system prefix is byte-identical to the first.
@@ -95,7 +95,6 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 ### Deferred to Separate Tasks
 
 - Rewiring `ce:plan`, `ce:brainstorm`, `ce:review` and `document-review` to name the new roles: a follow-up once the roles exist.
-- v2 `message` and `cancel` tools: a follow-up, whatever U1 finds for v2 status.
 - A v2 Slim check from the plugin inventory after activation: the runbook's remove-Slim-and-start-fresh step is the backstop meanwhile.
 
 ---
@@ -202,14 +201,14 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 - **Config key: `orchestration`, user-owned, default off.** `orchestration.enabled` (boolean) turns on all six agents and the child-control tools. Two optional fields cover gaps native config cannot: `orchestration.seats` (`{ <name>: { model, variant? } }`) and `orchestration.routing_file` (a file whose text is appended to the orchestrator prompt, R6). `profiles` carry preset models; permission rules carry skills and MCP access. Project-level values are ignored.
 - **Seats are planned agents, not native agents.** Systematic emits each seat as a copy of the bundled `councillor` (same prompt, permissions and `tools:`) with the seat's model and variant. A seat name that collides with any bundled or host agent name fails with a clear error. Seats therefore get the read-only policy, the v2 guard and fail-closed removal like any bundled role. On v1, enforcement replaces the emitted agents; on v2, a guard failure removes the protected planned agents.
-- **Default agent only when safe.** With the key on, the orchestrator becomes `default_agent` only when it is unset or names a subagent. A named primary agent is left alone. If U1 shows a plugin-supplied primary agent cannot serve as `default_agent`, U2 drops this step and the operator selects the orchestrator with Tab.
-- **v1 resume ownership.** A `task` call that names a `task_id` is refused unless that session's `parentID` is the caller's session. It applies only with the key on, uses a fixed message and never falls back to a new dispatch. v2 already checks ownership natively.
+- **Default agent only when safe.** On v1, with the key on, the orchestrator becomes `default_agent` only when it is unset or names a subagent; a named primary agent is left alone. On v2 the plugin default (`editor.default`) applies only when the user config sets no `default_agent`: the user value always wins, even when it names a subagent.
+- **Resume ownership.** On v1 a `task` call that names a `task_id` is refused unless `session.get` on it succeeds and its `parentID` is the caller's session. A well-formed but unknown id is refused too, because the host would silently start a new child. It applies only with the key on, uses a fixed message and never falls back to a new dispatch. v2 `subagent` resume is already checked natively, and the v2 tools use the same `parentID` check.
 - **Roles live in `agents/orchestration/`** (qualified id `systematic:orchestration:<name>`, overlay id `orchestration/<name>`). They are model-free `mode: subagent` files. The orchestrator is the one `mode: primary` file and needs a `checkAgentMode` exception.
 - **One read-only policy source** (`src/lib/read-only-policy.ts`) feeds v1 (explicit `edit: deny` and `bash: deny`, enforced after overlays so an overlay cannot re-allow them; no `'*': deny`) and v2 (per-agent allowlist plus operator-granted MCP passthrough in the `execute.before` guard). It fails closed. `connections-researcher` behavior is unchanged.
 - **No shell for read-only roles.** Explorer, oracle, councillor and every seat get no shell: `bash: deny` on v1 and nothing outside the guard allowlist on v2. They keep read, grep, glob, webfetch, `systematic_search` and operator-granted MCP. R8 is enforced, and repo history comes through MCP or file reads.
 - **The orchestrator prompt is composed once per init, per host.** It is base routing text, the seat roster, a host section naming only the child-control tools that host has, and the operator's routing append. The roster lists seat names in sorted order, each with its provider (the prefix of its model); with no seats, the bundled `councillor` is the single seat. The prompt carries no skill index, no dates, no ids and no counts. Volatile state lives in messages.
 - **Council is prompt procedure.** One attributed entry per seat (valid, failed, malformed, unavailable); synthesize usable entries only and label partial coverage; no usable entry means no recommendation; dissent stays attributed. Seats whose models share a provider run one at a time; the rest run in parallel. The grouping comes from the roster. An exhausted seat is recorded as failed.
-- **Message, status and cancel are honest about uncertainty.** The caller session always comes from the host tool or hook context; the tools take only the target child id. A message to a known-terminal child, or a live child that cannot be verified, is refused. Success reads "stored, consumption unconfirmed". A write with an uncertain outcome is never resent. The message keeps the child's agent, model and variant. An accepted abort is reported as "abort accepted" until status confirms a stop. Status reports live state plus evidence from the latest round.
+- **Message, status and cancel are honest about uncertainty.** The caller session always comes from the host tool or hook context; the tools take only the target child id. A message to a child that is not busy or retrying is refused, since v1 stores it without running it and v2 refuses a settled child. Success reads "stored, consumption unconfirmed". A write with an uncertain outcome is never resent, because a timeout may already have stored it. On v1 the message passes the child's agent and model explicitly, read from its latest assistant message (a bare stored message runs as `build`); v1 does not apply a configured `variant` to a `task` child. An accepted abort is reported as "abort accepted" until status confirms a stop. Existence and ownership come from `session.get`, never from the status map.
 - **Tool names carry the plugin prefix:** `systematic_task_message`, `systematic_task_status`, `systematic_task_cancel`, matching `systematic_search`.
 - **Pi and Claude Code ship the five roles statically.** Their packages are build output, not per-user config, so the key cannot gate them. The roles are additive there and the orchestrator is excluded by its `mode: primary`. Seats are OpenCode-only. Role `tools:` lines stay inside Pi's accepted set (Read, Grep, Glob, Bash, Edit, Write, `systematic_search`) or the whole Pi catalog fails; read-only roles omit Bash, Edit and Write. The roles stay out of `CURATED_PERSONAS`.
 - **Slim preflight is a v1 warning, not a block.** It reads the merged `plugin` array, not cache files, and names the Slim declaration and the fix: remove it and restart.
@@ -228,8 +227,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 ### Deferred to Implementation
 
-- Does a v1 message reach the child's current generation, or only the next round? U1 answers; U5 sets the delivery mode.
-- Which v2 signal, if any, supports a non-`unknown` status? U1 answers; U5 consumes it.
+- Does a v1 message reach the child's current generation, or only the next round? The U1 probe records it; U5 sets the delivery mode.
 - How a v2 `execute.before` call identifies an operator-granted MCP tool for the passthrough. Fail closed on anything unrecognized.
 
 ---
@@ -238,7 +236,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 ### Phase 1: Gate
 
-- [ ] **Unit 1: Pinned-host probe**
+- [x] **Unit 1: Pinned-host probe**
 
 **Goal:** Answer the host questions that gate U4 to U6 and keep the answers as regression tests.
 
@@ -249,23 +247,22 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 **Files:**
 - Create: `tests/integration/orchestration-probe.test.ts`
 - Modify: `tests/integration/fixtures/opencode-host.ts` (scripted provider helpers: a child that holds a permission wait, a child that runs several rounds)
-- Modify: `scripts/host-contract-guard.ts` (real-host test file lists, near the existing entries)
+- Modify: `scripts/host-contract-guard.ts` (the probe is listed in the V2 suite and the v1-current-only list); `tests/unit/host-contract-guard.test.ts` pins it
 
 **Approach:**
 - Run against OpenCode v1 1.19.6 and v2 2.4.2 with a scripted provider. No paid calls.
 - Q1: does a plugin-supplied `mode: primary` agent appear, and does it work as `default_agent` when unset, when naming a subagent and when naming a primary?
 - Q2: v1 `session.status` for busy, retry, finished, deleted and unknown ids; what an absent entry means.
 - Q3: v1 `session.prompt` with `noReply` to a running child: when it is consumed (current generation or next round), which agent, model and variant a stored message carries when none is passed, behavior against a finished child, and behavior on a transport timeout.
-- Q4: v1 `session.abort` on a running child and during a permission wait: pending entry removed, prompt cleared, a late approval cannot run the tool, status afterward.
+- Q4: v1 `session.abort` on a running child and during a permission wait: whether a pending permission request survives, whether a late approval runs the tool, status afterward.
 - Q5: does v1 `tool.execute.before` for `task` see `task_id` and the caller's `sessionID`, does a throw refuse the call without dispatching, and what the native resume does when its lookup fails.
 - Q6: v2 child-state signals (`session.get` outcome, busy and idle timestamps, native `subagent` result) and steering a running versus a settled child.
 - Stop rule: return to Marcus before building the U5 tools if the v1 host cannot do any one of these: deliver a message to a running child with the semantics in U5, report status, or abort.
-- Separately, if a plugin-supplied primary agent cannot serve as `default_agent`, U2 drops the default-agent step (see Key Technical Decisions).
 
 **Execution note:** Probe-first. The assertions are the evidence; record "not supported" as a finding rather than skipping.
 
 **Patterns to follow:**
-- `tests/integration/opencode-v1-isolation.test.ts` (`runConnectIsolation`) and `connect-delegated-proof.ts` (`createToolHookProbe`).
+- `runConnectIsolation`, local to `tests/integration/opencode-v1-isolation.test.ts`; `createToolHookProbe` in `connect-delegated-proof.ts`, v2-only.
 
 **Test scenarios:**
 - Integration: one test per Q1 to Q6 sub-question, each asserting the observed host behavior with the scripted provider.
@@ -273,7 +270,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 **Verification:**
 - Every Q has a recorded finding (observed, or not supported) that U8 carries into HARNESSES.md.
-- The stop rule is evaluated and its result is reported before U5 starts.
+- Outcome: stop rule cleared; 23 v1 and 14 v2 tests pass.
 
 ### Phase 2: Opt-in foundation and roles
 
@@ -298,7 +295,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 **Approach:**
 - Five edits for a new top-level key: schema, `config.ts` protected field and merge, `capability-snapshot`, `TOP_LEVEL_KEYS`, then schema and reference regeneration.
 - `collectAgents` skips the `orchestration` category unless `orchestration.enabled` is true, so both hosts agree.
-- Default-agent rule: when enabled and the orchestrator is emitted, set `default_agent` only if unset or naming a subagent. Never when the orchestrator is in `disabled_agents`.
+- Default-agent rule: when enabled and the orchestrator is emitted, on v1 set `default_agent` only if unset or naming a subagent; on v2 set the plugin default and let a user `default_agent` win. Never when the orchestrator is in `disabled_agents`.
 - `routing_file` is read once. `seats` is validated at parse time. `collectAgents` emits each seat as a planned agent copied from the bundled `councillor` with the seat's model and variant; a name that collides with a bundled or host agent fails with a clear error.
 - Until U3 lands the real files, tests use a fixture bundle with an `orchestration/` category and a fixture `councillor`.
 
@@ -312,7 +309,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 - Edge case (AE1): key off or absent leaves the agent inventory, bootstrap and goldens byte-identical to today.
 - Error path: a project-level `orchestration.enabled: true` is ignored with the standard protected-field warning; a malformed `seats` or missing `routing_file` fails with a clear error.
 - Happy path: a seat map of N entries emits N councillor copies carrying their models and variants; a seat name colliding with an existing agent fails with a clear error.
-- Edge case: `default_agent` unset, naming a subagent, naming a primary agent and naming `build`: set, set, preserved, preserved. Orchestrator in `disabled_agents`: no agent and no default.
+- Edge case: v1 `default_agent` unset, naming a subagent, naming a primary agent and naming `build`: set, set, preserved, preserved. v2: plugin default set with no user value, any user value wins. Orchestrator in `disabled_agents`: no agent and no default.
 - Integration: schema, reference and bundled-name surfaces regenerate without drift.
 
 **Verification:**
@@ -377,7 +374,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 **Approach:**
 - Base prompt: when to delegate, role versus workflow agent by artifact, serial versus background, verify before acting, continue a finished child through `task_id`, treat a refused follow-up as final. It names workflows as authority and restates none.
-- Host section lists only that host's child-control tools (v1: three; v2: status only, reporting unknown).
+- Host section lists only that host's child-control tools (three on each OpenCode host).
 - Council procedure as in the Key Technical Decisions. Classification: unavailable (dispatch refused or agent missing), failed (child error, exhausted retry, cancel), malformed (empty or unusable output), valid.
 - Compose once at init from base text, roster, host section and the routing append (read at setup, added last).
 - Cache: a snapshot pins the composed prompt per host, with and without an append. One v1 integration test with a scripted model drives reads, edits, background dispatches and completion notices and compares every captured system prefix.
@@ -400,50 +397,53 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 **Verification:**
 - The pinned prompt and the byte-identical capture pass. Council behavior is verified at the prompt-contract level only (see Risks).
 
-- [ ] **Unit 5: v1 child-control tools and resume ownership**
+- [ ] **Unit 5: Child-control tools and resume ownership**
 
-**Goal:** Message, status and cancel for children the caller dispatched, plus the v1 resume refusal.
+**Goal:** Message, status and cancel on both OpenCode hosts for children the caller dispatched, plus the v1 resume refusal.
 
 **Requirements:** R12, R13, R14; AE4, AE5, AE6
 
-**Dependencies:** U1 (stop rule), U2
+**Dependencies:** U1, U2
 
 **Files:**
 - Create: `src/lib/child-control.ts` (registration in `ARCHITECTURE.md` and `src/lib/AGENTS.md`)
-- Modify: `src/lib/opencode-v1.ts` (tool map, add `tool.execute.before` to `REGISTERED_PLUGIN_HOOKS`), `src/lib/opencode-v2.ts` and `src/lib/opencode-v2-bootstrap.ts` (v2 status tool)
+- Modify: `src/lib/opencode-v1.ts` (tool map, add `tool.execute.before` to `REGISTERED_PLUGIN_HOOKS`), `src/lib/opencode-v2.ts` and `src/lib/opencode-v2-bootstrap.ts` (v2 tools)
 - Modify: `scripts/content-integrity.ts` (hook assertion for `ARCHITECTURE.md`), `ARCHITECTURE.md` (hook table)
 - Update: v1 goldens under `tests/fixtures/opencode-v1-goldens/` (use the goldens update switch)
 - Test: `tests/unit/child-control.test.ts`, `tests/unit/opencode-v1-golden.test.ts`, `tests/integration/orchestration-child-control.test.ts`, `opencode-v2.test.ts`
 
 **Approach:**
 - Tools register only with the key on, so the off-state goldens do not change.
-- Ownership: `session.get` on the id, `parentID` must equal the caller's session. The caller comes from the host tool or hook context; the tool schemas take only the target child id. Every other outcome (foreign, unknown, deleted, grandchild, malformed, lookup failure) returns one fixed refusal that names no other session.
-- Message: refuse a known-terminal child or an unverifiable live one; send through `session.prompt` with `noReply`, carrying the child's agent, model and variant.
-- Cancel: `session.abort`, then re-read status and report confirmed only when the child is idle.
+- Ownership (both hosts): `session.get` on the id, `parentID` must equal the caller's session. The caller comes from the host tool or hook context; the tool schemas take only the target child id. Every other outcome (foreign, unknown, deleted, grandchild, malformed, lookup failure) returns one fixed refusal that names no other session.
+- v1 message: refuse a child that is not busy or retrying; read the child's agent and model from its latest assistant message; send through `session.prompt` with `noReply`, passing both explicitly.
+- v1 status: `session.status` shows only busy and retry, and an absent entry looks the same for idle, finished, deleted and unknown. Report busy, retry, idle or gone, with existence from `session.get` (404 is gone).
+- v1 cancel: `session.abort` cancels the model call and clears status but leaves pending permission requests, so cancel also replies `reject` to the child's pending requests. Then re-read status and report confirmed only when the child is not busy.
+- v2: status reads `session.get` (`time.busy`, `time.idle`, `outcome`) plus `session.active()` and reports running, finished, interrupted or gone, and `unknown` only when the signals disagree or are missing. Message uses `session.prompt` with `delivery: 'queue'` to a running child; a settled child is refused and `resume:false` is never used to store into it. Cancel uses `session.interrupt`.
 - The result strings are binding: "stored, consumption unconfirmed"; on a timeout or error "outcome uncertain, not resent"; "abort accepted, stop unconfirmed" when status is not idle.
-- Status: live state plus latest-round evidence (not notice delivery). A terminal read followed by a completion notice is the same completion.
-- Resume hook: `tool.execute.before` on `task` with `task_id`, active only with the key on, throws the fixed refusal and never dispatches.
-- v2: register the status tool only; it returns `unknown` unless U1 found a usable signal. Message and cancel stay deferred.
+- A terminal status read followed by a completion notice is the same completion.
+- Resume hook: `tool.execute.before` on `task` with `task_id`, active only with the key on. It refuses any id whose `session.get` fails or whose `parentID` is not the caller, because any session can otherwise resume another's child and an unknown id starts a new one. A throw refuses cleanly and the model sees the message.
 
-**Execution note:** Test-first. Do not start until the U1 stop rule is cleared.
+**Execution note:** Test-first.
 
 **Patterns to follow:**
 - `createSearchTool` / `createV2SearchTool` / `installSearch`; `readHasParent` for bounded lookups with a deadline.
 
 **Test scenarios:**
-- Happy path (AE4): a direct child gets a message while running, status shows busy, cancel stops it and status then reads idle.
-- Error path (AE4): foreign, unknown, deleted, grandchild and malformed ids get the identical refusal from each tool and from `task` resume, with no replacement session created.
+- Happy path (AE4): on each host a direct child gets a message while running, status shows it running, cancel stops it and status then reads settled.
+- Error path (AE4): foreign, unknown, well-formed-but-unknown, deleted, grandchild and malformed ids get the identical refusal from each tool and from v1 `task` resume, with no replacement session created.
+- Error path: v1 message to a finished child is refused; a v2 settled child is refused and nothing is stored into it.
 - Edge case: ownership holds for a direct child after compaction and after a server restart.
 - Error path: message during execution, after finish, across a finish-and-resume race and on a transport timeout; none is resent.
-- Error path: cancel during a real permission wait leaves no late mutation; abort accepted with status still busy reports unconfirmed.
+- Error path: v1 cancel during a real permission wait rejects the pending request and no late mutation runs.
+- Error path: with a stubbed client, an abort accepted while status is still busy reports "abort accepted, stop unconfirmed" (U1 could not produce this case on the host).
 - Integration (AE6): a finished child resumed through its `task_id` continues; a refused resume ends there.
 - Integration: terminal status read before the notice arrives, then the notice, counts once.
-- Edge case (AE5): v2 status for a child with no signal reads `unknown`.
+- Edge case (AE5): v2 status reports running, finished, interrupted and gone from real signals, and `unknown` when they are missing or disagree.
 - Error path: a model-supplied caller or session argument is rejected (it is not in the schema) or ignored; ownership is still checked against the host context.
 - Edge case: key off leaves `REGISTERED_PLUGIN_HOOKS` behavior and the goldens as today.
 
 **Verification:**
-- The real-host integration test passes on v1; the golden and hook-inventory gates pass.
+- The real-host integration test passes on v1 and v2; the golden and hook-inventory gates pass.
 
 ### Phase 4: Coexistence, packaging and docs
 
@@ -521,6 +521,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 - Modify: `ARCHITECTURE.md` (config key, agent category, hook table, host differences)
 - Create: `docs/src/content/docs/guides/native-orchestration.mdx` (guide and cutover runbook; add it to the docs nav if the sidebar is explicit)
 - Regenerate: `docs/src/content/docs/reference/configuration.mdx` (field reference)
+- Modify: `tests/integration/host-contract-timings.json` (entries for the probe); `PROFILE_PASS_FLOORS` in `scripts/host-contract-guard.ts` if the floors should count the new passes
 
 **Approach:**
 - Runbook, in order: translate one Slim preset (preset model to `profiles`, per-role skills and MCP to permission rules, council presets to `orchestration.seats`, `fast-generic` to native agent config); in an isolated test environment with Slim disabled, exercise dispatch, follow-up, message, status, cancel and foreign-id refusal in a fresh session; drain the long-lived Slim sessions; enable v1 background dispatch where it is flagged; remove Slim; start fresh sessions; keep the old config for rollback.
@@ -542,7 +543,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 - **Interaction graph:** a new `tool.execute.before` hook on v1, three tools, one guard policy shared by both OpenCode hosts, and a v1 config-time warning.
 - **Error propagation:** every child-control refusal is a fixed message that names no other session. A guard failure fails closed.
 - **State lifecycle risks:** session-parent lookups are cached with a bounded map and never written. The composed orchestrator prompt is built once per init, so a config reload is the only way it changes.
-- **API surface parity:** v1 gets three tools, v2 gets status only, Pi and Claude Code get none. Each host's guidance names only what it has.
+- **API surface parity:** both OpenCode hosts get three tools, Pi and Claude Code get none. Each host's guidance names only what it has.
 - **Integration coverage:** the probe, the v1 multi-turn capture and the v2 session-allow proof are real-host tests that unit mocks cannot replace.
 - **Unchanged invariants:** with the key off, agents, bootstrap, goldens and workflow agents are unchanged on OpenCode. `connections-researcher` verdicts are unchanged. The bootstrap remains the only skill-loading authority.
 
@@ -552,7 +553,6 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 | Risk | Mitigation |
 |------|------------|
-| v1 status or abort cannot support the contract | U1 stop rule: return to Marcus before U5 |
 | A v1 deny list leaves MCP and unnamed tools offered | MCP is outside the guarantee by decision; v2 allowlist plus doc note; no `'*': deny` blocks |
 | An overlay re-allows `edit` or `bash` on a read-only role on v1 | Enforcement runs after overlays; tested |
 | Council synthesis quality is model behavior, not code | Verified at the prompt-contract level only; scripted tests do not prove live model synthesis |
