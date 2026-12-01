@@ -76,7 +76,7 @@ describe('a v1 fixture leaves the host nothing to install', () => {
     expect(envA.npm_config_cache?.startsWith(a.tempRoot)).toBe(false)
   })
 
-  test('the shared cache is private to this run', () => {
+  test('the shared cache is a private directory owned by the current user', () => {
     const env = buildIsolatedOpencodeEnv(
       makeFixture('v1'),
       '{}',

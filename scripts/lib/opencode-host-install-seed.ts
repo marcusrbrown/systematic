@@ -61,11 +61,11 @@ export function seedHostPluginInstall(
       )
     }
   }
-  fs.writeFileSync(
+  writeIfAbsent(
     path.join(dir, 'package.json'),
     JSON.stringify({ dependencies }),
   )
-  fs.writeFileSync(
+  writeIfAbsent(
     path.join(dir, 'package-lock.json'),
     JSON.stringify({
       lockfileVersion: 3,
@@ -73,4 +73,16 @@ export function seedHostPluginInstall(
       packages: { '': { dependencies } },
     }),
   )
+}
+
+function writeIfAbsent(file: string, content: string): void {
+  try {
+    fs.writeFileSync(file, content, { flag: 'wx' })
+  } catch (error) {
+    if (
+      !(error instanceof Error && 'code' in error && error.code === 'EEXIST')
+    ) {
+      throw error
+    }
+  }
 }

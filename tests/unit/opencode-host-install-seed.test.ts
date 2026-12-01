@@ -27,6 +27,20 @@ function readJson<T>(file: string): T {
 }
 
 describe('seedHostPluginInstall', () => {
+  test('keeps a package.json and lock that already exist', () => {
+    const dir = path.join(temp(), 'config')
+    fs.mkdirSync(dir, { recursive: true })
+    const pkg = JSON.stringify({ dependencies: { 'left-pad': '1.3.0' } })
+    const lock = JSON.stringify({ lockfileVersion: 3, packages: {} })
+    fs.writeFileSync(path.join(dir, 'package.json'), pkg)
+    fs.writeFileSync(path.join(dir, 'package-lock.json'), lock)
+    seedHostPluginInstall(dir)
+    expect(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).toBe(pkg)
+    expect(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8')).toBe(
+      lock,
+    )
+  })
+
   test('writes the layout the host checks: a node_modules directory and a lock listing the package', () => {
     const dir = path.join(temp(), 'config')
     seedHostPluginInstall(dir)

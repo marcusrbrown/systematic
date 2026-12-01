@@ -423,37 +423,54 @@ export function resolveBunInstallCacheDir(
   // suite's module scope ahead of that suite's own `process.platform` skip
   // guards. The symlink/non-directory refusal and the 0700 mkdir/chmod still
   // apply on every platform.
+  return resolvePrivateTempDir({
+    name: `systematic-bun-install-cache-{user}-${options.pin}`,
+    label: 'the Bun install cache directory',
+    tmpRoot: options.tmpRoot,
+  })
+}
+
+/**
+ * Resolves (and creates) `<tmpRoot>/<name>`, with `{user}` in `name` replaced
+ * by the current uid (or username where there is no uid), and refuses it unless
+ * it is a real directory owned by the current user; a wider mode is tightened to
+ * `0700`. Never memoized: every call re-checks the directory.
+ */
+export function resolvePrivateTempDir(options: {
+  name: string
+  label: string
+  tmpRoot?: string
+}): string {
   const uid = process.getuid?.()
   const discriminator = uid ?? os.userInfo().username
   const tmpRoot = options.tmpRoot ?? os.tmpdir()
   const dirPath = path.join(
     tmpRoot,
-    `systematic-bun-install-cache-${discriminator}-${options.pin}`,
+    options.name.replace('{user}', String(discriminator)),
   )
+  const label = options.label
 
   try {
     fs.mkdirSync(dirPath, { recursive: true, mode: 0o700 })
   } catch (err) {
     throw new Error(
-      `failed to create ${dirPath} as the Bun install cache directory: ${err instanceof Error ? err.message : String(err)}`,
+      `failed to create ${dirPath} as ${label}: ${err instanceof Error ? err.message : String(err)}`,
     )
   }
 
   const stats = fs.lstatSync(dirPath)
 
   if (stats.isSymbolicLink()) {
-    throw new Error(
-      `refusing to use ${dirPath} as the Bun install cache directory: it is a symlink`,
-    )
+    throw new Error(`refusing to use ${dirPath} as ${label}: it is a symlink`)
   }
   if (!stats.isDirectory()) {
     throw new Error(
-      `refusing to use ${dirPath} as the Bun install cache directory: it is not a directory`,
+      `refusing to use ${dirPath} as ${label}: it is not a directory`,
     )
   }
   if (uid !== undefined && stats.uid !== uid) {
     throw new Error(
-      `refusing to use ${dirPath} as the Bun install cache directory: it is owned by uid ${stats.uid}, not the current uid ${uid}`,
+      `refusing to use ${dirPath} as ${label}: it is owned by uid ${stats.uid}, not the current uid ${uid}`,
     )
   }
 

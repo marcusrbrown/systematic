@@ -482,7 +482,7 @@ export async function runReviewerOffer(
   }
   if (options.plantSkill === true) {
     // A v1 host installs into a project `.opencode`; seed it so it does not wait.
-    seedProjectOpencodeDir(fixture)
+    seedProjectOpencodeDir(fixture, host)
     const skillDir = path.join(
       fixture.projectDir,
       '.opencode/skills',

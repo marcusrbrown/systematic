@@ -11,6 +11,7 @@ import {
   resolveBunInstallCacheDir,
   resolveOpencodeBinary,
   resolveOpencodeHost,
+  resolvePrivateTempDir,
   resolveTargetOpencodePin,
 } from '../../../scripts/lib/opencode-availability.js'
 import { seedHostPluginInstall as seedInstall } from '../../../scripts/lib/opencode-host-install-seed.js'
@@ -100,17 +101,16 @@ export function seedProjectOpencodeDir(
 }
 
 /**
- * One private npm cache per test process, shared by its v1 fixtures. A
- * directory the fixture does not seed still triggers the host's install; with
- * this cache the second install reads packages from disk instead of the
- * registry. `mkdtemp` makes it owner-only and unique to this run.
+ * One npm cache per user for every v1 fixture. A directory the fixture does
+ * not seed still triggers the host's install; with this cache it reads
+ * packages from disk instead of the registry. The directory is refused unless
+ * it is a real directory owned by the current user, and kept at `0700`.
  */
-let sharedNpmCache: string | undefined
 function sharedNpmCacheDir(): string {
-  sharedNpmCache ??= fs.mkdtempSync(
-    path.join(os.tmpdir(), 'systematic-opencode-npm-cache-'),
-  )
-  return sharedNpmCache
+  return resolvePrivateTempDir({
+    name: 'systematic-opencode-npm-cache-{user}',
+    label: 'the shared v1 fixture npm cache',
+  })
 }
 
 export function createIsolatedFixture(
@@ -359,7 +359,9 @@ export function buildIsolatedOpencodeEnv(
   return buildChildEnv(
     {
       ...AUTOUPDATE_AND_FETCH_FLAGS,
-      ...(host === 'v2' ? {} : { npm_config_cache: sharedNpmCacheDir() }),
+      ...(host === 'v2' || overrides?.npm_config_cache !== undefined
+        ? {}
+        : { npm_config_cache: sharedNpmCacheDir() }),
       ...overrides,
       HOME: fixture.homeDir,
       XDG_CONFIG_HOME: fixture.xdgConfigHome,
