@@ -4,6 +4,21 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.39.1](https://github.com/marcusrbrown/systematic/compare/v3.39.0...v3.39.1) (2026-12-01)
+
+### Bug Fixes
+
+* let an agent's skills list win over an earlier skill rule on OpenCode v1, as it does on v2 ([#1592](https://github.com/marcusrbrown/systematic/issues/1592)) ([2e99644](https://github.com/marcusrbrown/systematic/commit/2e996448c68a7b4f4b9d1780ad6f5361446c799a))
+* **pi:** give a pi-subagents child no Systematic bootstrap ([#1586](https://github.com/marcusrbrown/systematic/issues/1586)) ([2ea3abe](https://github.com/marcusrbrown/systematic/commit/2ea3abe16d7cf0db221271d8daa8a1e362a973cb))
+
+### Miscellaneous Chores
+
+* **deps:** update bfra-me/.github to v4.44.0 ([#1596](https://github.com/marcusrbrown/systematic/issues/1596)) ([3b25d9d](https://github.com/marcusrbrown/systematic/commit/3b25d9d3cc6d4673f5a42cee287f9b9851b07178))
+* **deps:** update fro-bot/agent to v0.157.1 ([#1588](https://github.com/marcusrbrown/systematic/issues/1588)) ([62421c3](https://github.com/marcusrbrown/systematic/commit/62421c3e8ed987f7ebe7b14e8939e31cd5138ef3))
+* **deps:** update fro-bot/agent to v0.158.0 ([#1591](https://github.com/marcusrbrown/systematic/issues/1591)) ([4e120a7](https://github.com/marcusrbrown/systematic/commit/4e120a788c4e3480130bd9bbeb4974c7ffa430f5))
+* **deps:** update fro-bot/agent to v0.158.1 ([#1593](https://github.com/marcusrbrown/systematic/issues/1593)) ([1ba33d8](https://github.com/marcusrbrown/systematic/commit/1ba33d87f004379a98f222cd734611d04fb9ec4a))
+* **dev:** update dependency @types/node to v24.19.4 ([#1560](https://github.com/marcusrbrown/systematic/issues/1560)) ([f19e2d6](https://github.com/marcusrbrown/systematic/commit/f19e2d64619b11bcc064ee46d1e7e2119233acdc))
+
 ## [3.39.0](https://github.com/marcusrbrown/systematic/compare/v3.38.8...v3.39.0) (2026-11-30)
 
 ### Features
