@@ -302,13 +302,17 @@ function v2Context(): {
   ctx: Plugin.Context
   recorded: Recorded
   replay: () => void
+  /** Makes the host reject the next `tool.transform` registration. */
+  rejectRegistration: () => void
 } {
   const recorded: Recorded = { added: [], transforms: 0 }
+  let rejecting = false
   const callbacks: ((editor: unknown) => void)[] = []
   const ctx = {
     session: {},
     tool: {
       transform: async (callback: (editor: unknown) => void) => {
+        if (rejecting) throw new Error('tool registration failed')
         recorded.transforms += 1
         callbacks.push(callback)
       },
@@ -317,6 +321,9 @@ function v2Context(): {
   return {
     ctx,
     recorded,
+    rejectRegistration: () => {
+      rejecting = true
+    },
     replay: () => {
       const names = new Set<string>()
       for (const callback of callbacks) {
@@ -332,10 +339,14 @@ function v2Context(): {
   }
 }
 
-/** A snapshot whose plan holds the orchestrator or does not. */
-function snapshotWith(emitted: boolean): V2Snapshot {
+/** A snapshot whose plan holds the orchestrator or does not, and the names the agent transform found held. */
+function snapshotWith(
+  emitted: boolean,
+  heldAgentNames: Set<string> = new Set(),
+): V2Snapshot {
   return {
     plan: { agents: emitted ? { orchestrator: {} } : { oracle: {} } },
+    heldAgentNames,
   } as unknown as V2Snapshot
 }
 
@@ -365,6 +376,37 @@ describe('OpenCode v2 registration', () => {
     const { recorded } = await runInstaller(true)
     expect(recorded.transforms).toBe(1)
     expect(recorded.added.map((tool) => tool.name).sort()).toEqual(TOOLS)
+  })
+
+  test('with the orchestrator held by another plugin the transform adds no tool, and adds them again once it is not held', async () => {
+    const { ctx, recorded, replay } = v2Context()
+    const held = new Set(['orchestrator'])
+    await installChildControl({
+      ctx,
+      snapshot: snapshotWith(true, held),
+      guard: createSafeGuard(),
+      report: () => {},
+    })
+    replay()
+    expect(recorded.added).toEqual([])
+    // The agent transform rebuilds the set on every load; a later load that no
+    // longer holds the name gets the tools.
+    held.clear()
+    replay()
+    expect(recorded.added.map((tool) => tool.name).sort()).toEqual(TOOLS)
+  })
+
+  test('a rejected tool registration rejects the installer, so setup can withhold the orchestrator', async () => {
+    const { ctx, rejectRegistration } = v2Context()
+    rejectRegistration()
+    await expect(
+      installChildControl({
+        ctx,
+        snapshot: snapshotWith(true),
+        guard: createSafeGuard(),
+        report: () => {},
+      }),
+    ).rejects.toThrow('tool registration failed')
   })
 
   test('a name another plugin already holds is left alone and reported once', async () => {
@@ -401,7 +443,7 @@ describe('OpenCode v2 registration', () => {
     ).toHaveLength(1)
   })
 
-  test('the installer runs after the tool guard and the search installer, before commands', async () => {
+  test('the installer runs after the search installer and before the agents, so a failed registration can withhold the orchestrator', async () => {
     const order: string[] = []
     const record =
       (name: string): V2Installer =>
@@ -434,10 +476,10 @@ describe('OpenCode v2 registration', () => {
     }
     expect(order).toEqual([
       'toolGuard',
-      'agents',
       'skills',
       'search',
       'childControl',
+      'agents',
       'commands',
       'bootstrap',
     ])

@@ -662,7 +662,7 @@ const CouncilSeatSchema = z
       .optional()
       .meta({
         description:
-          'Optional variant of the seat model, such as a reasoning level. Left out, the seat uses the model default.',
+          'Optional variant of the seat model, such as a reasoning level. Left out, the seat uses the model default. Applied on OpenCode v2 only: on v1 the native `task` dispatch drops the agent variant from the child request, so a v1 seat runs on the model default.',
         examples: ['high'],
       }),
   })
@@ -677,7 +677,7 @@ const CouncilSeatsSchema = trustProtected(
   z
     .record(z.string().regex(COUNCIL_SEAT_NAME_PATTERN), CouncilSeatSchema)
     .meta({
-      description: `Councillor seats for the council procedure, keyed by seat name. Each seat is emitted as a copy of the bundled \`councillor\` agent with its own model and variant, so it is read-only like the councillor. A seat name is 1 to 64 characters of lowercase letters, digits and hyphens, led by a letter or digit (\`${COUNCIL_SEAT_NAME_PATTERN.source}\`), and must not match any bundled or host agent name: such a name stops the plugin from building its agent plan with an error that names the seat. Seats merge by name across user, user.local, custom and custom.local config, and a later file replaces a same-named seat whole. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.`,
+      description: `Councillor seats for the council procedure, keyed by seat name. Each seat is emitted as a copy of the bundled \`councillor\` agent with its own model and variant (the variant applies on v2 only; v1 dispatch drops it), so it is read-only like the councillor. A seat name is 1 to 64 characters of lowercase letters, digits and hyphens, led by a letter or digit (\`${COUNCIL_SEAT_NAME_PATTERN.source}\`), and must not match any bundled or host agent name: such a name stops the plugin from building its agent plan with an error that names the seat. Seats merge by name across user, user.local, custom and custom.local config, and a later file replaces a same-named seat whole. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.`,
       examples: [
         {
           'seat-anthropic': { model: 'anthropic/claude-opus-5-5' },

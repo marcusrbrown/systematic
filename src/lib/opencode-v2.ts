@@ -359,12 +359,14 @@ function findCollidingSeats(
 }
 
 /**
- * The orchestrator with its roster composed again without the skipped seats,
- * so the prompt never names a seat that was not created. The same pure
- * composer and the same inputs as the plan, less those seats: the bytes depend
- * only on which names the host already holds, which is stable across replays.
+ * The orchestrator composed again from what this transform run created: the
+ * plan's agents less every name another definition holds (skipped seats and
+ * held roles alike), so the prompt never routes to an agent this plugin did not
+ * create. The same pure composer and the same inputs as the plan, less those
+ * names: the bytes depend only on which names the host already holds, which is
+ * stable across replays.
  */
-function withoutSkippedSeats(
+function withoutUncreatedAgents(
   planned: PlannedAgent,
   snapshot: V2Snapshot,
   skipped: ReadonlySet<string>,
@@ -421,20 +423,25 @@ export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
       // every load: a collision that is gone on a reload hands the name back to
       // the plugin's own agent, which the guard must cover again.
       snapshot.heldAgentNames?.clear()
+      const held = new Set<string>()
       for (const planned of Object.values(snapshot.plan.agents)) {
         if (
           !READ_ONLY_AGENT_NAMES.includes(planned.name) &&
           editor.get(planned.name) !== undefined
         ) {
           snapshot.heldAgentNames?.add(planned.name)
+          held.add(planned.name)
         }
       }
+      // Every name this run does not create: a held role or agent, and a
+      // skipped seat. The orchestrator prompt is composed without them.
+      const uncreated = new Set([...held, ...skippedSeats])
       for (const planned of Object.values(snapshot.plan.agents)) {
         if (skippedSeats.has(planned.name)) continue
         const apply = guard.sync(`agent "${planned.name}"`, applyPlannedAgent)
         apply(
           editor,
-          withoutSkippedSeats(planned, snapshot, skippedSeats),
+          withoutUncreatedAgents(planned, snapshot, uncreated),
           reported,
         )
       }
@@ -464,14 +471,17 @@ const DEFAULT_INSTALLERS: V2Installers = {
 
 /**
  * Installers run in this order. The tool guard comes first: the agents it
- * protects are exposed only after it has registered.
+ * protects are exposed only after it has registered. Child control comes
+ * before the agents: a registration that fails withholds the orchestrator, so
+ * the outcome has to be known before the agent transform is installed. Skills
+ * and search stay ahead of it, so the tool transforms keep their order.
  */
 const INSTALLER_ORDER = [
   'toolGuard',
-  'agents',
   'skills',
   'search',
   'childControl',
+  'agents',
   'commands',
   'bootstrap',
 ] as const satisfies readonly (keyof V2Installers)[]
@@ -626,6 +636,19 @@ export async function setupOpenCodeV2(
       }
       continue
     }
+    if (slot === 'childControl') {
+      // Not run through the never-throw guard either: a rejected registration
+      // takes the orchestrator and its default out of the plan.
+      try {
+        await installers.childControl({ ctx, snapshot, guard, report })
+      } catch (error) {
+        report(
+          `child control tool registration failed: ${messageOf(error)}; the orchestrator is not installed`,
+        )
+        snapshot = withoutOrchestrator(snapshot)
+      }
+      continue
+    }
     const install = guard.async(`${slot} installer`, installers[slot])
     await install({ ctx, snapshot, guard, report })
   }
@@ -672,6 +695,16 @@ function withoutGuardedAgents(snapshot: V2Snapshot): V2Snapshot {
       ...(defaultAgent !== undefined &&
         !withheld.includes(defaultAgent) && { defaultAgent }),
     },
+  })
+}
+
+/** The snapshot with the orchestrator and the default designation taken out of the plan. */
+function withoutOrchestrator(snapshot: V2Snapshot): V2Snapshot {
+  const { [ORCHESTRATOR_AGENT]: _removed, ...agents } = snapshot.plan.agents
+  const { defaultAgent: _default, ...rest } = snapshot.plan
+  return Object.freeze({
+    ...snapshot,
+    plan: { ...rest, agents },
   })
 }
 

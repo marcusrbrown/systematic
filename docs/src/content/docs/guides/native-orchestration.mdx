@@ -12,7 +12,7 @@ Systematic ships one primary agent for OpenCode, the `orchestrator`, that hands 
 | Piece | What it is |
 |---|---|
 | `orchestrator` | A primary agent, and your default agent unless `default_agent` names another. It routes work by the artifact it needs, briefs each child, verifies what returns and runs the council procedure. |
-| `explorer` | Read-only reconnaissance: where something lives, how it is wired, what an outside API does. |
+| `explorer` | Read-only reconnaissance of the local codebase: where something lives and how it is wired. It has no network access, so questions about an outside library or API go to `framework-docs-researcher`, and questions about established practice go to `best-practices-researcher`. |
 | `oracle` | Read-only second opinion for hard decisions, bugs that resist fixing and risk review. |
 | `designer` | Interface work. May write files. |
 | `fixer` | A bounded change that is already specified. May write files. Takes an ad hoc brief and is written not to dispatch (see [Writer roles and dispatch](#writer-roles-and-dispatch)). |
@@ -51,7 +51,7 @@ Two optional settings are user-owned. Put them in `~/.config/opencode/systematic
 
 The fields are in the configuration reference: [`council_seats`](/systematic/reference/configuration/#council_seats) and [`orchestrator_routing_file`](/systematic/reference/configuration/#orchestrator_routing_file). Two points are worth knowing before you set them:
 
-- **Seats.** A seat name must not match a bundled or host agent name. A clash stops the plugin from building its agent plan, with an error that names the seat.
+- **Seats.** A seat name must not match a bundled or host agent name. A clash stops the plugin from building its agent plan, with an error that names the seat. A seat's `variant` is applied on v2 only. On v1 the native `task` dispatch drops the agent's variant from the child's request, so the seat runs on its model's default variant; the seat's `model` is applied on both hosts.
 - **Routing file.** Its text is appended to the orchestrator prompt, and the whole prompt is sent to your model provider with every request. Put nothing in it you would not send to the provider on each turn. The file is read once, when the plugin builds its agents, and may be at most 64 KiB. The agent overlays have no prompt field, so this is the way to add routing guidance for your own agents.
 
 The orchestrator prompt is built once when the plugin starts and does not change between requests, so the cached system prefix stays stable. A change to the file or the seats takes effect after a restart.
@@ -96,9 +96,9 @@ Every child session belongs to the session that dispatched it. The three tools a
 
 The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a message, the text.
 
-**Message semantics.** A message is stored in the child and read on its next round. The result says "stored, consumption unconfirmed": the child may finish before it reads the note. A message is never resent. If the write times out or errors, the result says the outcome is uncertain, because the host may already have stored it, and the orchestrator reads the child's status before doing anything else. A child that is not running is sent nothing. Continue a finished child by dispatching again with its id.
+**Message semantics.** A message is stored in the child and read on its next round. The result says "stored, consumption unconfirmed": the child may finish before it reads the note. A message is never resent. If the write times out or errors, the result says the outcome is uncertain, because the host may already have stored it, and the orchestrator reads the child's status before doing anything else. A child that reads as not running when the note is sent is sent nothing. A child can still finish between that read and the write. On v1 the note is then stored anyway, and the child reads it on its next continuation; the result still says "stored, consumption unconfirmed". Continue a finished child by dispatching again with its id.
 
-**Cancel.** A cancel asks the host to stop the child, then reads its state again. The result says "stop confirmed" only when the child reads settled, and "stop unconfirmed" when it does not. On v1 the cancel also rejects that child's own pending permission requests, which an abort alone leaves standing. The rejection matters: approving a left-over request after an abort can still start its command, while a rejected one never does. If a rejection fails, the result says so.
+**Cancel.** A cancel asks the host to stop the child, then reads its state again. The result says "stop confirmed" only when the child reads settled, and "stop unconfirmed" when it does not. On v1 the cancel also rejects that child's own pending permission requests, which an abort alone leaves standing. The rejection matters: approving a left-over request after an abort can still start its command, while a rejected one never does. The abort, the approval cleanup and the stop check are reported separately, each under its own deadline: a slow or failed cleanup is named as such and never turns an accepted abort into an uncertain one.
 
 **Resume ownership.** On v1 the plugin refuses a `task` call that resumes a `task_id` the calling session did not dispatch. On v2 the host's own `subagent` tool enforces that. The refusal reaches the model as a tool error and nothing is started or stored.
 
@@ -128,7 +128,7 @@ The two hosts enforce this differently:
 MCP access differs by host:
 
 - **v1** offers a read-only role every MCP tool the host exposes. The deny list names only `bash`, `edit` and `task`, so no grant is needed and nothing narrows the set.
-- **v2** needs an operator grant. A read-only role is not offered an MCP tool unless you allow it.
+- **v2** needs an operator grant. A read-only role is not offered an MCP tool unless you set it to `allow`. An `ask` rule is not a grant, because a read-only child has no one to answer the prompt.
 
 On v2 a grant must go through a Systematic overlay. Name the tool and allow it with a resource of `*`:
 

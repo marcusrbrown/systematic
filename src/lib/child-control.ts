@@ -111,7 +111,7 @@ export type DeliverOutcome =
 export interface StopOutcome {
   /** True when the host accepted the abort. */
   readonly accepted: boolean
-  /** A sentence about permission requests the stop could not clear, or nothing. */
+  /** A sentence the stop itself wants said, or nothing. Cleanup is reported through `clearPending`, not here. */
   readonly note?: string
 }
 
@@ -129,9 +129,11 @@ export interface ChildPort {
   ) => Promise<DeliverOutcome>
   readonly stop: (id: string, signal: AbortSignal) => Promise<StopOutcome>
   /**
-   * Clears what a stop can leave standing (v1: pending permission requests),
-   * for a cancel that finds the child already settled. Absent on a host with
-   * nothing to clear.
+   * Clears what a stop can leave standing (v1: pending permission requests).
+   * The core runs it under its own deadline after an accepted abort, and on a
+   * cancel that finds the child already settled, so a slow cleanup never turns
+   * an accepted abort into an uncertain one. Absent on a host with nothing to
+   * clear.
    */
   readonly clearPending?: (
     id: string,
@@ -162,24 +164,27 @@ export interface ChildControl {
 
 type Bounded<T> =
   | { readonly ok: true; readonly value: T }
-  | { readonly ok: false }
+  | { readonly ok: false; readonly timedOut: boolean }
 
-/** Runs one host call under a deadline. A throw, a rejection and a deadline all read as `{ ok: false }`. */
+/**
+ * Runs one host call under a deadline. A throw, a rejection and a deadline all
+ * read as `{ ok: false }`; `timedOut` tells the deadline from the other two.
+ */
 async function bounded<T>(
   deadlineMs: number,
   run: (signal: AbortSignal) => Promise<T>,
 ): Promise<Bounded<T>> {
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<{ ok: false }>((resolve) => {
+  const deadline = new Promise<Bounded<T>>((resolve) => {
     timer = setTimeout(() => {
       controller.abort()
-      resolve({ ok: false })
+      resolve({ ok: false, timedOut: true })
     }, deadlineMs)
   })
   const attempt = run(controller.signal).then(
     (value): Bounded<T> => ({ ok: true, value }),
-    (): Bounded<T> => ({ ok: false }),
+    (): Bounded<T> => ({ ok: false, timedOut: false }),
   )
   try {
     return await Promise.race([attempt, deadline])
@@ -344,13 +349,21 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     return `Status: ${describeState(state)}.`
   }
 
-  /** The note, with its leading space, for what a settled child's cleanup left standing; empty when clean. */
+  /**
+   * The approval cleanup, under its own deadline and reported on its own: done
+   * says nothing unless the port has a note, failed and timed out each say so.
+   * Returns the sentence with its leading space, or empty when clean.
+   */
   const clearStranded = async (id: string): Promise<string> => {
     const { clearPending } = port
     if (clearPending === undefined) return ''
     const cleared = await run((signal) => clearPending(id, signal))
-    if (!cleared.ok) return ' Pending permission requests could not be cleared.'
-    return cleared.value.note === undefined ? '' : ` ${cleared.value.note}`
+    if (cleared.ok) {
+      return cleared.value.note === undefined ? '' : ` ${cleared.value.note}`
+    }
+    return cleared.timedOut
+      ? ' Approval cleanup timed out: pending permission requests may still be standing.'
+      : ' Approval cleanup failed: pending permission requests could not be cleared.'
   }
 
   /** Reads the state after an abort until the child reads settled or the waits run out. */
@@ -385,9 +398,13 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     if (!stopped.ok || !stopped.value.accepted) {
       return CHILD_CONTROL_RESULT.abortUncertain
     }
-    const note =
+    // Three separate answers: the abort (accepted, above), the approval
+    // cleanup (its own deadline) and the stop check. A slow cleanup never
+    // changes the first.
+    const stopNote =
       stopped.value.note === undefined ? '' : ` ${stopped.value.note}`
-    return describeStop(await settle(id), note)
+    const cleanupNote = await clearStranded(id)
+    return describeStop(await settle(id), `${stopNote}${cleanupNote}`)
   }
 
   const assertResumable = async (
@@ -587,10 +604,11 @@ export function createV1ChildPort(client: V1ChildClient): ChildPort {
     return 'stored'
   }
 
+  // The abort alone: rejecting the child's pending permission requests is the
+  // separate `clearPending` call, under its own deadline.
   const stop: ChildPort['stop'] = async (id, signal) => {
     const aborted = await client.session.abort({ path: { id }, signal })
-    if (isRecord(aborted) && aborted.error) return { accepted: false }
-    return { accepted: true, ...(await rejectPending(client, id, signal)) }
+    return { accepted: !(isRecord(aborted) && aborted.error) }
   }
 
   const clearPending: NonNullable<ChildPort['clearPending']> = (id, signal) =>
@@ -647,15 +665,37 @@ async function rejectPending(
 
 // --- OpenCode v2 port --------------------------------------------------------------
 
+/**
+ * The second argument of the pinned v2 session calls (`RequestOptions` in
+ * `@opencode/client` 2.4.2: `signal`, `headers`, `onActivity`). The port passes
+ * only `signal`, so a call still pending at its deadline is aborted rather
+ * than left running. The types declare it; whether the in-process session
+ * domain honors it at runtime is not observed (HARNESSES.md, "v2 deadlines"),
+ * so the core never relies on it: a call past its deadline is abandoned and
+ * reported unverified or uncertain, and a message write is never resent.
+ */
+export interface V2RequestOptions {
+  readonly signal?: AbortSignal
+}
+
 /** The part of the v2 plugin session domain the port uses. */
 export interface V2ChildSession {
-  get(input: { sessionID: string }): Promise<unknown>
-  prompt(input: {
-    sessionID: string
-    text: string
-    delivery: 'queue'
-  }): Promise<unknown>
-  interrupt(input: { sessionID: string }): Promise<unknown>
+  get(
+    input: { sessionID: string },
+    options?: V2RequestOptions,
+  ): Promise<unknown>
+  prompt(
+    input: {
+      sessionID: string
+      text: string
+      delivery: 'queue'
+    },
+    options?: V2RequestOptions,
+  ): Promise<unknown>
+  interrupt(
+    input: { sessionID: string },
+    options?: V2RequestOptions,
+  ): Promise<unknown>
   /** Not in the plugin domain at the pinned host; used when a host provides it. */
   active?: () => Promise<unknown>
 }
@@ -712,9 +752,9 @@ export function readV2State(
 }
 
 export function createV2ChildPort(session: V2ChildSession): ChildPort {
-  const lookup: ChildPort['lookup'] = async (id) => {
+  const lookup: ChildPort['lookup'] = async (id, signal) => {
     try {
-      const info = await session.get({ sessionID: id })
+      const info = await session.get({ sessionID: id }, { signal })
       if (!isRecord(info)) return { kind: 'failed' }
       return {
         kind: 'found',
@@ -725,24 +765,28 @@ export function createV2ChildPort(session: V2ChildSession): ChildPort {
     }
   }
 
+  // `active` is not in the pinned plugin domain and takes no options.
   const readActive = async (id: string): Promise<boolean | undefined> => {
     if (typeof session.active !== 'function') return undefined
     const map = await session.active()
     return isRecord(map) ? isRecord(map[id]) : undefined
   }
 
-  const state: ChildPort['state'] = async (id) =>
-    readV2State(await session.get({ sessionID: id }), await readActive(id))
+  const state: ChildPort['state'] = async (id, signal) =>
+    readV2State(
+      await session.get({ sessionID: id }, { signal }),
+      await readActive(id),
+    )
 
   // Queued behind the child's current round. `resume: false` is never used: it
   // would store the message in a settled child that nothing then reads.
-  const deliver: ChildPort['deliver'] = async (id, text) => {
-    await session.prompt({ sessionID: id, text, delivery: 'queue' })
+  const deliver: ChildPort['deliver'] = async (id, text, signal) => {
+    await session.prompt({ sessionID: id, text, delivery: 'queue' }, { signal })
     return 'stored'
   }
 
-  const stop: ChildPort['stop'] = async (id) => {
-    await session.interrupt({ sessionID: id })
+  const stop: ChildPort['stop'] = async (id, signal) => {
+    await session.interrupt({ sessionID: id }, { signal })
     return { accepted: true }
   }
 
@@ -891,8 +935,9 @@ export function createChildControlV2Tools(
 
 /**
  * Registers the three tools through the v2 tool transform, only while the plan
- * emits the orchestrator. A name another plugin holds is left alone and
- * reported once. Resume ownership needs no hook here: the v2 `subagent` tool
+ * emits the orchestrator and, at each replay, only while the agent transform
+ * did not find the name held by another plugin. A name another plugin holds is
+ * left alone and reported once. Resume ownership needs no hook here: the v2 `subagent` tool
  * checks it natively.
  */
 export const installChildControl: V2Installer = async ({
@@ -911,6 +956,10 @@ export const installChildControl: V2Installer = async ({
   const toolTransform = guard.sync(
     'child control tool transform',
     (editor: V2ToolEditor) => {
+      // The agent transform rebuilds this set on every load. With the
+      // orchestrator held by another plugin this plugin did not create it, so it
+      // adds no tool for it.
+      if (snapshot.heldAgentNames?.has(ORCHESTRATOR_AGENT) === true) return
       for (const tool of tools) {
         if (editor.get(tool.name) === undefined) {
           editor.add(tool)
@@ -924,7 +973,9 @@ export const installChildControl: V2Installer = async ({
     },
   )
 
-  await guard.async('child control tool registration', () =>
-    ctx.tool.transform(toolTransform),
-  )()
+  // Not run through the never-throw guard: a registration the host rejects
+  // rejects this installer, and `setupOpenCodeV2` then withholds the
+  // orchestrator and the default, since an orchestrator without its tools
+  // would promise child control it cannot do.
+  await ctx.tool.transform(toolTransform)
 }

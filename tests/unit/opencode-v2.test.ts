@@ -659,15 +659,15 @@ describe('setupOpenCodeV2', () => {
     )
 
     expect(order).toEqual([
-      'agents',
       'skills',
       'search',
+      'agents',
       'commands',
       'bootstrap',
     ])
     expect(errorMessages()).toEqual([
-      'systematic: agents installer failed: agents exploded',
       'systematic: skills installer failed: skills rejected',
+      'systematic: agents installer failed: agents exploded',
     ])
   })
 
@@ -1977,6 +1977,121 @@ describe('the orchestrator, its roles and council seats', () => {
       expect(editor.agents.get('oracle')).toEqual(skeleton('oracle'))
       // A role is not a seat: its collision never touches the roster.
       expect(editor.agents.get('orchestrator')?.system).toContain('`seat-a`')
+    })
+  })
+
+  describe('the orchestrator prompt names only the roles and seats the transform created', () => {
+    const route = (role: string) => new RegExp(`^- \`${role}\`: `, 'm')
+
+    // The shipped orchestrator body, so the route lines the composer prunes
+    // are the real ones.
+    beforeEach(() => {
+      fs.writeFileSync(
+        path.join(fixtureRoot, 'agents/workflow/orchestrator.md'),
+        fs.readFileSync(
+          path.resolve(
+            import.meta.dirname,
+            '../../agents/workflow/orchestrator.md',
+          ),
+          'utf8',
+        ),
+      )
+    })
+
+    test('a role another plugin defined has no route, and the other roles keep theirs', async () => {
+      writeUserConfig()
+      const { replay } = await register()
+      const system =
+        replay(['oracle']).editor.agents.get('orchestrator')?.system ?? ''
+      expect(system).not.toMatch(route('oracle'))
+      for (const role of ['explorer', 'designer', 'fixer']) {
+        expect(system).toMatch(route(role))
+      }
+    })
+
+    test('a councillor another plugin defined, with no seats, leaves no council', async () => {
+      writeUserConfig()
+      const { replay } = await register()
+      const system =
+        replay(['councillor']).editor.agents.get('orchestrator')?.system ?? ''
+      expect(system).not.toContain('## Council')
+      expect(system).not.toContain('`councillor`')
+      expect(system).toContain('## This host')
+    })
+
+    test('a councillor another plugin defined, with seats, keeps the council and its seats', async () => {
+      writeUserConfig({
+        council_seats: { 'seat-a': { model: 'anthropic/claude-opus-5-5' } },
+      })
+      const { replay } = await register()
+      const { editor } = replay(['councillor'])
+      expect(editor.agents.has('seat-a')).toBe(true)
+      expect(editor.agents.get('orchestrator')?.system).toContain(
+        '`seat-a` (provider `anthropic`)',
+      )
+    })
+
+    test('with nothing held the prompt is the same bytes on every load, and a held role changes it', async () => {
+      writeUserConfig()
+      const { replay } = await register()
+      const created = replay().editor.agents.get('orchestrator')?.system
+      const again = replay(['oracle']).editor.agents.get('orchestrator')?.system
+      expect(created).toMatch(route('oracle'))
+      expect(again).not.toBe(created)
+      expect(replay().editor.agents.get('orchestrator')?.system).toBe(created)
+    })
+
+    test('the prompt follows the latest load: a role held once is routed again when it is gone', async () => {
+      writeUserConfig()
+      const { replay } = await register()
+      const first = replay().editor.agents.get('orchestrator')?.system
+      replay(['oracle'])
+      expect(replay().editor.agents.get('orchestrator')?.system).toBe(first)
+    })
+  })
+
+  describe('a child-control tool registration that fails', () => {
+    async function registerWithFailedChildControl() {
+      writeUserConfig()
+      const fake = createFakeContext(projectDir)
+      await setupOpenCodeV2(
+        fake.ctx,
+        deps({
+          packageRoot: fixtureRoot,
+          installers: {
+            childControl: async () => {
+              throw new Error('tool registration failed')
+            },
+          },
+        }),
+      )
+      const callbacks = fake.transforms as unknown as ((
+        editor: ReturnType<typeof createHostEditor>,
+      ) => unknown)[]
+      const defaults: (string | undefined)[] = []
+      const editor = Object.assign(createHostEditor(), {
+        default: (id: string | undefined) => {
+          defaults.push(id)
+        },
+      })
+      for (const callback of callbacks) callback(editor)
+      return { editor, defaults }
+    }
+
+    test('withholds the orchestrator and the default, and reports it', async () => {
+      const { editor, defaults } = await registerWithFailedChildControl()
+      expect(editor.agents.has('orchestrator')).toBe(false)
+      expect(defaults).toEqual([])
+      expect(
+        errorMessages().some((line) => line.includes('child control')),
+      ).toBe(true)
+    })
+
+    test('leaves the roles and the other agents installed', async () => {
+      const { editor } = await registerWithFailedChildControl()
+      for (const role of ['explorer', 'oracle', 'designer', 'fixer']) {
+        expect(editor.agents.has(role)).toBe(true)
+      }
     })
   })
 

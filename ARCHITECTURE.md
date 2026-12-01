@@ -42,7 +42,7 @@ A v2 host calls `setup(ctx)`. A v1 host also calls `setup` on an object default,
 that has no `ctx.location` or `ctx.session`; `setup` returns at once there. On a real v2 context,
 `setupOpenCodeV2` (`src/lib/opencode-v2.ts`) loads config once for `ctx.location.directory`, builds one
 frozen snapshot (the asset plan plus the composed bootstrap), and runs the installers in order: tool
-guard, agents, skills, search, child control, commands, bootstrap. The order is `INSTALLER_ORDER` in that file. Each
+guard, skills, search, child control, agents, commands, bootstrap. The order is `INSTALLER_ORDER` in that file. Child control comes before the agents because a tool registration the host rejects withholds the orchestrator and its default (the tools register from the plan, and each replay adds them only while the agent transform did not find the orchestrator held by another plugin). Each
 installer lives in its own module and registers through a native v2 domain, not a mutable config object:
 
 - **toolGuard** (`opencode-v2-tool-guard.ts`) — runs first. One `ctx.tool.hook('execute.before')` refuses every tool call
@@ -50,8 +50,9 @@ installer lives in its own module and registers through a native v2 domain, not 
   `systematic_skill`, plus `webfetch` for the roles and seats and an MCP tool the operator
   granted that agent in its planned permission rules (a namespaced tool, never `opencode_*`). Who is
   read-only, and with which allowlist, comes from `read-only-policy.ts`: `connections-researcher` always,
-  and `explorer`, `oracle`, `councillor` and every seat the plan emits. An agent of one of those names that
+  and `explorer`, `oracle`, `councillor` and every seat the plan emits. For the roles and seats, an agent of one of those names that
   another plugin defined first is the other plugin's: the agent transform records it and the hook leaves it alone.
+  The researcher is the exception: an earlier definition of it is replaced, as "What enforces the researcher's tool limits" says.
   The hook runs for direct calls and for calls made from inside Code Mode, and a session-level allow rule
   does not reach it. The writer roles `designer` and `fixer` are guarded for dispatch only: they are
   refused `subagent` and the three child-control tools, because their own `task` deny is an agent rule that
@@ -458,7 +459,7 @@ carry content from reads outside the allowed projects; this is a documented limi
 
 ### What keeps tools from the code-review agents
 
-The 18 agents under `agents/review/` each carry one frontmatter `permission:` block that denies the
+The 18 original reviewers under `agents/review/` each carry one frontmatter `permission:` block that denies the
 tools a reviewer should not have: the write tools, dispatch, both skill tools, web search, the
 question tool and a few others. `normalizePermission` keeps the block's keys in file order, the asset
 plan carries them as ordered triples, and both OpenCode adapters emit them, so the host leaves those
@@ -466,7 +467,7 @@ tools out of a reviewer's model request. The block is a deny list on purpose: an
 after the host's defaults and the user's top-level rules, so an allow in a bundled agent would
 override the user's own deny or ask for that tool. Nothing guards the calls: this narrows what is
 offered and is not enforcement. `tests/unit/reviewer-tool-deny-list-contract.test.ts` parses each
-shipped file and holds the 20 blocks equal. `oracle` and `councillor` are two of the 20: they carry the same 13 denies plus a written `bash: deny` last, and the plain `tools: Read, Grep, Glob` line (the contract test takes both exemptions from the read-only policy's agent list), so a file-only install has no shell either. The policy's appended deny still covers OpenCode after every overlay. The per-host result and its limits are in `HARNESSES.md`
+shipped file and holds the 18 original reviewers' blocks equal. `oracle` and `councillor` are two of the 20: they carry the same 13 denies plus a written `bash: deny` last, and the plain `tools: Read, Grep, Glob` line (the contract test takes both exemptions from the read-only policy's agent list), so a file-only install has no shell either. The policy's appended deny still covers OpenCode after every overlay, so for those two an overlay cannot bring `bash`, `edit` or `task` back; the "Bash unset, overlays can restore" reading holds only for the 18 original reviewers. The per-host result and its limits are in `HARNESSES.md`
 (RT-1, RT-2). Pi and Claude Code read the `tools:` line instead.
 
 ## Native Orchestration

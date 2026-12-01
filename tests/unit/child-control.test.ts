@@ -535,6 +535,89 @@ describe('cancel', () => {
     expect(result).toContain('could not be rejected')
   })
 
+  describe('the abort, the approval cleanup and the stop check are reported apart', () => {
+    function withCleanup(
+      clearPending: NonNullable<ChildPort['clearPending']>,
+    ): { port: ChildPort } {
+      const base = fakePort()
+      const port: ChildPort = {
+        ...base,
+        async stop() {
+          base.setState(IDLE)
+          return { accepted: true }
+        },
+        clearPending,
+      }
+      return { port }
+    }
+
+    test('an accepted abort stays accepted and confirmed when the cleanup outruns its deadline, and the result says the cleanup timed out', async () => {
+      const { port } = withCleanup(NEVER)
+      const result = await control(port, 40).cancel(CALLER, CHILD)
+      expect(result).toContain('abort accepted, stop confirmed')
+      expect(result).not.toContain('outcome uncertain')
+      expect(result).toContain('cleanup timed out')
+    })
+
+    test('a cleanup that throws is reported failed beside the accepted abort and the confirmed stop', async () => {
+      const { port } = withCleanup(async () => {
+        throw new Error('boom')
+      })
+      const result = await control(port).cancel(CALLER, CHILD)
+      expect(result).toContain('abort accepted, stop confirmed')
+      expect(result).toContain('cleanup failed')
+    })
+
+    test('a cleanup that finishes says nothing extra', async () => {
+      const { port } = withCleanup(async () => ({}))
+      const result = await control(port).cancel(CALLER, CHILD)
+      expect(result).toBe(
+        'Cancel: abort accepted, stop confirmed (the child reads idle).',
+      )
+    })
+
+    test('a cleanup note, such as a request that could not be rejected, is carried through', async () => {
+      const { port } = withCleanup(async () => ({
+        note: '1 pending permission request(s) could not be rejected.',
+      }))
+      const result = await control(port).cancel(CALLER, CHILD)
+      expect(result).toContain('stop confirmed')
+      expect(result).toContain('could not be rejected')
+    })
+
+    test('an abort the host did not accept is uncertain and the cleanup is not attempted', async () => {
+      const calls: string[] = []
+      const base = fakePort()
+      const port: ChildPort = {
+        ...base,
+        async stop() {
+          return { accepted: false }
+        },
+        async clearPending() {
+          calls.push('clear')
+          return {}
+        },
+      }
+      const result = await control(port).cancel(CALLER, CHILD)
+      expect(result).toContain('abort outcome uncertain')
+      expect(calls).toEqual([])
+    })
+
+    test('an accepted abort with a cleanup that timed out still reports the stop as unconfirmed when the child never settles', async () => {
+      const base = fakePort()
+      const port: ChildPort = {
+        ...base,
+        async stop() {
+          return { accepted: true }
+        },
+        clearPending: NEVER,
+      }
+      const result = await control(port, 40).cancel(CALLER, CHILD)
+      expect(result).toContain('abort accepted, stop unconfirmed')
+      expect(result).toContain('cleanup timed out')
+    })
+  })
+
   test('the state is re-read until the child settles, within the waits', async () => {
     const port = fakePort()
     let reads = 0
@@ -908,7 +991,18 @@ describe('v1 port', () => {
     ).rejects.toThrow()
   })
 
-  test("stop: aborts, then rejects only this child's pending permission requests", async () => {
+  test('stop: only aborts, and touches no permission request', async () => {
+    const stub = v1Stub({
+      pending: { data: [{ id: 'per_mine1', sessionID: CHILD }] },
+    })
+    const outcome = await createV1ChildPort(stub.client).stop(CHILD, signal)
+    expect(outcome).toEqual({ accepted: true })
+    expect(stub.calls.map((call) => call.method)).toEqual(['abort'])
+    expect(stub.raw.gets).toEqual([])
+    expect(stub.raw.posts).toEqual([])
+  })
+
+  test("clearPending: rejects only this child's pending permission requests", async () => {
     const stub = v1Stub({
       pending: {
         data: [
@@ -918,9 +1012,11 @@ describe('v1 port', () => {
         ],
       },
     })
-    const outcome = await createV1ChildPort(stub.client).stop(CHILD, signal)
-    expect(outcome).toEqual({ accepted: true })
-    expect(stub.calls.map((call) => call.method)).toEqual(['abort'])
+    const outcome = await createV1ChildPort(stub.client).clearPending?.(
+      CHILD,
+      signal,
+    )
+    expect(outcome).toEqual({})
     expect(stub.raw.gets).toEqual(['/permission'])
     expect(stub.raw.posts.map((post) => post.path)).toEqual([
       { requestID: 'per_mine1' },
@@ -940,11 +1036,13 @@ describe('v1 port', () => {
     expect(stub.raw.gets).toEqual([])
   })
 
-  test('stop: a permission listing the host answers with an error is reported, not read as an empty list', async () => {
+  test('clearPending: a permission listing the host answers with an error is reported, not read as an empty list', async () => {
     const stub = v1Stub({ pending: { error: {}, response: { status: 500 } } })
-    const outcome = await createV1ChildPort(stub.client).stop(CHILD, signal)
-    expect(outcome.accepted).toBe(true)
-    expect(outcome.note).toContain('could not be listed')
+    const outcome = await createV1ChildPort(stub.client).clearPending?.(
+      CHILD,
+      signal,
+    )
+    expect(outcome?.note).toContain('could not be listed')
     expect(stub.raw.posts).toEqual([])
   })
 
@@ -1007,19 +1105,18 @@ describe('v1 port', () => {
     })
   })
 
-  test('stop: permission trouble is reported in a note, not hidden and not fatal', async () => {
+  test('clearPending: permission trouble is reported in a note, not hidden and not fatal', async () => {
     const noRaw = await createV1ChildPort(
       v1Stub({ withRaw: false }).client,
-    ).stop(CHILD, signal)
-    expect(noRaw.accepted).toBe(true)
-    expect(noRaw.note).toContain('could not be listed')
+    ).clearPending?.(CHILD, signal)
+    expect(noRaw?.note).toContain('could not be listed')
     const failedReply = await createV1ChildPort(
       v1Stub({
         pending: { data: [{ id: 'per_1', sessionID: CHILD }] },
         reply: { error: {} },
       }).client,
-    ).stop(CHILD, signal)
-    expect(failedReply.note).toContain('could not be rejected')
+    ).clearPending?.(CHILD, signal)
+    expect(failedReply?.note).toContain('could not be rejected')
   })
 })
 
@@ -1117,6 +1214,63 @@ describe('v2 port', () => {
     }
     return { session, calls }
   }
+
+  describe('the deadline signal reaches every v2 host call', () => {
+    function signalStub() {
+      const seen: { method: string; signal: AbortSignal | undefined }[] = []
+      const session: V2ChildSession = {
+        async get(_input, options) {
+          seen.push({ method: 'get', signal: options?.signal })
+          return v2Info({})
+        },
+        async prompt(_input, options) {
+          seen.push({ method: 'prompt', signal: options?.signal })
+        },
+        async interrupt(_input, options) {
+          seen.push({ method: 'interrupt', signal: options?.signal })
+          return { interrupted: true }
+        },
+      }
+      return { session, seen }
+    }
+
+    test('lookup, state, deliver and stop each pass the signal they were given', async () => {
+      const { session, seen } = signalStub()
+      const port = createV2ChildPort(session)
+      const own = new AbortController().signal
+      await port.lookup(CHILD, own)
+      await port.state(CHILD, own)
+      await port.deliver(CHILD, 'hi', own)
+      await port.stop(CHILD, own)
+      expect(seen.map((call) => call.method)).toEqual([
+        'get',
+        'get',
+        'prompt',
+        'interrupt',
+      ])
+      for (const call of seen) expect(call.signal).toBe(own)
+    })
+
+    test('a v2 call that never answers gets an aborted signal at the deadline', async () => {
+      let received: AbortSignal | undefined
+      const session: V2ChildSession = {
+        get(_input, options) {
+          received = options?.signal
+          return new Promise(() => {})
+        },
+        async prompt() {},
+        async interrupt() {
+          return {}
+        },
+      }
+      const result = await control(createV2ChildPort(session), 30).status(
+        CALLER,
+        CHILD,
+      )
+      expect(result).toContain('could not be verified')
+      expect(received?.aborted).toBe(true)
+    })
+  })
 
   test('lookup: found with the parent; SessionNotFoundError is absent; any other error is failed', async () => {
     expect(

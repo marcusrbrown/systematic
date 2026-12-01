@@ -83,6 +83,23 @@ describe('composeOrchestratorPrompt: routing', () => {
     },
   )
 
+  test.each(HOSTS)(
+    '%s: outside libraries and practices go to the research agents, and explorer keeps the local codebase',
+    (host) => {
+      const prompt = compose(host)
+      expect(prompt).toContain(
+        '`systematic:research:framework-docs-researcher`',
+      )
+      expect(prompt).toContain(
+        '`systematic:research:best-practices-researcher`',
+      )
+      const explorer = /^- `explorer`: .*$/m.exec(prompt)?.[0] ?? ''
+      expect(explorer).toMatch(/local codebase/i)
+      // Explorer has no network, so its route names no outside source.
+      expect(explorer).not.toMatch(/outside|library|API/i)
+    },
+  )
+
   test('names the workflow as the authority and restates none of it', () => {
     expect(BASE).toMatch(/workflow is the authority/i)
   })
@@ -391,7 +408,15 @@ describe('the pinned prompt', () => {
 })
 
 describe('composeOrchestratorPrompt: only the agents the plan emitted are routed to', () => {
-  const ALL = ['explorer', 'oracle', 'designer', 'fixer', 'councillor']
+  const ALL = [
+    'explorer',
+    'oracle',
+    'designer',
+    'fixer',
+    'councillor',
+    'framework-docs-researcher',
+    'best-practices-researcher',
+  ]
   const routeLine = (role: string) => new RegExp(`^- \`${role}\`: `, 'm')
 
   function composeFor(emitted: readonly string[], seats?: typeof SEATS) {
@@ -416,6 +441,35 @@ describe('composeOrchestratorPrompt: only the agents the plan emitted are routed
         if (other !== role) expect(prompt).toMatch(routeLine(other))
       }
       expect(prompt).toContain('systematic-implementer')
+    },
+  )
+
+  test.each([
+    [
+      'framework-docs-researcher',
+      'systematic:research:framework-docs-researcher',
+    ],
+    [
+      'best-practices-researcher',
+      'systematic:research:best-practices-researcher',
+    ],
+  ])(
+    'a disabled %s has no route and the other researcher keeps its own',
+    (name, id) => {
+      const prompt = composeFor(ALL.filter((agent) => agent !== name))
+      expect(prompt).not.toContain(`\`${id}\``)
+      for (const [other, otherId] of [
+        [
+          'framework-docs-researcher',
+          'systematic:research:framework-docs-researcher',
+        ],
+        [
+          'best-practices-researcher',
+          'systematic:research:best-practices-researcher',
+        ],
+      ]) {
+        if (other !== name) expect(prompt).toContain(`\`${otherId}\``)
+      }
     },
   )
 

@@ -12,7 +12,7 @@ origin: docs/brainstorms/2026-08-01-systematic-native-orchestration-requirements
 
 ## Overview
 
-Add an opt-in orchestration profile for OpenCode in which Systematic supplies what oh-my-opencode-slim supplied: a primary orchestrator, five model-free role agents (explorer, oracle, designer, fixer, councillor) and three child-control tools (message, status, cancel). One new user-owned config key turns the whole profile on. Without it nothing changes on OpenCode. Pi and Claude Code gain the five roles additively; the orchestrator is excluded.
+Add an opt-in orchestration profile for OpenCode in which Systematic supplies what oh-my-opencode-slim supplied: a primary orchestrator, five model-free role agents (explorer, oracle, designer, fixer, councillor) and three child-control tools (message, status, cancel). One new user-owned config key turns the whole profile on. Without it nothing changes on OpenCode. Pi and Claude Code gain the five roles additively; the orchestrator is excluded. *(Historical: opt-in, replaced by default-on; see the banner at the top.)*
 
 A pinned-host probe (U1) has run. Its findings shape the child-control tools (U5) and the default-agent rule (U2).
 
@@ -31,7 +31,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 **Product and migration**
 
 - R1. On OpenCode v1 the full orchestration experience runs with Slim uninstalled. OpenCode v2 runs the same orchestrator and roles, with child control as R12 describes.
-- R2. The orchestration profile is opt-in. On OpenCode, a user who does not enable it sees no change to agents, bootstrap or workflow behavior. Pi and Claude Code gain the five roles additively, with the orchestrator excluded.
+- R2. The orchestration profile is opt-in. On OpenCode, a user who does not enable it sees no change to agents, bootstrap or workflow behavior. Pi and Claude Code gain the five roles additively, with the orchestrator excluded. *(Historical: opt-in, replaced by default-on; see the banner at the top.)*
 - R3. A documented cutover turns a Slim preset into `profiles` entries for role models, `orchestration.seats`, and permission rules for skills and MCP access, and ends with Slim absent and one Systematic bootstrap.
 
 **Orchestrator**
@@ -201,6 +201,8 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 ## Key Technical Decisions
 
+> *Historical (decisions below, through the roles bullet): written for the opt-in design. The `orchestration` key and the `agents/orchestration/` category were replaced by default-on placement; see the banner at the top.*
+
 - **Config key: `orchestration`, user-owned, default off.** `orchestration.enabled` (boolean) turns on all six agents and the child-control tools. Two optional fields cover gaps native config cannot: `orchestration.seats` (`{ <name>: { model, variant? } }`) and `orchestration.routing_file` (a file whose text is appended to the orchestrator prompt, R6). `profiles` carry preset models; permission rules carry skills and MCP access. Project-level values are ignored.
 - **Seats are planned agents, not native agents.** Systematic emits each seat as a copy of the bundled `councillor` (same prompt, permissions and `tools:`) with the seat's model and variant. A seat name that collides with any bundled or host agent name fails with a clear error. Seats therefore get the read-only policy, the v2 guard and fail-closed removal like any bundled role. On v1, enforcement replaces the emitted agents; on v2, a guard failure removes the protected planned agents.
 - **Default agent only when safe.** On v1, with the key on, the orchestrator becomes `default_agent` only when it is unset or names a subagent; a named primary agent is left alone. On v2 the plugin default (`editor.default`) applies only when the user config sets no `default_agent`: the user value always wins, even when it names a subagent.
@@ -276,7 +278,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 
 ### Phase 2: Opt-in foundation and roles
 
-- [x] **Unit 2: Config key and opt-in agent gating**
+- [x] **Unit 2: Config key and opt-in agent gating** *(Historical: opt-in, replaced by default-on; see the banner at the top.)*
 
 **Goal:** One user-owned key gates every orchestration agent on both OpenCode hosts, and sets the default agent safely.
 
@@ -326,6 +328,8 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 **Dependencies:** U2
 
 **Files:**
+> *Historical: these paths and the opt-in registry bundle describe the first design; the roles now ship under `agents/review`, `agents/research`, `agents/design` and `agents/workflow`, and the registry bundle lists every portable agent.*
+
 - Create: `agents/orchestration/explorer.md`, `oracle.md`, `designer.md`, `fixer.md`, `councillor.md`
 - Create: `src/lib/read-only-policy.ts` (registration: a codemap entry in `ARCHITECTURE.md` and a row in `src/lib/AGENTS.md`)
 - Modify: `src/lib/opencode-v2-tool-guard.ts`, `src/lib/opencode-v2.ts` (`replaceReadOnlyAgent`, `INSTALLER_ORDER`), `src/lib/config-handler.ts`
@@ -559,7 +563,7 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 | An overlay re-allows `edit` or `bash` on a read-only role on v1 | Enforcement runs after overlays; tested |
 | Council synthesis quality is model behavior, not code | Verified at the prompt-contract level only; scripted tests do not prove live model synthesis |
 | A new `tool.execute.before` hook perturbs the off state | Registered behind the key; goldens and hook-inventory gate pin the off state |
-| OCX ships the orchestration agents to users who did not opt in | U3 emits the category as a separate opt-in registry bundle |
+| OCX ships the orchestration agents to users who did not opt in | U3 emits the category as a separate opt-in registry bundle *(Historical: opt-in, replaced by default-on; see the banner at the top.)* |
 | Slim and Systematic load together on v2, which has no preflight | The runbook's remove-Slim-and-start-fresh step; the v2 inventory check is deferred |
 
 Declined, with the reason in one line each:

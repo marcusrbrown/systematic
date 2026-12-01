@@ -122,8 +122,25 @@ export function renderHostSection(host: OrchestratorHost): string {
   ].join('\n')
 }
 
-/** The roles the orchestrator's base text routes to by name, one bullet each. */
-const ROUTED_ROLES = ['explorer', 'oracle', 'designer', 'fixer'] as const
+/**
+ * The agents the orchestrator's base text routes to by name, one bullet each:
+ * the plan's key, and the name the bullet carries (a research agent is
+ * dispatched by its qualified id).
+ */
+const ROUTED_AGENTS = [
+  { key: 'explorer', token: 'explorer' },
+  { key: 'oracle', token: 'oracle' },
+  { key: 'designer', token: 'designer' },
+  { key: 'fixer', token: 'fixer' },
+  {
+    key: 'framework-docs-researcher',
+    token: 'systematic:research:framework-docs-researcher',
+  },
+  {
+    key: 'best-practices-researcher',
+    token: 'systematic:research:best-practices-researcher',
+  },
+] as const
 
 /** The council seats' route bullet, and the council section. */
 const COUNCIL_ROUTE_LINE = /^- Council seats: .*\n/m
@@ -143,9 +160,9 @@ function pruneBase(
   council: boolean,
 ): string {
   let text = base
-  for (const role of ROUTED_ROLES) {
-    if (emitted.has(role)) continue
-    text = text.replace(new RegExp(`^- \`${role}\`: .*\\n`, 'm'), '')
+  for (const { key, token } of ROUTED_AGENTS) {
+    if (emitted.has(key)) continue
+    text = text.replace(new RegExp(`^- \`${token}\`: .*\\n`, 'm'), '')
   }
   if (!council)
     text = text.replace(COUNCIL_ROUTE_LINE, '').replace(COUNCIL_SECTION, '')
@@ -175,7 +192,9 @@ export interface OrchestratorPromptInput {
 export function composeOrchestratorPrompt(
   input: OrchestratorPromptInput,
 ): string {
-  const emitted = new Set(input.agents ?? [...ROUTED_ROLES, COUNCILLOR_AGENT])
+  const emitted = new Set(
+    input.agents ?? [...ROUTED_AGENTS.map(({ key }) => key), COUNCILLOR_AGENT],
+  )
   const hasSeats = Object.keys(input.seats ?? {}).length > 0
   const council = hasSeats || emitted.has(COUNCILLOR_AGENT)
   const parts = [pruneBase(input.base, emitted, council).trimEnd()]

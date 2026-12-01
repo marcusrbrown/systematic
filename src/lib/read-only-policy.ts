@@ -149,7 +149,7 @@ function nameMatches(pattern: string, tool: string): boolean {
 /**
  * Whether the operator granted `tool` in these rules. The rules are read in
  * order, last match wins. Two matches must both pass, and each must cover every
- * resource and not deny:
+ * resource and be an explicit `allow`:
  *
  * - the last rule that matches at all, a bare `*` blanket included, so a later
  *   blanket deny revokes an earlier grant;
@@ -158,14 +158,15 @@ function nameMatches(pattern: string, tool: string): boolean {
  *   even when a blanket allow follows. A blanket allow alone is not a grant of
  *   one tool.
  *
- * `ask` counts as a grant here, as any non-deny setting does.
+ * Only `allow` grants. `ask` pauses for a person, which a read-only role does
+ * not have, so a prompt is not a grant.
  */
 export function grantsTool(
   rules: readonly PermissionRuleTriple[],
   tool: string,
 ): boolean {
   const covers = (rule: PermissionRuleTriple | undefined): boolean =>
-    rule !== undefined && rule.pattern === '*' && rule.setting !== 'deny'
+    rule !== undefined && rule.pattern === '*' && rule.setting === 'allow'
   const matching = rules.filter((rule) => nameMatches(rule.permission, tool))
   const last = matching.at(-1)
   const lastNamed = matching.findLast((rule) => rule.permission !== '*')

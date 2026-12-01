@@ -155,12 +155,14 @@ describe('grantsTool', () => {
     expect(grantsTool([], 'github_search')).toBe(false)
   })
 
-  test('an allow or ask rule that names the tool grants it', () => {
+  test('an allow rule that names the tool grants it, and an ask rule does not', () => {
     expect(grantsTool([rule('github_search', 'allow')], 'github_search')).toBe(
       true,
     )
+    // `ask` pauses for a person; a read-only role has no one to answer, and a
+    // prompt is not a grant.
     expect(grantsTool([rule('github_search', 'ask')], 'github_search')).toBe(
-      true,
+      false,
     )
   })
 
@@ -282,10 +284,19 @@ describe('grantsTool', () => {
     ).toBe(true)
   })
 
-  test('a specific grant followed by a wildcard ask still counts as a grant (ask is kept as non-deny)', () => {
+  test('a specific grant followed by a wildcard ask is no longer a grant: the last matching rule must be an allow', () => {
     expect(
       grantsTool([rule('mcp_x', 'allow'), rule('mcp_*', 'ask')], 'mcp_x'),
+    ).toBe(false)
+  })
+
+  test('a wildcard ask followed by a specific allow grants, and a specific ask under a blanket allow does not', () => {
+    expect(
+      grantsTool([rule('mcp_*', 'ask'), rule('mcp_x', 'allow')], 'mcp_x'),
     ).toBe(true)
+    expect(
+      grantsTool([rule('mcp_x', 'ask'), rule('*', 'allow')], 'mcp_x'),
+    ).toBe(false)
   })
 
   test('a rule for another tool does not grant, and names match exactly', () => {
