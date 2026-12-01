@@ -13,6 +13,7 @@ import {
   createIsolatedFixture,
   destroyIsolatedFixture,
   type IsolatedFixture,
+  seedProjectOpencodeDir,
 } from '../integration/fixtures/opencode-host.js'
 
 const PLUGIN_PACKAGE = '@opencode-ai/plugin'
@@ -76,7 +77,39 @@ describe('a v1 fixture leaves the host nothing to install', () => {
   })
 })
 
+describe('a project .opencode a test creates', () => {
+  test('is seeded too, so the host does not install into it', () => {
+    const fixture = makeFixture('v1')
+    const dir = seedProjectOpencodeDir(fixture, 'v1')
+    expect(dir).toBe(path.join(fixture.projectDir, '.opencode'))
+    expect(fs.statSync(path.join(dir, 'node_modules')).isDirectory()).toBe(true)
+    expect(
+      Object.keys(
+        (
+          readJson(path.join(dir, 'package-lock.json')) as {
+            packages: Record<string, { dependencies: object }>
+          }
+        ).packages['']?.dependencies ?? {},
+      ),
+    ).toContain(PLUGIN_PACKAGE)
+  })
+
+  test('keeps files a test writes into it', () => {
+    const fixture = makeFixture('v1')
+    const dir = seedProjectOpencodeDir(fixture, 'v1')
+    fs.writeFileSync(path.join(dir, 'systematic.json'), '{}')
+    expect(fs.existsSync(path.join(dir, 'systematic.json'))).toBe(true)
+  })
+})
+
 describe('a v2 fixture is left as it was', () => {
+  test('a project .opencode is created but not seeded', () => {
+    const fixture = makeFixture('v2')
+    const dir = seedProjectOpencodeDir(fixture, 'v2')
+    expect(fs.statSync(dir).isDirectory()).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'package.json'))).toBe(false)
+  })
+
   test('no seeded install and no shared npm cache', () => {
     const fixture = makeFixture('v2')
     expect(fs.existsSync(path.join(fixture.configDir, 'package.json'))).toBe(

@@ -56,6 +56,7 @@ import {
   runOpencode,
   type ScriptedModelServer,
   scriptedResponseChunks,
+  seedProjectOpencodeDir,
   spawnOpencodeChild,
   TARGET_OPENCODE_HOST,
   TIMEOUT_MS,
@@ -347,9 +348,7 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       async () => {
         const probe = createProbePlugin(fixture)
         const { pluginUrl } = extractPackagedPlugin(fixture)
-        fs.mkdirSync(path.join(fixture.projectDir, '.opencode'), {
-          recursive: true,
-        })
+        seedProjectOpencodeDir(fixture)
         fs.writeFileSync(
           path.join(fixture.projectDir, '.opencode/systematic.json'),
           JSON.stringify({ disabled_skills: ['orchestrating-swarms'] }),
@@ -392,9 +391,7 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       'packaged plugin skips a project config with an unrecognized disabled_skills name, model-free',
       async () => {
         const { pluginUrl } = extractPackagedPlugin(fixture)
-        fs.mkdirSync(path.join(fixture.projectDir, '.opencode'), {
-          recursive: true,
-        })
+        seedProjectOpencodeDir(fixture)
         fs.writeFileSync(
           path.join(fixture.projectDir, '.opencode/systematic.json'),
           JSON.stringify({ disabled_skills: ['never-existed-skill'] }),
@@ -522,9 +519,7 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       'the native skill tool refuses a skill in disabled_skills, and still loads an enabled one',
       async () => {
         const { pluginUrl } = extractPackagedPlugin(fixture)
-        fs.mkdirSync(path.join(fixture.projectDir, '.opencode'), {
-          recursive: true,
-        })
+        seedProjectOpencodeDir(fixture)
         fs.writeFileSync(
           path.join(fixture.projectDir, '.opencode/systematic.json'),
           JSON.stringify({ disabled_skills: ['git-worktree'] }),

@@ -13,6 +13,7 @@ import {
   resolveOpencodeHost,
   resolveTargetOpencodePin,
 } from '../../../scripts/lib/opencode-availability.js'
+import { seedHostPluginInstall as seedInstall } from '../../../scripts/lib/opencode-host-install-seed.js'
 import {
   OPENCODE_CLI_PACKAGES,
   type OpencodeHost,
@@ -72,51 +73,36 @@ export interface IsolatedFixture {
 }
 
 /**
- * A v1 host installs `@opencode-ai/plugin` into every config directory without
- * a `node_modules`, and does not load a plugin until that install ends. Under
- * a fresh HOME and cache the install is cold: about two minutes of CPU per
- * host start on the current v1 pin, on every test (a plain `opencode run` with a
- * three-line file plugin reproduces it, with no Systematic code involved).
- * Seeding the layout its own check looks for (a `node_modules` directory and a
- * lock that lists the package) leaves it nothing to install. The package is
- * linked from this repository, like the packaged plugin's own runtime
- * dependencies.
+ * Marks a config directory as already installed, so a v1 host does not run its
+ * cold `@opencode-ai/plugin` install there (see
+ * `scripts/lib/opencode-host-install-seed.ts`). The package is linked from this
+ * repository, like the packaged plugin's own runtime dependencies.
  */
 function seedHostPluginInstall(dir: string): void {
-  const source = path.join(REPO_ROOT, 'node_modules', HOST_PLUGIN_PACKAGES.v1)
-  const version = (
-    JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')) as {
-      version: string
-    }
-  ).version
-  const dependencies = { [HOST_PLUGIN_PACKAGES.v1]: version }
-  fs.mkdirSync(path.join(dir, 'node_modules', '@opencode-ai'), {
-    recursive: true,
+  seedInstall(dir, {
+    linkFrom: path.join(REPO_ROOT, 'node_modules', HOST_PLUGIN_PACKAGES.v1),
   })
-  fs.symlinkSync(
-    source,
-    path.join(dir, 'node_modules', HOST_PLUGIN_PACKAGES.v1),
-    'dir',
-  )
-  fs.writeFileSync(
-    path.join(dir, 'package.json'),
-    JSON.stringify({ dependencies }),
-  )
-  fs.writeFileSync(
-    path.join(dir, 'package-lock.json'),
-    JSON.stringify({
-      lockfileVersion: 3,
-      requires: true,
-      packages: { '': { dependencies } },
-    }),
-  )
+}
+
+/**
+ * Creates the project's `.opencode` directory the way a test needs it and
+ * seeds it. The host installs into a project `.opencode` as well, so a test
+ * that creates one calls this instead of a bare `mkdir`.
+ */
+export function seedProjectOpencodeDir(
+  fixture: IsolatedFixture,
+  host: OpencodeHost = TARGET_OPENCODE_HOST,
+): string {
+  const dir = path.join(fixture.projectDir, '.opencode')
+  if (host === 'v1') seedHostPluginInstall(dir)
+  else fs.mkdirSync(dir, { recursive: true })
+  return dir
 }
 
 /**
  * One npm cache for every v1 fixture on this machine. A directory the fixture
- * does not seed (a project `.opencode` a test creates) still triggers the
- * host's install; with this cache it reads packages from disk instead of the
- * registry. The cache is content-addressed, so sharing it cannot leak state
+ * does not seed still triggers the host's install; with this cache it reads
+ * packages from disk instead of the registry. The cache is content-addressed, so sharing it cannot leak state
  * between tests.
  */
 const SHARED_NPM_CACHE = path.join(os.tmpdir(), 'systematic-opencode-npm-cache')

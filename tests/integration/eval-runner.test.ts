@@ -376,6 +376,10 @@ describe('local OpenCode eval runner', () => {
     async () => {
       const parentDir = runParent()
       try {
+        // A v1 host waits on its own cold dependency install unless the
+        // fixture seeds it: about two minutes per host start. A normal start
+        // takes seconds, so this bound catches the wait without being tight.
+        const started = performance.now()
         const result = normalizeResult(
           await runSourceEval({
             caseId: 'bootstrap-loading',
@@ -384,6 +388,7 @@ describe('local OpenCode eval runner', () => {
             parentDir,
           }),
         )
+        expect((performance.now() - started) / 1000).toBeLessThan(60)
         expectRuntimeOutcome(result)
         expect(result.mode).toBe('source')
         expect(result.fixtureSeed).toBe('runner-bootstrap')

@@ -84,6 +84,44 @@ describe('eval fixture isolation', () => {
     }
   })
 
+  test('seeds the host config directories so a v1 host has no dependency install to wait for', () => {
+    const parentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eval-seed-test-'))
+    const fixture = createEvalFixture(fixtureOptions(parentDir, 'seed'))
+    try {
+      for (const dir of [
+        fixture.opencodeConfigRoot,
+        path.join(fixture.xdgConfigRoot, 'opencode'),
+      ]) {
+        expect(fs.statSync(path.join(dir, 'node_modules')).isDirectory()).toBe(
+          true,
+        )
+        const lock = JSON.parse(
+          fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8'),
+        ) as { packages: Record<string, { dependencies: object }> }
+        expect(Object.keys(lock.packages['']?.dependencies ?? {})).toContain(
+          '@opencode-ai/plugin',
+        )
+      }
+      // Nothing outside the run root: the seed links no package.
+      for (const controlledPath of controlledPaths(fixture)) {
+        expect(() =>
+          assertEvalPathContained(fixture.runRoot, controlledPath),
+        ).not.toThrow()
+      }
+      expect(
+        fs.existsSync(
+          path.join(
+            fixture.opencodeConfigRoot,
+            'node_modules/@opencode-ai/plugin',
+          ),
+        ),
+      ).toBe(false)
+    } finally {
+      cleanupEvalFixture(fixture)
+      fs.rmSync(parentDir, { recursive: true, force: true })
+    }
+  })
+
   test('builds an explicit child env without seeded parent auth or config values', () => {
     const parentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eval-env-test-'))
     const fixture = createEvalFixture(fixtureOptions(parentDir, 'env'))
