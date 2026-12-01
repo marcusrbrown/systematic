@@ -112,6 +112,20 @@ describe('a v1 fixture leaves the host nothing to install', () => {
   })
 })
 
+describe('the v2 suite', () => {
+  // The fixture defaults to the environment's host, which a local v2 run that
+  // sets only the v2 binary leaves at v1. Every v2 fixture names its host.
+  test('names the v2 host at every fixture it creates', () => {
+    const source = fs.readFileSync(
+      path.join(import.meta.dir, '../integration/opencode-v2.test.ts'),
+      'utf8',
+    )
+    const calls = [...source.matchAll(/createIsolatedFixture\(([^)]*)\)/g)]
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls.filter((call) => call[1]?.trim() !== 'HOST')).toEqual([])
+  })
+})
+
 describe('a project .opencode a test creates', () => {
   test('is seeded too, so the host does not install into it', () => {
     const fixture = makeFixture('v1')

@@ -37,7 +37,7 @@ A disabled orchestrator means no orchestrator agent, no child-control tools, no 
 
 ## Council seats and routing text
 
-Two optional settings are user-owned. Put them in `~/.config/opencode/systematic.json` or in `$OPENCODE_CONFIG_DIR/systematic.json`. A project config that sets either has it ignored with a warning, because a repository cannot choose the models your session runs on or the text in your orchestrator prompt.
+Two optional settings are user-owned. Put them in `~/.config/opencode/systematic.json` or in `$OPENCODE_CONFIG_DIR/systematic.json`. A project config that sets either has it ignored with a warning, because a repository cannot use Systematic's config to choose the models your session runs on or the text in your orchestrator prompt. OpenCode's own config is separate: a project `opencode.json` can still set `agent.<name>.model` for a role or seat.
 
 ```jsonc title="~/.config/opencode/systematic.json"
 {
@@ -146,7 +146,7 @@ MCP side effects are outside the read-only guarantee on both hosts. A role that 
 
 ### Which agents the v2 guard covers
 
-On v2 the guard covers the role and seat names the plugin itself created on the latest load. An agent of the same name that another plugin already defined when the plugin ran is left as that plugin wrote it, is not guarded and is never made the default; if that definition is gone on a later load, the plugin's own agent is guarded again. One limit: your own `agent` entries in `opencode.json` are applied after every plugin, and OpenCode's agent record has no field saying who defined it. A native definition that overlays a role of the same name is therefore not detected, and the guard keeps covering that name rather than skipping it.
+On v2 the guard covers the role and seat names the plugin itself created on the latest load. An agent of the same name that another plugin already defined when the plugin ran is left as that plugin wrote it, is not guarded and is never made the default; if that definition is gone on a later load, the plugin's own agent is guarded again. One limit: `agent` entries in `opencode.json`, global or project, are applied after every plugin, and OpenCode's agent record has no field saying who defined it. A native definition that overlays a role of the same name is therefore not detected, and the guard keeps covering that name rather than skipping it.
 
 ## Writer roles and dispatch
 

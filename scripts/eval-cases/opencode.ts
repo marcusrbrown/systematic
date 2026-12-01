@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { createOpencodeClient } from '@opencode-ai/sdk/v2'
 
 import { buildBundledAgentInventory } from '../../src/lib/agent-overlays.js'
+import { seedHostPluginInstall } from '../lib/opencode-host-install-seed.js'
 import { stopProcessGroup } from '../lib/process-group.js'
 import {
   buildEvalChildEnv,
@@ -1561,6 +1562,9 @@ function writeModelInheritanceScenario(
       ? path.join(fixture.projectRoot, '.opencode', 'systematic.json')
       : path.join(fixture.xdgConfigRoot, 'opencode', 'systematic.json')
   fs.mkdirSync(path.dirname(target), { recursive: true })
+  // A project `.opencode` is a host config directory; seed it so the host
+  // skips its own install there.
+  if (policy === 'project-error') seedHostPluginInstall(path.dirname(target))
   fs.writeFileSync(target, JSON.stringify(config))
 }
 
