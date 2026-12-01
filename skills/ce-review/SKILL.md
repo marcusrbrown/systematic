@@ -528,6 +528,8 @@ Closed values. Use these exactly. Any other value fails validation and the whole
 - `evidence`: a JSON array of 1 to 5 entries, each a string of at most 500 characters or `{ "overflow": true, "excerpt": "..." }` with an excerpt of at most 500 characters. Never one bare string.
 ```
 
+The bundled persona agent files also carry these closed values in their own "Closed values" section. Keep copying the block: a reviewer that is not a bundled persona has no other source for it.
+
 Record each persona's child session or task id from the launch result, against the persona name. The re-ask needs it, and no other handle continues that reviewer.
 
 Persona sub-agents are **read-only** with respect to the project: they review and return structured JSON. They do not edit project files, write artifacts, or propose refactors. The parent orchestrator owns all persistence.

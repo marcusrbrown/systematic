@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-13T19:50:06.568Z",
+  "generatedAt": "2026-12-01T23:07:07.230Z",
   "entries": [
     {
       "filename": "systematic-best-practices-researcher.md",
@@ -35,13 +35,13 @@
       "filename": "systematic-adversarial-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/adversarial-reviewer.md",
-      "hash": "5e67b9f3c401bb9c05a9021f2b55bdf2ec552d8634278f40d024b7719be68216"
+      "hash": "580aa4152c7710cb1cd315c2b850d02d081729430213104c7ac4cc3adc438cc2"
     },
     {
       "filename": "systematic-api-contract-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/api-contract-reviewer.md",
-      "hash": "422de229d91e42fcc12d8497b8ec57598e96ef6dba36c3c793e6c777d67da60b"
+      "hash": "159af6a16f03f732c2979e1ab2ec4f4cfab5d82b813f8f9613c03b6190279744"
     },
     {
       "filename": "systematic-architecture-strategist.md",
@@ -53,7 +53,7 @@
       "filename": "systematic-cli-readiness-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/cli-readiness-reviewer.md",
-      "hash": "be98563cd6dd4eca24d2e719af32649bd26bd5455404c7288c14d2ee2fed697f"
+      "hash": "7a72dfaea69bf37f5915696c57b9cb9419dae8fd3786d9f9c9db313cb4bcf1c6"
     },
     {
       "filename": "systematic-code-simplicity-reviewer.md",
@@ -65,13 +65,13 @@
       "filename": "systematic-correctness-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/correctness-reviewer.md",
-      "hash": "ea62ca052a0dedfff8f2985be43d6ae68c40290d76b1667a188ee701fc20c1fe"
+      "hash": "4e157f26034a046b2f60d626152f0296835c5f2b9c5d40f2aec9c737ea608aa4"
     },
     {
       "filename": "systematic-data-migrations-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/data-migrations-reviewer.md",
-      "hash": "72cc92a7832ed3074ed6975e7a67a391a7152e1518cf7bcde329f1f6e9a52162"
+      "hash": "3c3d89c75b8f1bf18b6be3328131972cf7f1401e628ca3dc54e5fda72839a70c"
     },
     {
       "filename": "systematic-deployment-verification-agent.md",
@@ -83,7 +83,7 @@
       "filename": "systematic-maintainability-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/maintainability-reviewer.md",
-      "hash": "eb1b35a808190955009895be01ce7bef63ae4f9bbeff4cb13b43d1e5fe1c0c42"
+      "hash": "d87b21b4bbb76da94f8548fa270ff039faa160d9b791ba35b9a072bce5ee815a"
     },
     {
       "filename": "systematic-pattern-recognition-specialist.md",
@@ -95,31 +95,31 @@
       "filename": "systematic-performance-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/performance-reviewer.md",
-      "hash": "fa8181a83c86ecc1d361f457b9b4dea8eef43ab13619a0a1de77e9ca5441a1cf"
+      "hash": "a0d59763b3445ec386c5ec23ed6a43f13886730867edea7f5ac6f21f660ae2a6"
     },
     {
       "filename": "systematic-previous-comments-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/previous-comments-reviewer.md",
-      "hash": "e233bc14086af76e871c0890c33cbf36e1de1c379e55c7c367484579776afd8d"
+      "hash": "6a4156b19d79d648bc173671805dc66a4924efe12a45d09e7fcfe2434306aa61"
     },
     {
       "filename": "systematic-reliability-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/reliability-reviewer.md",
-      "hash": "b9073df6a87d20cb5a78ba1c0fccd8fe8a5d5533be76ee7b1325d197abe78f06"
+      "hash": "2328c03d47d6f5388852153bcd028ab007c927320f6257e24ef0334b68503e4d"
     },
     {
       "filename": "systematic-security-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/security-reviewer.md",
-      "hash": "776307f7b4733f71e1911d47e1c0b35e596269e168656e7c297ec2574cd9cb62"
+      "hash": "ac30d39ea83792b08f52a097ab2014f7ab5e450bcc28179e9caefd212b109f58"
     },
     {
       "filename": "systematic-testing-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/testing-reviewer.md",
-      "hash": "8dd69a0080bced8ba4a3ff97a4f1d25f500ef974e8f5975c9479a54164d47cf0"
+      "hash": "03ce3c2989df068f2b0c8fb028bde6acac0039cb857c5cffdc255549796ef3ab"
     },
     {
       "filename": "systematic-adversarial-document-reviewer.md",

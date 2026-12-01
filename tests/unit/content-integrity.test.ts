@@ -3602,6 +3602,53 @@ describe('checkDispatchIdentifiers', () => {
     }
   })
 
+  test('does not flag `review-fixer` in a review persona agent file, which carries the owner route', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeAgent(root, 'workflow', 'fixer')
+      writeFile(
+        root,
+        'agents/review/foo-reviewer.md',
+        '---\nname: foo-reviewer\nmode: subagent\ntemperature: 0.1\n---\nOwner: `review-fixer`\n',
+      )
+
+      const violations = checkDispatchIdentifiers(
+        root,
+        collectScanTargets(root).markdown,
+      )
+
+      expect(violations).toHaveLength(0)
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('still flags `review-fixer` in an agent file outside the review personas', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeAgent(root, 'workflow', 'fixer')
+      writeFile(
+        root,
+        'agents/workflow/other.md',
+        '---\nname: other\nmode: subagent\ntemperature: 0.1\n---\nOwner: `review-fixer`\n',
+      )
+
+      const violations = checkDispatchIdentifiers(
+        root,
+        collectScanTargets(root).markdown,
+      )
+
+      expect(violations).toHaveLength(1)
+      expect(violations[0]).toMatchObject({
+        kind: 'near-miss-agent-identifier',
+        identifier: 'review-fixer',
+        file: 'agents/workflow/other.md',
+      })
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test('does not flag a skill directory name that shadows an agent stem', () => {
     const root = makeFixtureRepo()
     try {
