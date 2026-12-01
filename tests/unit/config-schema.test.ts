@@ -408,52 +408,34 @@ describe('SystematicConfigSchema', () => {
     })
   })
 
-  describe('orchestration', () => {
-    test('is optional with no default: an omitted block leaves no orchestration key', () => {
+  describe('council_seats', () => {
+    test('is optional with no default: an omitted field leaves no key', () => {
       const result = SystematicConfigSchema.safeParse({})
       expect(result.success).toBe(true)
       if (result.success) {
-        expect(result.data).not.toHaveProperty('orchestration')
+        expect(result.data).not.toHaveProperty('council_seats')
       }
     })
 
-    test('an empty block is valid and does not turn the profile on', () => {
-      const result = SystematicConfigSchema.safeParse({ orchestration: {} })
+    test('an empty map is valid', () => {
+      const result = SystematicConfigSchema.safeParse({ council_seats: {} })
       expect(result.success).toBe(true)
-      if (result.success) {
-        // `enabled` has no schema default: a later layer's `{ seats }` block
-        // must not read as `enabled: false` over an earlier layer's `true`.
-        expect(result.data.orchestration).toEqual({})
-      }
+      if (result.success) expect(result.data.council_seats).toEqual({})
     })
 
-    test('accepts enabled, seats and routing_file', () => {
+    test('accepts seats with and without a variant', () => {
       const result = SystematicConfigSchema.safeParse({
-        orchestration: {
-          enabled: true,
-          seats: {
-            'seat-a': { model: 'anthropic/claude-opus-5-5', variant: 'high' },
-            'seat-b': { model: 'openai/gpt-6-astra' },
-          },
-          routing_file: '~/.config/opencode/routing.md',
+        council_seats: {
+          'seat-a': { model: 'anthropic/claude-opus-5-5', variant: 'high' },
+          'seat-b': { model: 'openai/gpt-6-astra' },
         },
       })
       expect(result.success).toBe(true)
     })
 
-    test('rejects an unknown key inside the block, at the orchestration path', () => {
+    test('the removed orchestration block is an unknown key', () => {
       const result = SystematicConfigSchema.safeParse({
-        orchestration: { enabled: true, roles: ['oracle'] },
-      })
-      expect(result.success).toBe(false)
-      if (!result.success) {
-        expect(firstIssue(result.error.issues).path[0]).toBe('orchestration')
-      }
-    })
-
-    test('rejects a non-boolean enabled', () => {
-      const result = SystematicConfigSchema.safeParse({
-        orchestration: { enabled: 'yes' },
+        orchestration: { enabled: true },
       })
       expect(result.success).toBe(false)
     })
@@ -474,13 +456,28 @@ describe('SystematicConfigSchema', () => {
       ['a seat name with an uppercase letter', { Seat: { model: 'a/b' } }],
       ['a seat name with a slash', { 'x/y': { model: 'a/b' } }],
       ['an empty seat name', { '': { model: 'a/b' } }],
-    ])('rejects seats with %s at the orchestration path', (_label, seats) => {
+    ])('rejects %s at the council_seats path', (_label, seats) => {
       const result = SystematicConfigSchema.safeParse({
-        orchestration: { seats },
+        council_seats: seats,
       })
       expect(result.success).toBe(false)
       if (!result.success) {
-        expect(firstIssue(result.error.issues).path[0]).toBe('orchestration')
+        expect(firstIssue(result.error.issues).path[0]).toBe('council_seats')
+      }
+    })
+
+    test('the field is tagged project-or-higher', () => {
+      const schema = unwrapForMeta(SystematicConfigSchema.shape.council_seats)
+      expect(z.globalRegistry.get(schema)?.trust).toBe('project-or-higher')
+    })
+  })
+
+  describe('orchestrator_routing_file', () => {
+    test('is optional with no default', () => {
+      const result = SystematicConfigSchema.safeParse({})
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data).not.toHaveProperty('orchestrator_routing_file')
       }
     })
 
@@ -490,9 +487,9 @@ describe('SystematicConfigSchema', () => {
       ['a dot-relative path', './routing.md'],
       ['a bare tilde', '~'],
       ['another user home', '~other/routing.md'],
-    ])('rejects a routing_file that is %s', (_label, routingFile) => {
+    ])('rejects a path that is %s', (_label, routingFile) => {
       const result = SystematicConfigSchema.safeParse({
-        orchestration: { routing_file: routingFile },
+        orchestrator_routing_file: routingFile,
       })
       expect(result.success).toBe(false)
     })
@@ -500,15 +497,17 @@ describe('SystematicConfigSchema', () => {
     test.each([
       ['an absolute path', '/etc/systematic/routing.md'],
       ['a home-relative path', '~/.config/opencode/routing.md'],
-    ])('accepts a routing_file that is %s', (_label, routingFile) => {
+    ])('accepts %s', (_label, routingFile) => {
       const result = SystematicConfigSchema.safeParse({
-        orchestration: { routing_file: routingFile },
+        orchestrator_routing_file: routingFile,
       })
       expect(result.success).toBe(true)
     })
 
-    test('the whole block is tagged project-or-higher', () => {
-      const schema = unwrapForMeta(SystematicConfigSchema.shape.orchestration)
+    test('the field is tagged project-or-higher', () => {
+      const schema = unwrapForMeta(
+        SystematicConfigSchema.shape.orchestrator_routing_file,
+      )
       expect(z.globalRegistry.get(schema)?.trust).toBe('project-or-higher')
     })
   })

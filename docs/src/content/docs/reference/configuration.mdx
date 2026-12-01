@@ -1328,55 +1328,11 @@ dependencies.opencode
 ```
 
 
-## orchestration
+## council_seats
 
-Native orchestration profile. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the whole block ignored with a warning, because a repository cannot switch the profile on for the people who open it.
-
-**Type:** `object`
-**Examples:**
-
-```json
-{
-  "enabled": true
-}
-```
-
-```json
-{
-  "enabled": true,
-  "seats": {
-    "seat-openai": {
-      "model": "openai/gpt-6-astra"
-    }
-  },
-  "routing_file": "~/.config/opencode/routing.md"
-}
-```
-
-
-### enabled
-
-Turn the native orchestration profile on: a primary orchestrator agent, the five role agents (explorer, oracle, designer, fixer, councillor) and the child-control tools. Off by default; with it off, nothing in the agent list, the bootstrap or the tools changes. The last user-level file that sets it decides.
-
-**Type:** `boolean`
-
-**Examples:**
-
-```json
-true
-```
-
-```json
-false
-```
-
-
-### seats
-
-Councillor seats for the council procedure, keyed by seat name. Each seat is emitted as a copy of the bundled `councillor` agent with its own model and variant, so it is read-only like the councillor. A seat name is 1 to 64 characters of lowercase letters, digits and hyphens, led by a letter or digit (`^[a-z0-9][a-z0-9-]{0,63}$`), and must not match any bundled or host agent name: such a name stops the plugin from building its agent plan with an error that names the seat. Seats merge by name across user, user.local, custom and custom.local config, and a later file replaces a same-named seat whole. Ignored while `enabled` is not true.
+Councillor seats for the council procedure, keyed by seat name. Each seat is emitted as a copy of the bundled `councillor` agent with its own model and variant, so it is read-only like the councillor. A seat name is 1 to 64 characters of lowercase letters, digits and hyphens, led by a letter or digit (`^[a-z0-9][a-z0-9-]{0,63}$`), and must not match any bundled or host agent name: such a name stops the plugin from building its agent plan with an error that names the seat. Seats merge by name across user, user.local, custom and custom.local config, and a later file replaces a same-named seat whole. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.
 
 **Type:** `object`
-
 **Examples:**
 
 ```json
@@ -1391,7 +1347,8 @@ Councillor seats for the council procedure, keyed by seat name. Each seat is emi
 }
 ```
 
-#### `seats.<name>.model`
+
+### `<name>.model`
 
 The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits.
 
@@ -1404,7 +1361,7 @@ anthropic/claude-opus-5-5
 ```
 
 
-#### `seats.<name>.variant`
+### `<name>.variant`
 
 Optional variant of the seat model, such as a reasoning level. Left out, the seat uses the model default.
 
@@ -1417,12 +1374,11 @@ high
 ```
 
 
-### routing_file
+## orchestrator_routing_file
 
-Path to a text file whose contents are appended to the orchestrator prompt, for routing guidance about your own agents. Absolute, or starting with `~/`. A path must be absolute on the platform that runs the plugin, so a drive-letter path is refused on macOS and Linux. Read once when the plugin builds its agent plan, at most 65536 bytes; a file that is missing, is not a regular file or is larger stops the plugin with an error that names the field. The text is sent to the model provider with every request. Ignored while `enabled` is not true.
+Path to a text file whose contents are appended to the orchestrator prompt, for routing guidance about your own agents. Absolute, or starting with `~/`. A path must be absolute on the platform that runs the plugin, so a drive-letter path is refused on macOS and Linux. Read once when the plugin builds its agent plan, at most 65536 bytes; a file that is missing, is not a regular file or is larger stops the plugin with an error that names the field. The text is sent to the model provider with every request. Ignored while the orchestrator is disabled. User-owned only: a project config setting it has the field ignored with a warning.
 
 **Type:** `string`
-
 **Examples:**
 
 ```json

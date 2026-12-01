@@ -239,6 +239,8 @@ export type IsolationAttemptLabel =
   | 'webfetch'
   | 'execute'
   | 'websearch'
+  | 'dispatch'
+  | 'control'
   | 'read'
 
 /**
@@ -474,6 +476,16 @@ export interface ConnectIsolationScriptOptions {
   /** Tells the researcher child's requests from the parent's on this host. */
   isChildRequest: (request: ChatRequest) => boolean
   requestCap?: number
+  /**
+   * Further attempts the child makes before its read: a call to a tool the
+   * agent under test must be refused, such as a dispatch or a child-control
+   * tool. They shift the read's position by their count.
+   */
+  extraAttempts?: readonly {
+    label: 'dispatch' | 'control'
+    tool: string
+    arguments: Record<string, unknown>
+  }[]
 }
 
 export interface ConnectIsolationScript {
@@ -557,6 +569,7 @@ function planAttempts(
             arguments: { query: 'connect isolation probe' },
           },
         ]),
+    ...(options.extraAttempts ?? []),
     {
       label: 'read',
       tool: hostTools.read,

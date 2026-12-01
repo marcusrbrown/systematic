@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { Config } from '@opencode-ai/sdk'
 import {
   buildHookFacts,
   buildSourceInventory,
@@ -15,6 +17,7 @@ import {
   findAgentsInDir,
   findPortableAgentsInDir,
 } from '../../src/lib/agents.js'
+import { createConfigHandler } from '../../src/lib/config-handler.js'
 import { parseFrontmatter } from '../../src/lib/frontmatter.js'
 import { CURATED_PERSONAS } from '../../src/lib/pi-subagents-personas.js'
 import {
@@ -24,11 +27,23 @@ import {
 
 const AGENTS_DIR = fileURLToPath(new URL('../../agents', import.meta.url))
 const PROJECT_ROOT = fileURLToPath(new URL('../..', import.meta.url))
-const CATEGORY_DIR = path.join(AGENTS_DIR, 'orchestration')
 
 const READ_ONLY_ROLES: string[] = ['explorer', 'oracle', 'councillor']
 const WRITING_ROLES: string[] = ['designer', 'fixer']
 const ROLES = [...READ_ONLY_ROLES, ...WRITING_ROLES]
+
+/** Each role ships in the category of its kind, beside the agents it resembles. */
+const ROLE_FILES: Readonly<Record<string, string>> = {
+  explorer: 'research/explorer.md',
+  oracle: 'review/oracle.md',
+  councillor: 'review/councillor.md',
+  designer: 'design/designer.md',
+  fixer: 'workflow/fixer.md',
+  orchestrator: 'workflow/orchestrator.md',
+}
+
+/** The roles whose frontmatter carries the review deny block plus a written `bash: deny`. */
+const REVIEW_BLOCK_ROLES: string[] = ['oracle', 'councillor']
 
 /** Longest prompt body a role may carry. These are role cards, not manuals. */
 const MAX_PROMPT_CHARS = 3500
@@ -39,7 +54,10 @@ interface RoleFile {
 }
 
 function readRole(name: string): RoleFile {
-  const content = fs.readFileSync(path.join(CATEGORY_DIR, `${name}.md`), 'utf8')
+  const content = fs.readFileSync(
+    path.join(AGENTS_DIR, ROLE_FILES[name] as string),
+    'utf8',
+  )
   const parsed = parseFrontmatter(content)
   expect(parsed.parseError).toBe(false)
   return { data: parsed.data, body: parsed.body }
@@ -53,27 +71,27 @@ function permissionOf(data: Record<string, unknown>): Record<string, unknown> {
 }
 
 describe('the orchestration role files', () => {
-  test('the category holds the five roles and the orchestrator', () => {
-    const files = fs
-      .readdirSync(CATEGORY_DIR)
-      .filter((file) => file.endsWith('.md'))
-      .map((file) => file.replace(/\.md$/, ''))
+  test('the five roles and the orchestrator are bundled, each in the category of its kind', () => {
+    const found = findAgentsInDir(AGENTS_DIR)
+      .filter((agent) => Object.hasOwn(ROLE_FILES, agent.name))
+      .map((agent) => `${agent.category}/${agent.name}.md`)
       .sort()
-    expect(files).toEqual([...ROLES, 'orchestrator'].sort())
+    expect(found).toEqual(Object.values(ROLE_FILES).sort())
   })
 
-  test('the orchestrator is the one primary file in the category', () => {
-    const modes = fs
-      .readdirSync(CATEGORY_DIR)
-      .filter((file) => file.endsWith('.md'))
-      .map((file) => [
-        file.replace(/\.md$/, ''),
-        parseFrontmatter(fs.readFileSync(path.join(CATEGORY_DIR, file), 'utf8'))
-          .data.mode,
-      ])
-    expect(modes.filter(([, mode]) => mode === 'primary')).toEqual([
-      ['orchestrator', 'primary'],
-    ])
+  test('no agents/orchestration directory remains', () => {
+    expect(fs.existsSync(path.join(AGENTS_DIR, 'orchestration'))).toBe(false)
+  })
+
+  test('the orchestrator is the one primary agent in the whole bundle', () => {
+    const primary = findAgentsInDir(AGENTS_DIR)
+      .filter(
+        (agent) =>
+          parseFrontmatter(fs.readFileSync(agent.file, 'utf8')).data.mode ===
+          'primary',
+      )
+      .map((agent) => agent.name)
+    expect(primary).toEqual(['orchestrator'])
   })
 
   test('Pi and Claude Code never list the orchestrator, and still list the five roles', () => {
@@ -169,23 +187,37 @@ describe('the orchestration role files', () => {
   })
 
   describe.each(READ_ONLY_ROLES)('read-only role %s', (name) => {
-    test('denies edit and shell explicitly', () => {
-      const permission = permissionOf(readRole(name).data)
+    const reviewBlock = REVIEW_BLOCK_ROLES.includes(name)
+
+    test('denies edit and dispatch explicitly, and the shell in the file or by the shared policy', () => {
+      const { data } = readRole(name)
+      const permission = permissionOf(data)
       expect(permission.edit).toBe('deny')
+      expect(permission.task).toBe('deny')
+      // Written in the file, so a file-only install has no shell either.
       expect(permission.bash).toBe('deny')
+      if (reviewBlock) {
+        // The tools line is the plain read-only one.
+        expect(data.tools).toBe('Read, Grep, Glob')
+        expect(data.disallowedTools).toBeUndefined()
+      }
     })
 
-    test('lists only Read, Grep and Glob for Pi and Claude Code', () => {
-      const tools = String(readRole(name).data.tools)
-        .split(',')
-        .map((tool) => tool.trim())
-      expect(tools).toEqual(['Read', 'Grep', 'Glob'])
+    test('Pi and Claude Code resolve exactly Read, Grep and Glob', () => {
+      const entry = buildAgentCatalog(AGENTS_DIR).find(
+        (candidate) => candidate.key === name,
+      )
+      expect(entry).toBeDefined()
+      expect(resolveToolAllowlist(entry?.toolsSource).tools).toEqual(
+        resolveToolAllowlist('Read, Grep, Glob').tools,
+      )
+      expect(
+        flattenAgents(PROJECT_ROOT).some((agent) => agent.stem === name),
+      ).toBe(true)
     })
 
-    test('the frontmatter denies are exactly what the shared policy denies', () => {
-      const policy = readOnlyPolicyOf(name, {
-        orchestration: { enabled: true },
-      })
+    test('the effective OpenCode denies include every one the shared policy names', () => {
+      const policy = readOnlyPolicyOf(name, {})
       if (policy === undefined) throw new Error('no policy')
       const permission = permissionOf(readRole(name).data)
       for (const tool of finalDeniesFor(policy)) {
@@ -193,9 +225,15 @@ describe('the orchestration role files', () => {
       }
     })
 
-    test('names no write tool and no dispatch tool', () => {
+    test('names no write tool and no dispatch tool once disallowedTools is applied', () => {
       const { data } = readRole(name)
+      const disallowed = String(data.disallowedTools ?? '')
+        .split(',')
+        .map((tool) => tool.trim())
       const tools = String(data.tools)
+        .split(',')
+        .map((tool) => tool.trim())
+        .filter((tool) => !disallowed.includes(tool))
       for (const forbidden of ['Bash', 'Edit', 'Write', 'Task']) {
         expect(tools).not.toContain(forbidden)
       }
@@ -218,9 +256,7 @@ describe('the orchestration role files', () => {
     })
 
     test('is not in the read-only policy', () => {
-      expect(
-        readOnlyPolicyOf(name, { orchestration: { enabled: true } }),
-      ).toBeUndefined()
+      expect(readOnlyPolicyOf(name, {})).toBeUndefined()
     })
   })
 
@@ -263,7 +299,7 @@ describe('the orchestration role files', () => {
       ),
     )
     try {
-      const dir = path.join(root, 'orchestration')
+      const dir = path.join(root, 'review')
       fs.mkdirSync(dir, { recursive: true })
       fs.writeFileSync(
         path.join(dir, 'probe.md'),
@@ -273,5 +309,66 @@ describe('the orchestration role files', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the orchestrator keeps the structured question tool, through the real v1 fold', () => {
+  async function orchestratorPermission(
+    userConfig: Record<string, unknown>,
+  ): Promise<unknown> {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orch-question-'))
+    const originalHome = os.homedir
+    const originalConfigDir = process.env.OPENCODE_CONFIG_DIR
+    try {
+      const home = path.join(dir, 'home')
+      fs.mkdirSync(path.join(home, '.config/opencode'), { recursive: true })
+      fs.mkdirSync(path.join(dir, 'project'), { recursive: true })
+      fs.writeFileSync(
+        path.join(home, '.config/opencode/systematic.json'),
+        JSON.stringify(userConfig),
+      )
+      os.homedir = () => home
+      delete process.env.OPENCODE_CONFIG_DIR
+      const handler = createConfigHandler({
+        directory: path.join(dir, 'project'),
+        bundledSkillsDir: path.join(PROJECT_ROOT, 'skills'),
+        bundledAgentsDir: AGENTS_DIR,
+        bundledCommandsDir: path.join(dir, 'commands'),
+        homeDir: home,
+      })
+      const config: Config = {}
+      await handler(config)
+      return config.agent?.orchestrator?.permission
+    } finally {
+      os.homedir = originalHome
+      if (originalConfigDir === undefined) {
+        delete process.env.OPENCODE_CONFIG_DIR
+      } else {
+        process.env.OPENCODE_CONFIG_DIR = originalConfigDir
+      }
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  test('a stock config lets the orchestrator ask the user structured questions, as the build agent can', async () => {
+    const permission = await orchestratorPermission({})
+    expect((permission as Record<string, unknown> | undefined)?.question).toBe(
+      'allow',
+    )
+  })
+
+  test('an operator overlay that denies question still wins', async () => {
+    const permission = await orchestratorPermission({
+      agents: { orchestrator: { permission: { question: 'deny' } } },
+    })
+    const question = (permission as Record<string, unknown> | undefined)
+      ?.question
+    // The fold keeps the operator's rule last, so the host reads a deny.
+    expect(
+      question === 'deny' ||
+        (typeof question === 'object' &&
+          question !== null &&
+          (question as Record<string, unknown>)['*'] === 'deny'),
+    ).toBe(true)
   })
 })

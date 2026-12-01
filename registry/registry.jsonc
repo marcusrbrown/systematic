@@ -95,7 +95,7 @@
       "name": "agent-councillor",
       "type": "agent",
       "description": "One independent seat in a council. Reads the question and the code, forms its own view, and returns a structured verdict with stance, reasoning and uncertainty. Read-only. Dispatched by the orchestrator for council runs, or directly when a second opinion is wanted.",
-      "files": ["agents/orchestration/councillor.md"]
+      "files": ["agents/review/councillor.md"]
     },
     {
       "name": "agent-data-migrations-reviewer",
@@ -125,13 +125,13 @@
       "name": "agent-designer",
       "type": "agent",
       "description": "Frontend and UI implementer with a design eye. Builds and revises components, layouts, styles and interaction details, and checks the result in the browser when it can. Use for work where look, feel and usability matter. Writes files; never starts another agent.",
-      "files": ["agents/orchestration/designer.md"]
+      "files": ["agents/design/designer.md"]
     },
     {
       "name": "agent-explorer",
       "type": "agent",
       "description": "Read-only codebase scout. Finds where something lives, how a feature is wired, and which files a change would touch, then reports paths and line numbers. Use for fast, parallel discovery before planning or editing. Never edits files or runs commands.",
-      "files": ["agents/orchestration/explorer.md"]
+      "files": ["agents/research/explorer.md"]
     },
     {
       "name": "agent-feasibility-reviewer",
@@ -143,7 +143,7 @@
       "name": "agent-fixer",
       "type": "agent",
       "description": "Fast implementer for a well-specified change. Takes an ad hoc brief, makes the edit, runs the narrow check, and reports. Use for bounded fixes, refactors and tests where the plan is already clear. Writes files; never starts another agent. Not a plan-unit executor; use systematic-implementer for plan units.",
-      "files": ["agents/orchestration/fixer.md"]
+      "files": ["agents/workflow/fixer.md"]
     },
     {
       "name": "agent-framework-docs-researcher",
@@ -213,13 +213,13 @@
       "name": "agent-oracle",
       "type": "agent",
       "description": "Read-only senior reviewer for hard problems. Reasons about architecture, root causes, tradeoffs and the risk of a change, and returns a recommendation with its evidence. Use when a decision is costly to reverse or a bug has resisted attempts. Never edits files or runs commands.",
-      "files": ["agents/orchestration/oracle.md"]
+      "files": ["agents/review/oracle.md"]
     },
     {
       "name": "agent-orchestrator",
       "type": "agent",
-      "description": "Primary agent that coordinates work: it routes bounded pieces to explorer, oracle, designer, fixer, council seats and the workflow agents, briefs each child, verifies what comes back, and reports. Active only with orchestration.enabled.",
-      "files": ["agents/orchestration/orchestrator.md"]
+      "description": "Primary agent that coordinates work: it routes bounded pieces to explorer, oracle, designer, fixer, council seats and the workflow agents, briefs each child, verifies what comes back, and reports. It is the default agent unless `default_agent` names another.",
+      "files": ["agents/workflow/orchestrator.md"]
     },
     {
       "name": "agent-pattern-recognition-specialist",
@@ -666,17 +666,22 @@
         "agent-coherence-reviewer",
         "agent-connections-researcher",
         "agent-correctness-reviewer",
+        "agent-councillor",
         "agent-data-migrations-reviewer",
         "agent-deployment-verification-agent",
         "agent-design-iterator",
         "agent-design-lens-reviewer",
+        "agent-designer",
+        "agent-explorer",
         "agent-feasibility-reviewer",
+        "agent-fixer",
         "agent-framework-docs-researcher",
         "agent-git-history-analyzer",
         "agent-issue-intelligence-analyst",
         "agent-kieran-typescript-reviewer",
         "agent-learnings-researcher",
         "agent-maintainability-reviewer",
+        "agent-oracle",
         "agent-pattern-recognition-specialist",
         "agent-performance-reviewer",
         "agent-pr-comment-resolver",
@@ -692,20 +697,6 @@
         "agent-spec-flow-analyzer",
         "agent-systematic-implementer",
         "agent-testing-reviewer"
-      ],
-      "files": []
-    },
-    {
-      "name": "orchestration",
-      "type": "bundle",
-      "description": "Opt-in orchestration roles: explorer, oracle, designer, fixer and councillor. Install only when you turn on the `orchestration` key.",
-      "dependencies": [
-        "agent-councillor",
-        "agent-designer",
-        "agent-explorer",
-        "agent-fixer",
-        "agent-oracle",
-        "agent-orchestrator"
       ],
       "files": []
     },

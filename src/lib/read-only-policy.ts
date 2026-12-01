@@ -3,18 +3,19 @@ import type { PermissionRuleTriple } from './asset-plan.js'
 /**
  * The one place a read-only agent's tools are defined. OpenCode v1 turns it
  * into explicit denies (`finalDeniesFor`, appended after every overlay, for the
- * orchestration roles and seats only: the researcher's v1 permissions are its
+ * roles and seats only: the researcher's v1 permissions are its
  * own frontmatter plus the operator's overlays) and OpenCode v2 turns it into
  * an `execute.before` allowlist (`decideReadOnlyCall`, which covers the
  * researcher too). Neither host restates the tool lists.
  *
  * Who is read-only:
  * - `connections-researcher`, always. No web access and no MCP passthrough.
- * - `explorer`, `oracle` and `councillor`, only with `orchestration.enabled`
- *   on (with it off those names are not Systematic's, and a same-named user
- *   agent must be left alone).
- * - every `orchestration.seats` name, with the councillor's policy: a seat is
- *   a copy of the councillor on another model.
+ * - `explorer`, `oracle` and `councillor`, when the plan emits them. A caller
+ *   narrows to the emitted agents (`readOnlyAgentNames` takes the plan's
+ *   agents), so a role the user disabled, or a host agent of the same name the
+ *   plan did not replace, is left alone.
+ * - every `council_seats` name, with the councillor's policy: a seat is a copy
+ *   of the councillor on another model.
  *
  * No read-only agent gets a shell. They keep read, grep, glob, skill lookup,
  * `systematic_search`, and (roles and seats) `webfetch`.
@@ -60,7 +61,7 @@ export const READ_ONLY_BASE_TOOLS: readonly string[] = [
   'systematic_skill',
 ]
 
-/** The bundled roles that are read-only while the profile is on. */
+/** The bundled roles that are read-only. */
 export const READ_ONLY_ROLE_NAMES: readonly string[] = [
   'explorer',
   'oracle',
@@ -86,14 +87,7 @@ const ROLE_POLICY: ReadOnlyPolicy = { webfetch: true, mcp: true }
 
 /** The part of the loaded config this module reads. */
 export interface ReadOnlyConfigView {
-  readonly orchestration?: {
-    readonly enabled?: boolean
-    readonly seats?: Readonly<Record<string, unknown>>
-  }
-}
-
-function orchestrationOn(config: ReadOnlyConfigView): boolean {
-  return config.orchestration?.enabled === true
+  readonly council_seats?: Readonly<Record<string, unknown>>
 }
 
 /** The policy for `name` under `config`, or `undefined` when it is not read-only. */
@@ -102,9 +96,8 @@ export function readOnlyPolicyOf(
   config: ReadOnlyConfigView,
 ): ReadOnlyPolicy | undefined {
   if (name === RESEARCHER) return RESEARCHER_POLICY
-  if (!orchestrationOn(config)) return undefined
   if (READ_ONLY_ROLE_NAMES.includes(name)) return ROLE_POLICY
-  const seats = config.orchestration?.seats
+  const seats = config.council_seats
   if (seats !== undefined && Object.hasOwn(seats, name)) return ROLE_POLICY
   return undefined
 }
@@ -120,16 +113,14 @@ export function readOnlyAgentNames(
   emitted?: Readonly<Record<string, unknown>>,
 ): string[] {
   const names = [RESEARCHER]
-  if (orchestrationOn(config)) {
-    const candidates = [
-      ...READ_ONLY_ROLE_NAMES,
-      ...Object.keys(config.orchestration?.seats ?? {}).sort(),
-    ]
-    for (const name of candidates) {
-      if (names.includes(name)) continue
-      if (emitted !== undefined && !Object.hasOwn(emitted, name)) continue
-      names.push(name)
-    }
+  const candidates = [
+    ...READ_ONLY_ROLE_NAMES,
+    ...Object.keys(config.council_seats ?? {}).sort(),
+  ]
+  for (const name of candidates) {
+    if (names.includes(name)) continue
+    if (emitted !== undefined && !Object.hasOwn(emitted, name)) continue
+    names.push(name)
   }
   return names
 }

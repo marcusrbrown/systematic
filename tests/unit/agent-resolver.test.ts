@@ -11,6 +11,7 @@ import {
 } from '../../src/lib/agent-resolver.js'
 import {
   READ_ONLY_ROLES,
+  ROLE_CATEGORY,
   ROLE_NAMES,
   WRITER_ROLES,
 } from '../helpers/orchestration-roles.js'
@@ -462,28 +463,28 @@ describe('orchestration roles in the Pi catalog', () => {
 
     for (const role of ROLE_NAMES) {
       const entry = resolveAgent(catalog, role)
-      expect(entry?.id).toBe(`orchestration/${role}`)
+      expect(entry?.id).toBe(`${ROLE_CATEGORY[role]}/${role}`)
       // Qualified dispatch names resolve too.
-      expect(resolveAgent(catalog, `systematic:orchestration:${role}`)).toBe(
-        entry,
-      )
+      expect(
+        resolveAgent(catalog, `systematic:${ROLE_CATEGORY[role]}:${role}`),
+      ).toBe(entry)
     }
     expect(names).not.toContain('orchestrator')
     expect(resolveAgent(catalog, 'orchestrator')).toBeUndefined()
     expect(
-      resolveAgent(catalog, 'systematic:orchestration:orchestrator'),
+      resolveAgent(catalog, 'systematic:workflow:orchestrator'),
     ).toBeUndefined()
   })
 
   test('the orchestrator is excluded by its mode, not its name', () => {
     const dir = makeTempAgentsDir({
-      'orchestration/boss.md': `---
+      'workflow/boss.md': `---
 name: boss
 description: A primary agent under another name
 mode: primary
 ---
 Run the show.`,
-      'orchestration/helper.md': `---
+      'workflow/helper.md': `---
 name: helper
 description: A subagent
 mode: subagent
@@ -534,7 +535,7 @@ Help.`,
       for (const foreign of ['WebFetch', 'NotebookEdit', 'Task', 'read']) {
         test(`${foreign} fails the catalog and names the file`, () => {
           const source = fs.readFileSync(
-            path.join(agentsDir, 'orchestration', `${role}.md`),
+            path.join(agentsDir, ROLE_CATEGORY[role], `${role}.md`),
             'utf8',
           )
           const mutated = source.replace(
@@ -543,7 +544,7 @@ Help.`,
           )
           expect(mutated).not.toBe(source)
           const dir = makeTempAgentsDir({
-            [`orchestration/${role}.md`]: mutated,
+            [`${ROLE_CATEGORY[role]}/${role}.md`]: mutated,
           })
 
           expect(() => buildAgentCatalog(dir)).toThrow(

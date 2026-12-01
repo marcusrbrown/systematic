@@ -1,7 +1,10 @@
 import type { PermissionRuleTriple, PlannedAgent } from './asset-plan.js'
 import type { V2Installer, V2Snapshot } from './opencode-v2.js'
-import { permissionMapToTriples } from './opencode-v2-permissions.js'
-import { CHILD_CONTROL_TOOL_NAMES } from './orchestration.js'
+import {
+  dropRepeatedRules,
+  permissionMapToTriples,
+} from './opencode-v2-permissions.js'
+import { CHILD_CONTROL_TOOL_NAMES } from './orchestrator.js'
 import {
   decideReadOnlyCall,
   READ_ONLY_BASE_TOOLS,
@@ -29,8 +32,9 @@ import {
  * `webfetch` for the roles and seats, and an MCP tool the operator granted the
  * agent in its planned permission rules); anything else, including a tool this
  * code has never heard of, is refused. Every other agent is left alone. The
- * listed agents are the researcher and, with `orchestration.enabled` on, the
- * roles and seats the plan emits.
+ * listed agents are the researcher and the roles and seats the plan emits. An
+ * agent of a bundled name that another plugin defined first is not one the
+ * plan created: the agent transform records it, and the hook leaves it alone.
  *
  * The writer roles (`designer`, `fixer`) are guarded for dispatch only. Their
  * own `task: deny` is an agent rule, and a session-level allow lifts it, so
@@ -48,9 +52,9 @@ import {
 
 /**
  * The agents that are read-only whatever the config says: today the
- * connections researcher. The roles and seats the `orchestration` key adds are
- * named by `readOnlyAgentNames` in `read-only-policy.ts`, which is the one
- * source of who is read-only and what they may call.
+ * connections researcher. The roles and seats the plan emits are named by
+ * `readOnlyAgentNames` in `read-only-policy.ts`, which is the one source of
+ * who is read-only and what they may call.
  */
 export const READ_ONLY_AGENT_NAMES: readonly string[] = [
   'connections-researcher',
@@ -106,8 +110,11 @@ const RESEARCHER_TABLE: GuardTable = new Map(
 
 /** The rules the operator's overlays and the agent's own frontmatter wrote. */
 function plannedRules(planned: PlannedAgent): readonly PermissionRuleTriple[] {
+  // The adapter drops an earlier managed rule that a later one repeats with the
+  // same written name and pattern before it translates the list. The guard
+  // reads the same list, so a superseded grant cannot count as a live one.
   return planned.permission.kind === 'managed'
-    ? planned.permission.rules
+    ? dropRepeatedRules(planned.permission.rules)
     : permissionMapToTriples(planned.config.permission)
 }
 
@@ -130,18 +137,14 @@ export function buildGuardTable(snapshot: V2Snapshot): GuardTable {
       rules: planned === undefined ? [] : plannedRules(planned),
     })
   }
-  for (const name of writerRoleNames(snapshot.config, agents)) {
+  for (const name of writerRoleNames(agents)) {
     table.set(name, { kind: 'no-dispatch' })
   }
   return table
 }
 
-/** The writer roles the guard covers: the profile on and the plan emitting the role. */
-function writerRoleNames(
-  config: V2Snapshot['config'],
-  emitted: Readonly<Record<string, unknown>>,
-): string[] {
-  if (config.orchestration?.enabled !== true) return []
+/** The writer roles the guard covers: those the plan emits. */
+function writerRoleNames(emitted: Readonly<Record<string, unknown>>): string[] {
   return WRITER_ROLE_NAMES.filter((name) => Object.hasOwn(emitted, name))
 }
 
@@ -154,10 +157,7 @@ export function guardedAgentNames(
   config: V2Snapshot['config'],
   emitted: Readonly<Record<string, unknown>>,
 ): string[] {
-  return [
-    ...readOnlyAgentNames(config, emitted),
-    ...writerRoleNames(config, emitted),
-  ]
+  return [...readOnlyAgentNames(config, emitted), ...writerRoleNames(emitted)]
 }
 
 export interface DecideOptions {
@@ -215,8 +215,10 @@ function namespaceOf(event: ToolCallEvent): unknown {
  */
 function refuseOutsideAllowlist(
   table: GuardTable,
+  held: ReadonlySet<string> | undefined,
 ): (event: ToolCallEvent) => void {
   return (event) => {
+    if (typeof event.agent === 'string' && held?.has(event.agent)) return
     const verdict = decideToolCall(event.agent, event.tool, {
       table,
       namespace: namespaceOf(event),
@@ -228,6 +230,6 @@ function refuseOutsideAllowlist(
 export const installToolGuard: V2Installer = async ({ ctx, snapshot }) => {
   await ctx.tool.hook(
     'execute.before',
-    refuseOutsideAllowlist(buildGuardTable(snapshot)),
+    refuseOutsideAllowlist(buildGuardTable(snapshot), snapshot.heldAgentNames),
   )
 }

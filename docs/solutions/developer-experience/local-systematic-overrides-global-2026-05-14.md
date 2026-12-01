@@ -124,14 +124,14 @@ agent-observable config surface.
   entry: the v1 config hook applies Systematic's definition over any entry of
   the same name and keeps only that entry's `model` and `variant`, because the
   agent is safe only through its own `permission` denies and prompt. That set
-  was `connections-researcher` alone. It is now the researcher plus, with
-  `orchestration.enabled` on, the enabled read-only roles (`explorer`, `oracle`,
-  `councillor`). A council seat is the exception to the exception: it is the
-  operator's own new name, so an existing agent of that name is a collision the
-  plan reports and is never replaced (`src/lib/config-handler.ts`, the
-  `seatNames` and `roleNames` split before `nativeAgentNames`). On v2 a seat
-  whose name another definition already holds is skipped and that agent is left
-  untouched.
+  is `connections-researcher` alone. The read-only roles (`explorer`, `oracle`,
+  `councillor`) ship on by default, so they are not in it: an agent of that
+  name that the host or another plugin already defines is theirs and stays as
+  written, like any bundled agent (`src/lib/config-handler.ts`, `protectedNames`
+  before `nativeAgentNames`). A council seat is the operator's own new name, so
+  an existing agent of that name is a collision the plan reports and is never
+  replaced. On v2 a seat whose name another definition already holds is skipped
+  and that agent is left untouched.
 - Systematic-origin detection is currently heuristic. Tighten it when changing
   these predicates so user-authored entries that merely look Systematic-branded
   are not discarded by accident.

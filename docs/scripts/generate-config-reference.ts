@@ -57,7 +57,8 @@ const TOP_LEVEL_KEYS = [
   'allow_project_profiles',
   'search',
   'connect',
-  'orchestration',
+  'council_seats',
+  'orchestrator_routing_file',
 ] as const
 
 /**
@@ -134,11 +135,8 @@ const CONNECT_SUB_FIELDS = ['allow_projects', 'groups', 'pins'] as const
 /** Fields of one `connect.pins[]` entry, in display order. */
 const CONNECT_PIN_ENTRY_FIELDS = ['project', 'upstream', 'file', 'key'] as const
 
-/** `orchestration` sub-fields, in display order. */
-const ORCHESTRATION_SUB_FIELDS = ['enabled', 'seats', 'routing_file'] as const
-
-/** Fields of one `orchestration.seats.<name>` entry, in display order. */
-const ORCHESTRATION_SEAT_ENTRY_FIELDS = ['model', 'variant'] as const
+/** Fields of one `council_seats.<name>` entry, in display order. */
+const COUNCIL_SEAT_ENTRY_FIELDS = ['model', 'variant'] as const
 
 /** Fields of one `search.sources[]` entry, in display order. */
 const SEARCH_SOURCE_ENTRY_FIELDS = [
@@ -352,36 +350,24 @@ function renderConnectSubFields(
 }
 
 /**
- * Render the `orchestration` sub-field sections under `###`, and the entry
- * fields of one seat under `####` with a `seats.<name>.` prefix.
+ * Render the entry fields of one council seat under `###`, with a
+ * `<name>.` prefix.
  */
-function renderOrchestrationSubFields(
-  orchestrationSchema: Record<string, unknown>,
+function renderCouncilSeatEntryFields(
+  seatsSchema: Record<string, unknown>,
 ): string {
-  const props = orchestrationSchema.properties as
+  const entry = seatsSchema.additionalProperties as
     | Record<string, unknown>
     | undefined
-  if (!props) return ''
-  return `\n\n${ORCHESTRATION_SUB_FIELDS.map((subKey) => {
-    const subSchema = props[subKey] as Record<string, unknown> | undefined
-    if (!subSchema) return null
-    const own = renderFieldSection(`### ${subKey}`, subSchema)
-    const entry = subSchema.additionalProperties as
+  const entryProps = entry?.properties as Record<string, unknown> | undefined
+  if (!entryProps) return ''
+  return `\n\n${COUNCIL_SEAT_ENTRY_FIELDS.map((entryKey) => {
+    const entrySchema = entryProps[entryKey] as
       | Record<string, unknown>
       | undefined
-    const entryProps = entry?.properties as Record<string, unknown> | undefined
-    if (subKey !== 'seats' || !entryProps) return own
-    const entries = ORCHESTRATION_SEAT_ENTRY_FIELDS.map((entryKey) => {
-      const entrySchema = entryProps[entryKey] as
-        | Record<string, unknown>
-        | undefined
-      return entrySchema
-        ? renderFieldSection(`#### \`seats.<name>.${entryKey}\``, entrySchema)
-        : null
-    })
-      .filter(Boolean)
-      .join('\n\n')
-    return `${own}\n${entries}`
+    return entrySchema
+      ? renderFieldSection(`### \`<name>.${entryKey}\``, entrySchema)
+      : null
   })
     .filter(Boolean)
     .join('\n\n')}`
@@ -492,9 +478,9 @@ function renderTopLevelSection(
   // connect sub-fields (`allow_projects`, `groups`).
   if (key === 'connect') subFields = renderConnectSubFields(propSchema)
 
-  // orchestration sub-fields (`enabled`, `seats` and its entry, `routing_file`).
-  if (key === 'orchestration') {
-    subFields = renderOrchestrationSubFields(propSchema)
+  // council_seats entry fields (`model`, `variant` of one seat).
+  if (key === 'council_seats') {
+    subFields = renderCouncilSeatEntryFields(propSchema)
   }
 
   // Cross-reference for agent/category overlay sections.

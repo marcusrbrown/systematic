@@ -1,26 +1,30 @@
 /**
- * Preflight for the orchestration profile on OpenCode v1: warn when
+ * Preflight for the orchestrator on OpenCode v1: warn when
  * `oh-my-opencode-slim` is declared in the host's merged `plugin` list while
- * `orchestration.enabled` is on. Both plugins add an orchestrator and shared
- * roles, so a session that loads both carries two skill indexes and two
- * bootstraps.
+ * Systematic emits its orchestrator. Both plugins register an orchestrator and
+ * the roles explorer, oracle, designer and fixer, so a session that loads both
+ * carries two of each.
  *
- * Warn only, never block: the plugin list is the user's, and the profile still
+ * Warn only, never block: the plugin list is the user's, and Systematic still
  * loads. The answer comes from the declaration alone. A Slim install sitting in
  * the package cache or `node_modules` is not a declaration and is never read.
  *
- * Reads only: `fs.statSync` and `package.json` for a local path. Never throws.
+ * Reads only: `fs.statSync` and a bounded read of `package.json` for a local
+ * path. Never throws.
  */
 
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readBytesBounded } from './search-bounded-read.js'
 
 export const SLIM_PACKAGE_NAME = 'oh-my-opencode-slim'
 
 /** How far above a local path the nearest `package.json` is looked for. */
 const MAX_PACKAGE_WALK = 4
+/** The largest `package.json` read for a local path; a bigger file is not a manifest worth trusting. */
+const MAX_MANIFEST_BYTES = 64 * 1024
 /** The longest declaration the warning prints; a hostile entry cannot flood the log. */
 const MAX_NAMED_CHARS = 200
 
@@ -66,11 +70,20 @@ function toLocalPath(
   }
 }
 
+/**
+ * The `name` in `<dir>/package.json`. The path comes from a plugin list a
+ * checkout can write, so the read is bounded and refuses anything that is not a
+ * regular file: a FIFO, a directory, an oversized or unreadable file reads as
+ * no manifest.
+ */
 function packageNameIn(dir: string): string | undefined {
   try {
-    const parsed: unknown = JSON.parse(
-      fs.readFileSync(path.join(dir, 'package.json'), 'utf8'),
+    const read = readBytesBounded(
+      path.join(dir, 'package.json'),
+      MAX_MANIFEST_BYTES,
     )
+    if (read.kind !== 'bytes') return undefined
+    const parsed: unknown = JSON.parse(read.bytes.toString('utf8'))
     if (typeof parsed !== 'object' || parsed === null) return undefined
     const { name } = parsed as { name?: unknown }
     return typeof name === 'string' ? name : undefined
@@ -141,27 +154,23 @@ function printable(declaration: string): string {
     : clean
 }
 
-/** The one warning: it names the declaration and the fix. */
+/** The one warning: it names the declaration and both fixes. */
 export function formatSlimWarning(declaration: string): string {
-  return `[systematic] "${printable(declaration)}" is declared in your OpenCode \`plugin\` list while \`orchestration.enabled\` is on. Both plugins add an orchestrator and shared roles, so a session would carry two skill indexes and two bootstraps. Remove it from the \`plugin\` list and restart OpenCode. Systematic continues to load.`
-}
-
-export interface SlimPreflightOptions extends SlimLookupOptions {
-  /** `orchestration.enabled` from the loaded config. With it off the preflight does nothing. */
-  readonly enabled: boolean
+  return `[systematic] "${printable(declaration)}" is declared in your OpenCode \`plugin\` list, and Systematic registers its own explorer, oracle, designer, fixer and orchestrator agents. Both plugins register those names, so a session carries two sets of agents and two bootstraps. Remove oh-my-opencode-slim from the \`plugin\` list, or disable Systematic's agents with \`disabled_agents\` in systematic.json (for example "orchestrator", "explorer", "oracle", "designer" and "fixer"), then restart OpenCode. Systematic continues to load.`
 }
 
 /**
- * The check the v1 `config` hook runs on the host config it is handed. It warns
- * once per plugin init: later runs are quiet whether or not Slim is still there.
- * It never throws, and with the key off it does not read the plugin list.
+ * The check the v1 `config` hook runs on the host config it is handed, with
+ * whether that run emitted the orchestrator. It warns once per plugin init:
+ * later runs are quiet whether or not Slim is still there. It never throws, and
+ * with the orchestrator not emitted it does not read the plugin list.
  */
 export function createSlimPreflight(
-  options: SlimPreflightOptions,
-): (hostConfig: unknown) => void {
+  options: SlimLookupOptions,
+): (hostConfig: unknown, orchestratorEmitted: boolean) => void {
   let warned = false
-  return (hostConfig) => {
-    if (!options.enabled || warned) return
+  return (hostConfig, orchestratorEmitted) => {
+    if (!orchestratorEmitted || warned) return
     try {
       const plugins =
         typeof hostConfig === 'object' && hostConfig !== null

@@ -201,12 +201,18 @@ describe('local OpenCode eval contracts', () => {
     }
 
     expect(manifest.expectedAgentIds).toEqual(defaultBundledAgentIds())
-    expect(
-      Object.keys(
-        buildBundledAgentInventory(path.join(ROOT_DIR, 'agents'), [])
-          .agentsByQualifiedId,
-      ).some((agentId) => agentId.startsWith('orchestration/')),
-    ).toBe(true)
+    // The roles and the orchestrator are bundled like any other agent, so a
+    // default install registers them and the manifest lists them.
+    expect(manifest.expectedAgentIds).toEqual(
+      expect.arrayContaining([
+        'research/explorer',
+        'review/oracle',
+        'design/designer',
+        'workflow/fixer',
+        'review/councillor',
+        'workflow/orchestrator',
+      ]),
+    )
     expect(
       new Set(manifest.expectedAgentIds.map((id) => id.split('/')[0])),
     ).toEqual(

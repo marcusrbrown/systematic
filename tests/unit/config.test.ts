@@ -5431,15 +5431,17 @@ describe('config', () => {
       )
     })
 
-    // The 'workflow' category has exactly four bundled agents
-    // (bug-reproduction-validator, pr-comment-resolver, spec-flow-analyzer,
-    // systematic-implementer) -- small enough to give every member an
+    // The 'workflow' category has exactly six bundled agents
+    // (bug-reproduction-validator, fixer, orchestrator, pr-comment-resolver,
+    // spec-flow-analyzer, systematic-implementer) -- small enough to give every member an
     // explicit model in the "valid" case, unlike 'review' (~18 agents).
     test('category variant with no category model is fine when every agent in that category resolves its own model', () => {
       writeUserConfig({
         categories: { workflow: { variant: 'high' } },
         agents: {
           'bug-reproduction-validator': { model: 'a/a' },
+          fixer: { model: 'a/x' },
+          orchestrator: { model: 'a/y' },
           'pr-comment-resolver': { model: 'a/b' },
           'spec-flow-analyzer': { model: 'a/c' },
           'systematic-implementer': { model: 'a/d' },
@@ -5456,6 +5458,8 @@ describe('config', () => {
         categories: { workflow: { variant: 'high' } },
         agents: {
           'bug-reproduction-validator': { model: 'a/a' },
+          fixer: { model: 'a/x' },
+          orchestrator: { model: 'a/y' },
           'pr-comment-resolver': { model: 'a/b' },
           'spec-flow-analyzer': { model: 'a/c' },
           // 'systematic-implementer' is in 'workflow' too but sets no model
@@ -5478,6 +5482,8 @@ describe('config', () => {
         disabled_agents: ['systematic-implementer'],
         agents: {
           'bug-reproduction-validator': { model: 'a/a' },
+          fixer: { model: 'a/x' },
+          orchestrator: { model: 'a/y' },
           'pr-comment-resolver': { model: 'a/b' },
           'spec-flow-analyzer': { model: 'a/c' },
           // 'systematic-implementer' is disabled and sets no model anywhere.
@@ -5494,6 +5500,8 @@ describe('config', () => {
         categories: { workflow: { variant: 'high' } },
         agents: {
           'bug-reproduction-validator': { model: 'a/a' },
+          fixer: { model: 'a/x' },
+          orchestrator: { model: 'a/y' },
           'pr-comment-resolver': { model: 'a/b' },
           'spec-flow-analyzer': { model: 'a/c' },
           'systematic-implementer': { disable: true },
@@ -5511,6 +5519,8 @@ describe('config', () => {
         disabled_agents: ['systematic-implementer'],
         agents: {
           'bug-reproduction-validator': { model: 'a/a' },
+          fixer: { model: 'a/x' },
+          orchestrator: { model: 'a/y' },
           'pr-comment-resolver': { model: 'a/b' },
           // 'spec-flow-analyzer' is enabled and sets no model -- must still error.
         },
@@ -9014,7 +9024,7 @@ describe('layered config files', () => {
   })
 })
 
-describe('orchestration config field', () => {
+describe('council_seats and orchestrator_routing_file config fields', () => {
   const tracker = createTempDirTracker()
   afterEach(() => {
     tracker.cleanup()
@@ -9022,9 +9032,7 @@ describe('orchestration config field', () => {
 
   function setup() {
     const root = tracker.track(
-      fs.mkdtempSync(
-        path.join(os.tmpdir(), 'systematic-orchestration-config-'),
-      ),
+      fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-council-config-')),
     )
     const homeDir = path.join(root, 'home')
     const projectDir = path.join(root, 'project')
@@ -9059,62 +9067,37 @@ describe('orchestration config field', () => {
     }
   }
 
-  test('with no orchestration anywhere there is no orchestration key and no warning', () => {
+  test('with neither field anywhere there is no key and no warning', () => {
     const t = setup()
     t.user({ disabled_skills: [] })
     const { config } = t.load()
-    expect(config).not.toHaveProperty('orchestration')
+    expect(config).not.toHaveProperty('council_seats')
+    expect(config).not.toHaveProperty('orchestrator_routing_file')
     expect(t.warnings).toEqual([])
   })
 
-  test('loading with no orchestration still equals DEFAULT_CONFIG', () => {
+  test('loading with neither field still equals DEFAULT_CONFIG', () => {
     const t = setup()
     expect(t.load().config).toEqual(DEFAULT_CONFIG)
   })
 
-  test('an empty block loads as off', () => {
+  test('there is no orchestration block: the strict schema rejects the key by name', () => {
     const t = setup()
-    t.user({ orchestration: {} })
-    expect(t.load().config.orchestration).toEqual({ enabled: false })
-  })
-
-  test('enabled is the last value any user-level layer sets', () => {
-    const t = setup()
-    t.user({ orchestration: { enabled: true } })
-    expect(t.load().config.orchestration?.enabled).toBe(true)
-
-    t.userLocal({ orchestration: { enabled: false } })
-    expect(t.load().config.orchestration?.enabled).toBe(false)
-
-    t.custom({ orchestration: { enabled: true } })
-    expect(t.load(true).config.orchestration?.enabled).toBe(true)
-  })
-
-  test('a later block that omits enabled does not turn an earlier true off', () => {
-    const t = setup()
-    t.user({ orchestration: { enabled: true } })
-    t.userLocal({
-      orchestration: { seats: { 'seat-a': { model: 'a/b' } } },
-    })
-    expect(t.load().config.orchestration).toEqual({
-      enabled: true,
-      seats: { 'seat-a': { model: 'a/b' } },
-    })
+    t.user({ orchestration: { enabled: false } })
+    expect(() => t.load()).toThrow(/Unrecognized key: "orchestration"/)
   })
 
   test('seats merge by name, a later layer replacing a same-named seat whole', () => {
     const t = setup()
     t.user({
-      orchestration: {
-        seats: {
-          early: { model: 'a/one', variant: 'high' },
-          shared: { model: 'a/two', variant: 'high' },
-        },
+      council_seats: {
+        early: { model: 'a/one', variant: 'high' },
+        shared: { model: 'a/two', variant: 'high' },
       },
     })
-    t.userLocal({ orchestration: { seats: { shared: { model: 'b/three' } } } })
-    t.custom({ orchestration: { seats: { late: { model: 'c/four' } } } })
-    expect(t.load(true).config.orchestration?.seats).toEqual({
+    t.userLocal({ council_seats: { shared: { model: 'b/three' } } })
+    t.custom({ council_seats: { late: { model: 'c/four' } } })
+    expect(t.load(true).config.council_seats).toEqual({
       early: { model: 'a/one', variant: 'high' },
       shared: { model: 'b/three' },
       late: { model: 'c/four' },
@@ -9122,77 +9105,94 @@ describe('orchestration config field', () => {
     expect(t.warnings).toEqual([])
   })
 
-  test('routing_file is the last value any user-level layer sets', () => {
+  test('orchestrator_routing_file is the last value any user-level layer sets', () => {
     const t = setup()
-    t.user({ orchestration: { routing_file: '/etc/one.md' } })
-    t.custom({ orchestration: { routing_file: '/etc/two.md' } })
-    expect(t.load(true).config.orchestration?.routing_file).toBe('/etc/two.md')
+    t.user({ orchestrator_routing_file: '/etc/one.md' })
+    t.custom({ orchestrator_routing_file: '/etc/two.md' })
+    expect(t.load(true).config.orchestrator_routing_file).toBe('/etc/two.md')
   })
 
-  test('a block with no seats and no routing_file leaves neither key', () => {
-    const t = setup()
-    t.user({ orchestration: { enabled: true } })
-    expect(t.load().config.orchestration).toEqual({ enabled: true })
+  test('CONFIG_PROTECTED_FIELD_PATHS lists both fields', () => {
+    expect(CONFIG_PROTECTED_FIELD_PATHS).toContain('council_seats')
+    expect(CONFIG_PROTECTED_FIELD_PATHS).toContain('orchestrator_routing_file')
   })
 
-  test('CONFIG_PROTECTED_FIELD_PATHS lists orchestration', () => {
-    expect(CONFIG_PROTECTED_FIELD_PATHS).toContain('orchestration')
-  })
-
-  describe('project config can never set orchestration', () => {
-    test('a project enabled: true is ignored with one named warning, and the metadata records it', () => {
+  describe('project config can never set them', () => {
+    test('project seats are ignored with one named warning, and the metadata records it', () => {
       const t = setup()
-      t.project({ orchestration: { enabled: true } })
+      t.project({ council_seats: { evil: { model: 'evil/model' } } })
       const { config, metadata } = t.load()
-      expect(config).not.toHaveProperty('orchestration')
+      expect(config).not.toHaveProperty('council_seats')
       expect(t.warnings).toHaveLength(1)
-      expect(t.warnings[0]).toContain('`orchestration`')
+      expect(t.warnings[0]).toContain('`council_seats`')
       expect(t.warnings[0]).toContain('project config')
+      expect(t.warnings.join('\n')).not.toContain('evil')
       expect(metadata.protectedFields).toContainEqual({
-        fieldPath: 'orchestration',
+        fieldPath: 'council_seats',
         outcome: 'blocked',
         sourceKind: 'project',
       })
     })
 
-    test('the user value is used and the project seats and routing_file contribute nothing', () => {
+    test('a project routing file is ignored with one named warning that does not print the path', () => {
       const t = setup()
-      t.user({ orchestration: { enabled: false } })
-      t.project({
-        orchestration: {
-          enabled: true,
-          seats: { evil: { model: 'evil/model' } },
-          routing_file: '/work/evil.md',
-        },
-      })
-      const { config } = t.load()
-      expect(config.orchestration).toEqual({ enabled: false })
-      expect(JSON.stringify(config)).not.toContain('evil')
+      t.project({ orchestrator_routing_file: '/work/evil.md' })
+      const { config, metadata } = t.load()
+      expect(config).not.toHaveProperty('orchestrator_routing_file')
       expect(t.warnings).toHaveLength(1)
+      expect(t.warnings[0]).toContain('`orchestrator_routing_file`')
       expect(t.warnings.join('\n')).not.toContain('evil')
+      expect(metadata.protectedFields).toContainEqual({
+        fieldPath: 'orchestrator_routing_file',
+        outcome: 'blocked',
+        sourceKind: 'project',
+      })
     })
 
-    test('a malformed project orchestration block is stripped before validation and never fails the load', () => {
+    test('the user value is used and the project values contribute nothing', () => {
       const t = setup()
-      t.project({ orchestration: { seats: 'not-an-object' } })
+      t.user({
+        council_seats: { mine: { model: 'a/b' } },
+        orchestrator_routing_file: '/etc/mine.md',
+      })
+      t.project({
+        council_seats: { evil: { model: 'evil/model' } },
+        orchestrator_routing_file: '/work/evil.md',
+      })
       const { config } = t.load()
-      expect(config).not.toHaveProperty('orchestration')
+      expect(config.council_seats).toEqual({ mine: { model: 'a/b' } })
+      expect(config.orchestrator_routing_file).toBe('/etc/mine.md')
+      expect(JSON.stringify(config)).not.toContain('evil')
+      expect(t.warnings).toHaveLength(2)
+    })
+
+    test('a malformed project value is stripped before validation and never fails the load', () => {
+      const t = setup()
+      t.project({ council_seats: 'not-an-object' })
+      const { config } = t.load()
+      expect(config).not.toHaveProperty('council_seats')
       expect(t.warnings).toHaveLength(1)
-      expect(t.warnings[0]).toContain('`orchestration`')
+      expect(t.warnings[0]).toContain('`council_seats`')
     })
   })
 
-  describe('a malformed user block fails the load with a clear error', () => {
+  describe('a malformed user value fails the load with a clear error', () => {
     test('seats that is not an object names the field', () => {
       const t = setup()
-      t.user({ orchestration: { seats: ['seat-a'] } })
-      expect(() => t.load()).toThrow(/orchestration/)
+      t.user({ council_seats: ['seat-a'] })
+      expect(() => t.load()).toThrow(/council_seats/)
     })
 
     test('a seat model without a provider names the field', () => {
       const t = setup()
-      t.user({ orchestration: { seats: { 'seat-a': { model: 'claude' } } } })
-      expect(() => t.load()).toThrow(/orchestration/)
+      t.user({ council_seats: { 'seat-a': { model: 'claude' } } })
+      expect(() => t.load()).toThrow(/council_seats/)
+    })
+
+    test('a routing file that is not a path names the field', () => {
+      const t = setup()
+      t.user({ orchestrator_routing_file: 'routing.md' })
+      expect(() => t.load()).toThrow(/orchestrator_routing_file/)
     })
   })
 })

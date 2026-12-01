@@ -13,9 +13,8 @@ import {
   createV1ChildPort,
   type V1ChildClient,
 } from './child-control.js'
-import { loadConfig } from './config.js'
+import { loadConfigWithSources } from './config.js'
 import { createConfigHandler } from './config-handler.js'
-import { createSlimPreflight } from './orchestration-preflight.js'
 import { createSearchTool, isSearchEnabled } from './search-tool.js'
 import {
   createSkillOutputStore,
@@ -23,6 +22,7 @@ import {
   restoreCompactedSkillResults,
   restoreSkillOutput,
 } from './skill-tool.js'
+import { createSlimPreflight } from './slim-preflight.js'
 import { isRecord } from './validation.js'
 
 // The content-integrity gate reads this typed inventory instead of inferring
@@ -37,8 +37,8 @@ const REGISTERED_PLUGIN_HOOKS = [
   'experimental.chat.system.transform',
 ] as const satisfies readonly (keyof Hooks)[]
 
-// `tool.execute.before` is registered only with `orchestration.enabled` on, so
-// with the key off the plugin returns the same five hooks it always has.
+// `tool.execute.before` is registered only while the orchestrator is emitted, so
+// with it disabled the plugin returns the same five hooks it always has.
 type RegisteredPluginHooks = Required<
   Pick<
     Hooks,
@@ -104,7 +104,7 @@ export const createOpenCodeV1Hooks = async (
   let hasLoggedInit = false
   let userOutputLimitSet = false
   const skillOutputStore = createSkillOutputStore()
-  const config = loadConfig(directory)
+  const { config, overlays } = loadConfigWithSources(directory)
   // Snapshot bootstrap once per plugin init so the cached system prefix stays
   // stable across requests. Custom bootstrap file edits take effect on restart.
   const bootstrapContent = composeBootstrapContent(config, {
@@ -180,29 +180,50 @@ export const createOpenCodeV1Hooks = async (
     bundledSkillsDir,
     bundledAgentsDir,
     bundledCommandsDir,
-    // The same orchestration settings that decide the tools and the hook below.
-    pinnedOrchestration: { value: config.orchestration },
   })
 
-  // The orchestration profile adds child control and the resume check. Off, none
-  // of it exists: no tool, no hook.
-  const childControl =
-    config.orchestration?.enabled === true
-      ? createChildControl({
-          port: createV1ChildPort(client as unknown as V1ChildClient),
-          deadlineMs: lookupDeadlineMs,
-        })
-      : undefined
-
-  // Warns once per init when Slim is declared next to the orchestration profile.
-  const slimPreflight = createSlimPreflight({
-    enabled: config.orchestration?.enabled === true,
-    directory,
+  // Child control is built once and attached to the returned hooks object only
+  // while the latest config callback emitted the bundled orchestrator. The host
+  // runs every plugin's config callback before it reads a plugin's `tool` map
+  // or looks up a `tool.execute.before` hook (plugin/index.ts, tool/registry.ts
+  // and session/tools.ts at v1.19.6), and it reads both from this same object,
+  // so what the plan emitted and what is registered cannot disagree.
+  const childControl = createChildControl({
+    port: createV1ChildPort(client as unknown as V1ChildClient),
+    deadlineMs: lookupDeadlineMs,
   })
+  const childTools = createChildControlV1Tools(childControl)
+  const resumeGuard = createResumeGuard(childControl)
+
+  // Warns once per init when Slim is declared next to the orchestrator.
+  const slimPreflight = createSlimPreflight({ directory })
+
+  const tools: NonNullable<Hooks['tool']> = {
+    systematic_skill: createSkillTool({
+      bundledSkillsDir,
+      disabledSkills: config.disabled_skills,
+      outputStore: skillOutputStore,
+    }),
+    // Absent when `search.enabled` is false.
+    ...(isSearchEnabled(config.search) && {
+      systematic_search: createSearchTool({
+        settings: config.search,
+        unreadable: config.searchUnreadable,
+      }),
+    }),
+  }
+
+  const setChildControl = (emitted: boolean): void => {
+    for (const [name, definition] of Object.entries(childTools)) {
+      if (emitted) tools[name] = definition
+      else delete tools[name]
+    }
+    if (emitted) hooks['tool.execute.before'] = resumeGuard
+    else delete hooks['tool.execute.before']
+  }
 
   const hooks: RegisteredPluginHooks = {
     config: async (incomingConfig: Config): Promise<void> => {
-      slimPreflight(incomingConfig)
       // Host doesn't type tool_output in Config yet; recompute on every call.
       const configUnknown: unknown = incomingConfig
       userOutputLimitSet =
@@ -210,29 +231,13 @@ export const createOpenCodeV1Hooks = async (
         isRecord(configUnknown.tool_output) &&
         (configUnknown.tool_output.max_lines !== undefined ||
           configUnknown.tool_output.max_bytes !== undefined)
-      return configHandler(incomingConfig)
+      // A plan that cannot be built throws here and attaches nothing.
+      const { orchestratorEmitted } = await configHandler(incomingConfig)
+      slimPreflight(incomingConfig, orchestratorEmitted)
+      setChildControl(orchestratorEmitted)
     },
 
-    tool: {
-      systematic_skill: createSkillTool({
-        bundledSkillsDir,
-        disabledSkills: config.disabled_skills,
-        outputStore: skillOutputStore,
-      }),
-      // Absent when `search.enabled` is false.
-      ...(isSearchEnabled(config.search) && {
-        systematic_search: createSearchTool({
-          settings: config.search,
-          unreadable: config.searchUnreadable,
-        }),
-      }),
-      ...(childControl !== undefined &&
-        createChildControlV1Tools(childControl)),
-    },
-
-    ...(childControl !== undefined && {
-      'tool.execute.before': createResumeGuard(childControl),
-    }),
+    tool: tools,
 
     'tool.execute.after': async (input: unknown, output: unknown) => {
       try {

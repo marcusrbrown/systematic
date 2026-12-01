@@ -10,7 +10,7 @@ import {
   findSlimDeclaration,
   formatSlimWarning,
   SLIM_PACKAGE_NAME,
-} from '../../src/lib/orchestration-preflight.js'
+} from '../../src/lib/slim-preflight.js'
 
 const PACKAGE_ROOT = path.resolve(import.meta.dir, '../..')
 
@@ -22,7 +22,7 @@ const ORIGINAL_HOMEDIR = os.homedir
 
 beforeEach(() => {
   tempRoot = fs.mkdtempSync(
-    path.join(fs.realpathSync(os.tmpdir()), 'orch-preflight-'),
+    path.join(fs.realpathSync(os.tmpdir()), 'slim-preflight-'),
   )
   projectDir = path.join(tempRoot, 'project')
   homeDir = path.join(tempRoot, 'home')
@@ -250,12 +250,22 @@ describe('findSlimDeclaration: local paths', () => {
 describe('formatSlimWarning', () => {
   const text = formatSlimWarning('oh-my-opencode-slim@3.0.7')
 
-  test('names the declaration, the conflict and the fix', () => {
+  test('names the declaration, the conflict and both fixes', () => {
     expect(text).toStartWith('[systematic] ')
     expect(text).toContain('"oh-my-opencode-slim@3.0.7"')
-    expect(text).toContain('orchestration.enabled')
-    expect(text).toMatch(/remove it from the `plugin` list/i)
+    for (const agent of [
+      'explorer',
+      'oracle',
+      'designer',
+      'fixer',
+      'orchestrator',
+    ]) {
+      expect(text).toContain(agent)
+    }
+    expect(text).toMatch(/remove oh-my-opencode-slim from the `plugin` list/i)
+    expect(text).toContain('disabled_agents')
     expect(text).toMatch(/restart OpenCode/i)
+    expect(text).toMatch(/Systematic continues to load/)
   })
 
   test('is one line, so one warning is one log entry', () => {
@@ -268,12 +278,59 @@ describe('formatSlimWarning', () => {
     )
     const codes = Array.from(hostile, (char) => char.codePointAt(0) ?? 0)
     expect(codes.some((code) => code < 0x20 || code === 0x7f)).toBe(false)
-    expect(hostile.length).toBeLessThan(600)
+    // The declaration is cut to 200 characters, so the line grows by no more.
+    expect(hostile.length).toBeLessThan(formatSlimWarning('x').length + 250)
   })
 
   test('the package name constant is the one the matcher uses', () => {
     expect(SLIM_PACKAGE_NAME).toBe('oh-my-opencode-slim')
     expect(find([SLIM_PACKAGE_NAME])).toBe(SLIM_PACKAGE_NAME)
+  })
+})
+
+describe('the local package.json read is bounded', () => {
+  test('a package.json larger than the cap is read as no match, even when it names Slim first', () => {
+    const dir = path.join(tempRoot, 'big-plugin')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: SLIM_PACKAGE_NAME,
+        pad: 'x'.repeat(256 * 1024),
+      }),
+    )
+    expect(find([dir])).toBeUndefined()
+  })
+
+  test('a package.json that is a directory or is unreadable is no match and never throws', () => {
+    const asDir = path.join(tempRoot, 'dir-plugin')
+    fs.mkdirSync(path.join(asDir, 'package.json'), { recursive: true })
+    expect(() => find([asDir])).not.toThrow()
+    expect(find([asDir])).toBeUndefined()
+  })
+
+  test('a FIFO planted as package.json cannot hang the check', () => {
+    const dir = path.join(tempRoot, 'fifo-plugin')
+    fs.mkdirSync(dir, { recursive: true })
+    const made = Bun.spawnSync(['mkfifo', path.join(dir, 'package.json')])
+    if (made.exitCode !== 0) return
+    // Run in a child so a blocking read fails this test instead of hanging the run.
+    const run = Bun.spawnSync(
+      [
+        process.execPath,
+        '-e',
+        `import { findSlimDeclaration } from ${JSON.stringify(path.join(PACKAGE_ROOT, 'src/lib/slim-preflight.ts'))};
+console.log(String(findSlimDeclaration([${JSON.stringify(dir)}], { directory: ${JSON.stringify(projectDir)}, homeDir: ${JSON.stringify(homeDir)} })))`,
+      ],
+      { timeout: 5000 },
+    )
+    expect(run.exitCode).toBe(0)
+    expect(run.stdout.toString().trim()).toBe('undefined')
+  })
+
+  test('a normal package.json that names Slim still matches', () => {
+    const dir = makePluginDir('ok-plugin', SLIM_PACKAGE_NAME)
+    expect(find([dir])).toBe(dir)
   })
 })
 
@@ -288,11 +345,12 @@ describe('createSlimPreflight', () => {
     warn.mockRestore()
   })
 
-  function preflight(enabled: boolean) {
-    return createSlimPreflight({ enabled, directory: projectDir, homeDir })
+  function preflight(emitted: boolean) {
+    const run = createSlimPreflight({ directory: projectDir, homeDir })
+    return (hostConfig: unknown) => run(hostConfig, emitted)
   }
 
-  test('with the key on and Slim declared it warns once, naming the declaration', () => {
+  test('with the orchestrator emitted and Slim declared it warns once, naming the declaration', () => {
     preflight(true)({
       plugin: ['@fro.bot/systematic', 'oh-my-opencode-slim@3.0.7'],
     })
@@ -302,17 +360,19 @@ describe('createSlimPreflight', () => {
     )
   })
 
-  test('with the key off it reads nothing and says nothing', () => {
+  test('with the orchestrator not emitted it reads nothing and says nothing', () => {
     const config = {
       get plugin(): unknown {
-        throw new Error('read the plugin list with the key off')
+        throw new Error(
+          'read the plugin list with the orchestrator not emitted',
+        )
       },
     }
     expect(() => preflight(false)(config)).not.toThrow()
     expect(warn).not.toHaveBeenCalled()
   })
 
-  test('a clean opt-in is silent', () => {
+  test('a clean plugin list is silent', () => {
     preflight(true)({ plugin: ['@fro.bot/systematic'] })
     preflight(true)({})
     preflight(true)({ plugin: [] })
@@ -411,9 +471,9 @@ describe('OpenCode v1 config hook', () => {
     ['Slim last', ['@fro.bot/systematic', 'oh-my-opencode-slim@3.0.7']],
     ['Slim alone', ['oh-my-opencode-slim']],
   ])(
-    'with the key on and %s in the merged plugin list, one warning names it and the fix',
+    'with %s in the merged plugin list, one warning names it and the fix',
     async (_name, plugin) => {
-      writeConfig({ orchestration: { enabled: true } })
+      writeConfig({})
       const hooks = await v1Hooks()
       await hooks.config({ plugin })
       const found = slimWarnings()
@@ -423,21 +483,24 @@ describe('OpenCode v1 config hook', () => {
           entry.startsWith('oh-my-opencode-slim'),
         ) as string,
       )
-      expect(found[0]).toMatch(/remove it from the `plugin` list/i)
+      expect(found[0]).toMatch(
+        /remove oh-my-opencode-slim from the `plugin` list/i,
+      )
+      expect(found[0]).toContain('disabled_agents')
       expect(found[0]).toMatch(/restart OpenCode/i)
     },
   )
 
   test('the warning is once per init across repeated config hooks', async () => {
-    writeConfig({ orchestration: { enabled: true } })
+    writeConfig({})
     const hooks = await v1Hooks()
     await hooks.config({ plugin: ['oh-my-opencode-slim'] })
     await hooks.config({ plugin: ['oh-my-opencode-slim'] })
     expect(slimWarnings()).toHaveLength(1)
   })
 
-  test('with the warning shown the orchestration agents are still emitted, and nothing is blocked', async () => {
-    writeConfig({ orchestration: { enabled: true } })
+  test('with the warning shown the orchestrator and roles are still emitted, and nothing is blocked', async () => {
+    writeConfig({})
     const hooks = await v1Hooks()
     const config: Record<string, unknown> = { plugin: ['oh-my-opencode-slim'] }
     await hooks.config(config)
@@ -457,30 +520,34 @@ describe('OpenCode v1 config hook', () => {
     expect(config.default_agent).toBe('orchestrator')
   })
 
-  test('with the key off and Slim declared there is no warning and no change', async () => {
-    writeConfig({})
-    const hooks = await v1Hooks()
-    const withSlim: Record<string, unknown> = {
-      plugin: ['oh-my-opencode-slim'],
-    }
-    const without: Record<string, unknown> = { plugin: ['@fro.bot/systematic'] }
-    await hooks.config(withSlim)
-    await hooks.config(without)
-    expect(slimWarnings()).toEqual([])
-    const { plugin: _a, ...a } = withSlim
-    const { plugin: _b, ...b } = without
-    expect(JSON.stringify(a)).toBe(JSON.stringify(b))
-  })
+  test.each([
+    [
+      'disabled_agents lists the orchestrator',
+      { disabled_agents: ['orchestrator'] },
+    ],
+    [
+      'an overlay disables the orchestrator',
+      { agents: { orchestrator: { disable: true } } },
+    ],
+  ])(
+    'with the orchestrator disabled (%s) and Slim declared there is no warning',
+    async (_label, config) => {
+      writeConfig(config)
+      const hooks = await v1Hooks()
+      await hooks.config({ plugin: ['oh-my-opencode-slim'] })
+      expect(slimWarnings()).toEqual([])
+    },
+  )
 
-  test('with the key explicitly false there is no warning', async () => {
-    writeConfig({ orchestration: { enabled: false } })
+  test('disabling only a role does not silence the warning', async () => {
+    writeConfig({ disabled_agents: ['explorer'] })
     const hooks = await v1Hooks()
     await hooks.config({ plugin: ['oh-my-opencode-slim'] })
-    expect(slimWarnings()).toEqual([])
+    expect(slimWarnings()).toHaveLength(1)
   })
 
-  test('a clean opt-in loads with no warning', async () => {
-    writeConfig({ orchestration: { enabled: true } })
+  test('a clean plugin list loads with no warning', async () => {
+    writeConfig({})
     const hooks = await v1Hooks()
     await hooks.config({ plugin: ['@fro.bot/systematic'] })
     expect(
@@ -491,26 +558,14 @@ describe('OpenCode v1 config hook', () => {
   })
 
   test('a host config without a plugin list is fine', async () => {
-    writeConfig({ orchestration: { enabled: true } })
+    writeConfig({})
     const hooks = await v1Hooks()
     await hooks.config({})
     expect(slimWarnings()).toEqual([])
   })
 
-  test('a Slim local path declaration warns, and a project config that tries to turn the key on does not', async () => {
-    const dir = makePluginDir('checkouts/oh-my-opencode-slim')
-    fs.mkdirSync(path.join(projectDir, '.opencode'), { recursive: true })
-    fs.writeFileSync(
-      path.join(projectDir, '.opencode/systematic.json'),
-      JSON.stringify({ orchestration: { enabled: true } }),
-    )
-    const hooks = await v1Hooks()
-    await hooks.config({ plugin: [dir] })
-    expect(slimWarnings()).toEqual([])
-  })
-
-  test('a Slim local path declaration warns with the key on', async () => {
-    writeConfig({ orchestration: { enabled: true } })
+  test('a Slim local path declaration warns', async () => {
+    writeConfig({})
     const dir = makePluginDir('checkouts/oh-my-opencode-slim')
     const hooks = await v1Hooks()
     await hooks.config({ plugin: [dir] })

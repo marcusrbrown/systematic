@@ -1,5 +1,5 @@
 // Real-host proof for the child-control tools (U5): the packaged source plugin
-// runs inside a pinned OpenCode host with `orchestration.enabled` on, a
+// runs inside a pinned OpenCode host with the orchestrator emitted (the default), a
 // scripted model plays the orchestrator and its children, and every claim is
 // read back from what the host stored. No paid calls.
 //
@@ -377,10 +377,6 @@ if (HOST === 'v1') {
           active === undefined ? { text: 'OK' } : active.respond(body, index),
         )
         const fixture = createIsolatedFixture()
-        fs.writeFileSync(
-          path.join(fixture.configDir, 'systematic.json'),
-          JSON.stringify({ orchestration: { enabled: true } }),
-        )
         const server = await startOpencodeServer(
           fixture,
           v1HostConfig(model.url),
@@ -1046,9 +1042,7 @@ if (HOST === 'v2') {
           const model = startProgrammableModelServer((body, index) =>
             active === undefined ? { text: 'OK' } : active.respond(body, index),
           )
-          started = await startV2Host(pluginSpec, fixture, model, {
-            orchestration: { enabled: true },
-          })
+          started = await startV2Host(pluginSpec, fixture, model, {})
           host = started.host
         }, 300_000)
 
@@ -1363,7 +1357,6 @@ if (HOST === 'v2') {
           'a tool a plugin registers reaches the guard without a namespace, so an oracle is refused it even with an overlay grant',
           async () => {
             const run = await runOracle({
-              orchestration: { enabled: true },
               agents: { oracle: { permission: { [NS_TOOL]: 'allow' } } },
             })
             note('v2.namespace.granted', run)
@@ -1388,10 +1381,7 @@ if (HOST === 'v2') {
         test(
           'control: the same tool is not refused for an agent the guard does not cover',
           async () => {
-            const run = await runOracle(
-              { orchestration: { enabled: true } },
-              'designer',
-            )
+            const run = await runOracle({}, 'designer')
             note('v2.namespace.control', run)
             expect(run.calls).toHaveLength(1)
             expect(run.result).toContain(NS_MARKER)

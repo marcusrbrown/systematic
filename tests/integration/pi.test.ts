@@ -1199,12 +1199,9 @@ describe('Pi subprocess integration', () => {
     test(
       'the bundled councillor dispatches by its qualified name as well',
       async () => {
-        const { toolEnd } = await dispatchRole(
-          'systematic:orchestration:councillor',
-          {
-            marker: readRoleDefinition(REPO_ROOT, 'councillor').marker,
-          },
-        )
+        const { toolEnd } = await dispatchRole('systematic:review:councillor', {
+          marker: readRoleDefinition(REPO_ROOT, 'councillor').marker,
+        })
 
         expect(detailsOf(toolEnd)).toMatchObject({
           persona: 'councillor',

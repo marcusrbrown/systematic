@@ -219,10 +219,7 @@ describe('installToolGuard', () => {
 
 describe('the guard table', () => {
   const ON: Partial<SystematicConfig> = {
-    orchestration: {
-      enabled: true,
-      seats: { 'seat-a': { model: 'a/b' } },
-    },
+    council_seats: { 'seat-a': { model: 'a/b' } },
   }
   const AGENTS = [
     planned('oracle'),
@@ -252,8 +249,20 @@ describe('the guard table', () => {
     expect([...table.keys()].sort()).toEqual([RESEARCHER, 'fixer'])
   })
 
-  test('guards only the researcher when the profile is off, whatever the plan holds', () => {
+  test('guards no seat when none is configured, whatever the plan holds', () => {
     const table = buildGuardTable(snapshotOf({}, AGENTS))
+    expect([...table.keys()].sort()).toEqual([
+      RESEARCHER,
+      'councillor',
+      'designer',
+      'explorer',
+      'fixer',
+      'oracle',
+    ])
+  })
+
+  test('guards only the researcher when the plan emits no role', () => {
+    const table = buildGuardTable(snapshotOf(ON, [planned(RESEARCHER)]))
     expect([...table.keys()]).toEqual([RESEARCHER])
   })
 
@@ -367,11 +376,7 @@ describe('the guard table', () => {
       }
     })
 
-    test('a writer role is not guarded when the profile is off or the plan does not emit it', () => {
-      const off = buildGuardTable(snapshotOf({}, AGENTS))
-      expect(decideToolCall('designer', 'subagent', { table: off })).toEqual({
-        allowed: true,
-      })
+    test('a writer role is not guarded when the plan does not emit it', () => {
       const unemitted = buildGuardTable(snapshotOf(ON, [planned('oracle')]))
       expect(decideToolCall('fixer', 'subagent', { table: unemitted })).toEqual(
         { allowed: true },
@@ -444,6 +449,62 @@ describe('the guard table', () => {
           namespace: 'github',
         }).allowed,
       ).toBe(false)
+    })
+
+    // The v2 adapter drops an earlier rule that a later one repeats with the
+    // same written name and pattern, so the host never sees the dead rule. The
+    // guard reads the rules the host keeps, not the raw history.
+    describe('rules the adapter drops as repeated', () => {
+      const rule = (
+        permission: string,
+        setting: 'allow' | 'deny',
+        pattern = '*',
+      ) => ({ permission, pattern, setting })
+      const verdictFor = (rules: ReturnType<typeof rule>[]) =>
+        decideToolCall('oracle', 'github_search', {
+          table: buildGuardTable(
+            snapshotOf(ON, [planned('oracle', { kind: 'managed', rules })]),
+          ),
+          namespace: 'github',
+        }).allowed
+
+      test('a grant a later same-name deny superseded is not the tool-specific grant a later blanket allow needs', () => {
+        // Category allow, agent deny, then a blanket allow: the host keeps
+        // [deny, blanket allow], so nothing grants the tool.
+        expect(
+          verdictFor([
+            rule('github_search', 'allow'),
+            rule('github_search', 'deny'),
+            rule('*', 'allow'),
+          ]),
+        ).toBe(false)
+      })
+
+      test('an exact grant that survives, followed by a blanket allow, still passes', () => {
+        expect(
+          verdictFor([rule('github_search', 'allow'), rule('*', 'allow')]),
+        ).toBe(true)
+      })
+
+      test('an exact deny followed by a fresh exact allow passes', () => {
+        expect(
+          verdictFor([
+            rule('github_search', 'deny'),
+            rule('github_search', 'allow'),
+          ]),
+        ).toBe(true)
+      })
+
+      test('a grant for another resource pattern is not superseded by a deny of this one', () => {
+        // Different patterns are different rules, so the adapter keeps both and
+        // the deny on `repo/*` still ends the list for the tool.
+        expect(
+          verdictFor([
+            rule('github_search', 'allow'),
+            rule('github_search', 'deny', 'repo/*'),
+          ]),
+        ).toBe(false)
+      })
     })
 
     test('a specific grant alone passes, and a blanket allow alone does not', () => {
@@ -601,13 +662,20 @@ describe('the guard table', () => {
       ).not.toThrow()
     })
 
-    test('leaves a user agent named like a role alone when the profile is off', async () => {
+    test('leaves an agent another plugin defined first alone, however the plan names it', async () => {
       const { ctx, hooks } = createFakeContext()
-      await install(ctx, undefined, snapshotOf({}, [planned('oracle')]))
+      const snapshot = {
+        ...snapshotOf(ON, [planned('oracle'), planned('explorer')]),
+        heldAgentNames: new Set(['oracle']),
+      }
+      await install(ctx, undefined, snapshot)
 
       expect(() =>
         hooks[0]?.callback({ agent: 'oracle', tool: 'shell' }),
       ).not.toThrow()
+      expect(() =>
+        hooks[0]?.callback({ agent: 'explorer', tool: 'shell' }),
+      ).toThrow(/shell/)
     })
   })
 })

@@ -628,27 +628,27 @@ const ConnectSettingsSchema = trustProtected(
  * `/` (a `/` would read as a category id). The bound matches a `connect` group
  * name.
  */
-export const ORCHESTRATION_SEAT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
+export const COUNCIL_SEAT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 
-/** The longest `orchestration.routing_file` the loader will read, in bytes. */
-export const MAX_ORCHESTRATION_ROUTING_BYTES = 64 * 1024
+/** The longest `orchestrator_routing_file` the loader will read, in bytes. */
+export const MAX_ORCHESTRATOR_ROUTING_BYTES = 64 * 1024
 
 /** An absolute path (POSIX or drive-letter) or one under the home directory. */
-const ORCHESTRATION_ROUTING_PATH_PATTERN = /^(?:~\/|\/|[A-Za-z]:[\\/]).+$/
+const ORCHESTRATOR_ROUTING_PATH_PATTERN = /^(?:~\/|\/|[A-Za-z]:[\\/]).+$/
 
 /**
  * `provider/model` with both sides non-empty: no `/` in the provider, and at
  * least one character after the first `/`. A regex rather than a `.refine()` so
  * the constraint reaches the published JSON Schema as a `pattern`.
  */
-const ORCHESTRATION_SEAT_MODEL_PATTERN = /^[^/]+\/[\s\S]+$/
+const COUNCIL_SEAT_MODEL_PATTERN = /^[^/]+\/[\s\S]+$/
 
-const OrchestrationSeatSchema = z
+const CouncilSeatSchema = z
   .object({
     model: z
       .string()
       .regex(
-        ORCHESTRATION_SEAT_MODEL_PATTERN,
+        COUNCIL_SEAT_MODEL_PATTERN,
         'Expected a model in provider/model form',
       )
       .meta({
@@ -669,64 +669,38 @@ const OrchestrationSeatSchema = z
   .strict()
 
 /**
- * The `orchestration` block. User-owned as a whole: the profile adds a primary
- * agent, five roles and child-control tools to a session, so a repository
- * cannot switch it on for whoever opens it. Tagged `project-or-higher`.
- *
- * `enabled` has no schema default on purpose. The loader merges the block
- * across the user-level files and resolves `enabled` itself; a default here
- * would make a later `{ seats }` block read as `enabled: false` over an
- * earlier `true`.
+ * `council_seats`. User-owned: a seat adds an agent that runs on a model the
+ * operator chose, so a repository cannot add one for whoever opens it. Tagged
+ * `project-or-higher`.
  */
-const OrchestrationSettingsSchema = trustProtected(
+const CouncilSeatsSchema = trustProtected(
   z
-    .object({
-      enabled: z
-        .boolean()
-        .optional()
-        .meta({
-          description:
-            'Turn the native orchestration profile on: a primary orchestrator agent, the five role agents (explorer, oracle, designer, fixer, councillor) and the child-control tools. Off by default; with it off, nothing in the agent list, the bootstrap or the tools changes. The last user-level file that sets it decides.',
-          examples: [true, false],
-        }),
-      seats: z
-        .record(
-          z.string().regex(ORCHESTRATION_SEAT_NAME_PATTERN),
-          OrchestrationSeatSchema,
-        )
-        .optional()
-        .meta({
-          description: `Councillor seats for the council procedure, keyed by seat name. Each seat is emitted as a copy of the bundled \`councillor\` agent with its own model and variant, so it is read-only like the councillor. A seat name is 1 to 64 characters of lowercase letters, digits and hyphens, led by a letter or digit (\`${ORCHESTRATION_SEAT_NAME_PATTERN.source}\`), and must not match any bundled or host agent name: such a name stops the plugin from building its agent plan with an error that names the seat. Seats merge by name across user, user.local, custom and custom.local config, and a later file replaces a same-named seat whole. Ignored while \`enabled\` is not true.`,
-          examples: [
-            {
-              'seat-anthropic': { model: 'anthropic/claude-opus-5-5' },
-              'seat-openai': { model: 'openai/gpt-6-astra', variant: 'high' },
-            },
-          ],
-        }),
-      routing_file: z
-        .string()
-        .regex(ORCHESTRATION_ROUTING_PATH_PATTERN, {
-          message: 'Expected an absolute path or a path starting with ~/',
-        })
-        .optional()
-        .meta({
-          description: `Path to a text file whose contents are appended to the orchestrator prompt, for routing guidance about your own agents. Absolute, or starting with \`~/\`. A path must be absolute on the platform that runs the plugin, so a drive-letter path is refused on macOS and Linux. Read once when the plugin builds its agent plan, at most ${MAX_ORCHESTRATION_ROUTING_BYTES} bytes; a file that is missing, is not a regular file or is larger stops the plugin with an error that names the field. The text is sent to the model provider with every request. Ignored while \`enabled\` is not true.`,
-          examples: ['~/.config/opencode/routing.md'],
-        }),
-    })
-    .strict()
+    .record(z.string().regex(COUNCIL_SEAT_NAME_PATTERN), CouncilSeatSchema)
     .meta({
-      description:
-        'Native orchestration profile. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the whole block ignored with a warning, because a repository cannot switch the profile on for the people who open it.',
+      description: `Councillor seats for the council procedure, keyed by seat name. Each seat is emitted as a copy of the bundled \`councillor\` agent with its own model and variant, so it is read-only like the councillor. A seat name is 1 to 64 characters of lowercase letters, digits and hyphens, led by a letter or digit (\`${COUNCIL_SEAT_NAME_PATTERN.source}\`), and must not match any bundled or host agent name: such a name stops the plugin from building its agent plan with an error that names the seat. Seats merge by name across user, user.local, custom and custom.local config, and a later file replaces a same-named seat whole. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.`,
       examples: [
-        { enabled: true },
         {
-          enabled: true,
-          seats: { 'seat-openai': { model: 'openai/gpt-6-astra' } },
-          routing_file: '~/.config/opencode/routing.md',
+          'seat-anthropic': { model: 'anthropic/claude-opus-5-5' },
+          'seat-openai': { model: 'openai/gpt-6-astra', variant: 'high' },
         },
       ],
+    }),
+)
+
+/**
+ * `orchestrator_routing_file`. User-owned: its text goes into the
+ * orchestrator's system prompt, so a repository cannot choose it. Tagged
+ * `project-or-higher`.
+ */
+const OrchestratorRoutingFileSchema = trustProtected(
+  z
+    .string()
+    .regex(ORCHESTRATOR_ROUTING_PATH_PATTERN, {
+      message: 'Expected an absolute path or a path starting with ~/',
+    })
+    .meta({
+      description: `Path to a text file whose contents are appended to the orchestrator prompt, for routing guidance about your own agents. Absolute, or starting with \`~/\`. A path must be absolute on the platform that runs the plugin, so a drive-letter path is refused on macOS and Linux. Read once when the plugin builds its agent plan, at most ${MAX_ORCHESTRATOR_ROUTING_BYTES} bytes; a file that is missing, is not a regular file or is larger stops the plugin with an error that names the field. The text is sent to the model provider with every request. Ignored while the orchestrator is disabled. User-owned only: a project config setting it has the field ignored with a warning.`,
+      examples: ['~/.config/opencode/routing.md'],
     }),
 )
 
@@ -837,7 +811,8 @@ export function createSystematicConfigSchema(
       // inline in `SearchSettingsSchema`; a project may set `sources`.
       search: SearchSettingsSchema.optional(),
       connect: ConnectSettingsSchema.optional(),
-      orchestration: OrchestrationSettingsSchema.optional(),
+      council_seats: CouncilSeatsSchema.optional(),
+      orchestrator_routing_file: OrchestratorRoutingFileSchema.optional(),
       disabled_skills: z
         // z.enum requires a non-empty tuple; skillNames is guaranteed non-empty
         // by the sanity check in generateBundledNamesContent. Removed names are

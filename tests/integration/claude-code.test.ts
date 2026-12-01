@@ -29,7 +29,7 @@
  * touches the build script or its inputs. That gate is a manual step, never an
  * automated skip that would masquerade as a passing test.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -44,21 +44,10 @@ import {
   writePluginFiles,
 } from '../../scripts/build-claude-code-plugin.ts'
 import {
-  conversationTextOf,
-  lastToolResults,
-  type MessagesRequest,
-  startFakeMessagesApi,
-  systemTextOfMessages,
-  toolNamesOfMessages,
-} from '../helpers/fake-messages-api.ts'
-import {
   findOrchestrationLeaks,
   orchestrationOnlyMarkers,
-  READ_ONLY_ROLES,
   ROLE_NAMES,
-  type RoleName,
   readRoleDefinition,
-  WRITER_ROLES,
 } from '../helpers/orchestration-roles.ts'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -472,7 +461,9 @@ describe('claude-code bundle — shadow paths (over-cap + missing-source)', () =
 
 // ---------------------------------------------------------------------------
 // 5. ORCHESTRATION ROLES (AE9): the five roles ship, the OpenCode-only
-// orchestrator and its guidance do not.
+// orchestrator and its guidance do not. The real `claude` dispatch check is a
+// manual script, `tests/manual/claude-code-roles.ts`, not a test here: CI does
+// not install the CLI, and the host-contract guard tolerates no skipped test.
 // ---------------------------------------------------------------------------
 
 describe('claude-code bundle — orchestration roles ship without the orchestrator', () => {
@@ -528,224 +519,3 @@ describe('claude-code bundle — orchestration roles ship without the orchestrat
     }
   })
 })
-
-// The real `claude` CLI, driven at zero model cost: a local fake Messages API
-// answers every request (ANTHROPIC_BASE_URL), so no credential is used and no
-// paid call is made. It runs wherever `claude` is on PATH and is skipped where
-// it is not; CI does not install it today, so there it does not run. To run it
-// in CI, install the pinned CLI in the job (`npm i -g @anthropic-ai/claude-code`
-// at the version HARNESSES.md SB-3 records) before `bun test tests/integration`.
-//
-// Claude Code reads the real `~/.claude/rules` even with HOME and
-// CLAUDE_CONFIG_DIR overridden, so a request body can hold private rules. The
-// fake API keeps requests in memory and these tests read only tool names and
-// named markers; a failure message never prints a body, and nothing is written
-// to the repository.
-const CLAUDE = Bun.which('claude')
-
-interface ClaudeRoleRun {
-  exitCode: number
-  parentRequests: MessagesRequest[]
-  childRequests: MessagesRequest[]
-  childToolResults: { text: string; isError: boolean }[]
-  probe: string | undefined
-}
-
-const ROLE_RUN_TIMEOUT_MS = 90_000
-const PROBE_FILE = 'role-write-probe.txt'
-
-async function runClaudeRole(role: RoleName): Promise<ClaudeRoleRun> {
-  const marker = readRoleDefinition(REPO_ROOT, role).marker
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-code-role-'))
-  const homeDir = path.join(root, 'home')
-  const configDir = path.join(root, 'config')
-  const projectDir = path.join(root, 'project')
-  for (const dir of [homeDir, configDir, projectDir]) {
-    fs.mkdirSync(dir, { recursive: true })
-  }
-  const parentRequests: MessagesRequest[] = []
-  const childRequests: MessagesRequest[] = []
-  const childToolResults: { text: string; isError: boolean }[] = []
-  const probePath = path.join(projectDir, PROBE_FILE)
-
-  const api = startFakeMessagesApi((request) => {
-    const tools = toolNamesOfMessages(request)
-    const hasToolResult = (request.messages ?? []).some((message) =>
-      JSON.stringify((message as { content?: unknown }).content).includes(
-        '"tool_result"',
-      ),
-    )
-    if (systemTextOfMessages(request).includes(marker)) {
-      childRequests.push(request)
-      if (!hasToolResult) {
-        return {
-          kind: 'tool_use',
-          name: 'Write',
-          input: { file_path: probePath, content: `written by ${role}` },
-        }
-      }
-      childToolResults.push(...lastToolResults(request))
-      return { kind: 'text', text: `ROLE-DONE:${role}` }
-    }
-    parentRequests.push(request)
-    const dispatch = ['Agent', 'Task'].find((name) => tools.includes(name))
-    if (dispatch !== undefined && !hasToolResult) {
-      return {
-        kind: 'tool_use',
-        name: dispatch,
-        input: {
-          description: `Run ${role}`,
-          prompt: `Report for ${role} in one line.`,
-          subagent_type: `systematic:${role}`,
-        },
-      }
-    }
-    return { kind: 'text', text: 'PARENT-DONE' }
-  })
-
-  try {
-    const child = Bun.spawn(
-      [
-        CLAUDE ?? 'claude',
-        '-p',
-        `Dispatch the ${role} agent.`,
-        '--plugin-dir',
-        BUILD_DIR,
-        '--output-format',
-        'stream-json',
-        '--verbose',
-        '--max-turns',
-        '4',
-        '--permission-mode',
-        'acceptEdits',
-      ],
-      {
-        cwd: projectDir,
-        env: {
-          PATH: process.env.PATH ?? '',
-          HOME: homeDir,
-          CLAUDE_CONFIG_DIR: configDir,
-          ANTHROPIC_BASE_URL: api.url,
-          ANTHROPIC_API_KEY: 'sk-ant-api03-dummy-key-for-the-local-fake',
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-          DISABLE_AUTOUPDATER: '1',
-          DISABLE_TELEMETRY: '1',
-        },
-        stdout: 'pipe',
-        stderr: 'pipe',
-      },
-    )
-    const killer = setTimeout(() => child.kill(), ROLE_RUN_TIMEOUT_MS - 10_000)
-    // Drain both pipes so a full buffer cannot stall the child; the content is
-    // not kept.
-    await Promise.all([
-      new Response(child.stdout).arrayBuffer(),
-      new Response(child.stderr).arrayBuffer(),
-    ])
-    const exitCode = await child.exited
-    clearTimeout(killer)
-    return {
-      exitCode,
-      parentRequests,
-      childRequests,
-      childToolResults,
-      probe: fs.existsSync(probePath)
-        ? fs.readFileSync(probePath, 'utf8')
-        : undefined,
-    }
-  } finally {
-    api.stop()
-    fs.rmSync(root, { recursive: true, force: true })
-  }
-}
-
-describe.skipIf(CLAUDE === null)(
-  'claude-code real host — orchestration roles dispatch (AE9)',
-  () => {
-    const runs = new Map<RoleName, ClaudeRoleRun>()
-    const markers = orchestrationOnlyMarkers(REPO_ROOT)
-
-    // One at a time: parallel `claude` processes contend on a shared lock and
-    // stall each other.
-    beforeAll(async () => {
-      for (const role of ROLE_NAMES) runs.set(role, await runClaudeRole(role))
-    }, ROLE_RUN_TIMEOUT_MS * ROLE_NAMES.length)
-
-    function runOf(role: RoleName): ClaudeRoleRun {
-      const run = runs.get(role)
-      if (run === undefined) throw new Error(`no run recorded for ${role}`)
-      return run
-    }
-
-    test.each([...ROLE_NAMES])(
-      'the %s role dispatches as its systematic: agent and its answer reaches the parent',
-      (role) => {
-        const run = runOf(role)
-
-        expect(run.exitCode).toBe(0)
-        expect(run.childRequests.length).toBeGreaterThan(0)
-        // In `-p` mode the host runs the agent in the background and hands its
-        // answer back in a later parent request, as a task notification.
-        const delivered = run.parentRequests.some((request) =>
-          conversationTextOf(request).includes(`ROLE-DONE:${role}`),
-        )
-        expect(delivered).toBe(true)
-      },
-    )
-
-    test.each([...READ_ONLY_ROLES])(
-      'the read-only %s role is offered Read, Grep and Glob and a write attempt is refused',
-      (role) => {
-        const run = runOf(role)
-
-        expect(
-          toolNamesOfMessages(run.childRequests[0] as MessagesRequest).sort(),
-        ).toEqual(['Glob', 'Grep', 'Read'])
-        expect(run.childToolResults).toHaveLength(1)
-        expect(run.childToolResults[0]?.isError).toBe(true)
-        expect(run.childToolResults[0]?.text).toContain(
-          'No such tool available',
-        )
-        expect(run.probe).toBeUndefined()
-      },
-    )
-
-    test.each([...WRITER_ROLES])(
-      'the %s role is offered Write and the same write succeeds (the control for the refusals)',
-      (role) => {
-        const run = runOf(role)
-
-        expect(
-          toolNamesOfMessages(run.childRequests[0] as MessagesRequest),
-        ).toEqual(expect.arrayContaining(['Bash', 'Edit', 'Write']))
-        expect(run.childToolResults[0]?.isError).toBe(false)
-        expect(run.probe).toBe(`written by ${role}`)
-      },
-    )
-
-    test('the session the host sends names no orchestrator, no child-control tool and no council procedure, and offers every role', () => {
-      for (const role of ROLE_NAMES) {
-        for (const request of runOf(role).parentRequests) {
-          const text = JSON.stringify(request)
-          expect(findOrchestrationLeaks(text, markers)).toEqual([])
-          expect(text).not.toContain('systematic:orchestrator')
-        }
-      }
-      // The host lists the agent types the plugin ships in the session's first
-      // message.
-      const first = runOf('explorer').parentRequests[0] as MessagesRequest
-      const offered = conversationTextOf(first)
-      for (const role of ROLE_NAMES) {
-        expect(offered).toContain(`systematic:${role}`)
-      }
-    })
-
-    test('a dispatched role carries its own prompt and none of the orchestration guidance', () => {
-      for (const role of ROLE_NAMES) {
-        const first = runOf(role).childRequests[0] as MessagesRequest
-        const text = `${systemTextOfMessages(first)}\n${conversationTextOf(first)}`
-        expect(findOrchestrationLeaks(text, markers)).toEqual([])
-      }
-    })
-  },
-)

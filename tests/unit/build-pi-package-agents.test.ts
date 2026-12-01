@@ -258,7 +258,7 @@ describe('build-pi-package-agents', () => {
   })
 })
 
-describe('build-pi-package-agents: orchestration agents stay out', () => {
+describe('build-pi-package-agents: the orchestrator stays out', () => {
   const ORCHESTRATION_FILE_STEMS = ['orchestrator', ...ROLE_NAMES].map(
     (name) => `systematic-${name}`,
   )
@@ -287,9 +287,9 @@ describe('build-pi-package-agents: orchestration agents stay out', () => {
 
   test('a primary agent that reaches the generator fails the build and writes nothing', () => {
     const root = mkTmp()
-    fs.mkdirSync(path.join(root, 'agents/orchestration'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'agents/workflow'), { recursive: true })
     fs.writeFileSync(
-      path.join(root, 'agents/orchestration/orchestrator.md'),
+      path.join(root, 'agents/workflow/orchestrator.md'),
       '---\nname: orchestrator\ndescription: "Primary."\nmode: primary\n---\n\nYou are the orchestrator.\n',
     )
     const outDir = path.join(mkTmp(), 'agents')
@@ -302,7 +302,7 @@ describe('build-pi-package-agents: orchestration agents stay out', () => {
         {
           filename: 'systematic-orchestrator.md',
           status: 'exported',
-          sourceRelPath: 'agents/orchestration/orchestrator.md',
+          sourceRelPath: 'agents/workflow/orchestrator.md',
           hash: 'x',
           content:
             '---\ndescription: "Primary."\n---\n\nYou are the orchestrator.\n',
@@ -312,16 +312,16 @@ describe('build-pi-package-agents: orchestration agents stay out', () => {
     })
 
     expect(exitCode).not.toBe(0)
-    expect(errors.join('\n')).toContain('agents/orchestration/orchestrator.md')
+    expect(errors.join('\n')).toContain('agents/workflow/orchestrator.md')
     expect(errors.join('\n')).toContain('mode: primary')
     expect(fs.existsSync(outDir)).toBe(false)
   })
 
   test('a subagent role that reaches the generator is not refused by the primary rule', () => {
     const root = mkTmp()
-    fs.mkdirSync(path.join(root, 'agents/orchestration'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'agents/research'), { recursive: true })
     fs.writeFileSync(
-      path.join(root, 'agents/orchestration/explorer.md'),
+      path.join(root, 'agents/research/explorer.md'),
       '---\nname: explorer\ndescription: "Scout."\nmode: subagent\n---\n\nYou scout.\n',
     )
     const outDir = path.join(mkTmp(), 'agents')
@@ -333,7 +333,7 @@ describe('build-pi-package-agents: orchestration agents stay out', () => {
         {
           filename: 'systematic-explorer.md',
           status: 'exported',
-          sourceRelPath: 'agents/orchestration/explorer.md',
+          sourceRelPath: 'agents/research/explorer.md',
           hash: 'x',
           content: '---\ndescription: "Scout."\n---\n\nYou scout.\n',
         },

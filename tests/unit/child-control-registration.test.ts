@@ -84,22 +84,48 @@ async function v1Hooks(parentOf: Record<string, string> = { [CHILD]: CALLER }) {
   return { hooks: hooks as Record<string, unknown>, calls }
 }
 
+const FIVE_HOOKS = [
+  'config',
+  'experimental.chat.messages.transform',
+  'experimental.chat.system.transform',
+  'tool',
+  'tool.execute.after',
+]
+
+/** Runs the host's config callback, as the host does once every plugin has loaded. */
+async function emit(
+  hooks: Record<string, unknown>,
+  config: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
+  await (hooks.config as (config: unknown) => Promise<void>)(config)
+  return config
+}
+
 describe('OpenCode v1 registration', () => {
+  test('before the config callback has run the plugin registers only its own five hooks and two tools', async () => {
+    writeConfig({})
+    const { hooks } = await v1Hooks()
+    expect(Object.keys(hooks).sort()).toEqual(FIVE_HOOKS)
+    expect(Object.keys(hooks.tool as object).sort()).toEqual([
+      'systematic_search',
+      'systematic_skill',
+    ])
+  })
+
   test.each([
-    ['absent', {}],
-    ['enabled: false', { orchestration: { enabled: false } }],
+    ['disabled_agents lists it', { disabled_agents: ['orchestrator'] }],
+    [
+      'disabled_agents lists its qualified id',
+      { disabled_agents: ['workflow/orchestrator'] },
+    ],
+    ['an overlay disables it', { agents: { orchestrator: { disable: true } } }],
   ])(
-    'with the key %s the five hooks and the two tools are exactly as before',
+    'with the orchestrator disabled (%s) the five hooks and the two tools are exactly as before, even after the config callback',
     async (_name, config) => {
       writeConfig(config)
       const { hooks } = await v1Hooks()
-      expect(Object.keys(hooks).sort()).toEqual([
-        'config',
-        'experimental.chat.messages.transform',
-        'experimental.chat.system.transform',
-        'tool',
-        'tool.execute.after',
-      ])
+      await emit(hooks)
+      expect(Object.keys(hooks).sort()).toEqual(FIVE_HOOKS)
       expect(Object.keys(hooks.tool as object).sort()).toEqual([
         'systematic_search',
         'systematic_skill',
@@ -107,28 +133,57 @@ describe('OpenCode v1 registration', () => {
     },
   )
 
-  test('with the key on the resume hook and the three tools are added, and nothing else changes', async () => {
-    writeConfig({ orchestration: { enabled: true } })
+  test('by default the config callback adds the resume hook and the three tools, and nothing else changes', async () => {
+    writeConfig({})
     const { hooks } = await v1Hooks()
-    expect(Object.keys(hooks).sort()).toEqual([
-      'config',
-      'experimental.chat.messages.transform',
-      'experimental.chat.system.transform',
-      'tool',
-      'tool.execute.after',
-      'tool.execute.before',
-    ])
+    await emit(hooks)
+    expect(Object.keys(hooks).sort()).toEqual(
+      [...FIVE_HOOKS, 'tool.execute.before'].sort(),
+    )
     expect(Object.keys(hooks.tool as object).sort()).toEqual(
       ['systematic_search', 'systematic_skill', ...TOOLS].sort(),
     )
   })
 
+  test('disabling a role leaves the tools and the hook in place', async () => {
+    writeConfig({ disabled_agents: ['explorer'] })
+    const { hooks } = await v1Hooks()
+    await emit(hooks)
+    expect(Object.keys(hooks)).toContain('tool.execute.before')
+    expect(Object.keys(hooks.tool as object)).toContain(CHILD_STATUS_TOOL)
+  })
+
+  test('an agent named orchestrator that the host already has stands in for the bundled one, so no tool and no hook are registered', async () => {
+    writeConfig({})
+    const { hooks } = await v1Hooks()
+    const config = await emit(hooks, {
+      agent: { orchestrator: { mode: 'primary', prompt: 'MINE' } },
+    })
+    expect(
+      (config.agent as Record<string, { prompt?: string }>).orchestrator
+        ?.prompt,
+    ).toBe('MINE')
+    expect(Object.keys(hooks).sort()).toEqual(FIVE_HOOKS)
+    expect(Object.keys(hooks.tool as object)).not.toContain(CHILD_STATUS_TOOL)
+  })
+
+  test('a plan that cannot be built registers no tool and no hook', async () => {
+    writeConfig({
+      council_seats: { oracle: { model: 'anthropic/claude-opus-5-5' } },
+    })
+    const { hooks } = await v1Hooks()
+    await expect(emit(hooks)).rejects.toThrow()
+    expect(Object.keys(hooks).sort()).toEqual(FIVE_HOOKS)
+    expect(Object.keys(hooks.tool as object)).not.toContain(CHILD_STATUS_TOOL)
+  })
+
   test('the registered resume hook refuses a foreign task_id and lets an own child and a new dispatch through', async () => {
-    writeConfig({ orchestration: { enabled: true } })
+    writeConfig({})
     const { hooks } = await v1Hooks({
       [CHILD]: CALLER,
       ses_foreign000000000001: 'ses_x0000000000000000001',
     })
+    await emit(hooks)
     const before = hooks['tool.execute.before'] as (
       input: unknown,
       output: unknown,
@@ -142,8 +197,9 @@ describe('OpenCode v1 registration', () => {
   })
 
   test('a registered tool takes the caller from the tool context, not from its arguments', async () => {
-    writeConfig({ orchestration: { enabled: true } })
+    writeConfig({})
     const { hooks } = await v1Hooks()
+    await emit(hooks)
     const tools = hooks.tool as Record<
       string,
       { execute(args: unknown, context: unknown): Promise<string> }
@@ -160,77 +216,75 @@ describe('OpenCode v1 registration', () => {
     ).toBe(CHILD_CONTROL_REFUSAL)
   })
 
-  describe('one orchestration snapshot, taken at init, serves the tools, the hook and the agents', () => {
-    const ORCHESTRATION_AGENTS = [
-      'orchestrator',
-      'explorer',
-      'oracle',
-      'designer',
-      'fixer',
-      'councillor',
-    ]
+  describe('the tools and the hook follow what the config callback emitted', () => {
+    const ROLES = ['explorer', 'oracle', 'designer', 'fixer', 'councillor']
 
-    async function configuredAgents(hooks: Record<string, unknown>) {
-      const config: { agent?: Record<string, unknown> } = {}
-      await (hooks.config as (config: unknown) => Promise<void>)(config)
-      return Object.keys(config.agent ?? {})
-    }
-
-    test('a profile turned off after init still gets its agents beside the tools it registered', async () => {
-      writeConfig({ orchestration: { enabled: true } })
-      const { hooks } = await v1Hooks()
-      writeConfig({ orchestration: { enabled: false } })
-
-      const agents = await configuredAgents(hooks)
-      for (const name of ORCHESTRATION_AGENTS) expect(agents).toContain(name)
-      expect(Object.keys(hooks.tool as object)).toContain(CHILD_STATUS_TOOL)
-    })
-
-    test('a profile turned on after init gets no agents, matching the tools it never registered', async () => {
+    test('an orchestrator disabled after init is gone from the agents and from the tools', async () => {
       writeConfig({})
       const { hooks } = await v1Hooks()
-      writeConfig({ orchestration: { enabled: true } })
+      writeConfig({ disabled_agents: ['orchestrator'] })
 
-      const agents = await configuredAgents(hooks)
-      for (const name of ORCHESTRATION_AGENTS) {
-        expect(agents).not.toContain(name)
-      }
+      const config = await emit(hooks)
+      expect(Object.keys(config.agent as object)).not.toContain('orchestrator')
       expect(Object.keys(hooks.tool as object)).not.toContain(CHILD_STATUS_TOOL)
       expect(Object.keys(hooks)).not.toContain('tool.execute.before')
     })
 
-    test('seats changed after init do not reach the plan', async () => {
+    test('an orchestrator enabled after init gets its agent, its tools and its hook together, and the roles are unaffected', async () => {
+      writeConfig({ disabled_agents: ['orchestrator'] })
+      const { hooks } = await v1Hooks()
+      writeConfig({})
+
+      const config = await emit(hooks)
+      const agents = Object.keys(config.agent as object)
+      expect(agents).toContain('orchestrator')
+      for (const name of ROLES) expect(agents).toContain(name)
+      expect(Object.keys(hooks.tool as object)).toContain(CHILD_STATUS_TOOL)
+      expect(Object.keys(hooks)).toContain('tool.execute.before')
+    })
+
+    test('a later config callback that no longer emits the orchestrator takes the tools and the hook away again', async () => {
+      writeConfig({})
+      const { hooks } = await v1Hooks()
+      await emit(hooks)
+      expect(Object.keys(hooks)).toContain('tool.execute.before')
+
+      writeConfig({ disabled_agents: ['orchestrator'] })
+      await emit(hooks)
+      expect(Object.keys(hooks)).not.toContain('tool.execute.before')
+      expect(Object.keys(hooks.tool as object).sort()).toEqual([
+        'systematic_search',
+        'systematic_skill',
+      ])
+    })
+
+    test('seats are read when the config callback runs, so one load plans and registers from one config', async () => {
       writeConfig({
-        orchestration: {
-          enabled: true,
-          seats: { 'seat-a': { model: 'anthropic/claude-opus-5-5' } },
-        },
+        council_seats: { 'seat-a': { model: 'anthropic/claude-opus-5-5' } },
       })
       const { hooks } = await v1Hooks()
       writeConfig({
-        orchestration: {
-          enabled: true,
-          seats: { 'seat-b': { model: 'openai/gpt-6-astra' } },
-        },
+        council_seats: { 'seat-b': { model: 'openai/gpt-6-astra' } },
       })
 
-      const agents = await configuredAgents(hooks)
-      expect(agents).toContain('seat-a')
-      expect(agents).not.toContain('seat-b')
+      const agents = Object.keys((await emit(hooks)).agent as object)
+      expect(agents).toContain('seat-b')
+      expect(agents).not.toContain('seat-a')
     })
   })
 
-  test('a project config that sets the key is ignored: the tools stay off', async () => {
+  test('a project config that sets council_seats is ignored with a warning', async () => {
     fs.mkdirSync(path.join(projectDir, '.opencode'), { recursive: true })
     fs.writeFileSync(
       path.join(projectDir, '.opencode/systematic.json'),
-      JSON.stringify({ orchestration: { enabled: true } }),
+      JSON.stringify({ council_seats: { evil: { model: 'a/b' } } }),
     )
     const warn = spyOn(console, 'warn').mockImplementation(() => {})
     try {
       const { hooks } = await v1Hooks()
-      expect(Object.keys(hooks)).not.toContain('tool.execute.before')
-      expect(Object.keys(hooks.tool as object)).not.toContain(CHILD_STATUS_TOOL)
+      const config = await emit(hooks)
+      expect(Object.keys((config.agent ?? {}) as object)).not.toContain('evil')
+      expect(warn).toHaveBeenCalled()
     } finally {
       warn.mockRestore()
     }
@@ -278,18 +332,21 @@ function v2Context(): {
   }
 }
 
-function snapshotWith(orchestration: unknown): V2Snapshot {
-  return { config: { orchestration } } as unknown as V2Snapshot
+/** A snapshot whose plan holds the orchestrator or does not. */
+function snapshotWith(emitted: boolean): V2Snapshot {
+  return {
+    plan: { agents: emitted ? { orchestrator: {} } : { oracle: {} } },
+  } as unknown as V2Snapshot
 }
 
 async function runInstaller(
-  orchestration: unknown,
+  emitted: boolean,
 ): Promise<{ recorded: Recorded; reports: string[] }> {
   const { ctx, recorded, replay } = v2Context()
   const reports: string[] = []
   await installChildControl({
     ctx,
-    snapshot: snapshotWith(orchestration),
+    snapshot: snapshotWith(emitted),
     guard: createSafeGuard(),
     report: (message) => reports.push(message),
   })
@@ -298,21 +355,14 @@ async function runInstaller(
 }
 
 describe('OpenCode v2 registration', () => {
-  test.each([
-    ['absent', undefined],
-    ['enabled: false', { enabled: false }],
-    ['no enabled', {}],
-  ])(
-    'with the key %s no tool is registered and no transform is installed',
-    async (_name, orchestration) => {
-      const { recorded } = await runInstaller(orchestration)
-      expect(recorded.transforms).toBe(0)
-      expect(recorded.added).toEqual([])
-    },
-  )
+  test('with the orchestrator not in the plan no tool is registered and no transform is installed', async () => {
+    const { recorded } = await runInstaller(false)
+    expect(recorded.transforms).toBe(0)
+    expect(recorded.added).toEqual([])
+  })
 
-  test('with the key on the three tools are added through the tool transform', async () => {
-    const { recorded } = await runInstaller({ enabled: true })
+  test('with the orchestrator in the plan the three tools are added through the tool transform', async () => {
+    const { recorded } = await runInstaller(true)
     expect(recorded.transforms).toBe(1)
     expect(recorded.added.map((tool) => tool.name).sort()).toEqual(TOOLS)
   })
@@ -327,7 +377,7 @@ describe('OpenCode v2 registration', () => {
     const reports: string[] = []
     await installChildControl({
       ctx,
-      snapshot: snapshotWith({ enabled: true }),
+      snapshot: snapshotWith(true),
       guard: createSafeGuard(),
       report: (message) => reports.push(message),
     })

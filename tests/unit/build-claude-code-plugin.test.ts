@@ -1073,12 +1073,12 @@ describe('real repo: orchestration roles in the Claude Code bundle', () => {
     const root = makeFixtureRepo()
     writeFile(
       root,
-      'agents/orchestration/boss.md',
+      'agents/workflow/boss.md',
       '---\nname: boss\ndescription: "A primary agent under another name"\nmode: primary\n---\nRun the show.\n',
     )
     writeFile(
       root,
-      'agents/orchestration/helper.md',
+      'agents/workflow/helper.md',
       '---\nname: helper\ndescription: "A subagent"\nmode: subagent\n---\nHelp.\n',
     )
 
@@ -1099,14 +1099,18 @@ describe('real repo: orchestration roles in the Claude Code bundle', () => {
     },
   )
 
-  test('read-only roles carry a positive Read, Grep, Glob line and a shell and write second layer', () => {
+  test('read-only roles carry a positive Read, Grep, Glob line, and explorer adds a shell and write second layer', () => {
     for (const role of READ_ONLY_ROLES) {
       const { data } = parseFrontmatter<Record<string, unknown>>(
         files.get(`agents/${role}.md`)?.toString('utf8') ?? '',
       )
       expect(data.tools).toBe('Read, Grep, Glob')
-      for (const denied of ['Bash', 'Edit', 'Write']) {
-        expect(String(data.disallowedTools)).toContain(denied)
+      if (role === 'explorer') {
+        for (const denied of ['Bash', 'Edit', 'Write']) {
+          expect(String(data.disallowedTools)).toContain(denied)
+        }
+      } else {
+        expect(data.disallowedTools).toBeUndefined()
       }
     }
   })

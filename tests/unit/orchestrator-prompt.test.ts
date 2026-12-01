@@ -5,14 +5,14 @@ import { extractAgentFrontmatter } from '../../src/lib/agents.js'
 import {
   CHILD_CONTROL_TOOL_NAMES,
   composeOrchestratorPrompt,
-  type OrchestrationHost,
+  type OrchestratorHost,
   providerOf,
   renderHostSection,
   renderRoster,
-} from '../../src/lib/orchestration.js'
+} from '../../src/lib/orchestrator.js'
 
 const ORCHESTRATOR_FILE = fileURLToPath(
-  new URL('../../agents/orchestration/orchestrator.md', import.meta.url),
+  new URL('../../agents/workflow/orchestrator.md', import.meta.url),
 )
 const BASE = extractAgentFrontmatter(
   fs.readFileSync(ORCHESTRATOR_FILE, 'utf8'),
@@ -27,7 +27,7 @@ const SEATS = {
 const APPEND = 'Route every `fast-generic` task for logs to the cheap agent.'
 
 function compose(
-  host: OrchestrationHost,
+  host: OrchestratorHost,
   options: {
     seats?: typeof SEATS
     routingAppend?: string
@@ -43,7 +43,7 @@ function compose(
   })
 }
 
-const HOSTS: OrchestrationHost[] = ['opencode-v1', 'opencode-v2']
+const HOSTS: OrchestratorHost[] = ['opencode-v1', 'opencode-v2']
 
 describe('the shipped orchestrator file', () => {
   test('is the one primary agent, model-free, with an explicit temperature', () => {
@@ -387,5 +387,72 @@ describe('the pinned prompt', () => {
 
   test.each(HOSTS)('%s: with no seats', (host) => {
     expect(compose(host)).toMatchSnapshot()
+  })
+})
+
+describe('composeOrchestratorPrompt: only the agents the plan emitted are routed to', () => {
+  const ALL = ['explorer', 'oracle', 'designer', 'fixer', 'councillor']
+  const routeLine = (role: string) => new RegExp(`^- \`${role}\`: `, 'm')
+
+  function composeFor(emitted: readonly string[], seats?: typeof SEATS) {
+    return composeOrchestratorPrompt({
+      base: BASE,
+      host: 'opencode-v1',
+      agents: emitted,
+      ...(seats !== undefined && { seats }),
+    })
+  }
+
+  test('with every role emitted the prompt is the same bytes as with no list given', () => {
+    expect(composeFor(ALL)).toBe(compose('opencode-v1'))
+  })
+
+  test.each(['explorer', 'oracle', 'designer', 'fixer'])(
+    'a disabled %s has no route line and the other roles keep theirs',
+    (role) => {
+      const prompt = composeFor(ALL.filter((name) => name !== role))
+      expect(prompt).not.toMatch(routeLine(role))
+      for (const other of ['explorer', 'oracle', 'designer', 'fixer']) {
+        if (other !== role) expect(prompt).toMatch(routeLine(other))
+      }
+      expect(prompt).toContain('systematic-implementer')
+    },
+  )
+
+  test('a disabled councillor with no seats leaves no council section, roster or council route', () => {
+    const prompt = composeFor(ALL.filter((name) => name !== 'councillor'))
+    expect(prompt).not.toContain('## Council')
+    expect(prompt).not.toContain('## Council roster')
+    expect(prompt).not.toMatch(/Council seats:/)
+    expect(prompt).not.toContain('`councillor`')
+    expect(prompt).not.toMatch(/the roster below/i)
+    // The rest is intact: the host section and every other route.
+    expect(prompt).toContain('## This host')
+    expect(prompt).toMatch(routeLine('oracle'))
+  })
+
+  test('a disabled councillor with seats keeps the council and lists only the seats', () => {
+    const prompt = composeFor(
+      ALL.filter((name) => name !== 'councillor'),
+      SEATS,
+    )
+    expect(prompt).toContain('## Council\n')
+    expect(prompt).toContain('`seat-openai` (provider `openai`)')
+    expect(prompt).not.toContain('`councillor`')
+  })
+
+  test('the operator append still ends the prompt', () => {
+    const prompt = composeOrchestratorPrompt({
+      base: BASE,
+      host: 'opencode-v1',
+      agents: ALL.filter((name) => name !== 'councillor'),
+      routingAppend: APPEND,
+    })
+    expect(prompt.endsWith(APPEND)).toBe(true)
+  })
+
+  test('the same emitted set gives the same bytes every time', () => {
+    const list = ALL.filter((name) => name !== 'fixer')
+    expect(composeFor(list)).toBe(composeFor([...list].reverse()))
   })
 })

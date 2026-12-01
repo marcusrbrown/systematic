@@ -207,26 +207,22 @@ describe('generateConfigReference', () => {
     expect(pins).toContain('64')
   })
 
-  test('the orchestration section documents enabled, seats with its entry fields and routing_file, and the user-only rule', () => {
+  test('the council_seats section documents the seat entry fields and the user-only rule, and orchestrator_routing_file has its own section', () => {
     const content = generateFn('2.11.0')
-    const start = content.indexOf('## orchestration')
+    const start = content.indexOf('## council_seats')
     expect(start).toBeGreaterThan(-1)
     const rest = content.slice(start + 1)
     const nextH2 = rest.search(/\n## /)
     const section = nextH2 === -1 ? rest : rest.slice(0, nextH2)
-    for (const heading of [
-      '### enabled',
-      '### seats',
-      '#### `seats.<name>.model`',
-      '#### `seats.<name>.variant`',
-      '### routing_file',
-    ]) {
+    for (const heading of ['### `<name>.model`', '### `<name>.variant`']) {
       expect(section).toContain(heading)
     }
     expect(section).toContain('User-owned only')
     expect(section.match(/\*\*Examples:\*\*/g)?.length).toBeGreaterThanOrEqual(
-      4,
+      3,
     )
+    expect(content).toContain('## orchestrator_routing_file')
+    expect(content).not.toContain('## orchestration')
   })
 
   test('no heading carries an angle bracket outside backticks, which MDX reads as an unclosed tag', () => {

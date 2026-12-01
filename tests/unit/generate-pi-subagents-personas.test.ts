@@ -525,9 +525,15 @@ describe('CURATED_PERSONAS list', () => {
   })
 
   test('no orchestration role and no primary agent is curated, so no persona fixture exists for them', () => {
-    expect(
-      CURATED_PERSONAS.filter((e) => e.relPath.includes('/orchestration/')),
-    ).toEqual([])
+    const roleFiles = new Set([
+      'agents/research/explorer.md',
+      'agents/review/oracle.md',
+      'agents/design/designer.md',
+      'agents/workflow/fixer.md',
+      'agents/review/councillor.md',
+      'agents/workflow/orchestrator.md',
+    ])
+    expect(CURATED_PERSONAS.filter((e) => roleFiles.has(e.relPath))).toEqual([])
     for (const { relPath } of CURATED_PERSONAS) {
       const raw = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf-8')
       expect(raw).not.toMatch(/^mode:\s*primary\s*$/m)

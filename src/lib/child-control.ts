@@ -1,12 +1,12 @@
 /**
- * Child control for the orchestration profile: message, status and cancel for a
+ * Child control for the orchestrator: message, status and cancel for a
  * child session the caller dispatched, plus the v1 resume-ownership check.
  *
  * One host-neutral core (`createChildControl`) decides ownership and words every
  * result; a small port per host (`createV1ChildPort`, `createV2ChildPort`) does
  * the host I/O. Nothing here registers anything: `opencode-v1.ts` and the v2
- * `installChildControl` below wire the tools, and only with
- * `orchestration.enabled` on.
+ * `installChildControl` below wire the tools, and only while the plan emits the
+ * orchestrator.
  *
  * Rules the core keeps on every host:
  * - The caller is the session the host says is calling (tool context or hook
@@ -27,18 +27,19 @@
 
 import type { ToolDefinition } from '@opencode-ai/plugin'
 import { z } from 'zod'
+import { ORCHESTRATOR_AGENT } from './asset-plan.js'
 import type { V2Installer } from './opencode-v2.js'
 import type { V2ToolDefinition, V2ToolEditor } from './opencode-v2-skills.js'
 import {
   CHILD_CANCEL_TOOL,
   CHILD_MESSAGE_TOOL,
   CHILD_STATUS_TOOL,
-} from './orchestration.js'
+} from './orchestrator.js'
 import { isRecord } from './validation.js'
 
 // --- Names and fixed text ----------------------------------------------------
 
-// The tool names live in `orchestration.ts` (the one definition); re-exported
+// The tool names live in `orchestrator.ts` (the one definition); re-exported
 // here for the callers that already import them from this module.
 export { CHILD_CANCEL_TOOL, CHILD_MESSAGE_TOOL, CHILD_STATUS_TOOL }
 
@@ -600,8 +601,10 @@ export function createV1ChildPort(client: V1ChildClient): ChildPort {
 
 /**
  * An abort cancels the model call and clears the status but leaves a pending
- * permission request standing; a late approval would then run nothing, yet a
- * client would keep showing the prompt. Reject the child's pending requests.
+ * permission request standing. A late approval of it is not safe: the pinned
+ * shell tool spawns its process before it checks the abort signal, so an
+ * approved command can still start. A reject fails the permission wait and the
+ * command is never spawned. Reject the child's pending requests.
  */
 async function rejectPending(
   client: V1ChildClient,
@@ -887,8 +890,8 @@ export function createChildControlV2Tools(
 }
 
 /**
- * Registers the three tools through the v2 tool transform, only with
- * `orchestration.enabled` on. A name another plugin holds is left alone and
+ * Registers the three tools through the v2 tool transform, only while the plan
+ * emits the orchestrator. A name another plugin holds is left alone and
  * reported once. Resume ownership needs no hook here: the v2 `subagent` tool
  * checks it natively.
  */
@@ -898,7 +901,7 @@ export const installChildControl: V2Installer = async ({
   guard,
   report,
 }) => {
-  if (snapshot.config.orchestration?.enabled !== true) return
+  if (snapshot.plan.agents[ORCHESTRATOR_AGENT] === undefined) return
   const control = createChildControl({
     port: createV2ChildPort(ctx.session as unknown as V2ChildSession),
   })

@@ -643,13 +643,12 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       TIMEOUT_MS * 2,
     )
 
-    // U6: Slim declared in the merged plugin list next to the profile. The
+    // U6: Slim declared in the merged plugin list next to the orchestrator. The
     // stub below is a real, loadable plugin named for Slim, so the host loads
     // both and the warning is the only difference. `debug config` runs every
     // plugin's config hook and needs no model.
     describe('Slim preflight', () => {
-      const WARNING_FIX =
-        'Remove it from the `plugin` list and restart OpenCode.'
+      const WARNING_FIX = 'then restart OpenCode. Systematic continues to load.'
 
       function plantSlimStub(): string {
         const dir = path.join(fixture.tempRoot, 'oh-my-opencode-slim')
@@ -674,14 +673,10 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       }
 
       test(
-        'with the key on and Slim declared in the project config, one warning names it and the fix, and the profile still loads',
+        'with Slim declared in the project config, one warning names it and both fixes, and the orchestrator still loads',
         async () => {
           const { pluginUrl } = extractPackagedPlugin(fixture)
           const slim = plantSlimStub()
-          fs.writeFileSync(
-            path.join(fixture.configDir, 'systematic.json'),
-            JSON.stringify({ orchestration: { enabled: true } }),
-          )
           fs.writeFileSync(
             path.join(fixture.projectDir, 'opencode.json'),
             JSON.stringify({ plugin: [slim] }),
@@ -695,7 +690,7 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
           expect(result.exitCode).toBe(0)
           expect(countWarnings(result.stderr)).toBe(1)
           expect(result.stderr).toContain(slim)
-          expect(result.stderr).toContain('orchestration.enabled')
+          expect(result.stderr).toContain('disabled_agents')
           // Not blocked: the host config still carries the orchestrator.
           expect(result.stdout).toContain('"orchestrator"')
         },
@@ -703,14 +698,10 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       )
 
       test(
-        'with the key on and Slim declared in the global config, listed before Systematic, one warning',
+        'with Slim declared in the global config, listed before Systematic, one warning',
         async () => {
           const { pluginUrl } = extractPackagedPlugin(fixture)
           const slim = plantSlimStub()
-          fs.writeFileSync(
-            path.join(fixture.configDir, 'systematic.json'),
-            JSON.stringify({ orchestration: { enabled: true } }),
-          )
           fs.writeFileSync(
             path.join(fixture.configDir, 'opencode.json'),
             JSON.stringify({ plugin: [slim] }),
@@ -729,13 +720,9 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       )
 
       test(
-        'with the key on and no Slim there is no warning',
+        'with no Slim there is no warning',
         async () => {
           const { pluginUrl } = extractPackagedPlugin(fixture)
-          fs.writeFileSync(
-            path.join(fixture.configDir, 'systematic.json'),
-            JSON.stringify({ orchestration: { enabled: true } }),
-          )
 
           const result = await runOpencodeDebugConfig(
             fixture,
@@ -750,10 +737,14 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       )
 
       test(
-        'with the key off and Slim declared there is no warning and no orchestrator',
+        'with the orchestrator disabled and Slim declared there is no warning and no orchestrator',
         async () => {
           const { pluginUrl } = extractPackagedPlugin(fixture)
           const slim = plantSlimStub()
+          fs.writeFileSync(
+            path.join(fixture.configDir, 'systematic.json'),
+            JSON.stringify({ disabled_agents: ['orchestrator'] }),
+          )
           fs.writeFileSync(
             path.join(fixture.projectDir, 'opencode.json'),
             JSON.stringify({ plugin: [slim] }),
@@ -766,14 +757,14 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
 
           expect(result.exitCode).toBe(0)
           expect(countWarnings(result.stderr)).toBe(0)
-          expect(result.stderr).not.toContain('orchestration.enabled')
+          expect(result.stderr).not.toContain('disabled_agents')
           expect(result.stdout).not.toContain('"orchestrator"')
         },
         TIMEOUT_MS * 2,
       )
     })
 
-    // AE8: with the profile on, the orchestrator is the default agent and its
+    // AE8: the orchestrator is the default agent and its
     // system prefix is the same bytes on every request of a multi-turn
     // session: a read, an edit, a background dispatch and the completion
     // notice that wakes the parent. A scripted model makes every call, so this
@@ -782,10 +773,6 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       'the orchestrator system prefix is byte-identical across a session of reads, an edit, a background dispatch and a completion notice',
       async () => {
         const { pluginUrl } = extractPackagedPlugin(fixture)
-        fs.writeFileSync(
-          path.join(fixture.configDir, 'systematic.json'),
-          JSON.stringify({ orchestration: { enabled: true } }),
-        )
         const project = fs.realpathSync(fixture.projectDir)
         const notes = path.join(project, 'notes.txt')
         fs.writeFileSync(notes, 'alpha\nbeta\n')

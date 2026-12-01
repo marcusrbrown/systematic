@@ -12,15 +12,9 @@ import {
 
 const OFF: ReadOnlyConfigView = {}
 const ON: ReadOnlyConfigView = {
-  orchestration: {
-    enabled: true,
-    seats: { 'seat-a': { model: 'a/b' }, 'seat-b': { model: 'c/d' } },
-  },
+  council_seats: { 'seat-a': { model: 'a/b' }, 'seat-b': { model: 'c/d' } },
 }
-const ON_NO_SEATS: ReadOnlyConfigView = { orchestration: { enabled: true } }
-const SEATS_BUT_OFF: ReadOnlyConfigView = {
-  orchestration: { enabled: false, seats: { 'seat-a': { model: 'a/b' } } },
-}
+const ON_NO_SEATS: ReadOnlyConfigView = {}
 
 function rule(
   permission: string,
@@ -32,16 +26,13 @@ function rule(
 
 describe('which agents are read-only', () => {
   test('the connections researcher always is, whatever the config', () => {
-    expect(readOnlyAgentNames(OFF)).toEqual(['connections-researcher'])
-    expect(readOnlyAgentNames(SEATS_BUT_OFF)).toEqual([
-      'connections-researcher',
-    ])
+    expect(readOnlyPolicyOf('connections-researcher', OFF)).toBeDefined()
+    expect(readOnlyPolicyOf('connections-researcher', ON)).toBeDefined()
   })
 
-  test('explorer, oracle and councillor are read-only only with the profile on', () => {
+  test('explorer, oracle and councillor are read-only with no config at all', () => {
     for (const name of ['explorer', 'oracle', 'councillor']) {
-      expect(readOnlyPolicyOf(name, OFF)).toBeUndefined()
-      expect(readOnlyPolicyOf(name, SEATS_BUT_OFF)).toBeUndefined()
+      expect(readOnlyPolicyOf(name, OFF)).toBeDefined()
       expect(readOnlyPolicyOf(name, ON_NO_SEATS)).toBeDefined()
     }
   })
@@ -52,11 +43,11 @@ describe('which agents are read-only', () => {
     }
   })
 
-  test('every configured seat is read-only with the profile on, and none with it off', () => {
+  test('every configured seat is read-only, and a name that is not a seat is not', () => {
     expect(readOnlyPolicyOf('seat-a', ON)).toBeDefined()
     expect(readOnlyPolicyOf('seat-b', ON)).toBeDefined()
     expect(readOnlyPolicyOf('seat-c', ON)).toBeUndefined()
-    expect(readOnlyPolicyOf('seat-a', SEATS_BUT_OFF)).toBeUndefined()
+    expect(readOnlyPolicyOf('seat-a', OFF)).toBeUndefined()
   })
 
   test('a seat gets the councillor policy', () => {
@@ -71,7 +62,7 @@ describe('which agents are read-only', () => {
     }
   })
 
-  test('lists the researcher, the three roles and the seats with the profile on', () => {
+  test('lists the researcher, the three roles and the seats', () => {
     expect([...readOnlyAgentNames(ON)].sort()).toEqual([
       'connections-researcher',
       'councillor',
@@ -93,7 +84,7 @@ describe('which agents are read-only', () => {
 
   test('a seat name that matches the researcher or a role does not change their policy', () => {
     const odd: ReadOnlyConfigView = {
-      orchestration: { enabled: true, seats: { oracle: { model: 'a/b' } } },
+      council_seats: { oracle: { model: 'a/b' } },
     }
     expect(readOnlyPolicyOf('oracle', odd)).toEqual(
       readOnlyPolicyOf('oracle', ON_NO_SEATS),

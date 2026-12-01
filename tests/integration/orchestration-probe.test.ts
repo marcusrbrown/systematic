@@ -1176,9 +1176,16 @@ if (HOST === 'v1') {
 
           for (const reply of ['once', 'reject'] as const) {
             test(
-              `aborting a child during a permission wait leaves the request pending, and a late ${reply} runs nothing`,
+              `aborting a child during a permission wait leaves the request pending, and ${reply === 'once' ? 'a late once does not complete the tool call' : 'a late reject runs nothing'}`,
               async () => {
-                const marker = path.join(host.directory, 'late-mutation.txt')
+                // The host is shared by every test in this describe and so is
+                // its project directory: a marker an earlier test left behind
+                // would read as this test's. Each test gets its own file.
+                const marker = path.join(
+                  host.directory,
+                  `late-mutation-${reply}.txt`,
+                )
+                fs.rmSync(marker, { force: true })
                 const gate = shared.gate()
                 gate.open()
                 const { script, childID } = await dispatchHeldChild(
@@ -1250,7 +1257,17 @@ if (HOST === 'v1') {
                 )
                 expect(late.data).toBe(true)
                 expect(pendingAfterReply).toEqual([])
-                expect(fs.existsSync(marker)).toBe(false)
+                // What the host guarantees differs by reply. A reject fails the
+                // permission wait, so the command is never spawned: the marker
+                // cannot exist. A late once succeeds the wait on a tool call
+                // whose session was already aborted. The pinned shell tool
+                // spawns the process before it checks the abort signal, so the
+                // command can start and finish before the kill (observed on
+                // Linux CI, not on macOS). Only a reject is a guarantee that
+                // nothing ran, and that is what a cancel relies on.
+                if (reply === 'reject') {
+                  expect(fs.existsSync(marker)).toBe(false)
+                }
                 expect(isRecord(part?.state) ? part.state.status : '').not.toBe(
                   'completed',
                 )

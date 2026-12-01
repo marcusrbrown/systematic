@@ -739,9 +739,9 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     })
     // The orchestration roles are read-only by the shared policy: explicit
     // denies on v1, which an overlay cannot lift. Each run dispatches the
-    // role from the packed plugin with the key on.
+    // role from the packed plugin; the roles are on by default.
     describe('a dispatched orchestration role', () => {
-      const ON = { orchestration: { enabled: true } }
+      const ON = {}
       const SEAT_MODEL = `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}`
       const READ_ONLY_ROLES: string[] = ['oracle', 'explorer', 'councillor']
       /** Tools a read-only role must not be offered, in v1's names. */
@@ -798,7 +798,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
                 },
               },
             },
-            categories: { orchestration: { permission: { '*': 'allow' } } },
+            categories: { review: { permission: { '*': 'allow' } } },
           })
 
           expect(run.exitCode).toBe(0)
@@ -823,10 +823,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           const run = await role(
             'seat-probe',
             {
-              orchestration: {
-                enabled: true,
-                seats: { 'seat-probe': { model: SEAT_MODEL } },
-              },
+              council_seats: { 'seat-probe': { model: SEAT_MODEL } },
             },
             {
               childCall: {

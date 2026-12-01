@@ -4,12 +4,13 @@ import type { AgentConfig } from '@opencode-ai/sdk'
 import {
   type AssetPlan,
   buildAssetPlan,
+  ORCHESTRATOR_AGENT,
   type PermissionRuleTriple,
   type PlannedAgent,
 } from './asset-plan.js'
 import { loadConfigWithSources, type SystematicConfig } from './config.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
-import { readOnlyAgentNames } from './read-only-policy.js'
+import { RESEARCHER_AGENT } from './read-only-policy.js'
 import { formatSkillCommandName } from './skill-loader.js'
 import { isRecord, type PermissionSetting } from './validation.js'
 
@@ -26,16 +27,6 @@ export interface ConfigHandlerDeps {
   homeDir?: string
   /** OpenCode global config directory override for discovered-skill lookups. Defaults to `$XDG_CONFIG_HOME/opencode` when set, else `<homeDir>/.config/opencode`. */
   opencodeConfigDir?: string
-  /**
-   * The orchestration settings the adapter read at init, which already decided
-   * which tools and hooks it registered. When set, the plan uses these instead
-   * of reading the key again, so a config saved during startup cannot enable
-   * the agents without their tools or the reverse. Wrapped so "profile off"
-   * (`value` undefined) differs from "not pinned".
-   */
-  pinnedOrchestration?: {
-    readonly value: SystematicConfig['orchestration']
-  }
 }
 
 type CommandConfig = NonNullable<Config['command']>[string]
@@ -741,14 +732,16 @@ function applyDiscoveredRouting(
   }
 }
 
-/** The loaded config with its `orchestration` key replaced by the pinned one, when there is a pin. */
-function pinOrchestration(
-  loaded: SystematicConfig,
-  pin: ConfigHandlerDeps['pinnedOrchestration'],
-): SystematicConfig {
-  if (pin === undefined) return loaded
-  const { orchestration: _reread, ...rest } = loaded
-  return pin.value === undefined ? rest : { ...rest, orchestration: pin.value }
+/** What one run of the config hook emitted. */
+export interface ConfigHandlerResult {
+  /**
+   * Whether the plan emitted the bundled orchestrator into this host config.
+   * False when it is disabled, when the host or the user already defines an
+   * agent of that name, or when the plan could not be built (the hook throws
+   * then and returns nothing). The adapter registers child control from this
+   * and nothing else.
+   */
+  readonly orchestratorEmitted: boolean
 }
 
 /**
@@ -776,30 +769,23 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
   const reportedRouting = new Set<string>()
   const reportedPermissionFallback = new Set<string>()
 
-  return async (config: Config): Promise<void> => {
+  return async (config: Config): Promise<ConfigHandlerResult> => {
     // An invalid user-level config throws here, before any plan is built (not fail-open).
-    const { config: loadedConfig, overlays } = loadConfigWithSources(directory)
-    const systematicConfig = pinOrchestration(
-      loadedConfig,
-      deps.pinnedOrchestration,
-    )
+    const { config: systematicConfig, overlays } =
+      loadConfigWithSources(directory)
     const existingAgents = { ...(config.agent ?? {}) }
     const existingCommands = { ...(config.command ?? {}) }
-    // A security-sensitive agent is never a native replacement: its own
-    // definition is applied over any entry of the same name (see below). A
-    // seat is the exception: it is the operator's own new name, so an existing
-    // agent of that name is a collision the plan reports, never replaced.
-    const seatNames = new Set(
-      Object.keys(systematicConfig.orchestration?.seats ?? {}),
-    )
-    const roleNames = readOnlyAgentNames(systematicConfig).filter(
-      (name) => !seatNames.has(name),
-    )
+    // The researcher is never a native replacement: its own definition is
+    // applied over any entry of the same name (see below). Every other bundled
+    // agent, the read-only roles included, gives way to an agent of its name
+    // that the host or the user already defined, and a seat that clashes with
+    // one is a collision the plan reports.
+    const protectedNames = [RESEARCHER_AGENT]
     const nativeAgentNames = Object.entries(existingAgents)
       .filter(
         ([name, agent]) =>
           !isSystematicAgentConfig(agent) &&
-          !isSecuritySensitiveAgent(name, roleNames),
+          !isSecuritySensitiveAgent(name, protectedNames),
       )
       .map(([name]) => name)
 
@@ -834,7 +820,6 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     // only triggers when the user also reuses an emitted key — which already
     // signals an intentional override.
     const bundledAgentKeys = new Set(Object.keys(bundledAgents))
-    const protectedNames = readOnlyAgentNames(systematicConfig, bundledAgents)
     config.agent = mergeSystematicEntries(
       existingAgents as Record<string, AgentConfig>,
       bundledAgents,
@@ -852,9 +837,9 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
         ),
     )
 
-    // Only with `orchestration.enabled` on and the orchestrator emitted does the
-    // plan name a default; otherwise the host config's `default_agent` is not
-    // touched, so a user without the key sees no change.
+    // Only with the orchestrator emitted does the plan name a default;
+    // otherwise (disabled, or replaced by a host agent of that name) the host
+    // config's `default_agent` is not touched.
     applyDefaultAgent(config, plan.defaultAgent)
 
     // Bundled commands/skills carry the `(Systematic) ` marker and are
@@ -877,6 +862,10 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     // The whole bundled skills directory is registered above, so OpenCode's
     // native `skill` tool would still list and load a disabled skill.
     denyDisabledSkills(config, systematicConfig.disabled_skills)
+
+    return {
+      orchestratorEmitted: Object.hasOwn(plan.agents, ORCHESTRATOR_AGENT),
+    }
   }
 }
 

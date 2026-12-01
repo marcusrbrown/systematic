@@ -28,8 +28,7 @@ import {
   installToolGuard,
   READ_ONLY_AGENT_NAMES,
 } from './opencode-v2-tool-guard.js'
-import { composeOrchestratorPrompt } from './orchestration.js'
-import { readOnlyAgentNames } from './read-only-policy.js'
+import { composeOrchestratorPrompt } from './orchestrator.js'
 import { installSearch } from './search-tool.js'
 import { isRecord } from './validation.js'
 
@@ -118,6 +117,16 @@ export interface V2Snapshot {
   /** The project directory the config was loaded for. */
   readonly directory: string
   readonly packageRoot: string
+  /**
+   * Names of bundled agents that another plugin already defined, so this
+   * plugin did not create them. Each run of the agent transform rebuilds it
+   * from that run's editor, so it never carries a name over from an earlier
+   * load. The tool guard
+   * reads it per call and leaves those agents alone, since a name the plugin
+   * did not create is not one of its read-only agents. Absent in a snapshot a
+   * test builds by hand.
+   */
+  readonly heldAgentNames?: Set<string>
 }
 
 export interface V2InstallInput {
@@ -289,10 +298,10 @@ function replaceReadOnlyAgent(
 /**
  * Create one planned agent on a transform editor. An id that already exists
  * belongs to the host or another plugin and is left alone, except for an agent
- * in `readOnlyNames` (the researcher, plus the roles and seats the profile
- * adds): that definition is replaced by ours. A same-named
- * user agent needs no check for an ordinary agent: user config applies after
- * every plugin transform and overlays what is created here.
+ * in `readOnlyNames` (the researcher): that definition is replaced by ours.
+ * Every other bundled agent, the roles included, gives way. A same-named user
+ * agent needs no check for an ordinary agent: user config applies after every
+ * plugin transform and overlays what is created here.
  */
 export function applyPlannedAgent(
   editor: V2AgentEditor,
@@ -333,8 +342,7 @@ function findCollidingSeats(
 ): Set<string> {
   const colliding = new Set<string>()
   const { config, plan } = snapshot
-  if (config.orchestration?.enabled !== true) return colliding
-  const seats = config.orchestration.seats ?? {}
+  const seats = config.council_seats ?? {}
   for (const planned of Object.values(plan.agents)) {
     if (!Object.hasOwn(seats, planned.name)) continue
     if (planned.config.disable === true) continue
@@ -371,7 +379,7 @@ function withoutSkippedSeats(
     return planned
   }
   const seats = Object.fromEntries(
-    Object.entries(config.orchestration?.seats ?? {}).filter(
+    Object.entries(config.council_seats ?? {}).filter(
       ([name]) => !skipped.has(name),
     ),
   )
@@ -382,6 +390,7 @@ function withoutSkippedSeats(
       prompt: composeOrchestratorPrompt({
         base: orchestratorBase,
         host: 'opencode-v2',
+        agents: Object.keys(plan.agents).filter((name) => !skipped.has(name)),
         seats,
         ...(plan.routingAppend !== undefined && {
           routingAppend: plan.routingAppend,
@@ -400,10 +409,6 @@ function withoutSkippedSeats(
 export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
   const reported = new Set<string>()
   const { defaultAgent } = snapshot.plan
-  const readOnlyNames = readOnlyAgentNames(
-    snapshot.config,
-    snapshot.plan.agents,
-  )
   await ctx.agent.transform(
     guard.sync('agent transform', (editor) => {
       // An id another definition already holds is skipped below, and the
@@ -411,6 +416,19 @@ export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
       const ownsDefault =
         defaultAgent !== undefined && editor.get(defaultAgent) === undefined
       const skippedSeats = findCollidingSeats(editor, snapshot, reported)
+      // Another plugin's agent that holds the name of a bundled one stays as it
+      // is, and the tool guard must not treat it as ours. The set is rebuilt on
+      // every load: a collision that is gone on a reload hands the name back to
+      // the plugin's own agent, which the guard must cover again.
+      snapshot.heldAgentNames?.clear()
+      for (const planned of Object.values(snapshot.plan.agents)) {
+        if (
+          !READ_ONLY_AGENT_NAMES.includes(planned.name) &&
+          editor.get(planned.name) !== undefined
+        ) {
+          snapshot.heldAgentNames?.add(planned.name)
+        }
+      }
       for (const planned of Object.values(snapshot.plan.agents)) {
         if (skippedSeats.has(planned.name)) continue
         const apply = guard.sync(`agent "${planned.name}"`, applyPlannedAgent)
@@ -418,7 +436,6 @@ export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
           editor,
           withoutSkippedSeats(planned, snapshot, skippedSeats),
           reported,
-          readOnlyNames,
         )
       }
       // The host applies a `default_agent` from the user's own config after
@@ -579,6 +596,7 @@ function buildSnapshot(
     bootstrapContent,
     directory,
     packageRoot,
+    heldAgentNames: new Set<string>(),
   })
 }
 
@@ -658,18 +676,15 @@ function withoutGuardedAgents(snapshot: V2Snapshot): V2Snapshot {
 }
 
 /**
- * What a failed guard registration leaves out: every guarded agent, and with
- * the profile on the orchestrator too. The orchestrator routes to the roles and
- * seats by name, so without them it would send work to agents that are not
- * there, and it must not become the default.
+ * What a failed guard registration leaves out: every guarded agent, and the
+ * orchestrator too. The orchestrator routes to the roles and seats by name, so
+ * without them it would send work to agents that are not there, and it must not
+ * become the default.
  */
 function withheldAgentNames(snapshot: V2Snapshot): string[] {
   const { config, plan } = snapshot
   const names = guardedAgentNames(config, plan.agents)
-  if (
-    config.orchestration?.enabled === true &&
-    Object.hasOwn(plan.agents, ORCHESTRATOR_AGENT)
-  ) {
+  if (Object.hasOwn(plan.agents, ORCHESTRATOR_AGENT)) {
     names.push(ORCHESTRATOR_AGENT)
   }
   return names

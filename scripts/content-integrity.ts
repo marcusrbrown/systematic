@@ -107,6 +107,7 @@ import {
   extractFrontmatterBlock,
   parseFrontmatter,
 } from '../src/lib/frontmatter.js'
+import { ORCHESTRATOR_AGENT } from '../src/lib/orchestrator.js'
 import {
   REMOVED_BUNDLED_AGENT_NAMES,
   REMOVED_BUNDLED_SKILL_NAMES,
@@ -2104,8 +2105,14 @@ export function checkAgentModel(
   return violations
 }
 
-/** The one bundled agent allowed (and required) to be `mode: primary`. */
-export const PRIMARY_AGENT_PATH = 'agents/orchestration/orchestrator.md'
+/**
+ * Whether this file is the one bundled agent allowed (and required) to be
+ * `mode: primary`: the orchestrator, by the same name the plan and the hosts
+ * use for it (`ORCHESTRATOR_AGENT`), not by a path of its own.
+ */
+function isPrimaryAgentFile(relPath: string): boolean {
+  return path.basename(relPath, '.md') === ORCHESTRATOR_AGENT
+}
 
 export function checkAgentMode(
   rootDir: string,
@@ -2122,12 +2129,12 @@ export function checkAgentMode(
     // Exactly one bundled agent is the exception, and it must be primary: a
     // subagent orchestrator would not be an orchestrator. No other file, in
     // the same category or elsewhere, may declare anything but a subagent.
-    if (relPath === PRIMARY_AGENT_PATH) {
+    if (isPrimaryAgentFile(relPath)) {
       if (mode !== 'primary') {
         violations.push({
           file: relPath,
           message:
-            'The bundled orchestrator must declare `mode: primary`. It is the one bundled agent that is not a subagent: the profile makes it the default agent, and as a subagent it could not be.',
+            'The bundled orchestrator must declare `mode: primary`. It is the one bundled agent that is not a subagent: it becomes the default agent, and as a subagent it could not be.',
         })
       }
       continue
@@ -2136,7 +2143,7 @@ export function checkAgentMode(
       violations.push({
         file: relPath,
         message:
-          "Bundled agents must declare `mode: subagent` explicitly. The runtime applies no default; without an explicit `mode`, agents would fall back to OpenCode's native default (`all`), making internal agents primary-visible. The one exception is agents/orchestration/orchestrator.md, which must be `mode: primary`.",
+          "Bundled agents must declare `mode: subagent` explicitly. The runtime applies no default; without an explicit `mode`, agents would fall back to OpenCode's native default (`all`), making internal agents primary-visible. The one exception is the orchestrator, which must be `mode: primary`.",
       })
     }
   }
@@ -2286,24 +2293,33 @@ function collectBundledSkillNames(rootDir: string): Set<string> {
 }
 
 /**
- * Identifiers that end in a bundled agent stem but name something else.
- * `review-fixer` is the `ce:review` owner route for safe automatic fixes, not an
- * agent; the bundled `fixer` role (agents/orchestration) makes it look like a
- * near miss. Keep this list to routes and labels, never to agent names.
+ * Identifiers that end in a bundled agent stem but name something else, and the
+ * path prefixes where that is their meaning. `review-fixer` is the `ce:review`
+ * owner route for safe automatic fixes, not an agent; the bundled `fixer` role
+ * (agents/workflow) makes it look like a near miss. It is exempt only inside the
+ * `ce:review` skill and its references, where the route vocabulary lives, so a
+ * stray `review-fixer` anywhere else is still reported. Keep this to routes and
+ * labels, never to agent names.
  */
-const NEAR_MISS_EXEMPT_IDENTIFIERS: ReadonlySet<string> = new Set([
-  'review-fixer',
-])
+const NEAR_MISS_EXEMPT_IDENTIFIERS: ReadonlyMap<string, readonly string[]> =
+  new Map([['review-fixer', ['skills/ce-review/']]])
+
+function isNearMissExempt(identifier: string, relPath: string): boolean {
+  return (NEAR_MISS_EXEMPT_IDENTIFIERS.get(identifier) ?? []).some((prefix) =>
+    relPath.startsWith(prefix),
+  )
+}
 
 function findNearMissAgentStem(
   identifier: string,
+  relPath: string,
   bundledAgentStems: ReadonlySet<string>,
   bundledSkillNames: ReadonlySet<string>,
 ): string | null {
   if (!NEAR_MISS_AGENT_IDENTIFIER_REGEX.test(identifier)) return null
   if (bundledAgentStems.has(identifier)) return null
   if (bundledSkillNames.has(identifier)) return null
-  if (NEAR_MISS_EXEMPT_IDENTIFIERS.has(identifier)) return null
+  if (isNearMissExempt(identifier, relPath)) return null
 
   return (
     [...bundledAgentStems]
@@ -2330,6 +2346,7 @@ function scanNearMissAgentIdentifiers(
       if (identifier.length === 0 || /[/.:]/.test(identifier)) continue
       const matchedStem = findNearMissAgentStem(
         identifier,
+        relPath,
         bundledAgentStems,
         bundledSkillNames,
       )

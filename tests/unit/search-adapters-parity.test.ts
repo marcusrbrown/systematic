@@ -737,7 +737,7 @@ describe('search adapters: start directory', () => {
 })
 
 describe('search adapters: registration', () => {
-  test('v1 keys the tool map with systematic_skill and systematic_search and leaves the hook list alone', async () => {
+  test('v1 keys the tool map with the skill, search and child-control tools and adds only the resume hook', async () => {
     const hooks = await createOpenCodeV1Hooks(
       {
         client: { app: { log: async () => {} } },
@@ -745,9 +745,13 @@ describe('search adapters: registration', () => {
       } as unknown as PluginInput,
       { packageRoot: PACKAGE_ROOT },
     )
+    await (hooks.config as (config: unknown) => Promise<void>)({})
     expect(Object.keys(hooks.tool ?? {}).sort()).toEqual([
       'systematic_search',
       'systematic_skill',
+      'systematic_task_cancel',
+      'systematic_task_message',
+      'systematic_task_status',
     ])
     expect(Object.keys(hooks).sort()).toEqual([
       'config',
@@ -755,6 +759,7 @@ describe('search adapters: registration', () => {
       'experimental.chat.system.transform',
       'tool',
       'tool.execute.after',
+      'tool.execute.before',
     ])
   })
 
@@ -809,7 +814,14 @@ describe('search adapters: registration', () => {
       } as unknown as PluginInput,
       { packageRoot: PACKAGE_ROOT },
     )
-    expect(Object.keys(hooks.tool ?? {})).toEqual(['systematic_skill'])
+    await (hooks.config as (config: unknown) => Promise<void>)({})
+    // The child-control tools follow the orchestrator, not search.
+    expect(Object.keys(hooks.tool ?? {}).sort()).toEqual([
+      'systematic_skill',
+      'systematic_task_cancel',
+      'systematic_task_message',
+      'systematic_task_status',
+    ])
 
     const v2 = await createV2Host(makeProject(), isolatedHome)
     expect(v2.tool).toBeUndefined()

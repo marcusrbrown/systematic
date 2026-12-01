@@ -1,7 +1,7 @@
 /**
  * The orchestrator's system prompt, composed once per host at init.
  *
- * `agents/orchestration/orchestrator.md` holds the routing text and the council
+ * `agents/workflow/orchestrator.md` holds the routing text and the council
  * procedure. This module adds what depends on the operator's config and the
  * host: the council roster (the configured seats), a host section that names
  * only the tools that host has, and the operator's routing append.
@@ -15,7 +15,15 @@
  * Pure, and imports nothing at runtime.
  */
 
-export type OrchestrationHost = 'opencode-v1' | 'opencode-v2'
+export type OrchestratorHost = 'opencode-v1' | 'opencode-v2'
+
+/**
+ * The bundled agents the plan and the gates treat specially. Defined here, in
+ * the module that imports nothing at runtime, so the plan, the hosts and the
+ * content-integrity script all key to the same names.
+ */
+export const ORCHESTRATOR_AGENT = 'orchestrator'
+export const COUNCILLOR_AGENT = 'councillor'
 
 /**
  * The child-control tool names, defined once here: this module imports nothing
@@ -25,7 +33,7 @@ export const CHILD_MESSAGE_TOOL = 'systematic_task_message'
 export const CHILD_STATUS_TOOL = 'systematic_task_status'
 export const CHILD_CANCEL_TOOL = 'systematic_task_cancel'
 
-/** The child-control tools both OpenCode hosts register with the profile on. */
+/** The child-control tools both OpenCode hosts register while the orchestrator is emitted. */
 export const CHILD_CONTROL_TOOL_NAMES = [
   CHILD_MESSAGE_TOOL,
   CHILD_STATUS_TOOL,
@@ -91,7 +99,7 @@ export function renderRoster(
 }
 
 /** The tools and ids this host names, and only those. Both OpenCode hosts have the same three child-control tools. */
-export function renderHostSection(host: OrchestrationHost): string {
+export function renderHostSection(host: OrchestratorHost): string {
   const dispatch =
     host === 'opencode-v1'
       ? "Dispatch a child with `task`. To continue a finished child, call `task` again with its `task_id`. Background dispatch needs `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` in the environment this host started from. Without it a `task` call blocks until the child finishes and `background: true` fails; if a background dispatch fails that way, repeat the dispatch in the foreground. The work you need before your next step goes in the foreground: the call returns the child's report. The work you do not need before your next step goes in the background: the call returns at once and the report reaches you as a completion notice."
@@ -114,12 +122,47 @@ export function renderHostSection(host: OrchestrationHost): string {
   ].join('\n')
 }
 
+/** The roles the orchestrator's base text routes to by name, one bullet each. */
+const ROUTED_ROLES = ['explorer', 'oracle', 'designer', 'fixer'] as const
+
+/** The council seats' route bullet, and the council section that closes the base. */
+const COUNCIL_ROUTE_LINE = /^- Council seats: .*\n/m
+const COUNCIL_SECTION = /\n## Council\n[\s\S]*$/
+
+/**
+ * The base text with the routes to agents that were not emitted removed: a
+ * role's bullet when that role is absent, and the council route and section
+ * when there is no council at all. With every agent present the base keeps its
+ * bytes.
+ */
+function pruneBase(
+  base: string,
+  emitted: ReadonlySet<string>,
+  council: boolean,
+): string {
+  let text = base
+  for (const role of ROUTED_ROLES) {
+    if (emitted.has(role)) continue
+    text = text.replace(new RegExp(`^- \`${role}\`: .*\\n`, 'm'), '')
+  }
+  if (!council)
+    text = text.replace(COUNCIL_ROUTE_LINE, '').replace(COUNCIL_SECTION, '')
+  return text
+}
+
 export interface OrchestratorPromptInput {
   /** The orchestrator agent file's body. */
   readonly base: string
-  readonly host: OrchestrationHost
+  readonly host: OrchestratorHost
+  /** The seats the plan emitted. */
   readonly seats?: Readonly<Record<string, RosterSeat>>
-  /** The text of `orchestration.routing_file`, appended last. */
+  /**
+   * The names of the agents the plan emitted. A role missing from it has no
+   * route in the prompt, and with no seat and no `councillor` there is no
+   * council. Omitted, every bundled role and the `councillor` count as emitted.
+   */
+  readonly agents?: readonly string[]
+  /** The text of `orchestrator_routing_file`, appended last. */
   readonly routingAppend?: string
 }
 
@@ -130,11 +173,12 @@ export interface OrchestratorPromptInput {
 export function composeOrchestratorPrompt(
   input: OrchestratorPromptInput,
 ): string {
-  const parts = [
-    input.base.trimEnd(),
-    renderRoster(input.seats),
-    renderHostSection(input.host),
-  ]
+  const emitted = new Set(input.agents ?? [...ROUTED_ROLES, COUNCILLOR_AGENT])
+  const hasSeats = Object.keys(input.seats ?? {}).length > 0
+  const council = hasSeats || emitted.has(COUNCILLOR_AGENT)
+  const parts = [pruneBase(input.base, emitted, council).trimEnd()]
+  if (council) parts.push(renderRoster(input.seats))
+  parts.push(renderHostSection(input.host))
   const append = input.routingAppend?.trim()
   if (append !== undefined && append !== '') parts.push(append)
   return parts.join('\n\n')

@@ -25,9 +25,9 @@ A v1 host calls `server`, and the plugin registers these hooks:
 - **`tool`** — registers the `systematic_skill` tool, which lets agents load skill content on demand
   (an optional `arguments` string is text-substituted into `$ARGUMENTS`/`$N` placeholders via
   `substituteSkillArguments` in `src/lib/skill-resolver.ts`, or appended when none exist).
-- **`tool.execute.before`** — registered only with `orchestration.enabled`: refuses a `task` call whose `task_id` is not a
-  child session of the calling session (`createResumeGuard` in `src/lib/child-control.ts`). Without the key it is absent and
-  the plugin registers the same hooks as before.
+- **`tool.execute.before`** — registered only while the plan emits the orchestrator: refuses a `task` call whose `task_id` is
+  not a child session of the calling session (`createResumeGuard` in `src/lib/child-control.ts`). With the orchestrator
+  disabled it is absent and the plugin registers the five hooks it registers without it.
 - **`tool.execute.after`** — restores the full `systematic_skill` output when OpenCode truncated it,
   unless the user set `tool_output` limits. Best effort; never blocks the host.
 - **`experimental.chat.messages.transform`** — clears the prune placeholder flag on completed
@@ -47,10 +47,11 @@ installer lives in its own module and registers through a native v2 domain, not 
 
 - **toolGuard** (`opencode-v2-tool-guard.ts`) — runs first. One `ctx.tool.hook('execute.before')` refuses every tool call
   from a read-only agent that is not on its allowlist: read, grep, glob, skill, `systematic_search` and
-  `systematic_skill`, plus `webfetch` for the orchestration roles and seats and an MCP tool the operator
+  `systematic_skill`, plus `webfetch` for the roles and seats and an MCP tool the operator
   granted that agent in its planned permission rules (a namespaced tool, never `opencode_*`). Who is
   read-only, and with which allowlist, comes from `read-only-policy.ts`: `connections-researcher` always,
-  and with `orchestration.enabled` on, `explorer`, `oracle`, `councillor` and every seat the plan emits.
+  and `explorer`, `oracle`, `councillor` and every seat the plan emits. An agent of one of those names that
+  another plugin defined first is the other plugin's: the agent transform records it and the hook leaves it alone.
   The hook runs for direct calls and for calls made from inside Code Mode, and a session-level allow rule
   does not reach it. The writer roles `designer` and `fixer` are guarded for dispatch only: they are
   refused `subagent` and the three child-control tools, because their own `task` deny is an agent rule that
@@ -157,10 +158,10 @@ OpenCode v1 adapter
 OpenCode v2 adapter
   src/lib/opencode-v2.ts     — setupOpenCodeV2: loads config once, builds one frozen snapshot (asset plan + bootstrap content), runs the per-domain installer slots in order, tool guard first; every installer except the tool guard runs through createSafeGuard; installAgents registers the planned agents through one ctx.agent.transform; invalid config rejects
   src/lib/opencode-v2-tool-guard.ts — installToolGuard: one execute.before hook that refuses any tool call from a read-only agent outside its allowlist, direct or from Code Mode, whatever the session's permission rules say; the guarded agents and allowlists come from read-only-policy.ts, and the writer roles `designer` and `fixer` are refused dispatch only
-  src/lib/child-control.ts — child control for the orchestration profile: `createChildControl` (host-neutral: ownership by `session.get` `parentID`, one fixed refusal for a confirmed foreign or unknown child and a different "could not be verified" answer, with one retry allowed, when the lookup itself failed, a deadline on every host call, results that say only what is known, no resend of an uncertain write), a v1 port and a v2 port, the three tools `systematic_task_message`, `systematic_task_status` and `systematic_task_cancel` for each host, the v1 `tool.execute.before` resume guard and the v2 `installChildControl` installer; registers only with `orchestration.enabled`; imports no `@opencode-ai/*` module at runtime
-  src/lib/orchestration-preflight.ts — createSlimPreflight: the v1 config hook's check for `oh-my-opencode-slim` in the host's merged `plugin` list (a package name with or without a version or tag, or a local path whose basename or nearest package.json name is Slim); with `orchestration.enabled` on it writes one warning per plugin init naming the declaration and the fix, and never blocks; reads no package cache; imports only node builtins
-  src/lib/orchestration.ts — composeOrchestratorPrompt: the orchestrator's system prompt, built once per host at init from the agent file body, the council roster (seats in sorted order with providers, shared-provider groups marked), a host section naming only that host's child-control tools, and the operator's routing append; pure, no date, id or count, so the prefix is the same bytes every turn; imports nothing at runtime
-  src/lib/read-only-policy.ts — the one source of who is read-only (researcher, the three orchestration roles with the key on, every seat) and what each may call; v1 turns it into explicit denies after overlays for the orchestration roles and seats only (the researcher's v1 permissions are its own frontmatter plus the operator's overlays, as before), v2 into the guard's allowlist and MCP grant rule; imports nothing at runtime
+  src/lib/child-control.ts — child control for the orchestrator: `createChildControl` (host-neutral: ownership by `session.get` `parentID`, one fixed refusal for a confirmed foreign or unknown child and a different "could not be verified" answer, with one retry allowed, when the lookup itself failed, a deadline on every host call, results that say only what is known, no resend of an uncertain write), a v1 port and a v2 port, the three tools `systematic_task_message`, `systematic_task_status` and `systematic_task_cancel` for each host, the v1 `tool.execute.before` resume guard and the v2 `installChildControl` installer; registers only while the plan emits the orchestrator; imports no `@opencode-ai/*` module at runtime
+  src/lib/slim-preflight.ts — createSlimPreflight: the v1 config hook's check for `oh-my-opencode-slim` in the host's merged `plugin` list (a package name with or without a version or tag, or a local path whose basename or nearest package.json name is Slim); with the orchestrator emitted it writes one warning per plugin init naming the declaration and both fixes (remove Slim, or disable Systematic's agents with `disabled_agents`), and never blocks; reads no package cache; imports only node builtins
+  src/lib/orchestrator.ts — composeOrchestratorPrompt: the orchestrator's system prompt, built once per host at init from the agent file body, the council roster (seats in sorted order with providers, shared-provider groups marked), a host section naming only that host's child-control tools, and the operator's routing append; pure, no date, id or count, so the prefix is the same bytes every turn; imports nothing at runtime
+  src/lib/read-only-policy.ts — the one source of who is read-only (researcher, the three read-only roles, every seat) and what each may call; v1 turns it into explicit denies after overlays for the orchestration roles and seats only (the researcher's v1 permissions are its own frontmatter plus the operator's overlays, as before), v2 into the guard's allowlist and MCP grant rule; imports nothing at runtime
   src/lib/opencode-v2-skills.ts — installSkills: registers the enabled bundled skills via ctx.skill.transform, ports systematic_skill through ctx.tool.transform, and restores the host-truncated skill output in the context hook (from memory, and after a restart from loads kept, best effort, in the plugin's `ctx.storage`)
   src/lib/opencode-v2-commands.ts — installCommands: registers the planned commands through ctx.command.transform; expands arguments and submits one prompt on the invoking session; refuses a command that declares agent, model or subtask, which v2 plugin commands cannot route; never runs !-backtick blocks
   src/lib/opencode-v2-bootstrap.ts — installBootstrap: puts the composed bootstrap as one keyed instruction entry per session from the prompt hook; OPENCODE_V2_USAGE_TEMPLATE names only tools registered on v2; an entry over 256 KiB is skipped with a diagnostic
@@ -238,8 +239,8 @@ Key symbols:
 | `setupOpenCodeV2` | `src/lib/opencode-v2.ts` | OpenCode v2 adapter scaffold: one config load, one shared snapshot, installer slots in order, tool guard first; every installer but the tool guard runs behind a never-throw guard |
 | `installToolGuard` | `src/lib/opencode-v2-tool-guard.ts` | OpenCode v2 read-only tool guard: an allowlist enforced in the `execute.before` hook for named agents; fails closed |
 | `createChildControl` | `src/lib/child-control.ts` | Child control core: message, status and cancel for a child the caller dispatched, and the v1 resume-ownership check |
-| `createSlimPreflight` | `src/lib/orchestration-preflight.ts` | v1 warning when Slim is declared next to the orchestration profile: warn once per init, never block |
-| `composeOrchestratorPrompt` | `src/lib/orchestration.ts` | The orchestrator prompt for one OpenCode host: base text, council roster, host section, routing append |
+| `createSlimPreflight` | `src/lib/slim-preflight.ts` | v1 warning when Slim is declared next to the orchestrator: warn once per init, never block |
+| `composeOrchestratorPrompt` | `src/lib/orchestrator.ts` | The orchestrator prompt for one OpenCode host: base text, council roster, host section, routing append |
 | `readOnlyPolicyOf` | `src/lib/read-only-policy.ts` | Shared read-only policy: which agents are read-only and what each may call; feeds the v1 deny list and the v2 guard |
 | `installSkills` | `src/lib/opencode-v2-skills.ts` | OpenCode v2 skills: native skill registration, the `systematic_skill` port, and full-output restoration, loads kept across a restart in the host's plugin storage by session, calling message and call, best effort (newest 32, 7 days, one deadline per write, writes stop after a failed cleanup or a timed-out write) |
 | `installCommands` | `src/lib/opencode-v2-commands.ts` | OpenCode v2 commands: argument expansion, one prompt per invocation, refusal of routing fields |
@@ -382,7 +383,7 @@ OpenCode v2 loads plugin
             ├─ installAgents     → ctx.agent.transform   (+ opencode-v2-permissions.ts)
             ├─ installSkills     → ctx.skill.transform, ctx.tool.transform, session.hook('context')
             ├─ installSearch     → ctx.tool.transform (systematic_search)
-            ├─ installChildControl → ctx.tool.transform (systematic_task_message/status/cancel, only with orchestration.enabled)
+            ├─ installChildControl → ctx.tool.transform (systematic_task_message/status/cancel, only while the orchestrator is emitted)
             ├─ installCommands   → ctx.command.transform
             └─ installBootstrap  → session.hook('prompt') → instructions.entry.put
 ```
@@ -465,46 +466,60 @@ tools out of a reviewer's model request. The block is a deny list on purpose: an
 after the host's defaults and the user's top-level rules, so an allow in a bundled agent would
 override the user's own deny or ask for that tool. Nothing guards the calls: this narrows what is
 offered and is not enforcement. `tests/unit/reviewer-tool-deny-list-contract.test.ts` parses each
-shipped file and holds the 18 blocks equal. The per-host result and its limits are in `HARNESSES.md`
+shipped file and holds the 20 blocks equal. `oracle` and `councillor` are two of the 20: they carry the same 13 denies plus a written `bash: deny` last, and the plain `tools: Read, Grep, Glob` line (the contract test takes both exemptions from the read-only policy's agent list), so a file-only install has no shell either. The policy's appended deny still covers OpenCode after every overlay. The per-host result and its limits are in `HARNESSES.md`
 (RT-1, RT-2). Pi and Claude Code read the `tools:` line instead.
 
-## Native Orchestration Profile
+## Native Orchestration
 
-An opt-in OpenCode profile: one primary agent, five role agents, councillor seats and three child-control
-tools. Everything below is off unless the user-owned `orchestration.enabled` is true.
+One primary agent, five role agents, councillor seats and three child-control tools, on by default. A user
+turns the orchestrator or any role off with `disabled_agents` or `agents.<name>.disable`, like any bundled
+agent.
 
-- **Config key.** `orchestration` (`enabled`, `seats`, `routing_file`) is in `CONFIG_PROTECTED_FIELD_PATHS`
-  and `PROJECT_ALWAYS_PROTECTED_FIELDS`, so a project config never sets it: the block is stripped before
-  validation with the shared top-level warning. It has no `DEFAULT_CONFIG` entry, so absent means off and a
-  user who never sets it sees the same `loadConfig()` result as before.
-- **Agents.** `agents/orchestration/` holds the `orchestrator` (the one primary agent `checkAgentMode`
-  allows, by exact path) and the roles `explorer`, `oracle`, `designer`, `fixer` and `councillor`. The
-  category is skipped by `collectAgents` unless the key is on, so v1 and v2 emit the same set. Each entry
-  of `seats` is emitted as a copy of `councillor` on its own model, with overlays applied; a name that
-  clashes with a bundled, native or host agent stops `buildAssetPlan` with an error naming the seat. The
-  orchestrator prompt is composed once per plan from the agent body, the council roster, a host section and
-  the `routing_file` text (read once, at most 64 KiB), so the system prefix is stable across requests. Pi
-  and Claude Code take the five roles as ordinary subagents; `findPortableAgentsInDir` skips any `mode:
-  primary` file, so the orchestrator never reaches their catalogs, personas or bundle. The OCX `orchestration`
-  bundle is separate from the default `agents` bundle.
+- **Agents.** The roles are placed in the categories of their kind: `explorer` in `agents/research/`,
+  `designer` in `agents/design/`, `fixer` and the `orchestrator` in `agents/workflow/`, `oracle` and
+  `councillor` in `agents/review/`. The `orchestrator` is the one primary agent `checkAgentMode` allows, by
+  exact path. `collectAgents` treats them like every other bundled agent, so v1 and v2 emit the same set.
+  `oracle` and `councillor` carry the review deny block and the plain `tools: Read, Grep, Glob` line, which Pi and
+  Claude Code read as is. Each entry of `council_seats` is emitted as a copy of `councillor` on
+  its own model, with overlays applied; a name that clashes with a bundled, native or host agent stops
+  `buildAssetPlan` with an error naming the seat. The orchestrator prompt is composed once per plan, only when
+  the plan emits the orchestrator, from the agent body, the council roster, a host section and the
+  `orchestrator_routing_file` text (read once, at most 64 KiB), so the system prefix is stable across
+  requests. It routes only to what the plan emitted: a role the plan does not hold has no route line, a
+  disabled `councillor` with no seats leaves no council section or roster, and v2 composes again without a
+  seat it skipped. The plan names the orchestrator the default only when it is a visible primary agent (a
+  `hidden` overlay on it or its category withholds the default, which the v1 host would reject). `oracle` and
+  `councillor` ship a written `bash: deny`. Pi and Claude Code take the five roles as ordinary subagents;
+  `findPortableAgentsInDir` skips any `mode: primary` file, so the orchestrator never reaches their
+  catalogs, personas or bundles, nor the OCX `agents` bundle.
+- **Config.** `council_seats` and `orchestrator_routing_file` are user-owned: both are in
+  `CONFIG_PROTECTED_FIELD_PATHS` and `PROJECT_ALWAYS_PROTECTED_FIELDS`, so a project config never sets
+  them (stripped before validation, with the shared top-level warning that never prints the value). There is
+  no switch: the key that turned the profile on is gone.
 - **One read-only policy.** `src/lib/read-only-policy.ts` defines who is read-only (the researcher, `explorer`,
   `oracle`, `councillor` and every seat) and what each may call. v1 turns it into explicit `bash`, `edit` and
-  `task` denies appended after every overlay for the orchestration roles and seats (the researcher keeps its
-  frontmatter denies and honors an operator overlay on v1, as it did before the profile existed); v2 turns it into the tool guard's allowlist, which also decides
-  whether a namespaced tool the operator granted may pass. The guard fails closed: if it cannot register,
-  the protected agents, seats included, are removed from the plan. On v1 the roles are offered every MCP tool
-  the host exposes; only v2 requires an operator grant. "Read-only" covers shell and local file mutation only:
-  an MCP tool's own side effects are the operator's choice.
+  `task` denies appended after every overlay for the roles and seats (the researcher keeps its
+  frontmatter denies and honors an operator overlay on v1, as on main); v2 turns it into the tool guard's
+  allowlist, which also decides whether a namespaced tool the operator granted may pass. The guard fails
+  closed: if it cannot register, the protected agents, seats included, and the orchestrator are removed from
+  the plan. On v1 the roles are offered every MCP tool the host exposes; only v2 requires an operator grant.
+  "Read-only" covers shell and local file mutation only: an MCP tool's own side effects are the operator's
+  choice. A role name that the host or another plugin already defines is that agent's: the bundled role is
+  not emitted over it, as for any bundled agent.
 - **Child control.** `src/lib/child-control.ts` is one host-neutral core and two ports. Ownership is the
   host's own `parentID` read against the caller the host supplies; every other outcome gets one fixed
   refusal; each host call has a deadline; a write is attempted once and never repeated. v1 registers a
   `tool.execute.before` hook that refuses a `task_id` the caller did not dispatch; v2 relies on the host's
-  own `subagent` check and registers only the tools. With the key off neither the hook nor a tool exists, and
-  the v1 goldens and the hook inventory are unchanged.
-- **Slim preflight.** On v1 the config hook warns once per start when `oh-my-opencode-slim` is in the merged
-  `plugin` list (`orchestration-preflight.ts`). It never blocks. v2 has no preflight.
-- **Host differences.** v1 sets `default_agent` only when it is unset or names a subagent, and v2 leaves the
-  user's value in force. v1 background dispatch needs `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`. The
+  own `subagent` check and registers only the tools. Both follow whether the orchestrator is emitted: v1
+  attaches the tools and the hook to its returned hooks object from the config callback, from the plan it just
+  built (the host runs every config callback before it reads a plugin's `tool` map or looks up the hook, at
+  v1.19.6), so the tools, the hook and the agents are one decision; v2 reads the plan. With the
+  orchestrator disabled neither the hook nor a tool exists.
+- **Slim preflight.** On v1, with the orchestrator emitted, the config hook warns once per start when
+  `oh-my-opencode-slim` is in the merged `plugin` list (`slim-preflight.ts`), naming both fixes. It never
+  blocks. v2 has no preflight.
+- **Host differences.** v1 sets `default_agent` only when it is unset or names a subagent, and v2 sets it only
+  when it is unset. v1 background dispatch needs `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`. The
   per-host evidence is in `HARNESSES.md` (ORCH-1 to ORCH-10); the operator view is the Native orchestration guide.
 
 ## Skill Discovery and Fallbacks

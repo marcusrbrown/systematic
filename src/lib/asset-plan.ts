@@ -11,18 +11,20 @@ import {
 import { extractAgentFrontmatter, findAgentsInDir } from './agents.js'
 import { extractCommandFrontmatter, findCommandsInDir } from './commands.js'
 import type {
-  OrchestrationSeat,
+  CouncilSeat,
   SourcedOverlayConfigMap,
   SystematicConfig,
 } from './config.js'
-import { MAX_ORCHESTRATION_ROUTING_BYTES } from './config-schema.js'
+import { MAX_ORCHESTRATOR_ROUTING_BYTES } from './config-schema.js'
 import { type DiscoveredSkill, discoverSkills } from './discovered-skills.js'
 import { parseFrontmatter } from './frontmatter.js'
 import { permissionMapToTriples } from './opencode-v2-permissions.js'
 import {
+  COUNCILLOR_AGENT,
   composeOrchestratorPrompt,
-  type OrchestrationHost,
-} from './orchestration.js'
+  ORCHESTRATOR_AGENT,
+  type OrchestratorHost,
+} from './orchestrator.js'
 import {
   finalDeniesFor,
   RESEARCHER_AGENT,
@@ -117,12 +119,10 @@ export interface DeclaredRouting {
 }
 
 /**
- * The bundled agent category the `orchestration` key gates, and the two agents
- * in it the plan treats specially. Hosts and tests name them from here.
+ * The two bundled agents the plan treats specially. Hosts and tests name them
+ * from here; the names live in `orchestrator.ts`.
  */
-export const ORCHESTRATION_CATEGORY = 'orchestration'
-export const ORCHESTRATOR_AGENT = 'orchestrator'
-export const COUNCILLOR_AGENT = 'councillor'
+export { COUNCILLOR_AGENT, ORCHESTRATOR_AGENT }
 
 /**
  * Agent names OpenCode defines itself on every host: the four a user can pick
@@ -161,17 +161,17 @@ export interface AssetPlan {
   discoveredRouting: Record<string, DeclaredRouting>
   /**
    * The agent the host should make the default for a plain prompt. Present
-   * only with `orchestration.enabled` on and the bundled orchestrator in
-   * `agents` as a primary agent: never when it is disabled, replaced by a
-   * native agent of the same name, or moved off primary by an overlay. Each
+   * only with the bundled orchestrator in `agents` as a visible primary agent:
+   * never when it is disabled, replaced by a native agent of the same name,
+   * moved off primary by an overlay or hidden by one. Each
    * host applies it by its own rule (v1 sets `default_agent` only when none is
    * set or it names a subagent; on v2 the user's own value always wins).
    */
   defaultAgent?: string
   /**
-   * The text of `orchestration.routing_file`, read once while the plan was
-   * built. Present only with the profile on and the key set; the orchestrator
-   * prompt composer appends it.
+   * The text of `orchestrator_routing_file`, read once while the plan was
+   * built. Present only when the plan emits the orchestrator and the key is
+   * set; the orchestrator prompt composer appends it.
    */
   routingAppend?: string
   /**
@@ -192,7 +192,8 @@ export interface AssetPlanInput {
     | 'disabled_agents'
     | 'disabled_commands'
     | 'skills_as_commands'
-    | 'orchestration'
+    | 'council_seats'
+    | 'orchestrator_routing_file'
   >
   overlays: SourcedOverlayConfigMap
   /** Agent names the user or host already owns. A bundled agent of the same name is not emitted. */
@@ -209,7 +210,7 @@ export interface AssetPlanInput {
    * reads it (its host section names that host's resume id and tools). Defaults
    * to `opencode-v1`; both OpenCode adapters pass theirs.
    */
-  host?: OrchestrationHost
+  host?: OrchestratorHost
 }
 
 export function toTitleCase(name: string): string {
@@ -346,7 +347,7 @@ function deniesEverything(
 }
 
 /**
- * Re-assert an orchestration role's or seat's read-only denies after every
+ * Re-assert a read-only role's or seat's denies after every
  * overlay. The researcher is not one of them: its v1 permissions stay what
  * they were before the profile existed (its own frontmatter denies, then the
  * operator's overlays, with the profile off or on), and the v2 guard is what
@@ -402,19 +403,11 @@ function collectAgents(
   rawOverlays: SourcedOverlayConfigMap,
   readOnlyConfig: ReadOnlyConfigView,
 ): Record<string, PlannedAgent> {
-  const orchestrationEnabled = readOnlyConfig.orchestration?.enabled === true
   const agents: Record<string, PlannedAgent> = {}
   const agentList = findAgentsInDir(dir)
   const disabledSet = new Set(disabledAgents)
 
   for (const agentInfo of agentList) {
-    // The whole category is opt-in: off, it is as if the directory were absent.
-    if (
-      agentInfo.category === ORCHESTRATION_CATEGORY &&
-      !orchestrationEnabled
-    ) {
-      continue
-    }
     const id = agentInfo.category
       ? `${agentInfo.category}/${agentInfo.name}`
       : agentInfo.name
@@ -786,7 +779,7 @@ function seatNameProblem(
 }
 
 /**
- * Emit each `orchestration.seats` entry as a planned agent: a copy of the
+ * Emit each `council_seats` entry as a planned agent: a copy of the
  * bundled `councillor` (same prompt, `tools:` and permissions, overlays
  * included) with the seat's model and variant and its own description marker.
  * A seat is a planned agent like any other, so each host's read-only handling
@@ -796,7 +789,7 @@ function seatNameProblem(
  * overlay switches it off: seats are how an operator replaces it.
  */
 function collectSeatAgents(
-  seats: Readonly<Record<string, OrchestrationSeat>>,
+  seats: Readonly<Record<string, CouncilSeat>>,
   inventory: BundledAgentInventory,
   nativeAgentNames: ReadonlySet<string>,
   overlays: ResolvedAgentOverlaySet,
@@ -807,13 +800,12 @@ function collectSeatAgents(
   const planned: Record<string, PlannedAgent> = {}
   if (names.length === 0) return planned
 
-  const councillor =
-    inventory.agentsByQualifiedId[
-      `${ORCHESTRATION_CATEGORY}/${COUNCILLOR_AGENT}`
-    ]
+  const councillor = Object.values(inventory.agentsByQualifiedId).find(
+    (agent) => agent.key === COUNCILLOR_AGENT,
+  )
   if (councillor === undefined) {
     throw new Error(
-      `orchestration.seats needs the bundled "${COUNCILLOR_AGENT}" agent, which this package does not ship`,
+      `council_seats needs the bundled "${COUNCILLOR_AGENT}" agent, which this package does not ship`,
     )
   }
   const info = {
@@ -824,13 +816,13 @@ function collectSeatAgents(
   for (const name of names) {
     const problem = seatNameProblem(name, inventory, nativeAgentNames)
     if (problem !== undefined) {
-      throw new Error(`orchestration.seats."${name}" ${problem}`)
+      throw new Error(`council_seats."${name}" ${problem}`)
     }
     const seat = seats[name]
     const config = loadAgentAsConfig(info, name)
     if (seat === undefined || config === null) {
       throw new Error(
-        `orchestration.seats."${name}" could not be built from the bundled "${COUNCILLOR_AGENT}" agent`,
+        `council_seats."${name}" could not be built from the bundled "${COUNCILLOR_AGENT}" agent`,
       )
     }
     const copy = applyAgentOverlays(config, info, overlays, rawOverlays)
@@ -863,8 +855,8 @@ function collectSeatAgents(
 function composeOrchestrator(
   agents: Record<string, PlannedAgent>,
   options: {
-    seats: Readonly<Record<string, OrchestrationSeat>> | undefined
-    host: OrchestrationHost
+    seats: Readonly<Record<string, CouncilSeat>> | undefined
+    host: OrchestratorHost
     routingAppend: string | undefined
   },
 ): string | undefined {
@@ -878,7 +870,16 @@ function composeOrchestrator(
       prompt: composeOrchestratorPrompt({
         base,
         host: options.host,
-        ...(options.seats !== undefined && { seats: options.seats }),
+        // The roles and seats the plan really holds, not the ones the base
+        // text or the config names.
+        agents: Object.keys(agents),
+        ...(options.seats !== undefined && {
+          seats: Object.fromEntries(
+            Object.entries(options.seats).filter(([name]) =>
+              Object.hasOwn(agents, name),
+            ),
+          ),
+        }),
         ...(options.routingAppend !== undefined && {
           routingAppend: options.routingAppend,
         }),
@@ -889,7 +890,7 @@ function composeOrchestrator(
 }
 
 /**
- * Read `orchestration.routing_file` once. A path under the home directory
+ * Read `orchestrator_routing_file` once. A path under the home directory
  * resolves against the plan's `homeDir`. A path that is not absolute on the
  * running platform is refused before it is opened. A file that is missing, is not a
  * regular file, is over the cap or is not UTF-8 stops the plan with an error
@@ -900,7 +901,7 @@ function readRoutingAppend(routingFile: string, homeDir: string): string {
     ? path.join(homeDir, routingFile.slice(2))
     : routingFile
   const failure = (reason: string): Error =>
-    new Error(`orchestration.routing_file "${routingFile}" ${reason}`)
+    new Error(`orchestrator_routing_file "${routingFile}" ${reason}`)
   // The config accepts a drive-letter path on every platform. Where it is not
   // absolute (a POSIX host), opening it would resolve against the working
   // directory and could read an unintended local file into the prompt.
@@ -909,7 +910,7 @@ function readRoutingAppend(routingFile: string, homeDir: string): string {
       'is not absolute here: expected an absolute path or a path starting with ~/',
     )
   }
-  const read = readBytesBounded(resolved, MAX_ORCHESTRATION_ROUTING_BYTES)
+  const read = readBytesBounded(resolved, MAX_ORCHESTRATOR_ROUTING_BYTES)
   switch (read.kind) {
     case 'bytes':
       try {
@@ -922,7 +923,7 @@ function readRoutingAppend(routingFile: string, homeDir: string): string {
     case 'not-regular':
       throw failure('is not a regular file')
     case 'too-large':
-      throw failure(`is larger than ${MAX_ORCHESTRATION_ROUTING_BYTES} bytes`)
+      throw failure(`is larger than ${MAX_ORCHESTRATOR_ROUTING_BYTES} bytes`)
     case 'failed':
       throw failure('could not be read')
   }
@@ -936,6 +937,16 @@ function collectEnabledSkillNames(
   return findSkillsInDir(dir)
     .filter((skillInfo) => !disabledSet.has(skillInfo.name))
     .map((skillInfo) => skillInfo.name)
+}
+
+/**
+ * Whether the host may be told to make this emitted agent the default: it is a
+ * primary agent and is not hidden. The v1 host rejects a hidden explicit
+ * default, so a hidden orchestrator (a `hidden` overlay on it or its category)
+ * is never nominated.
+ */
+function isNominatableDefault(planned: PlannedAgent | undefined): boolean {
+  return planned?.config.mode === 'primary' && planned.config.hidden !== true
 }
 
 /**
@@ -969,8 +980,6 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
     enabledSkills,
   })
   const resolvedOverlays = resolveAgentOverlaySet(validatedOverlays)
-  const orchestration = config.orchestration
-  const orchestrationEnabled = orchestration?.enabled === true
   const agents = collectAgents(
     bundledAgentsDir,
     config.disabled_agents,
@@ -979,30 +988,29 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
     overlays,
     config,
   )
-  if (orchestrationEnabled) {
-    Object.assign(
-      agents,
-      collectSeatAgents(
-        orchestration.seats ?? {},
-        inventory,
-        nativeAgentNames,
-        resolvedOverlays,
-        overlays,
-        config,
-      ),
-    )
-  }
-  const routingFile = orchestrationEnabled
-    ? orchestration.routing_file
-    : undefined
-  const routingAppend =
-    routingFile === undefined
-      ? undefined
-      : readRoutingAppend(routingFile, input.homeDir)
+  Object.assign(
+    agents,
+    collectSeatAgents(
+      config.council_seats ?? {},
+      inventory,
+      nativeAgentNames,
+      resolvedOverlays,
+      overlays,
+      config,
+    ),
+  )
+  // The orchestrator's prompt, and the routing file it appends, exist only
+  // when the plan emits the orchestrator: a disabled orchestrator reads
+  // nothing and composes nothing.
   let orchestratorBase: string | undefined
-  if (orchestrationEnabled) {
+  let routingAppend: string | undefined
+  if (agents[ORCHESTRATOR_AGENT] !== undefined) {
+    routingAppend =
+      config.orchestrator_routing_file === undefined
+        ? undefined
+        : readRoutingAppend(config.orchestrator_routing_file, input.homeDir)
     orchestratorBase = composeOrchestrator(agents, {
-      seats: orchestration.seats,
+      seats: config.council_seats,
       host: input.host ?? 'opencode-v1',
       routingAppend,
     })
@@ -1034,10 +1042,9 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
       ...discovered.commands,
     },
     discoveredRouting: discovered.routing,
-    ...(orchestrationEnabled &&
-      agents[ORCHESTRATOR_AGENT]?.config.mode === 'primary' && {
-        defaultAgent: ORCHESTRATOR_AGENT,
-      }),
+    ...(isNominatableDefault(agents[ORCHESTRATOR_AGENT]) && {
+      defaultAgent: ORCHESTRATOR_AGENT,
+    }),
     ...(routingAppend !== undefined && { routingAppend }),
     ...(orchestratorBase !== undefined && { orchestratorBase }),
   }

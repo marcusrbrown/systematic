@@ -234,12 +234,12 @@ describe('capability snapshot contract', () => {
     }
   })
 
-  test('reports a project-blocked orchestration block through the shared protected-field list', () => {
+  test('reports a project-blocked council_seats through the shared protected-field list', () => {
     const config: ConfigObservationMetadata = {
       authorities: [],
       protectedFields: [
         {
-          fieldPath: 'orchestration',
+          fieldPath: 'council_seats',
           outcome: 'blocked',
           sourceKind: 'project',
         },
@@ -253,7 +253,7 @@ describe('capability snapshot contract', () => {
 
     expect(snapshot.facts).toContainEqual({
       factId: 'config-protected-field',
-      fieldPath: 'orchestration',
+      fieldPath: 'council_seats',
       kind: 'protection',
       outcome: 'blocked',
       sourceId: 'config:project',

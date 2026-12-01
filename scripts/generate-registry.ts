@@ -4,7 +4,7 @@
  *
  * Auto-generates skill and agent components in `registry/registry.jsonc` from the
  * filesystem. Bundles, profiles, and plugin entries are hand-curated and preserved
- * (with bundle `dependencies` arrays auto-populated for bundles named `skills`, `agents` or `orchestration`; the orchestration agents are listed only in the last).
+ * (with bundle `dependencies` arrays auto-populated for the bundles named `skills` and `agents`).
  *
  * Output is V2 OCX format:
  *   - Unprefixed types (skill, agent, bundle, profile, plugin)
@@ -28,7 +28,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseJsonc } from 'jsonc-parser'
-import { extractAgentFrontmatter, findAgentsInDir } from '../src/lib/agents.js'
+import {
+  extractAgentFrontmatter,
+  findAgentsInDir,
+  findPortableAgentsInDir,
+} from '../src/lib/agents.js'
 import { findSkillsInDir } from '../src/lib/skills.js'
 import { walkDir } from '../src/lib/walk-dir.js'
 
@@ -175,35 +179,28 @@ function generateSkillComponents(rootDir: string): ComponentEntry[] {
   return components
 }
 
-/**
- * The agent category that ships only in the opt-in `orchestration` bundle. The
- * default `agents` bundle never lists it: those agents are inert on OpenCode
- * until `orchestration.enabled` is set, but an OCX install copies the files, so
- * a user who did not ask for the profile must not receive them.
- */
-export const ORCHESTRATION_CATEGORY = 'orchestration'
-
 interface AgentComponents {
-  /** Every agent component, orchestration included: each is installable on its own. */
+  /** Every agent component: each is installable on its own. */
   all: ComponentEntry[]
-  /** Names of the components the default `agents` bundle lists. */
+  /**
+   * Names of the components the `agents` bundle lists: every portable agent.
+   * A primary agent (the orchestrator) is left out, as the Pi and Claude Code
+   * builds leave it out: a file-only install has no plugin to carry its tools,
+   * so it stays an installable component of its own.
+   */
   defaultNames: string[]
-  /** Names of the components the opt-in `orchestration` bundle lists. */
-  orchestrationNames: string[]
 }
 
 function generateAgentComponents(rootDir: string): AgentComponents {
   const agentsDir = path.join(rootDir, 'agents')
-  const none: AgentComponents = {
-    all: [],
-    defaultNames: [],
-    orchestrationNames: [],
-  }
+  const none: AgentComponents = { all: [], defaultNames: [] }
   if (!fs.existsSync(agentsDir)) return none
 
   const agents = findAgentsInDir(agentsDir)
+  const portable = new Set(
+    findPortableAgentsInDir(agentsDir).map((agent) => agent.file),
+  )
   const components: ComponentEntry[] = []
-  const orchestrationNames: string[] = []
   const defaultNames: string[] = []
 
   for (const agent of agents) {
@@ -221,14 +218,10 @@ function generateAgentComponents(rootDir: string): AgentComponents {
       description: frontmatter.description,
       files: [path.relative(rootDir, agent.file)],
     })
-    if (agent.category === ORCHESTRATION_CATEGORY) {
-      orchestrationNames.push(componentName)
-    } else {
-      defaultNames.push(componentName)
-    }
+    if (portable.has(agent.file)) defaultNames.push(componentName)
   }
 
-  return { all: components, defaultNames, orchestrationNames }
+  return { all: components, defaultNames }
 }
 
 function migrateCuratedType(component: ComponentEntry): ComponentEntry {
@@ -272,12 +265,6 @@ function autoPopulateBundleDependencies(
     }
     if (component.name === 'agents') {
       return { ...component, dependencies: [...agents.defaultNames].sort() }
-    }
-    if (component.name === ORCHESTRATION_CATEGORY) {
-      return {
-        ...component,
-        dependencies: [...agents.orchestrationNames].sort(),
-      }
     }
     return component
   })

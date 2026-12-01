@@ -8,6 +8,8 @@ origin: docs/brainstorms/2026-08-01-systematic-native-orchestration-requirements
 
 # feat: Replace oh-my-opencode-slim with native Systematic orchestration on OpenCode
 
+> **Superseded in part (2026-11-30):** the opt-in `orchestration` category and the `orchestration.enabled` key described below were replaced by default-on placement of the roles and the orchestrator in the existing agent categories (`research`, `design`, `review`, `workflow`). Seats are now the top-level `council_seats`, and `routing_file` is the top-level `orchestrator_routing_file`.
+
 ## Overview
 
 Add an opt-in orchestration profile for OpenCode in which Systematic supplies what oh-my-opencode-slim supplied: a primary orchestrator, five model-free role agents (explorer, oracle, designer, fixer, councillor) and three child-control tools (message, status, cancel). One new user-owned config key turns the whole profile on. Without it nothing changes on OpenCode. Pi and Claude Code gain the five roles additively; the orchestrator is excluded.

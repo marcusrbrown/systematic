@@ -253,7 +253,13 @@ describe('setupOpenCodeV2 search slot', () => {
       },
     })
 
-    expect(transformOrder).toEqual(['systematic_skill', 'systematic_search'])
+    expect(transformOrder).toEqual([
+      'systematic_skill',
+      'systematic_search',
+      'systematic_task_message',
+      'systematic_task_status',
+      'systematic_task_cancel',
+    ])
     expect(order).toEqual(['agents', 'commands', 'bootstrap'])
   })
 })

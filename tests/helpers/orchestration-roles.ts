@@ -1,6 +1,6 @@
 /**
  * The five bundled orchestration roles as the Pi and Claude Code tests read
- * them, straight from `agents/orchestration/`. One place names the roles, which
+ * them, straight from the bundle. One place names the roles, which
  * of them may write, and the strings that must never reach a host that has no
  * orchestrator.
  */
@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { parseFrontmatter } from '../../src/lib/frontmatter.js'
-import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestration.js'
+import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
 
 export const ROLE_NAMES = [
   'explorer',
@@ -39,12 +39,21 @@ export interface RoleDefinition {
   body: string
 }
 
+/** Each role's directory under `agents/`: the category it ships in. */
+export const ROLE_CATEGORY: Readonly<Record<RoleName, string>> = {
+  explorer: 'research',
+  oracle: 'review',
+  designer: 'design',
+  fixer: 'workflow',
+  councillor: 'review',
+}
+
 export function readRoleDefinition(
   repoRoot: string,
   name: RoleName,
 ): RoleDefinition {
   const raw = fs.readFileSync(
-    path.join(repoRoot, 'agents/orchestration', `${name}.md`),
+    path.join(repoRoot, 'agents', ROLE_CATEGORY[name], `${name}.md`),
     'utf8',
   )
   const { data, body } = parseFrontmatter<Record<string, unknown>>(raw)
@@ -66,7 +75,7 @@ export function readRoleDefinition(
 /** The orchestrator's body, which only OpenCode may carry. */
 export function readOrchestratorBody(repoRoot: string): string {
   const raw = fs.readFileSync(
-    path.join(repoRoot, 'agents/orchestration/orchestrator.md'),
+    path.join(repoRoot, 'agents/workflow/orchestrator.md'),
     'utf8',
   )
   return parseFrontmatter<Record<string, unknown>>(raw).body

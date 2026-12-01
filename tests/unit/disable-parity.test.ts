@@ -23,11 +23,7 @@ const bundledCommandsDir = fileURLToPath(
 
 const PROJECT_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
-/**
- * The bundled personas OpenCode withholds unless `orchestration.enabled` is
- * on. Pi and Claude Code ship them statically, so a row that compares the
- * hosts' disable sets looks past them and a test of their own pins the gap.
- */
+/** The five roles every harness ships, beside the OpenCode-only orchestrator. */
 const ORCHESTRATION_ROLES = [
   'councillor',
   'designer',
@@ -141,12 +137,6 @@ describe('disable parity between Pi and OpenCode', () => {
 
   /** The bundled personas OpenCode's config handler does not emit. */
   async function openCodeOmitted(): Promise<string[]> {
-    const roles = new Set<string>(ORCHESTRATION_ROLES)
-    return (await openCodeOmittedWithRoles()).filter((stem) => !roles.has(stem))
-  }
-
-  /** The same, orchestration roles included. */
-  async function openCodeOmittedWithRoles(): Promise<string[]> {
     const handler = createConfigHandler({
       directory: process.cwd(),
       bundledSkillsDir,
@@ -203,45 +193,39 @@ describe('disable parity between Pi and OpenCode', () => {
     }
   })
   describe('the orchestration roles', () => {
-    test('Pi lists all five roles whatever the key says', () => {
-      for (const config of [{}, { orchestration: { enabled: true } }]) {
-        writeUserConfig(config)
-        expect(allStems()).toEqual(
-          expect.arrayContaining([...ORCHESTRATION_ROLES]),
-        )
-        expect(piDisabled()).toEqual([])
-      }
+    test('Pi lists all five roles and none is disabled by default', () => {
+      writeUserConfig({})
+      expect(allStems()).toEqual(
+        expect.arrayContaining([...ORCHESTRATION_ROLES]),
+      )
+      expect(piDisabled()).toEqual([])
     })
 
-    test('Claude Code builds all five roles whatever the key says', () => {
-      for (const config of [{}, { orchestration: { enabled: true } }]) {
-        writeUserConfig(config)
-        const stems = flattenAgents(PROJECT_ROOT).map((agent) => agent.stem)
-        expect(stems).toEqual(expect.arrayContaining([...ORCHESTRATION_ROLES]))
-      }
+    test('Claude Code builds all five roles', () => {
+      writeUserConfig({})
+      const stems = flattenAgents(PROJECT_ROOT).map((agent) => agent.stem)
+      expect(stems).toEqual(expect.arrayContaining([...ORCHESTRATION_ROLES]))
     })
 
-    test('OpenCode withholds exactly the five roles with the key off or absent', async () => {
-      for (const config of [{}, { orchestration: { enabled: false } }]) {
-        writeUserConfig(config)
-        expect(await openCodeOmittedWithRoles()).toEqual([
-          ...ORCHESTRATION_ROLES,
-        ])
-      }
+    test('OpenCode emits all five roles and withholds nothing by default', async () => {
+      writeUserConfig({})
+      expect(await openCodeOmitted()).toEqual([])
     })
 
-    test('OpenCode emits all five roles with the key on', async () => {
-      writeUserConfig({ orchestration: { enabled: true } })
-      expect(await openCodeOmittedWithRoles()).toEqual([])
-    })
-
-    test('disabling a role with the key on is the same disable on Pi and OpenCode', async () => {
+    test('disabling a role is the same disable on Pi and OpenCode, bare or qualified', async () => {
       writeUserConfig({
-        orchestration: { enabled: true },
-        disabled_agents: ['oracle', 'orchestration/fixer'],
+        disabled_agents: ['oracle', 'workflow/fixer'],
       })
       expect(piDisabled()).toEqual(['fixer', 'oracle'])
-      expect(await openCodeOmittedWithRoles()).toEqual(['fixer', 'oracle'])
+      expect(await openCodeOmitted()).toEqual(['fixer', 'oracle'])
+    })
+
+    test('the orchestrator is OpenCode only: Pi and Claude Code never list it', () => {
+      writeUserConfig({})
+      expect(allStems()).not.toContain('orchestrator')
+      expect(
+        flattenAgents(PROJECT_ROOT).map((agent) => agent.stem),
+      ).not.toContain('orchestrator')
     })
   })
 })
