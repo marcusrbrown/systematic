@@ -22,7 +22,6 @@ import {
   type SourceProvenance,
   serializeResult,
 } from '../../scripts/run-evals.ts'
-import { buildBundledAgentInventory } from '../../src/lib/agent-overlays.js'
 import { buildCatalogEntries } from '../../src/lib/skill-catalog.js'
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..')

@@ -8,7 +8,7 @@ import {
   type PermissionRuleTriple,
   type PlannedAgent,
 } from './asset-plan.js'
-import { loadConfigWithSources, type SystematicConfig } from './config.js'
+import { loadConfigWithSources } from './config.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
 import { RESEARCHER_AGENT } from './read-only-policy.js'
 import { formatSkillCommandName } from './skill-loader.js'
