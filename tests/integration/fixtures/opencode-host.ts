@@ -71,7 +71,59 @@ export interface IsolatedFixture {
   tmpDir: string
 }
 
-export function createIsolatedFixture(): IsolatedFixture {
+/**
+ * A v1 host installs `@opencode-ai/plugin` into every config directory without
+ * a `node_modules`, and does not load a plugin until that install ends. Under
+ * a fresh HOME and cache the install is cold: about two minutes of CPU per
+ * host start on the current v1 pin, on every test (a plain `opencode run` with a
+ * three-line file plugin reproduces it, with no Systematic code involved).
+ * Seeding the layout its own check looks for (a `node_modules` directory and a
+ * lock that lists the package) leaves it nothing to install. The package is
+ * linked from this repository, like the packaged plugin's own runtime
+ * dependencies.
+ */
+function seedHostPluginInstall(dir: string): void {
+  const source = path.join(REPO_ROOT, 'node_modules', HOST_PLUGIN_PACKAGES.v1)
+  const version = (
+    JSON.parse(fs.readFileSync(path.join(source, 'package.json'), 'utf8')) as {
+      version: string
+    }
+  ).version
+  const dependencies = { [HOST_PLUGIN_PACKAGES.v1]: version }
+  fs.mkdirSync(path.join(dir, 'node_modules', '@opencode-ai'), {
+    recursive: true,
+  })
+  fs.symlinkSync(
+    source,
+    path.join(dir, 'node_modules', HOST_PLUGIN_PACKAGES.v1),
+    'dir',
+  )
+  fs.writeFileSync(
+    path.join(dir, 'package.json'),
+    JSON.stringify({ dependencies }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'package-lock.json'),
+    JSON.stringify({
+      lockfileVersion: 3,
+      requires: true,
+      packages: { '': { dependencies } },
+    }),
+  )
+}
+
+/**
+ * One npm cache for every v1 fixture on this machine. A directory the fixture
+ * does not seed (a project `.opencode` a test creates) still triggers the
+ * host's install; with this cache it reads packages from disk instead of the
+ * registry. The cache is content-addressed, so sharing it cannot leak state
+ * between tests.
+ */
+const SHARED_NPM_CACHE = path.join(os.tmpdir(), 'systematic-opencode-npm-cache')
+
+export function createIsolatedFixture(
+  host: OpencodeHost = TARGET_OPENCODE_HOST,
+): IsolatedFixture {
   const tempRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'systematic-opencode-'),
   )
@@ -105,6 +157,13 @@ export function createIsolatedFixture(): IsolatedFixture {
       type: 'module',
     }),
   )
+
+  if (host === 'v1') {
+    seedHostPluginInstall(configDir)
+    const globalConfig = path.join(xdgConfigHome, 'opencode')
+    fs.mkdirSync(globalConfig, { recursive: true })
+    seedHostPluginInstall(globalConfig)
+  }
 
   return {
     tempRoot,
@@ -304,7 +363,10 @@ export function buildIsolatedOpencodeEnv(
           TMPDIR: fixture.tmpDir,
           [SCRIPTED_PROVIDER_KEY_ENV]: 'unused-host-contract-key',
         }
-      : { OPENCODE_CONFIG_CONTENT: configContent }
+      : {
+          OPENCODE_CONFIG_CONTENT: configContent,
+          npm_config_cache: SHARED_NPM_CACHE,
+        }
   return buildChildEnv(
     {
       ...AUTOUPDATE_AND_FETCH_FLAGS,
