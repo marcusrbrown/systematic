@@ -125,9 +125,11 @@ export function renderHostSection(host: OrchestratorHost): string {
 /** The roles the orchestrator's base text routes to by name, one bullet each. */
 const ROUTED_ROLES = ['explorer', 'oracle', 'designer', 'fixer'] as const
 
-/** The council seats' route bullet, and the council section that closes the base. */
+/** The council seats' route bullet, and the council section. */
 const COUNCIL_ROUTE_LINE = /^- Council seats: .*\n/m
-const COUNCIL_SECTION = /\n## Council\n[\s\S]*$/
+// Runs from the Council heading to the next heading of the same or a higher
+// level (`#` or `##`), or to the end of the text. Deeper headings stay inside it.
+const COUNCIL_SECTION = /\n## Council\n[\s\S]*?(?=\n#{1,2} |$)/
 
 /**
  * The base text with the routes to agents that were not emitted removed: a

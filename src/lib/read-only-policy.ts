@@ -148,28 +148,28 @@ function nameMatches(pattern: string, tool: string): boolean {
 
 /**
  * Whether the operator granted `tool` in these rules. The rules are read in
- * order, last match wins, and every rule that names the tool counts, a bare
- * `*` blanket and a wildcard included, so a later blanket deny revokes an
- * earlier grant. The call passes only when that last matching rule covers every
- * resource and does not deny, and a rule that names the tool (exactly or by
- * wildcard, never the bare `*`) allowed it somewhere in the list: a blanket
- * allow alone is not a grant of one tool.
+ * order, last match wins. Two matches must both pass, and each must cover every
+ * resource and not deny:
+ *
+ * - the last rule that matches at all, a bare `*` blanket included, so a later
+ *   blanket deny revokes an earlier grant;
+ * - the last rule that names the tool (exactly or by wildcard, never the bare
+ *   `*`), so a specific grant that a later wildcard deny revoked stays revoked
+ *   even when a blanket allow follows. A blanket allow alone is not a grant of
+ *   one tool.
+ *
+ * `ask` counts as a grant here, as any non-deny setting does.
  */
 export function grantsTool(
   rules: readonly PermissionRuleTriple[],
   tool: string,
 ): boolean {
-  const last = rules.findLast((rule) => nameMatches(rule.permission, tool))
-  if (last === undefined || last.pattern !== '*' || last.setting === 'deny') {
-    return false
-  }
-  return rules.some(
-    (rule) =>
-      rule.permission !== '*' &&
-      nameMatches(rule.permission, tool) &&
-      rule.pattern === '*' &&
-      rule.setting !== 'deny',
-  )
+  const covers = (rule: PermissionRuleTriple | undefined): boolean =>
+    rule !== undefined && rule.pattern === '*' && rule.setting !== 'deny'
+  const matching = rules.filter((rule) => nameMatches(rule.permission, tool))
+  const last = matching.at(-1)
+  const lastNamed = matching.findLast((rule) => rule.permission !== '*')
+  return covers(last) && covers(lastNamed)
 }
 
 export interface ReadOnlyCall {

@@ -456,3 +456,57 @@ describe('composeOrchestratorPrompt: only the agents the plan emitted are routed
     expect(composeFor(list)).toBe(composeFor([...list].reverse()))
   })
 })
+
+describe('pruning the council keeps every section that is not the council', () => {
+  const BASE_WITH_TAIL = [
+    'Intro.',
+    '',
+    '## Choose',
+    '',
+    '- Council seats: one decision that needs several views.',
+    '- `oracle`: a hard decision.',
+    '',
+    '## Council',
+    '',
+    'Run the seats.',
+    '',
+    '### Statuses',
+    '',
+    'valid, failed.',
+    '',
+    '## After the council',
+    '',
+    'This section must survive.',
+    '',
+    '# Appendix',
+    '',
+    'So must this one.',
+  ].join('\n')
+
+  function composeWithout(agents: readonly string[]) {
+    return composeOrchestratorPrompt({
+      base: BASE_WITH_TAIL,
+      host: 'opencode-v1',
+      agents,
+    })
+  }
+
+  test('with no council the council section and its subsections go and the sections after it stay', () => {
+    const prompt = composeWithout(['oracle'])
+    expect(prompt).not.toContain('## Council\n')
+    expect(prompt).not.toContain('Run the seats.')
+    expect(prompt).not.toContain('### Statuses')
+    expect(prompt).not.toMatch(/Council seats:/)
+    expect(prompt).toContain(
+      '## After the council\n\nThis section must survive.',
+    )
+    expect(prompt).toContain('# Appendix\n\nSo must this one.')
+    expect(prompt).toContain('## This host')
+  })
+
+  test('with a council nothing is removed from that base', () => {
+    const prompt = composeWithout(['oracle', 'councillor'])
+    expect(prompt).toContain('Run the seats.')
+    expect(prompt).toContain('## After the council')
+  })
+})

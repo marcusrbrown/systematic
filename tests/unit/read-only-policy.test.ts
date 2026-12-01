@@ -261,6 +261,33 @@ describe('grantsTool', () => {
     ).toBe(false)
   })
 
+  test('a specific grant revoked by a later wildcard deny stays revoked, even under a final blanket allow', () => {
+    expect(
+      grantsTool(
+        [rule('mcp_x', 'allow'), rule('mcp_*', 'deny'), rule('*', 'allow')],
+        'mcp_x',
+      ),
+    ).toBe(false)
+  })
+
+  test('a specific grant under a final blanket allow still grants', () => {
+    expect(
+      grantsTool([rule('mcp_x', 'allow'), rule('*', 'allow')], 'mcp_x'),
+    ).toBe(true)
+  })
+
+  test('a specific grant after a wildcard deny grants', () => {
+    expect(
+      grantsTool([rule('mcp_*', 'deny'), rule('mcp_x', 'allow')], 'mcp_x'),
+    ).toBe(true)
+  })
+
+  test('a specific grant followed by a wildcard ask still counts as a grant (ask is kept as non-deny)', () => {
+    expect(
+      grantsTool([rule('mcp_x', 'allow'), rule('mcp_*', 'ask')], 'mcp_x'),
+    ).toBe(true)
+  })
+
   test('a rule for another tool does not grant, and names match exactly', () => {
     expect(grantsTool([rule('github_search', 'allow')], 'github_issues')).toBe(
       false,
