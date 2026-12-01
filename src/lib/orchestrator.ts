@@ -124,8 +124,8 @@ export function renderHostSection(host: OrchestratorHost): string {
 
 /**
  * The agents the orchestrator's base text routes to by name, one bullet each:
- * the plan's key, and the name the bullet carries (a research agent is
- * dispatched by its qualified id).
+ * the plan's key, and the name the bullet carries. Native dispatch takes the
+ * bare agent name, so the two are the same string.
  */
 const ROUTED_AGENTS = [
   { key: 'explorer', token: 'explorer' },
@@ -134,11 +134,11 @@ const ROUTED_AGENTS = [
   { key: 'fixer', token: 'fixer' },
   {
     key: 'framework-docs-researcher',
-    token: 'systematic:research:framework-docs-researcher',
+    token: 'framework-docs-researcher',
   },
   {
     key: 'best-practices-researcher',
-    token: 'systematic:research:best-practices-researcher',
+    token: 'best-practices-researcher',
   },
 ] as const
 

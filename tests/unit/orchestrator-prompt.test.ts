@@ -87,16 +87,15 @@ describe('composeOrchestratorPrompt: routing', () => {
     '%s: outside libraries and practices go to the research agents, and explorer keeps the local codebase',
     (host) => {
       const prompt = compose(host)
-      expect(prompt).toContain(
-        '`systematic:research:framework-docs-researcher`',
-      )
-      expect(prompt).toContain(
-        '`systematic:research:best-practices-researcher`',
-      )
+      // Native dispatch takes the bare agent name, not a qualified id.
+      expect(prompt).toContain('`framework-docs-researcher`')
+      expect(prompt).toContain('`best-practices-researcher`')
+      expect(prompt).not.toContain('systematic:research:')
       const explorer = /^- `explorer`: .*$/m.exec(prompt)?.[0] ?? ''
       expect(explorer).toMatch(/local codebase/i)
-      // Explorer has no network, so its route names no outside source.
-      expect(explorer).not.toMatch(/outside|library|API/i)
+      // Explorer may fetch a page it is given; it is not the route for libraries.
+      expect(explorer).toMatch(/only when you give it a URL/i)
+      expect(explorer).not.toMatch(/no network/i)
     },
   )
 
@@ -444,31 +443,17 @@ describe('composeOrchestratorPrompt: only the agents the plan emitted are routed
     },
   )
 
-  test.each([
-    [
-      'framework-docs-researcher',
-      'systematic:research:framework-docs-researcher',
-    ],
-    [
-      'best-practices-researcher',
-      'systematic:research:best-practices-researcher',
-    ],
-  ])(
+  test.each(['framework-docs-researcher', 'best-practices-researcher'])(
     'a disabled %s has no route and the other researcher keeps its own',
-    (name, id) => {
+    (name) => {
+      const researchers = [
+        'framework-docs-researcher',
+        'best-practices-researcher',
+      ]
       const prompt = composeFor(ALL.filter((agent) => agent !== name))
-      expect(prompt).not.toContain(`\`${id}\``)
-      for (const [other, otherId] of [
-        [
-          'framework-docs-researcher',
-          'systematic:research:framework-docs-researcher',
-        ],
-        [
-          'best-practices-researcher',
-          'systematic:research:best-practices-researcher',
-        ],
-      ]) {
-        if (other !== name) expect(prompt).toContain(`\`${otherId}\``)
+      expect(prompt).not.toContain(`\`${name}\``)
+      for (const other of researchers) {
+        if (other !== name) expect(prompt).toContain(`\`${other}\``)
       }
     },
   )

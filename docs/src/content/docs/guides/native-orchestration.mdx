@@ -12,7 +12,7 @@ Systematic ships one primary agent for OpenCode, the `orchestrator`, that hands 
 | Piece | What it is |
 |---|---|
 | `orchestrator` | A primary agent, and your default agent unless `default_agent` names another. It routes work by the artifact it needs, briefs each child, verifies what returns and runs the council procedure. |
-| `explorer` | Read-only reconnaissance of the local codebase: where something lives and how it is wired. It has no network access, so questions about an outside library or API go to `framework-docs-researcher`, and questions about established practice go to `best-practices-researcher`. |
+| `explorer` | Read-only reconnaissance of the local codebase: where something lives and how it is wired. It fetches a page only when you give it a URL, so questions about an outside library or API go to `framework-docs-researcher`, and questions about established practice go to `best-practices-researcher`. |
 | `oracle` | Read-only second opinion for hard decisions, bugs that resist fixing and risk review. |
 | `designer` | Interface work. May write files. |
 | `fixer` | A bounded change that is already specified. May write files. Takes an ad hoc brief and is written not to dispatch (see [Writer roles and dispatch](#writer-roles-and-dispatch)). |

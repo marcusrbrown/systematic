@@ -104,7 +104,7 @@ export const createOpenCodeV1Hooks = async (
   let hasLoggedInit = false
   let userOutputLimitSet = false
   const skillOutputStore = createSkillOutputStore()
-  const { config, overlays } = loadConfigWithSources(directory)
+  const { config } = loadConfigWithSources(directory)
   // Snapshot bootstrap once per plugin init so the cached system prefix stays
   // stable across requests. Custom bootstrap file edits take effect on restart.
   const bootstrapContent = composeBootstrapContent(config, {
