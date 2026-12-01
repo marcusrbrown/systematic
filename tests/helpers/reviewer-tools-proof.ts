@@ -25,6 +25,7 @@ import {
   REPO_ROOT,
   type ScriptedModelServer,
   scriptedResponseChunks,
+  seedProjectOpencodeDir,
   spawnOpencodeChild,
   TIMEOUT_MS,
   withScriptedProvider,
@@ -480,6 +481,8 @@ export async function runReviewerOffer(
     fs.writeFileSync(envFile, `SECRET=${ENV_FILE_MARKER}\n`)
   }
   if (options.plantSkill === true) {
+    // A v1 host installs into a project `.opencode`; seed it so it does not wait.
+    seedProjectOpencodeDir(fixture, host)
     const skillDir = path.join(
       fixture.projectDir,
       '.opencode/skills',

@@ -10,6 +10,7 @@ import {
   probeOpencodeAvailability,
   resolveBunInstallCacheDir,
 } from './lib/opencode-availability.js'
+import { seedHostPluginInstall } from './lib/opencode-host-install-seed.js'
 import { readOpencodeSdkPin } from './lib/opencode-pin.js'
 
 const CASE_SCHEMA_VERSION = 1 as const
@@ -2248,6 +2249,13 @@ export function createEvalFixture(
     }),
   )
   fs.writeFileSync(fixture.npmUserConfigPath, '# isolated eval npm config\n')
+  // The runner drives a v1 host with a cold HOME and npm cache. Without a
+  // seed the host blocks plugin loading on its own two-minute install of
+  // `@opencode-ai/plugin` into each config directory. The plugin under test
+  // loads from `packageRoot`, never from the host's copy, so seeding changes
+  // nothing it can observe. It applies to real eval runs as well as tests.
+  seedHostPluginInstall(fixture.opencodeConfigRoot)
+  seedHostPluginInstall(path.join(fixture.xdgConfigRoot, 'opencode'))
   assertFixturePathsContained(fixture)
   return fixture
 }

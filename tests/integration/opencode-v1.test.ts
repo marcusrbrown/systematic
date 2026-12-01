@@ -56,6 +56,7 @@ import {
   runOpencode,
   type ScriptedModelServer,
   scriptedResponseChunks,
+  seedProjectOpencodeDir,
   spawnOpencodeChild,
   TARGET_OPENCODE_HOST,
   TIMEOUT_MS,
@@ -319,6 +320,27 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       destroyIsolatedFixture(fixture)
     })
 
+    // A v1 host blocks plugin loading on its own cold `npm install` of
+    // `@opencode-ai/plugin` into each config directory it finds without a
+    // `node_modules`: about two minutes of CPU per start, in a fresh HOME. The
+    // fixture seeds that install, so a start takes seconds. A run that waits
+    // for the install fails here instead of eating the job's time limit.
+    test(
+      "a host start with the packaged plugin does not wait for the host's own dependency install",
+      async () => {
+        const { pluginUrl } = extractPackagedPlugin(fixture)
+        const started = performance.now()
+        const result = await runOpencode(
+          'Use the systematic_skill tool to load systematic:git-clean-gone-branches',
+          { fixture, configContent: JSON.stringify({ plugin: [pluginUrl] }) },
+        )
+        const seconds = (performance.now() - started) / 1000
+        expectSetupSkillLoaded(result)
+        expect(seconds).toBeLessThan(60)
+      },
+      TIMEOUT_MS * MAX_RETRIES,
+    )
+
     // Runs against `runOpencode`'s scripted local provider (no network,
     // no hosted-model dependency); see fixtures/opencode-host.ts.
     test(
@@ -326,9 +348,7 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       async () => {
         const probe = createProbePlugin(fixture)
         const { pluginUrl } = extractPackagedPlugin(fixture)
-        fs.mkdirSync(path.join(fixture.projectDir, '.opencode'), {
-          recursive: true,
-        })
+        seedProjectOpencodeDir(fixture)
         fs.writeFileSync(
           path.join(fixture.projectDir, '.opencode/systematic.json'),
           JSON.stringify({ disabled_skills: ['orchestrating-swarms'] }),
@@ -371,9 +391,7 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       'packaged plugin skips a project config with an unrecognized disabled_skills name, model-free',
       async () => {
         const { pluginUrl } = extractPackagedPlugin(fixture)
-        fs.mkdirSync(path.join(fixture.projectDir, '.opencode'), {
-          recursive: true,
-        })
+        seedProjectOpencodeDir(fixture)
         fs.writeFileSync(
           path.join(fixture.projectDir, '.opencode/systematic.json'),
           JSON.stringify({ disabled_skills: ['never-existed-skill'] }),
@@ -501,9 +519,7 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       'the native skill tool refuses a skill in disabled_skills, and still loads an enabled one',
       async () => {
         const { pluginUrl } = extractPackagedPlugin(fixture)
-        fs.mkdirSync(path.join(fixture.projectDir, '.opencode'), {
-          recursive: true,
-        })
+        seedProjectOpencodeDir(fixture)
         fs.writeFileSync(
           path.join(fixture.projectDir, '.opencode/systematic.json'),
           JSON.stringify({ disabled_skills: ['git-worktree'] }),

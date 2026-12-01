@@ -11,8 +11,10 @@ import {
   resolveBunInstallCacheDir,
   resolveOpencodeBinary,
   resolveOpencodeHost,
+  resolvePrivateTempDir,
   resolveTargetOpencodePin,
 } from '../../../scripts/lib/opencode-availability.js'
+import { seedHostPluginInstall as seedInstall } from '../../../scripts/lib/opencode-host-install-seed.js'
 import {
   OPENCODE_CLI_PACKAGES,
   type OpencodeHost,
@@ -71,7 +73,49 @@ export interface IsolatedFixture {
   tmpDir: string
 }
 
-export function createIsolatedFixture(): IsolatedFixture {
+/**
+ * Marks a config directory as already installed, so a v1 host does not run its
+ * cold `@opencode-ai/plugin` install there (see
+ * `scripts/lib/opencode-host-install-seed.ts`). The package is linked from this
+ * repository, like the packaged plugin's own runtime dependencies.
+ */
+function seedHostPluginInstall(dir: string): void {
+  seedInstall(dir, {
+    linkFrom: path.join(REPO_ROOT, 'node_modules', HOST_PLUGIN_PACKAGES.v1),
+  })
+}
+
+/**
+ * Creates the project's `.opencode` directory the way a test needs it and
+ * seeds it. The host installs into a project `.opencode` as well, so a test
+ * that creates one calls this instead of a bare `mkdir`.
+ */
+export function seedProjectOpencodeDir(
+  fixture: IsolatedFixture,
+  host: OpencodeHost = TARGET_OPENCODE_HOST,
+): string {
+  const dir = path.join(fixture.projectDir, '.opencode')
+  if (host === 'v1') seedHostPluginInstall(dir)
+  else fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+/**
+ * One npm cache per user for every v1 fixture. A directory the fixture does
+ * not seed still triggers the host's install; with this cache it reads
+ * packages from disk instead of the registry. The directory is refused unless
+ * it is a real directory owned by the current user, and kept at `0700`.
+ */
+function sharedNpmCacheDir(): string {
+  return resolvePrivateTempDir({
+    name: 'systematic-opencode-npm-cache-{user}',
+    label: 'the shared v1 fixture npm cache',
+  })
+}
+
+export function createIsolatedFixture(
+  host: OpencodeHost = TARGET_OPENCODE_HOST,
+): IsolatedFixture {
   const tempRoot = fs.mkdtempSync(
     path.join(os.tmpdir(), 'systematic-opencode-'),
   )
@@ -105,6 +149,13 @@ export function createIsolatedFixture(): IsolatedFixture {
       type: 'module',
     }),
   )
+
+  if (host === 'v1') {
+    seedHostPluginInstall(configDir)
+    const globalConfig = path.join(xdgConfigHome, 'opencode')
+    fs.mkdirSync(globalConfig, { recursive: true })
+    seedHostPluginInstall(globalConfig)
+  }
 
   return {
     tempRoot,
@@ -308,6 +359,9 @@ export function buildIsolatedOpencodeEnv(
   return buildChildEnv(
     {
       ...AUTOUPDATE_AND_FETCH_FLAGS,
+      ...(host === 'v2' || overrides?.npm_config_cache !== undefined
+        ? {}
+        : { npm_config_cache: sharedNpmCacheDir() }),
       ...overrides,
       HOME: fixture.homeDir,
       XDG_CONFIG_HOME: fixture.xdgConfigHome,
