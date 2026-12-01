@@ -75,6 +75,41 @@ describe('a v1 fixture leaves the host nothing to install', () => {
     expect(envA.npm_config_cache).toBe(envB.npm_config_cache)
     expect(envA.npm_config_cache?.startsWith(a.tempRoot)).toBe(false)
   })
+
+  test('the shared cache is private to this run', () => {
+    const env = buildIsolatedOpencodeEnv(
+      makeFixture('v1'),
+      '{}',
+      undefined,
+      'v1',
+    )
+    const stat = fs.lstatSync(env.npm_config_cache ?? '')
+    expect(stat.isDirectory()).toBe(true)
+    expect(stat.isSymbolicLink()).toBe(false)
+    if (process.platform !== 'win32') expect(stat.mode & 0o077).toBe(0)
+  })
+
+  test('an explicit npm_config_cache override wins over the shared cache', () => {
+    const fixture = makeFixture('v1')
+    const own = path.join(fixture.tempRoot, 'npm-cache')
+    const env = buildIsolatedOpencodeEnv(
+      fixture,
+      '{}',
+      { npm_config_cache: own },
+      'v1',
+    )
+    expect(env.npm_config_cache).toBe(own)
+  })
+
+  test('a v2 fixture env gets no shared npm cache', () => {
+    const env = buildIsolatedOpencodeEnv(
+      makeFixture('v2'),
+      '{}',
+      undefined,
+      'v2',
+    )
+    expect(env.npm_config_cache).toBeUndefined()
+  })
 })
 
 describe('a project .opencode a test creates', () => {

@@ -54,7 +54,11 @@ export function seedHostPluginInstall(
     const target = path.join(modules, HOST_PLUGIN_PACKAGE)
     if (!fs.existsSync(target)) {
       fs.mkdirSync(path.dirname(target), { recursive: true })
-      fs.symlinkSync(options.linkFrom, target, 'dir')
+      fs.symlinkSync(
+        options.linkFrom,
+        target,
+        process.platform === 'win32' ? 'junction' : 'dir',
+      )
     }
   }
   fs.writeFileSync(
