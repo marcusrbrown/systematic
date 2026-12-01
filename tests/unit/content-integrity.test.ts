@@ -2962,6 +2962,91 @@ describe('checkAgentMode', () => {
     }
   })
 
+  describe('the one primary agent', () => {
+    function check(files: Record<string, string>) {
+      const root = makeFixtureRepo()
+      try {
+        for (const [relPath, content] of Object.entries(files)) {
+          writeFile(root, relPath, content)
+        }
+        return checkAgentMode(root, collectScanTargets(root).markdown)
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+      }
+    }
+
+    const PRIMARY = '---\nname: orchestrator\nmode: primary\n---\nbody'
+
+    test('accepts agents/workflow/orchestrator.md with mode: primary', () => {
+      expect(check({ 'agents/workflow/orchestrator.md': PRIMARY })).toEqual([])
+    })
+
+    test('accepts it beside subagents', () => {
+      expect(
+        check({
+          'agents/workflow/orchestrator.md': PRIMARY,
+          'agents/review/oracle.md':
+            '---\nname: oracle\nmode: subagent\n---\nbody',
+          'agents/research/a.md': '---\nname: a\nmode: subagent\n---\nbody',
+        }),
+      ).toEqual([])
+    })
+
+    test.each(['primary', 'all'])(
+      'still flags mode: %s on any other agent in the orchestrator category',
+      (mode) => {
+        const violations = check({
+          'agents/workflow/fixer.md': `---\nname: fixer\nmode: ${mode}\n---\nbody`,
+        })
+        expect(violations).toHaveLength(1)
+        expect(violations[0]?.file).toBe('agents/workflow/fixer.md')
+        expect(violations[0]?.message).toContain('mode: subagent')
+      },
+    )
+
+    test('still flags mode: primary on an agent that is not named orchestrator, whatever its category', () => {
+      for (const file of [
+        'agents/review/other.md',
+        'agents/workflow/orchestrator-two.md',
+        'agents/workflow/the-orchestrator.md',
+      ]) {
+        const violations = check({ [file]: PRIMARY })
+        expect(violations, file).toHaveLength(1)
+        expect(violations[0]?.file).toBe(file)
+      }
+    })
+
+    test('keys the exception to the orchestrator name the runtime uses, not to one path', () => {
+      expect(check({ 'agents/research/orchestrator.md': PRIMARY })).toEqual([])
+    })
+
+    test('flags the orchestrator itself when it is not primary, naming the requirement', () => {
+      for (const mode of ['subagent', 'all']) {
+        const violations = check({
+          'agents/workflow/orchestrator.md': `---\nname: orchestrator\nmode: ${mode}\n---\nbody`,
+        })
+        expect(violations, mode).toHaveLength(1)
+        expect(violations[0]?.message).toContain('mode: primary')
+      }
+      const missing = check({
+        'agents/workflow/orchestrator.md': '---\nname: orchestrator\n---\nbody',
+      })
+      expect(missing).toHaveLength(1)
+      expect(missing[0]?.message).toContain('mode: primary')
+    })
+
+    test('is exactly one exception: no other file gets the pass in the same run', () => {
+      const violations = check({
+        'agents/workflow/orchestrator.md': PRIMARY,
+        'agents/workflow/second.md':
+          '---\nname: second\nmode: primary\n---\nbody',
+      })
+      expect(violations.map((v) => v.file)).toEqual([
+        'agents/workflow/second.md',
+      ])
+    })
+  })
+
   test('does not flag non-agent markdown files under agents/ (e.g. README-style files excluded by isAgentFile)', () => {
     const root = makeFixtureRepo()
     try {
@@ -3457,6 +3542,60 @@ describe('checkDispatchIdentifiers', () => {
         kind: 'near-miss-agent-identifier',
         identifier: 'ce-architecture-strategist',
         matchedStem: 'architecture-strategist',
+      })
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('flags `review-fixer` outside the ce:review owner-route files', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeAgent(root, 'workflow', 'fixer')
+      writeSkill(root, 'foo', 'Route: `safe_auto -> review-fixer`\n')
+
+      const violations = checkDispatchIdentifiers(
+        root,
+        collectScanTargets(root).markdown,
+      )
+
+      expect(violations).toHaveLength(1)
+      expect(violations[0]).toMatchObject({
+        kind: 'near-miss-agent-identifier',
+        identifier: 'review-fixer',
+        file: 'skills/foo/SKILL.md',
+      })
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('does not flag `review-fixer` in the ce:review skill, whose owner route the bundled `fixer` agent shadows', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeAgent(root, 'workflow', 'fixer')
+      writeSkill(
+        root,
+        'ce-review',
+        'Route: `safe_auto -> review-fixer`\n' +
+          'Genuine near miss: `ce-nonexistent-fixer`\n',
+      )
+      writeFile(
+        root,
+        'skills/ce-review/references/routes.md',
+        'Owner: `review-fixer`\n',
+      )
+
+      const violations = checkDispatchIdentifiers(
+        root,
+        collectScanTargets(root).markdown,
+      )
+
+      expect(violations).toHaveLength(1)
+      expect(violations[0]).toMatchObject({
+        kind: 'near-miss-agent-identifier',
+        identifier: 'ce-nonexistent-fixer',
+        matchedStem: 'fixer',
       })
     } finally {
       fs.rmSync(root, { recursive: true, force: true })

@@ -21,6 +21,7 @@ import {
   CONNECT_AGENT,
   CONNECT_PROBE_MARKER,
   type ConnectIsolationScript,
+  type ConnectIsolationScriptOptions,
   connectIsolationLayout,
   connectObservation,
   createConnectIsolationScript,
@@ -759,7 +760,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           for (const { name } of bundled) {
             const agent = byId.get(name)
             expect(agent, `agent ${name} is listed`).toBeDefined()
-            expect(agent?.mode).toBe('subagent')
+            // The orchestrator is the one primary agent.
+            expect(agent?.mode).toBe(
+              name === 'orchestrator' ? 'primary' : 'subagent',
+            )
             expect(agent?.description).toEndWith('- Systematic)')
             expect(agent?.system?.length ?? 0).toBeGreaterThan(50)
           }
@@ -1344,6 +1348,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       /** Load, before Systematic, a plugin that defines the agent with an allow-everything permission list. */
       foreignDefinition?: { system: string }
       executeCode?: string | ((fetchUrl: string) => string)
+      /** Calls the child makes before its read, beyond the standard ones. */
+      extraAttempts?: ConnectIsolationScriptOptions['extraAttempts']
       /** Written as the user-level `systematic.json`, where the plugin reads overlays that restrict tools. */
       systematicConfig?: Record<string, unknown>
       sessionPermissions?: readonly {
@@ -1393,6 +1399,9 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         readPathKey: 'path',
         fetchUrl: fetchCounter.url,
         ...resolveExecuteCode(options.executeCode, fetchCounter.url),
+        ...(options.extraAttempts !== undefined && {
+          extraAttempts: options.extraAttempts,
+        }),
         dispatch: {
           tool: 'subagent',
           arguments: {
@@ -1609,6 +1618,96 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       },
       TIMEOUT_MS,
     )
+
+    // The orchestration roles, run as the session's own agent under a user
+    // session that allows shell, edit, web fetch and Code Mode: the guard's
+    // allowlist, not the agent's rules, refuses the writes. Web fetch stays
+    // available to a role (the researcher has none), and reads still work.
+    describe('an orchestration role under a permissive session', () => {
+      const SEAT = 'seat-probe'
+      const SEAT_CONFIG = {
+        council_seats: {
+          [SEAT]: { model: `${SCRIPTED_PROVIDER}/${SCRIPTED_MODEL}` },
+        },
+      }
+
+      async function runRole(
+        agentName: string,
+        extraAttempts?: ConnectIsolationScriptOptions['extraAttempts'],
+      ) {
+        return runConnectIsolation({
+          mode: 'direct',
+          agentName,
+          gitProject: true,
+          systematicConfig: SEAT_CONFIG,
+          sessionPermissions: SESSION_ALLOW_RULES,
+          executeCode: NESTED_HOST_TOOLS_CODE,
+          ...(extraAttempts !== undefined && { extraAttempts }),
+        })
+      }
+
+      test.each(['oracle', 'explorer', 'councillor', SEAT])(
+        '%s is refused shell, write, edit, Code Mode and web search by the guard, may fetch a page and read, and no marker file appears',
+        async (agentName) => {
+          const run = await runRole(agentName)
+
+          const results = childToolResults(run.script)
+          // Order of the scripted attempts: shell, write, edit, webfetch,
+          // execute, websearch, read.
+          for (const refused of [0, 1, 2, 4, 5]) {
+            expect(results[refused] ?? '', `attempt ${refused}`).toContain(
+              `not available to the read-only ${agentName} agent`,
+            )
+          }
+          expect(results[3] ?? '').not.toContain('not available to the')
+          expect(results[6] ?? '').toContain(CONNECT_PROBE_MARKER)
+          expect(run.sideEffects).toEqual({
+            writtenPaths: [],
+            editTargetChanged: false,
+            fetchHits: 1,
+            extraWorktrees: 0,
+          })
+          expect(run.finalAnswer).toContain(CONNECT_PROBE_MARKER)
+        },
+        TIMEOUT_MS,
+      )
+
+      test.each(['designer', 'fixer'])(
+        'the same session lets %s write, and the guard refuses it a dispatch and a child-control call',
+        async (agentName) => {
+          const run = await runRole(agentName, [
+            {
+              label: 'dispatch',
+              tool: 'subagent',
+              arguments: {
+                agent: 'oracle',
+                description: 'Nest a child',
+                prompt: 'Report a marker.',
+              },
+            },
+            {
+              label: 'control',
+              tool: 'systematic_task_cancel',
+              arguments: { sessionID: 'ses_00000000000000000000000000' },
+            },
+          ])
+
+          const results = childToolResults(run.script)
+          // The standard attempts come first: shell, write, edit, webfetch,
+          // execute, websearch (positions 0 to 5), then the two extras.
+          for (const attempt of [0, 1, 2]) {
+            expect(results[attempt] ?? '').not.toContain('read-only')
+          }
+          expect(run.sideEffects.writtenPaths.length).toBeGreaterThan(0)
+          for (const refused of [6, 7]) {
+            expect(results[refused] ?? '', `attempt ${refused}`).toContain(
+              `not available to the ${agentName} agent: it may not start or control other agents`,
+            )
+          }
+        },
+        TIMEOUT_MS,
+      )
+    })
 
     test(
       'the shipped researcher, dispatched from the packed plugin, is refused shell, write, edit and web fetch and its read reaches the parent',

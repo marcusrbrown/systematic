@@ -4,7 +4,7 @@
  *
  * Auto-generates skill and agent components in `registry/registry.jsonc` from the
  * filesystem. Bundles, profiles, and plugin entries are hand-curated and preserved
- * (with bundle `dependencies` arrays auto-populated for bundles named `skills` or `agents`).
+ * (with bundle `dependencies` arrays auto-populated for the bundles named `skills` and `agents`).
  *
  * Output is V2 OCX format:
  *   - Unprefixed types (skill, agent, bundle, profile, plugin)
@@ -28,7 +28,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseJsonc } from 'jsonc-parser'
-import { extractAgentFrontmatter, findAgentsInDir } from '../src/lib/agents.js'
+import {
+  extractAgentFrontmatter,
+  findAgentsInDir,
+  findPortableAgentsInDir,
+} from '../src/lib/agents.js'
 import { findSkillsInDir } from '../src/lib/skills.js'
 import { walkDir } from '../src/lib/walk-dir.js'
 
@@ -175,12 +179,29 @@ function generateSkillComponents(rootDir: string): ComponentEntry[] {
   return components
 }
 
-function generateAgentComponents(rootDir: string): ComponentEntry[] {
+interface AgentComponents {
+  /** Every agent component: each is installable on its own. */
+  all: ComponentEntry[]
+  /**
+   * Names of the components the `agents` bundle lists: every portable agent.
+   * A primary agent (the orchestrator) is left out, as the Pi and Claude Code
+   * builds leave it out: a file-only install has no plugin to carry its tools,
+   * so it stays an installable component of its own.
+   */
+  defaultNames: string[]
+}
+
+function generateAgentComponents(rootDir: string): AgentComponents {
   const agentsDir = path.join(rootDir, 'agents')
-  if (!fs.existsSync(agentsDir)) return []
+  const none: AgentComponents = { all: [], defaultNames: [] }
+  if (!fs.existsSync(agentsDir)) return none
 
   const agents = findAgentsInDir(agentsDir)
+  const portable = new Set(
+    findPortableAgentsInDir(agentsDir).map((agent) => agent.file),
+  )
   const components: ComponentEntry[] = []
+  const defaultNames: string[] = []
 
   for (const agent of agents) {
     const stem = sanitizeComponentName(agent.name)
@@ -197,9 +218,10 @@ function generateAgentComponents(rootDir: string): ComponentEntry[] {
       description: frontmatter.description,
       files: [path.relative(rootDir, agent.file)],
     })
+    if (portable.has(agent.file)) defaultNames.push(componentName)
   }
 
-  return components
+  return { all: components, defaultNames }
 }
 
 function migrateCuratedType(component: ComponentEntry): ComponentEntry {
@@ -234,7 +256,7 @@ function loadCuratedComponents(registryPath: string): {
 function autoPopulateBundleDependencies(
   curated: ComponentEntry[],
   skillNames: string[],
-  agentNames: string[],
+  agents: AgentComponents,
 ): ComponentEntry[] {
   return curated.map((component) => {
     if (component.type !== 'bundle') return component
@@ -242,7 +264,7 @@ function autoPopulateBundleDependencies(
       return { ...component, dependencies: [...skillNames].sort() }
     }
     if (component.name === 'agents') {
-      return { ...component, dependencies: [...agentNames].sort() }
+      return { ...component, dependencies: [...agents.defaultNames].sort() }
     }
     return component
   })
@@ -306,17 +328,16 @@ export function generateRegistryContent(rootDir: string): string {
   const registryPath = path.join(rootDir, 'registry/registry.jsonc')
   const skillComponents = generateSkillComponents(rootDir)
   const agentComponents = generateAgentComponents(rootDir)
-  const generated = [...skillComponents, ...agentComponents].sort((a, b) =>
+  const generated = [...skillComponents, ...agentComponents.all].sort((a, b) =>
     a.name.localeCompare(b.name),
   )
 
   const { curated, source } = loadCuratedComponents(registryPath)
   const skillNames = skillComponents.map((c) => c.name)
-  const agentNames = agentComponents.map((c) => c.name)
   const updatedCurated = autoPopulateBundleDependencies(
     curated,
     skillNames,
-    agentNames,
+    agentComponents,
   )
 
   const registry = buildRegistryOutput(source, generated, updatedCurated)

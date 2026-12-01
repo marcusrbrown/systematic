@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { parseFrontmatter } from './frontmatter.js'
 import {
   extractBoolean,
@@ -59,6 +60,33 @@ export function findAgentsInDir(dir: string, maxDepth = 2): AgentInfo[] {
     file: entry.path,
     category: entry.category,
   }))
+}
+
+/**
+ * The agents a host other than OpenCode can dispatch: every bundled agent that
+ * is not `mode: primary`. A primary agent (today the orchestrator) is an
+ * OpenCode session agent, so the other hosts never list it. Decided by the mode
+ * in the file, not by name.
+ */
+export function findPortableAgentsInDir(
+  dir: string,
+  maxDepth = 2,
+): AgentInfo[] {
+  return findAgentsInDir(dir, maxDepth).filter((info) => {
+    try {
+      return !isPrimaryAgentFile(info.file)
+    } catch {
+      // An unreadable file is left in: the caller's own read reports it.
+      return true
+    }
+  })
+}
+
+function isPrimaryAgentFile(file: string): boolean {
+  const { data } = parseFrontmatter<Record<string, unknown>>(
+    fs.readFileSync(file, 'utf8'),
+  )
+  return data.mode === 'primary'
 }
 
 export function extractAgentFrontmatter(content: string): AgentFrontmatter {

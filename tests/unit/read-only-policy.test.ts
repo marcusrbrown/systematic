@@ -1,0 +1,460 @@
+import { describe, expect, test } from 'bun:test'
+import type { PermissionRuleTriple } from '../../src/lib/asset-plan.js'
+import {
+  decideReadOnlyCall,
+  finalDeniesFor,
+  grantsTool,
+  READ_ONLY_BASE_TOOLS,
+  type ReadOnlyConfigView,
+  readOnlyAgentNames,
+  readOnlyPolicyOf,
+} from '../../src/lib/read-only-policy.js'
+
+const OFF: ReadOnlyConfigView = {}
+const ON: ReadOnlyConfigView = {
+  council_seats: { 'seat-a': { model: 'a/b' }, 'seat-b': { model: 'c/d' } },
+}
+const ON_NO_SEATS: ReadOnlyConfigView = {}
+
+function rule(
+  permission: string,
+  setting: PermissionRuleTriple['setting'],
+  pattern = '*',
+): PermissionRuleTriple {
+  return { permission, pattern, setting }
+}
+
+describe('which agents are read-only', () => {
+  test('the connections researcher always is, whatever the config', () => {
+    expect(readOnlyPolicyOf('connections-researcher', OFF)).toBeDefined()
+    expect(readOnlyPolicyOf('connections-researcher', ON)).toBeDefined()
+  })
+
+  test('explorer, oracle and councillor are read-only with no config at all', () => {
+    for (const name of ['explorer', 'oracle', 'councillor']) {
+      expect(readOnlyPolicyOf(name, OFF)).toBeDefined()
+      expect(readOnlyPolicyOf(name, ON_NO_SEATS)).toBeDefined()
+    }
+  })
+
+  test('designer, fixer and the orchestrator are never read-only', () => {
+    for (const name of ['designer', 'fixer', 'orchestrator']) {
+      expect(readOnlyPolicyOf(name, ON)).toBeUndefined()
+    }
+  })
+
+  test('every configured seat is read-only, and a name that is not a seat is not', () => {
+    expect(readOnlyPolicyOf('seat-a', ON)).toBeDefined()
+    expect(readOnlyPolicyOf('seat-b', ON)).toBeDefined()
+    expect(readOnlyPolicyOf('seat-c', ON)).toBeUndefined()
+    expect(readOnlyPolicyOf('seat-a', OFF)).toBeUndefined()
+  })
+
+  test('a seat gets the councillor policy', () => {
+    expect(readOnlyPolicyOf('seat-a', ON)).toEqual(
+      readOnlyPolicyOf('councillor', ON),
+    )
+  })
+
+  test('names are matched exactly', () => {
+    for (const name of ['Oracle', 'oracle2', ' oracle', '']) {
+      expect(readOnlyPolicyOf(name, ON)).toBeUndefined()
+    }
+  })
+
+  test('lists the researcher, the three roles and the seats', () => {
+    expect([...readOnlyAgentNames(ON)].sort()).toEqual([
+      'connections-researcher',
+      'councillor',
+      'explorer',
+      'oracle',
+      'seat-a',
+      'seat-b',
+    ])
+  })
+
+  test('an emitted set narrows the list to agents the plugin actually emits', () => {
+    const emitted = { oracle: {}, 'seat-a': {}, build: {} }
+    expect([...readOnlyAgentNames(ON, emitted)].sort()).toEqual([
+      'connections-researcher',
+      'oracle',
+      'seat-a',
+    ])
+  })
+
+  test('a seat name that matches the researcher or a role does not change their policy', () => {
+    const odd: ReadOnlyConfigView = {
+      council_seats: { oracle: { model: 'a/b' } },
+    }
+    expect(readOnlyPolicyOf('oracle', odd)).toEqual(
+      readOnlyPolicyOf('oracle', ON_NO_SEATS),
+    )
+  })
+})
+
+describe('the policy per agent', () => {
+  test('the researcher has no web fetch and no MCP passthrough', () => {
+    expect(readOnlyPolicyOf('connections-researcher', OFF)).toEqual({
+      webfetch: false,
+      mcp: false,
+    })
+  })
+
+  test.each(['explorer', 'oracle', 'councillor', 'seat-a'])(
+    '%s may fetch web pages and use operator-granted MCP tools',
+    (name) => {
+      expect(readOnlyPolicyOf(name, ON)).toEqual({ webfetch: true, mcp: true })
+    },
+  )
+})
+
+describe('finalDeniesFor', () => {
+  test('a role is denied edit, shell and dispatch, and keeps web fetch', () => {
+    const policy = readOnlyPolicyOf('oracle', ON)
+    if (policy === undefined) throw new Error('no policy')
+    expect([...finalDeniesFor(policy)].sort()).toEqual(['bash', 'edit', 'task'])
+  })
+
+  test('the researcher is also denied web fetch and web search', () => {
+    const policy = readOnlyPolicyOf('connections-researcher', OFF)
+    if (policy === undefined) throw new Error('no policy')
+    expect([...finalDeniesFor(policy)].sort()).toEqual([
+      'bash',
+      'edit',
+      'task',
+      'webfetch',
+      'websearch',
+    ])
+  })
+
+  test('never denies every tool with a wildcard', () => {
+    for (const policy of [
+      { webfetch: true, mcp: true },
+      { webfetch: false, mcp: false },
+    ]) {
+      expect(finalDeniesFor(policy)).not.toContain('*')
+    }
+  })
+})
+
+describe('the base allowlist', () => {
+  test('is read, grep, glob, skill and the two Systematic tools', () => {
+    expect([...READ_ONLY_BASE_TOOLS].sort()).toEqual([
+      'glob',
+      'grep',
+      'read',
+      'skill',
+      'systematic_search',
+      'systematic_skill',
+    ])
+  })
+})
+
+describe('grantsTool', () => {
+  test('no rule grants nothing', () => {
+    expect(grantsTool([], 'github_search')).toBe(false)
+  })
+
+  test('an allow rule that names the tool grants it, and an ask rule does not', () => {
+    expect(grantsTool([rule('github_search', 'allow')], 'github_search')).toBe(
+      true,
+    )
+    // `ask` pauses for a person; a read-only role has no one to answer, and a
+    // prompt is not a grant.
+    expect(grantsTool([rule('github_search', 'ask')], 'github_search')).toBe(
+      false,
+    )
+  })
+
+  test('a deny rule, or a later deny, does not grant', () => {
+    expect(grantsTool([rule('github_search', 'deny')], 'github_search')).toBe(
+      false,
+    )
+    expect(
+      grantsTool(
+        [rule('github_search', 'allow'), rule('github_search', 'deny')],
+        'github_search',
+      ),
+    ).toBe(false)
+  })
+
+  test('the last matching rule wins, so a later allow re-grants', () => {
+    expect(
+      grantsTool(
+        [rule('github_search', 'deny'), rule('github_search', 'allow')],
+        'github_search',
+      ),
+    ).toBe(true)
+  })
+
+  test('a wildcard in the written name matches the tool', () => {
+    expect(grantsTool([rule('github_*', 'allow')], 'github_search')).toBe(true)
+    expect(grantsTool([rule('github_*', 'allow')], 'gitlab_search')).toBe(false)
+    expect(grantsTool([rule('github_?earch', 'allow')], 'github_search')).toBe(
+      true,
+    )
+  })
+
+  test('a bare * rule is a blanket, not a grant of one tool', () => {
+    expect(grantsTool([rule('*', 'allow')], 'github_search')).toBe(false)
+    expect(
+      grantsTool(
+        [rule('*', 'allow'), rule('github_search', 'allow')],
+        'github_search',
+      ),
+    ).toBe(true)
+  })
+
+  test('a later blanket deny revokes an earlier tool-specific grant', () => {
+    expect(
+      grantsTool(
+        [rule('github_search', 'allow'), rule('*', 'deny')],
+        'github_search',
+      ),
+    ).toBe(false)
+  })
+
+  test('a later wildcard deny revokes an earlier exact grant', () => {
+    expect(
+      grantsTool(
+        [rule('github_search', 'allow'), rule('github_*', 'deny')],
+        'github_search',
+      ),
+    ).toBe(false)
+  })
+
+  test('a later narrower deny on the same tool still revokes', () => {
+    expect(
+      grantsTool(
+        [
+          rule('github_search', 'allow'),
+          rule('github_search', 'deny', 'repo/*'),
+        ],
+        'github_search',
+      ),
+    ).toBe(false)
+  })
+
+  test('an earlier blanket deny does not revoke a later grant', () => {
+    expect(
+      grantsTool(
+        [rule('*', 'deny'), rule('github_search', 'allow')],
+        'github_search',
+      ),
+    ).toBe(true)
+  })
+
+  test('a later blanket allow keeps an earlier specific grant', () => {
+    expect(
+      grantsTool(
+        [rule('github_search', 'allow'), rule('*', 'allow')],
+        'github_search',
+      ),
+    ).toBe(true)
+  })
+
+  test('a blanket allow alone, or after a specific deny, grants nothing', () => {
+    expect(grantsTool([rule('*', 'allow')], 'github_search')).toBe(false)
+    expect(
+      grantsTool(
+        [rule('github_search', 'deny'), rule('*', 'allow')],
+        'github_search',
+      ),
+    ).toBe(false)
+  })
+
+  test('a specific grant revoked by a later wildcard deny stays revoked, even under a final blanket allow', () => {
+    expect(
+      grantsTool(
+        [rule('mcp_x', 'allow'), rule('mcp_*', 'deny'), rule('*', 'allow')],
+        'mcp_x',
+      ),
+    ).toBe(false)
+  })
+
+  test('a specific grant under a final blanket allow still grants', () => {
+    expect(
+      grantsTool([rule('mcp_x', 'allow'), rule('*', 'allow')], 'mcp_x'),
+    ).toBe(true)
+  })
+
+  test('a specific grant after a wildcard deny grants', () => {
+    expect(
+      grantsTool([rule('mcp_*', 'deny'), rule('mcp_x', 'allow')], 'mcp_x'),
+    ).toBe(true)
+  })
+
+  test('a specific grant followed by a wildcard ask is no longer a grant: the last matching rule must be an allow', () => {
+    expect(
+      grantsTool([rule('mcp_x', 'allow'), rule('mcp_*', 'ask')], 'mcp_x'),
+    ).toBe(false)
+  })
+
+  test('a wildcard ask followed by a specific allow grants, and a specific ask under a blanket allow does not', () => {
+    expect(
+      grantsTool([rule('mcp_*', 'ask'), rule('mcp_x', 'allow')], 'mcp_x'),
+    ).toBe(true)
+    expect(
+      grantsTool([rule('mcp_x', 'ask'), rule('*', 'allow')], 'mcp_x'),
+    ).toBe(false)
+  })
+
+  test('a rule for another tool does not grant, and names match exactly', () => {
+    expect(grantsTool([rule('github_search', 'allow')], 'github_issues')).toBe(
+      false,
+    )
+    expect(grantsTool([rule('github_search', 'allow')], 'github_searchx')).toBe(
+      false,
+    )
+    expect(grantsTool([rule('Github_Search', 'allow')], 'github_search')).toBe(
+      false,
+    )
+  })
+
+  test('a rule that covers only some resources never grants the tool', () => {
+    expect(
+      grantsTool([rule('github_search', 'allow', 'repo/*')], 'github_search'),
+    ).toBe(false)
+  })
+
+  test('regex characters in a written name are literal', () => {
+    expect(grantsTool([rule('a.b', 'allow')], 'axb')).toBe(false)
+    expect(grantsTool([rule('a.b', 'allow')], 'a.b')).toBe(true)
+  })
+})
+
+describe('decideReadOnlyCall', () => {
+  const oracle = { webfetch: true, mcp: true }
+  const researcher = { webfetch: false, mcp: false }
+
+  test.each([...READ_ONLY_BASE_TOOLS])('lets a role call %s', (tool) => {
+    expect(decideReadOnlyCall('oracle', oracle, { tool })).toEqual({
+      allowed: true,
+    })
+  })
+
+  test('lets a role fetch a web page and the researcher not', () => {
+    expect(decideReadOnlyCall('oracle', oracle, { tool: 'webfetch' })).toEqual({
+      allowed: true,
+    })
+    expect(
+      decideReadOnlyCall('connections-researcher', researcher, {
+        tool: 'webfetch',
+      }).allowed,
+    ).toBe(false)
+  })
+
+  test.each([
+    'shell',
+    'edit',
+    'write',
+    'apply_patch',
+    'websearch',
+    'subagent',
+    'question',
+    'execute',
+    'opencode_worktree_create',
+    'opencode_session_move',
+    'opencode_models',
+    'some_unknown_tool',
+  ])('refuses a role %s, naming the tool and the reason', (tool) => {
+    const verdict = decideReadOnlyCall('oracle', oracle, { tool })
+    expect(verdict.allowed).toBe(false)
+    if (!verdict.allowed) {
+      expect(verdict.message).toContain(tool)
+      expect(verdict.message).toContain('read-only')
+      expect(verdict.message).toContain('oracle')
+    }
+  })
+
+  test('refuses a call whose tool name is not a string', () => {
+    for (const tool of [undefined, 42, null, {}]) {
+      expect(decideReadOnlyCall('oracle', oracle, { tool }).allowed).toBe(false)
+    }
+  })
+
+  test('matches tool names exactly, not by prefix or case', () => {
+    for (const tool of ['Read', 'readx', 'read_file', 'WebFetch', '']) {
+      expect(decideReadOnlyCall('oracle', oracle, { tool }).allowed).toBe(false)
+    }
+  })
+
+  describe('MCP passthrough', () => {
+    const granted = [rule('github_search', 'allow')]
+    const call = {
+      tool: 'github_search',
+      namespace: 'github',
+      rules: granted,
+    }
+
+    test('allows a namespaced tool the operator granted this agent', () => {
+      expect(decideReadOnlyCall('oracle', oracle, call)).toEqual({
+        allowed: true,
+      })
+    })
+
+    test('allows it through a wildcard grant', () => {
+      expect(
+        decideReadOnlyCall('oracle', oracle, {
+          ...call,
+          rules: [rule('github_*', 'allow')],
+        }),
+      ).toEqual({ allowed: true })
+    })
+
+    test('refuses a namespaced tool the operator did not grant', () => {
+      expect(
+        decideReadOnlyCall('oracle', oracle, { ...call, rules: [] }).allowed,
+      ).toBe(false)
+      expect(
+        decideReadOnlyCall('oracle', oracle, {
+          ...call,
+          rules: [rule('github_issues', 'allow')],
+        }).allowed,
+      ).toBe(false)
+    })
+
+    test('refuses a granted tool that is not namespaced, whatever its name', () => {
+      for (const tool of ['shell', 'edit', 'write', 'execute', 'subagent']) {
+        const verdict = decideReadOnlyCall('oracle', oracle, {
+          tool,
+          rules: [rule(tool, 'allow'), rule('*', 'allow')],
+        })
+        expect(verdict.allowed).toBe(false)
+      }
+    })
+
+    test('refuses a granted tool when the host gave no namespace or a malformed one', () => {
+      for (const namespace of [undefined, null, '', 7, {}]) {
+        expect(
+          decideReadOnlyCall('oracle', oracle, { ...call, namespace }).allowed,
+        ).toBe(false)
+      }
+    })
+
+    test('refuses a granted namespaced tool whose name is a host-native opencode_ call', () => {
+      expect(
+        decideReadOnlyCall('oracle', oracle, {
+          tool: 'opencode_worktree_create',
+          namespace: 'opencode',
+          rules: [rule('opencode_*', 'allow')],
+        }).allowed,
+      ).toBe(false)
+    })
+
+    test('the researcher gets no passthrough', () => {
+      expect(
+        decideReadOnlyCall('connections-researcher', researcher, call).allowed,
+      ).toBe(false)
+    })
+
+    test('a later deny withdraws the grant', () => {
+      expect(
+        decideReadOnlyCall('oracle', oracle, {
+          ...call,
+          rules: [...granted, rule('github_search', 'deny')],
+        }).allowed,
+      ).toBe(false)
+    })
+  })
+})

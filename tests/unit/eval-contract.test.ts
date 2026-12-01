@@ -2,7 +2,10 @@ import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { validateModelInheritanceManifest } from '../../scripts/eval-cases/opencode.ts'
+import {
+  defaultBundledAgentIds,
+  validateModelInheritanceManifest,
+} from '../../scripts/eval-cases/opencode.ts'
 import { readOpencodeDevDependencyPins } from '../../scripts/lib/opencode-pin.ts'
 import {
   CASE_IDS,
@@ -19,7 +22,6 @@ import {
   type SourceProvenance,
   serializeResult,
 } from '../../scripts/run-evals.ts'
-import { buildBundledAgentInventory } from '../../src/lib/agent-overlays.js'
 import { buildCatalogEntries } from '../../src/lib/skill-catalog.js'
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..')
@@ -197,12 +199,18 @@ describe('local OpenCode eval contracts', () => {
       throw new Error('expected model-inheritance manifest')
     }
 
-    const inventory = buildBundledAgentInventory(
-      path.join(ROOT_DIR, 'agents'),
-      [],
-    )
+    expect(manifest.expectedAgentIds).toEqual(defaultBundledAgentIds())
+    // The roles and the orchestrator are bundled like any other agent, so a
+    // default install registers them and the manifest lists them.
     expect(manifest.expectedAgentIds).toEqual(
-      Object.keys(inventory.agentsByQualifiedId).sort(),
+      expect.arrayContaining([
+        'research/explorer',
+        'review/oracle',
+        'design/designer',
+        'workflow/fixer',
+        'review/councillor',
+        'workflow/orchestrator',
+      ]),
     )
     expect(
       new Set(manifest.expectedAgentIds.map((id) => id.split('/')[0])),

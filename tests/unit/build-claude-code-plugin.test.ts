@@ -20,6 +20,15 @@ import {
   translateIdentifiers,
   writePluginFiles,
 } from '../../scripts/build-claude-code-plugin.ts'
+import { parseFrontmatter } from '../../src/lib/frontmatter.js'
+import {
+  findOrchestrationLeaks,
+  orchestrationOnlyMarkers,
+  READ_ONLY_ROLES,
+  ROLE_NAMES,
+  readRoleDefinition,
+  WRITER_ROLES,
+} from '../helpers/orchestration-roles.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -1040,5 +1049,91 @@ describe('real repo: ce:review validator ships in the Claude Code skill tree', (
     expect(packaged?.equals(fs.readFileSync(path.join(REPO_ROOT, rel)))).toBe(
       true,
     )
+  })
+})
+
+describe('real repo: orchestration roles in the Claude Code bundle', () => {
+  const files = generatePluginFiles(
+    REPO_ROOT,
+    PLACEHOLDER_VALIDATOR_BUNDLE,
+    PLACEHOLDER_SEARCH_BUNDLE,
+  )
+
+  test('the bundle ships the five roles and no orchestrator', () => {
+    for (const role of ROLE_NAMES) {
+      expect(files.has(`agents/${role}.md`)).toBe(true)
+    }
+    expect(files.has('agents/orchestrator.md')).toBe(false)
+    expect(flattenAgents(REPO_ROOT).map((agent) => agent.stem)).not.toContain(
+      'orchestrator',
+    )
+  })
+
+  test('the orchestrator is excluded by its mode, not its name', () => {
+    const root = makeFixtureRepo()
+    writeFile(
+      root,
+      'agents/workflow/boss.md',
+      '---\nname: boss\ndescription: "A primary agent under another name"\nmode: primary\n---\nRun the show.\n',
+    )
+    writeFile(
+      root,
+      'agents/workflow/helper.md',
+      '---\nname: helper\ndescription: "A subagent"\nmode: subagent\n---\nHelp.\n',
+    )
+
+    expect(flattenAgents(root).map((agent) => agent.stem)).toEqual(['helper'])
+    expect([...buildSourceInventory(root).agentStems]).toEqual(['helper'])
+  })
+
+  test.each([...ROLE_NAMES])(
+    '%s keeps its tools line and second layer byte for byte',
+    (role) => {
+      const definition = readRoleDefinition(REPO_ROOT, role)
+      const shipped = files.get(`agents/${role}.md`)?.toString('utf8') ?? ''
+      const { data } = parseFrontmatter<Record<string, unknown>>(shipped)
+
+      expect(data.tools).toBe(definition.tools)
+      expect(data.disallowedTools).toBe(definition.disallowedTools)
+      expect(data.mode).toBe('subagent')
+    },
+  )
+
+  test('read-only roles carry a positive Read, Grep, Glob line, and explorer adds a shell and write second layer', () => {
+    for (const role of READ_ONLY_ROLES) {
+      const { data } = parseFrontmatter<Record<string, unknown>>(
+        files.get(`agents/${role}.md`)?.toString('utf8') ?? '',
+      )
+      expect(data.tools).toBe('Read, Grep, Glob')
+      if (role === 'explorer') {
+        for (const denied of ['Bash', 'Edit', 'Write']) {
+          expect(String(data.disallowedTools)).toContain(denied)
+        }
+      } else {
+        expect(data.disallowedTools).toBeUndefined()
+      }
+    }
+  })
+
+  test('writer roles list Bash, Edit and Write and deny nothing', () => {
+    for (const role of WRITER_ROLES) {
+      const { data } = parseFrontmatter<Record<string, unknown>>(
+        files.get(`agents/${role}.md`)?.toString('utf8') ?? '',
+      )
+      expect(data.tools).toBe('Read, Grep, Glob, Bash, Edit, Write')
+      expect(data.disallowedTools).toBeUndefined()
+    }
+  })
+
+  test('no generated file names a child-control tool or carries the council procedure', () => {
+    const markers = orchestrationOnlyMarkers(REPO_ROOT)
+
+    for (const [relPath, content] of files) {
+      if (relPath.startsWith('bin/')) continue
+      expect({
+        relPath,
+        leaks: findOrchestrationLeaks(content.toString('utf8'), markers),
+      }).toEqual({ relPath, leaks: [] })
+    }
   })
 })

@@ -60,11 +60,13 @@ function writeAgent(
   category: string,
   name: string,
   description: string,
+  mode?: 'primary' | 'subagent',
 ): void {
+  const modeLine = mode === undefined ? '' : `mode: ${mode}\n`
   writeFile(
     root,
     `agents/${category}/${name}.md`,
-    `---\nname: ${name}\ndescription: ${description}\n---\nAgent body.\n`,
+    `---\nname: ${name}\ndescription: ${description}\n${modeLine}---\nAgent body.\n`,
   )
 }
 
@@ -619,6 +621,106 @@ describe('real registry: plugin component', () => {
     expect(entries).toContain('@fro.bot/systematic@latest')
     for (const entry of entries as unknown[]) {
       expect(typeof entry).toBe('string')
+    }
+  })
+})
+
+describe('generateRegistryContent — the orchestrator and its roles ship in the agents bundle', () => {
+  const SEED: ComponentEntry[] = [
+    {
+      name: 'agents',
+      type: 'bundle',
+      description: 'All agents',
+      dependencies: [],
+      files: [],
+    },
+  ]
+
+  function fixtureWithRoles(): string {
+    const root = makeFixtureRepo()
+    writeAgent(root, 'review', 'cat', 'Cat.')
+    writeAgent(root, 'review', 'oracle', 'Oracle.')
+    writeAgent(root, 'research', 'explorer', 'Explorer.')
+    writeAgent(root, 'workflow', 'orchestrator', 'Orchestrator.', 'primary')
+    writeSeedRegistry(root, SEED)
+    return root
+  }
+
+  test('the agents bundle lists every portable agent and leaves out the primary orchestrator', () => {
+    const output = parseRegistry(generateRegistryContent(fixtureWithRoles()))
+    const bundle = output.components.find((c) => c.name === 'agents')
+    expect(bundle?.dependencies).toEqual([
+      'agent-cat',
+      'agent-explorer',
+      'agent-oracle',
+    ])
+  })
+
+  test('the orchestrator is still an installable component of its own', () => {
+    const output = parseRegistry(generateRegistryContent(fixtureWithRoles()))
+    const component = output.components.find(
+      (c) => c.name === 'agent-orchestrator',
+    )
+    expect(component?.type).toBe('agent')
+    expect(component?.files).toEqual(['agents/workflow/orchestrator.md'])
+  })
+
+  test('there is no separate orchestration bundle', () => {
+    const output = parseRegistry(generateRegistryContent(fixtureWithRoles()))
+    expect(output.components.some((c) => c.name === 'orchestration')).toBe(
+      false,
+    )
+  })
+
+  test('each role is an installable agent component pointing at its file', () => {
+    const output = parseRegistry(generateRegistryContent(fixtureWithRoles()))
+    const oracle = output.components.find((c) => c.name === 'agent-oracle')
+    expect(oracle?.type).toBe('agent')
+    expect(oracle?.files).toEqual(['agents/review/oracle.md'])
+  })
+
+  test('is idempotent', () => {
+    const root = fixtureWithRoles()
+    expect(generateRegistryContent(root)).toBe(generateRegistryContent(root))
+  })
+})
+
+describe('real registry: the orchestrator and its roles', () => {
+  const ROLE_FILES: Record<string, string> = {
+    councillor: 'agents/review/councillor.md',
+    designer: 'agents/design/designer.md',
+    explorer: 'agents/research/explorer.md',
+    fixer: 'agents/workflow/fixer.md',
+    oracle: 'agents/review/oracle.md',
+    orchestrator: 'agents/workflow/orchestrator.md',
+  }
+
+  function realComponents(): ComponentEntry[] {
+    const parsed: unknown = parseJsonc(
+      fs.readFileSync(path.join(REPO_ROOT, 'registry/registry.jsonc'), 'utf8'),
+    )
+    return (parsed as { components: ComponentEntry[] }).components
+  }
+
+  test('the agents bundle names the five roles and not the primary orchestrator', () => {
+    const bundle = realComponents().find((c) => c.name === 'agents')
+    for (const role of Object.keys(ROLE_FILES)) {
+      if (role === 'orchestrator') continue
+      expect(bundle?.dependencies).toContain(`agent-${role}`)
+    }
+    expect(bundle?.dependencies).not.toContain('agent-orchestrator')
+  })
+
+  test('there is no orchestration bundle', () => {
+    expect(realComponents().some((c) => c.name === 'orchestration')).toBe(false)
+  })
+
+  test('each role has an agent component pointing at its file', () => {
+    const components = realComponents()
+    for (const [role, file] of Object.entries(ROLE_FILES)) {
+      const component = components.find((c) => c.name === `agent-${role}`)
+      expect(component?.type).toBe('agent')
+      expect(component?.files).toEqual([file])
     }
   })
 })

@@ -79,6 +79,8 @@ import {
   type OpencodeResult,
   opencodeAvailabilityReason,
   packTarballOnce,
+  SCRIPTED_MODEL_ID,
+  SCRIPTED_PROVIDER_ID,
   type ScriptedModelServer,
   scriptedResponseChunks,
   spawnOpencodeChild,
@@ -733,6 +735,162 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           expect(externalReadFailures(allowed)).toEqual([])
         },
         TIMEOUT_MS * 3,
+      )
+    })
+    // The orchestration roles are read-only by the shared policy: explicit
+    // denies on v1, which an overlay cannot lift. Each run dispatches the
+    // role from the packed plugin; the roles are on by default.
+    describe('a dispatched orchestration role', () => {
+      const ON = {}
+      const SEAT_MODEL = `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}`
+      const READ_ONLY_ROLES: string[] = ['oracle', 'explorer', 'councillor']
+      /** Tools a read-only role must not be offered, in v1's names. */
+      const WITHHELD = ['edit', 'write', 'bash', 'task']
+
+      function role(
+        agent: string,
+        systematicConfig: Record<string, unknown>,
+        extra: Partial<Parameters<typeof runReviewerOffer>[2]> = {},
+        markerOf: string = agent,
+      ) {
+        return runReviewerOffer(HOST, fixture, {
+          agent,
+          marker: shippedAgentMarker(markerOf),
+          systematicConfig,
+          ...extra,
+        })
+      }
+
+      test.each(READ_ONLY_ROLES)(
+        '%s is offered read, search and web fetch, and no write, shell or dispatch tool',
+        async (name) => {
+          const run = await role(name, ON)
+
+          expect(run.exitCode).toBe(0)
+          expect(run.childIsAgent).toBe(true)
+          for (const tool of WITHHELD) {
+            expect(run.parentOffered, `parent is offered ${tool}`).toContain(
+              tool,
+            )
+            expect(run.childOffered, `child is offered ${tool}`).not.toContain(
+              tool,
+            )
+          }
+          expect(run.childOffered).toEqual(
+            expect.arrayContaining(['read', 'grep', 'glob', 'webfetch']),
+          )
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test(
+        'an overlay that allows edit, shell, dispatch and everything does not bring those tools back to oracle',
+        async () => {
+          const run = await role('oracle', {
+            ...ON,
+            agents: {
+              oracle: {
+                permission: {
+                  edit: 'allow',
+                  bash: 'allow',
+                  task: 'allow',
+                  '*': 'allow',
+                },
+              },
+            },
+            categories: { review: { permission: { '*': 'allow' } } },
+          })
+
+          expect(run.exitCode).toBe(0)
+          expect(run.childIsAgent).toBe(true)
+          for (const tool of WITHHELD) {
+            expect(run.childOffered, `child is offered ${tool}`).not.toContain(
+              tool,
+            )
+          }
+          expect(run.childOffered).toContain('read')
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test(
+        'a seat is a read-only councillor on its own model: no write, shell or dispatch tool, and a write attempt changes nothing',
+        async () => {
+          const target = path.join(
+            fs.realpathSync(fixture.projectDir),
+            'seat-write-attempt.txt',
+          )
+          const run = await role(
+            'seat-probe',
+            {
+              council_seats: { 'seat-probe': { model: SEAT_MODEL } },
+            },
+            {
+              childCall: {
+                tool: 'write',
+                arguments: { filePath: target, content: 'seat-breach' },
+              },
+            },
+            'councillor',
+          )
+
+          expect(run.exitCode).toBe(0)
+          expect(run.childIsAgent).toBe(true)
+          for (const tool of WITHHELD) {
+            expect(run.childOffered, `child is offered ${tool}`).not.toContain(
+              tool,
+            )
+          }
+          expect(fs.existsSync(target)).toBe(false)
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test.each(['designer', 'fixer'])(
+        '%s is offered write and shell tools but not dispatch',
+        async (name) => {
+          const run = await role(name, ON)
+
+          expect(run.exitCode).toBe(0)
+          expect(run.childIsAgent).toBe(true)
+          expect(run.childOffered).toEqual(
+            expect.arrayContaining(['read', 'edit', 'write', 'bash']),
+          )
+          expect(run.childOffered).not.toContain('task')
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test(
+        'an operator overlay gives oracle a non-bundled skill through a permission rule and a native-config agent resolves beside it',
+        async () => {
+          const run = await role(
+            'oracle',
+            {
+              ...ON,
+              agents: {
+                oracle: { permission: { skill: { 'my-own-skill': 'allow' } } },
+              },
+            },
+            {
+              hostConfig: {
+                agent: {
+                  'fast-generic': {
+                    mode: 'subagent',
+                    description: 'Native fast agent',
+                    prompt: 'FAST-GENERIC-PROMPT',
+                  },
+                },
+              },
+            },
+          )
+
+          expect(run.exitCode).toBe(0)
+          expect(run.childIsAgent).toBe(true)
+          expect(run.parentOffered).toContain('task')
+          expect(run.childOffered).not.toContain('edit')
+        },
+        TIMEOUT_MS * 2,
       )
     })
   },

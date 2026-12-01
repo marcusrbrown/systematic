@@ -1,6 +1,7 @@
 ---
 title: OpenCode v1 names one skill two ways, so generated permissions need per-rule provenance
 date: 2026-10-29
+last_updated: 2026-11-30
 category: logic-errors
 module: plugin-permissions
 problem_type: logic_error
@@ -83,6 +84,8 @@ OpenCode v2 uses one name, so it needs no mirror. `skillResource` strips the `sy
 The marker records who wrote a rule, which is the fact the mirror needs. "The name appears in the list" is a weaker fact: it stays true after a user overrides the rule. Because each rule keeps its own marker in written order, the fold reads the winning rule's author directly.
 
 Checking explicit settings before mirroring keeps the order of authority simple: the user's rules, then generated rules. A generated rule can add coverage for the other name but cannot contradict anything the user said about that name.
+
+Not every generated rule yields to the user. The orchestration roles' and seats' final denies (`finalDeniesFor` in `src/lib/read-only-policy.ts`: `bash`, `edit` and `task`) are written after every overlay and after this mirror, and a user rule cannot lift them. They name no skill, so the skill-provenance rules here never touch them. The two classes are separate on purpose: provenance rules decide who wins between a user's skill rule and a generated one, while the final denies are a safety floor that no author outranks.
 
 Holding the map identities answers the ownership question without guessing. If both maps are the ones the plugin wrote into, its record is accurate. If either was replaced, the record is stale and nothing is removed.
 

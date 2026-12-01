@@ -26,26 +26,32 @@
     "connect": {
       "$ref": "#/definitions/__schema86"
     },
-    "disabled_skills": {
+    "council_seats": {
       "$ref": "#/definitions/__schema98"
     },
-    "disabled_agents": {
-      "$ref": "#/definitions/__schema100"
-    },
-    "disabled_commands": {
+    "orchestrator_routing_file": {
       "$ref": "#/definitions/__schema102"
     },
+    "disabled_skills": {
+      "$ref": "#/definitions/__schema103"
+    },
+    "disabled_agents": {
+      "$ref": "#/definitions/__schema105"
+    },
+    "disabled_commands": {
+      "$ref": "#/definitions/__schema107"
+    },
     "bootstrap": {
-      "$ref": "#/definitions/__schema104"
+      "$ref": "#/definitions/__schema109"
     },
     "workflow_guard": {
-      "$ref": "#/definitions/__schema110"
+      "$ref": "#/definitions/__schema115"
     },
     "pi_subagents": {
-      "$ref": "#/definitions/__schema112"
+      "$ref": "#/definitions/__schema117"
     },
     "skills_as_commands": {
-      "$ref": "#/definitions/__schema123"
+      "$ref": "#/definitions/__schema128"
     }
   },
   "additionalProperties": false,
@@ -184,6 +190,13 @@
             }
           ]
         },
+        "councillor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
         "data-migrations-reviewer": {
           "allOf": [
             {
@@ -212,7 +225,28 @@
             }
           ]
         },
+        "designer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "explorer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
         "feasibility-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "fixer": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -255,6 +289,20 @@
           ]
         },
         "maintainability-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "oracle": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "orchestrator": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -373,6 +421,13 @@
             }
           ]
         },
+        "design/designer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
         "document-review/adversarial-document-reviewer": {
           "allOf": [
             {
@@ -430,6 +485,13 @@
           ]
         },
         "research/connections-researcher": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "research/explorer": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -527,6 +589,13 @@
             }
           ]
         },
+        "review/councillor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
         "review/data-migrations-reviewer": {
           "allOf": [
             {
@@ -549,6 +618,13 @@
           ]
         },
         "review/maintainability-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "review/oracle": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -605,6 +681,20 @@
           ]
         },
         "workflow/bug-reproduction-validator": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "workflow/fixer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "workflow/orchestrator": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -1345,6 +1435,13 @@
             }
           ]
         },
+        "councillor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
         "data-migrations-reviewer": {
           "allOf": [
             {
@@ -1373,7 +1470,28 @@
             }
           ]
         },
+        "designer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "explorer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
         "feasibility-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "fixer": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -1416,6 +1534,20 @@
           ]
         },
         "maintainability-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "oracle": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "orchestrator": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -1534,6 +1666,13 @@
             }
           ]
         },
+        "design/designer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
         "document-review/adversarial-document-reviewer": {
           "allOf": [
             {
@@ -1591,6 +1730,13 @@
           ]
         },
         "research/connections-researcher": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "research/explorer": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -1688,6 +1834,13 @@
             }
           ]
         },
+        "review/councillor": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
         "review/data-migrations-reviewer": {
           "allOf": [
             {
@@ -1710,6 +1863,13 @@
           ]
         },
         "review/maintainability-reviewer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "review/oracle": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -1766,6 +1926,20 @@
           ]
         },
         "workflow/bug-reproduction-validator": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "workflow/fixer": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "workflow/orchestrator": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -2259,16 +2433,75 @@
       "additionalProperties": false
     },
     "__schema98": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/definitions/__schema99"
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/__schema100"
+      },
+      "description": "Councillor seats for the council procedure, keyed by seat name. Each seat is emitted as a copy of the bundled `councillor` agent with its own model and variant (the variant applies on v2 only; v1 dispatch drops it), so it is read-only like the councillor. A seat name is 1 to 64 characters of lowercase letters, digits and hyphens, led by a letter or digit (`^[a-z0-9][a-z0-9-]{0,63}$`), and must not match any bundled or host agent name: such a name stops the plugin from building its agent plan with an error that names the seat. Seats merge by name across user, user.local, custom and custom.local config, and a later file replaces a same-named seat whole. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.",
+      "examples": [
+        {
+          "seat-anthropic": {
+            "model": "anthropic/claude-opus-5-5"
+          },
+          "seat-openai": {
+            "model": "openai/gpt-6-astra",
+            "variant": "high"
+          }
+        }
+      ],
+      "trust": "project-or-higher"
+    },
+    "__schema99": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "__schema100": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "pattern": "^[^/]+\\/[\\s\\S]+$",
+          "description": "The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits.",
+          "examples": ["anthropic/claude-opus-5-5"]
+        },
+        "variant": {
+          "description": "Optional variant of the seat model, such as a reasoning level. Left out, the seat uses the model default. Applied on OpenCode v2 only: on v1 the native `task` dispatch drops the agent variant from the child request, so a v1 seat runs on the model default.",
+          "examples": ["high"],
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema101"
+            }
+          ]
+        }
+      },
+      "required": ["model"],
+      "additionalProperties": false
+    },
+    "__schema101": {
+      "type": "string",
+      "minLength": 1
+    },
+    "__schema102": {
+      "type": "string",
+      "pattern": "^(?:~\\/|\\/|[A-Za-z]:[\\\\/]).+$",
+      "description": "Path to a text file whose contents are appended to the orchestrator prompt, for routing guidance about your own agents. Absolute, or starting with `~/`. A path must be absolute on the platform that runs the plugin, so a drive-letter path is refused on macOS and Linux. Read once when the plugin builds its agent plan, at most 65536 bytes; a file that is missing, is not a regular file or is larger stops the plugin with an error that names the field. The text is sent to the model provider with every request. Ignored while the orchestrator is disabled. User-owned only: a project config setting it has the field ignored with a warning.",
+      "examples": ["~/.config/opencode/routing.md"],
+      "trust": "project-or-higher"
+    },
+    "__schema103": {
       "default": [],
       "description": "Array of bundled skill names to disable globally. Unknown skill names are rejected at parse time.",
       "examples": [["ce:plan", "ce:review"]],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema99"
+          "$ref": "#/definitions/__schema104"
         }
       ]
     },
-    "__schema99": {
+    "__schema104": {
       "type": "array",
       "items": {
         "type": "string",
@@ -2328,7 +2561,7 @@
         ]
       }
     },
-    "__schema100": {
+    "__schema105": {
       "default": [],
       "description": "Array of bundled agent names (bare or qualified category/name) to disable globally. Unknown agent names are rejected at parse time.",
       "examples": [
@@ -2337,11 +2570,11 @@
       ],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema101"
+          "$ref": "#/definitions/__schema106"
         }
       ]
     },
-    "__schema101": {
+    "__schema106": {
       "type": "array",
       "items": {
         "type": "string",
@@ -2358,17 +2591,23 @@
           "coherence-reviewer",
           "connections-researcher",
           "correctness-reviewer",
+          "councillor",
           "data-migrations-reviewer",
           "deployment-verification-agent",
           "design-iterator",
           "design-lens-reviewer",
+          "designer",
+          "explorer",
           "feasibility-reviewer",
+          "fixer",
           "framework-docs-researcher",
           "git-history-analyzer",
           "issue-intelligence-analyst",
           "kieran-typescript-reviewer",
           "learnings-researcher",
           "maintainability-reviewer",
+          "oracle",
+          "orchestrator",
           "pattern-recognition-specialist",
           "performance-reviewer",
           "pr-comment-resolver",
@@ -2385,6 +2624,7 @@
           "systematic-implementer",
           "testing-reviewer",
           "design/design-iterator",
+          "design/designer",
           "document-review/adversarial-document-reviewer",
           "document-review/coherence-reviewer",
           "document-review/design-lens-reviewer",
@@ -2394,6 +2634,7 @@
           "document-review/security-lens-reviewer",
           "research/best-practices-researcher",
           "research/connections-researcher",
+          "research/explorer",
           "research/framework-docs-researcher",
           "research/git-history-analyzer",
           "research/issue-intelligence-analyst",
@@ -2407,10 +2648,12 @@
           "review/cli-readiness-reviewer",
           "review/code-simplicity-reviewer",
           "review/correctness-reviewer",
+          "review/councillor",
           "review/data-migrations-reviewer",
           "review/deployment-verification-agent",
           "review/kieran-typescript-reviewer",
           "review/maintainability-reviewer",
+          "review/oracle",
           "review/pattern-recognition-specialist",
           "review/performance-reviewer",
           "review/previous-comments-reviewer",
@@ -2419,6 +2662,8 @@
           "review/security-reviewer",
           "review/testing-reviewer",
           "workflow/bug-reproduction-validator",
+          "workflow/fixer",
+          "workflow/orchestrator",
           "workflow/pr-comment-resolver",
           "workflow/spec-flow-analyzer",
           "workflow/systematic-implementer",
@@ -2453,23 +2698,23 @@
         ]
       }
     },
-    "__schema102": {
+    "__schema107": {
       "default": [],
       "description": "Array of command names to disable globally",
       "examples": [["deprecated-migration-helper"]],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema103"
+          "$ref": "#/definitions/__schema108"
         }
       ]
     },
-    "__schema103": {
+    "__schema108": {
       "type": "array",
       "items": {
         "type": "string"
       }
     },
-    "__schema104": {
+    "__schema109": {
       "default": {
         "enabled": true
       },
@@ -2484,18 +2729,18 @@
       ],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema105"
+          "$ref": "#/definitions/__schema110"
         }
       ]
     },
-    "__schema105": {
+    "__schema110": {
       "type": "object",
       "properties": {
         "enabled": {
-          "$ref": "#/definitions/__schema106"
+          "$ref": "#/definitions/__schema111"
         },
         "file": {
-          "$ref": "#/definitions/__schema108"
+          "$ref": "#/definitions/__schema113"
         }
       },
       "additionalProperties": false,
@@ -2509,42 +2754,42 @@
         }
       ]
     },
-    "__schema106": {
+    "__schema111": {
       "default": true,
       "description": "Enable bootstrap prompt injection into every conversation",
       "examples": [true, false],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema107"
+          "$ref": "#/definitions/__schema112"
         }
       ]
     },
-    "__schema107": {
+    "__schema112": {
       "type": "boolean"
     },
-    "__schema108": {
+    "__schema113": {
       "description": "Path to a custom bootstrap prompt file",
       "examples": ["~/.config/opencode/bootstrap.md"],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema109"
+          "$ref": "#/definitions/__schema114"
         }
       ]
     },
-    "__schema109": {
+    "__schema114": {
       "type": "string"
     },
-    "__schema110": {
+    "__schema115": {
       "description": "Removed. The workflow guard no longer exists, so this setting has no effect and is ignored. Delete it from your config to silence the warning it triggers.",
       "deprecated": true,
       "allOf": [
         {
-          "$ref": "#/definitions/__schema111"
+          "$ref": "#/definitions/__schema116"
         }
       ]
     },
-    "__schema111": {},
-    "__schema112": {
+    "__schema116": {},
+    "__schema117": {
       "default": {
         "categories": {},
         "agents": {}
@@ -2566,11 +2811,11 @@
       ],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema113"
+          "$ref": "#/definitions/__schema118"
         }
       ]
     },
-    "__schema113": {
+    "__schema118": {
       "type": "object",
       "properties": {
         "categories": {
@@ -2586,7 +2831,7 @@
           ],
           "allOf": [
             {
-              "$ref": "#/definitions/__schema114"
+              "$ref": "#/definitions/__schema119"
             }
           ]
         },
@@ -2603,14 +2848,14 @@
           ],
           "allOf": [
             {
-              "$ref": "#/definitions/__schema122"
+              "$ref": "#/definitions/__schema127"
             }
           ]
         }
       },
       "additionalProperties": false
     },
-    "__schema114": {
+    "__schema119": {
       "type": "object",
       "propertyNames": {
         "type": "string"
@@ -2624,12 +2869,12 @@
         ],
         "allOf": [
           {
-            "$ref": "#/definitions/__schema121"
+            "$ref": "#/definitions/__schema126"
           }
         ]
       }
     },
-    "__schema115": {
+    "__schema120": {
       "trust": "project-or-higher",
       "allOf": [
         {
@@ -2637,7 +2882,7 @@
         }
       ]
     },
-    "__schema116": {
+    "__schema121": {
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991,
@@ -2645,48 +2890,48 @@
       "examples": [0, 10, 25],
       "trust": "any"
     },
-    "__schema117": {
+    "__schema122": {
       "type": "string",
       "minLength": 1,
       "description": "pi-subagents comma-selector tool string (built-ins, */all/none, or extension selectors)",
       "examples": ["*", "read,grep,glob", "none"],
       "trust": "project-or-higher"
     },
-    "__schema118": {
+    "__schema123": {
       "anyOf": [
         {
-          "$ref": "#/definitions/__schema119"
+          "$ref": "#/definitions/__schema124"
         },
         {
-          "$ref": "#/definitions/__schema120"
+          "$ref": "#/definitions/__schema125"
         }
       ],
       "description": "pi-subagents skills selector: true (all) or a comma-separated list of skill names",
       "examples": [true, "ce:plan,ce:review"],
       "trust": "project-or-higher"
     },
-    "__schema119": {
+    "__schema124": {
       "type": "boolean",
       "const": true
     },
-    "__schema120": {
+    "__schema125": {
       "type": "string",
       "minLength": 1
     },
-    "__schema121": {
+    "__schema126": {
       "type": "object",
       "properties": {
         "thinking": {
-          "$ref": "#/definitions/__schema115"
+          "$ref": "#/definitions/__schema120"
         },
         "max_turns": {
-          "$ref": "#/definitions/__schema116"
+          "$ref": "#/definitions/__schema121"
         },
         "tools": {
-          "$ref": "#/definitions/__schema117"
+          "$ref": "#/definitions/__schema122"
         },
         "skills": {
-          "$ref": "#/definitions/__schema118"
+          "$ref": "#/definitions/__schema123"
         }
       },
       "additionalProperties": false,
@@ -2698,26 +2943,26 @@
         }
       ]
     },
-    "__schema122": {
+    "__schema127": {
       "type": "object",
       "propertyNames": {
         "type": "string"
       },
       "additionalProperties": {
-        "$ref": "#/definitions/__schema121"
+        "$ref": "#/definitions/__schema126"
       }
     },
-    "__schema123": {
+    "__schema128": {
       "default": true,
       "description": "Register skills discovered from user/project skill directories (OpenCode config and other agent-harness-standard locations) as slash commands. Default true.",
       "examples": [true, false],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema124"
+          "$ref": "#/definitions/__schema129"
         }
       ]
     },
-    "__schema124": {
+    "__schema129": {
       "type": "boolean"
     }
   }

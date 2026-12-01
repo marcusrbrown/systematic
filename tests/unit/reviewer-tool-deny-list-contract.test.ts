@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { extractAgentFrontmatter } from '../../src/lib/agents.js'
 import { parseFrontmatter } from '../../src/lib/frontmatter.js'
+import { readOnlyAgentNames } from '../../src/lib/read-only-policy.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const REVIEW_DIR = path.join(REPO_ROOT, 'agents/review')
@@ -53,6 +54,27 @@ const UNSET_KEYS = [
 ] as const
 
 const REVIEW_TOOLS_LINE = 'Read, Grep, Glob, Bash'
+const READ_ONLY_TOOLS_LINE = 'Read, Grep, Glob'
+
+/**
+ * The review agents the read-only policy covers (`oracle`, `councillor`). They
+ * have no shell, so their `tools:` line is the plain read-only one. The set is
+ * taken from the policy's own agent list, so the two cannot drift. A council
+ * seat is a copy of `councillor` and has no source file here.
+ */
+const READ_ONLY_REVIEW_STEMS = new Set(readOnlyAgentNames({}))
+const isReadOnlyReview = (file: string): boolean =>
+  READ_ONLY_REVIEW_STEMS.has(path.basename(file, '.md'))
+
+/**
+ * The permission keys a review agent carries: the thirteen shared denies and,
+ * for a read-only role, a written `bash: deny` too. A role the OpenCode
+ * plugin does not load (a file-only install) still gets no shell that way.
+ */
+const expectedKeys = (file: string): string[] =>
+  isReadOnlyReview(file) ? [...DENIED_TOOLS, 'bash'] : [...DENIED_TOOLS]
+const toolsLineFor = (file: string): string =>
+  isReadOnlyReview(file) ? READ_ONLY_TOOLS_LINE : REVIEW_TOOLS_LINE
 
 interface ShippedAgent {
   file: string
@@ -88,8 +110,8 @@ const reviewers = agentFiles(REVIEW_DIR).map((name) =>
 )
 
 describe('review agent tool deny list', () => {
-  test('there are exactly 18 review agents', () => {
-    expect(reviewers.map((r) => r.file)).toHaveLength(18)
+  test('there are exactly 20 review agents', () => {
+    expect(reviewers.map((r) => r.file)).toHaveLength(20)
   })
 
   for (const agent of reviewers) {
@@ -101,11 +123,11 @@ describe('review agent tool deny list', () => {
         ).toBe(false)
       })
 
-      test('carries exactly the thirteen denied tools, in order', () => {
+      test('carries exactly the thirteen denied tools, in order, and a read-only role adds bash last', () => {
         expect(
           agent.permission?.map(([key]) => key),
           `${agent.file}: permission keys differ from the decided list`,
-        ).toEqual([...DENIED_TOOLS])
+        ).toEqual(expectedKeys(agent.file))
       })
 
       test('every value is deny', () => {
@@ -117,6 +139,8 @@ describe('review agent tool deny list', () => {
       test('sets nothing for the tools and directories the user decides', () => {
         const keys = (agent.permission ?? []).map(([key]) => key)
         for (const key of UNSET_KEYS) {
+          // A read-only role writes its own shell deny.
+          if (key === 'bash' && isReadOnlyReview(agent.file)) continue
           expect(keys, `${agent.file}: carries a ${key} key`).not.toContain(key)
         }
         const values = (agent.permission ?? []).map(([, value]) => value)
@@ -126,7 +150,7 @@ describe('review agent tool deny list', () => {
 
       test('keeps the tools line for Pi and Claude Code, directly before permission', () => {
         expect(agent.rawTools, `${agent.file}: tools line`).toBe(
-          REVIEW_TOOLS_LINE,
+          toolsLineFor(agent.file),
         )
         expect(
           agent.rawKeys.indexOf('permission'),
@@ -136,8 +160,12 @@ describe('review agent tool deny list', () => {
     })
   }
 
-  test('all 18 blocks are equal', () => {
-    const [first, ...rest] = reviewers
+  test('all 18 reviewer blocks are equal, and the two read-only roles carry that block plus bash: deny', () => {
+    const plain = reviewers.filter((agent) => !isReadOnlyReview(agent.file))
+    const readOnly = reviewers.filter((agent) => isReadOnlyReview(agent.file))
+    expect(plain).toHaveLength(18)
+    expect(readOnly).toHaveLength(2)
+    const [first, ...rest] = plain
     expect(first?.permission).toBeDefined()
     for (const agent of rest) {
       expect(
@@ -145,7 +173,43 @@ describe('review agent tool deny list', () => {
         `${agent.file}: differs from ${first?.file}`,
       ).toEqual(first?.permission)
     }
+    for (const agent of readOnly) {
+      expect(
+        agent.permission,
+        `${agent.file}: is not the shared block plus bash: deny`,
+      ).toEqual([...(first?.permission ?? []), ['bash', 'deny']])
+    }
   })
+})
+
+/**
+ * `oracle` and `councillor` live in `agents/review/` and carry the reviewers'
+ * block, but they are read-only with no shell. The block cannot name `bash`
+ * (the user's own shell rules decide that for a reviewer), so their `tools:`
+ * line is the plain `Read, Grep, Glob`, and the read-only policy
+ * (`read-only-policy.ts`) appends the `bash` deny after every overlay on
+ * OpenCode. This pins the exemption set to the policy's list: exactly the
+ * review agents the policy covers lose `Bash` from the line, and no other
+ * reviewer does.
+ */
+describe('the read-only roles in agents/review', () => {
+  test('the policy covers oracle and councillor in agents/review, and nothing else there', () => {
+    const covered = reviewers
+      .map((agent) => path.basename(agent.file, '.md'))
+      .filter((stem) => READ_ONLY_REVIEW_STEMS.has(stem))
+      .sort()
+    expect(covered).toEqual(['councillor', 'oracle'])
+  })
+
+  for (const agent of reviewers) {
+    const name = path.basename(agent.file)
+    const { data } = parseFrontmatter(
+      fs.readFileSync(path.join(REVIEW_DIR, name), 'utf8'),
+    )
+    test(`${agent.file} declares no disallowedTools`, () => {
+      expect(data.disallowedTools).toBeUndefined()
+    })
+  }
 })
 
 describe('agents outside the review deny list', () => {

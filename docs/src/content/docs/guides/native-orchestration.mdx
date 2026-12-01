@@ -1,0 +1,185 @@
+---
+title: Native orchestration
+description: A primary orchestrator, five role agents, council seats and child-control tools that ship with Systematic on OpenCode, on by default.
+sidebar:
+  order: 14
+---
+
+Systematic ships one primary agent for OpenCode, the `orchestrator`, that hands bounded work to five role agents, and three tools that let it message, read and cancel the children it started. They are on by default, like every bundled agent. You turn them off with `disabled_agents` or `agents.<name>.disable`.
+
+## What you get
+
+| Piece | What it is |
+|---|---|
+| `orchestrator` | A primary agent, and your default agent unless `default_agent` names another. It routes work by the artifact it needs, briefs each child, verifies what returns and runs the council procedure. |
+| `explorer` | Read-only reconnaissance of the local codebase: where something lives and how it is wired. It fetches a page only when you give it a URL, so questions about an outside library or API go to `framework-docs-researcher`, and questions about established practice go to `best-practices-researcher`. |
+| `oracle` | Read-only second opinion for hard decisions, bugs that resist fixing and risk review. |
+| `designer` | Interface work. May write files. |
+| `fixer` | A bounded change that is already specified. May write files. Takes an ad hoc brief and is written not to dispatch (see [Writer roles and dispatch](#writer-roles-and-dispatch)). |
+| `councillor` and your seats | One independent view in a council. Read-only. Each seat you define is a copy of `councillor` on its own model. |
+| `systematic_task_message`, `systematic_task_status`, `systematic_task_cancel` | Child control, on both OpenCode hosts. |
+
+The orchestrator, the roles and the tools are bundled assets and the plugin's own code. Nothing here replaces the workflow agents (reviewers, researchers, `systematic-implementer`). The orchestrator dispatches them when a workflow skill names them. Skill loading stays with the bootstrap: the orchestrator prompt carries no skill index.
+
+The orchestrator and the tools run on OpenCode only. The role agents also ship to Pi and Claude Code as ordinary subagents. Each role lives in the category of its kind: `explorer` in `research`, `designer` in `design`, `oracle` and `councillor` in `review`, `fixer` and the `orchestrator` in `workflow`.
+
+## Turn parts off
+
+Use the same switches as for any bundled agent:
+
+```jsonc title="~/.config/opencode/systematic.json"
+{
+  "disabled_agents": ["orchestrator", "designer"]
+}
+```
+
+A disabled orchestrator means no orchestrator agent, no child-control tools, no resume hook and no change to your `default_agent`. A disabled role is not registered and the rest stay. An agent named like a bundled role that you or another plugin already define keeps its own definition: Systematic does not register its role over it.
+
+## Council seats and routing text
+
+Two optional settings are user-owned. Put them in `~/.config/opencode/systematic.json` or in `$OPENCODE_CONFIG_DIR/systematic.json`. A project config that sets either has it ignored with a warning, because a repository cannot choose the models your session runs on or the text in your orchestrator prompt.
+
+```jsonc title="~/.config/opencode/systematic.json"
+{
+  "council_seats": {
+    "seat-anthropic": { "model": "anthropic/claude-opus-5-5" },
+    "seat-openai": { "model": "openai/gpt-6-astra", "variant": "high" }
+  },
+  "orchestrator_routing_file": "~/.config/opencode/routing.md"
+}
+```
+
+The fields are in the configuration reference: [`council_seats`](/systematic/reference/configuration/#council_seats) and [`orchestrator_routing_file`](/systematic/reference/configuration/#orchestrator_routing_file). Two points are worth knowing before you set them:
+
+- **Seats.** A seat name must not match a bundled or host agent name. A clash stops the plugin from building its agent plan, with an error that names the seat. A seat's `variant` is applied on v2 only. On v1 the native `task` dispatch drops the agent's variant from the child's request, so the seat runs on its model's default variant; the seat's `model` is applied on both hosts.
+- **Routing file.** Its text is appended to the orchestrator prompt, and the whole prompt is sent to your model provider with every request. Put nothing in it you would not send to the provider on each turn. The file is read once, when the plugin builds its agents, and may be at most 64 KiB. The agent overlays have no prompt field, so this is the way to add routing guidance for your own agents.
+
+The orchestrator prompt is built once when the plugin starts and does not change between requests, so the cached system prefix stays stable. A change to the file or the seats takes effect after a restart.
+
+### Default agent
+
+On OpenCode v1 the plugin makes the orchestrator your default agent only when `default_agent` is unset or names a subagent. A `default_agent` that names a primary agent is left alone. On OpenCode v2 the plugin names it the default only when `default_agent` is unset. In either case you can pick the orchestrator from the agent list.
+
+### Model and permissions
+
+The bundled agents carry no model. The orchestrator and each role inherit the model of the session that dispatches them, unless you route them. Use the existing overlay and [profile](/systematic/guides/model-profiles/) mechanisms, with the role name as the key:
+
+```jsonc title="~/.config/opencode/systematic.json"
+{
+  "profile": "daily",
+  "profiles": {
+    "daily": {
+      "agents": {
+        "orchestrator": { "model": "anthropic/claude-opus-5-5" },
+        "oracle": { "model": "openai/gpt-6-astra", "opencode": { "variant": "high" } },
+        "explorer": { "model": "anthropic/claude-sonnet-5-5" }
+      }
+    }
+  },
+  "agents": {
+    "designer": { "skills": ["agent-browser", "frontend-design"] }
+  }
+}
+```
+
+## Children and child control
+
+Every child session belongs to the session that dispatched it. The three tools act only on a child of the calling session. The caller is read from the host, never from the tool arguments. Any other id, whether it names another session's child, a session that does not exist or is not an id at all, gets one fixed answer that names no other session:
+
+> That id is not a child session this session dispatched, so it cannot be controlled from here.
+
+| Tool | What it does |
+|---|---|
+| `systematic_task_status` | Reads whether the child is running, retrying, idle, finished or gone. |
+| `systematic_task_message` | Queues a note for a child that is still running. |
+| `systematic_task_cancel` | Stops a running child. |
+
+The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a message, the text.
+
+**Message semantics.** A message is stored in the child and read on its next round. The result says "stored, consumption unconfirmed": the child may finish before it reads the note. A message is never resent. If the write times out or errors, the result says the outcome is uncertain, because the host may already have stored it, and the orchestrator reads the child's status before doing anything else. A child that reads as not running when the note is sent is sent nothing. A child can still finish between that read and the write. On v1 the note is then stored anyway, and the child reads it on its next continuation; the result still says "stored, consumption unconfirmed". Continue a finished child by dispatching again with its id.
+
+**Cancel.** A cancel asks the host to stop the child, then reads its state again. The result says "stop confirmed" only when the child reads settled, and "stop unconfirmed" when it does not. On v1 the cancel also rejects that child's own pending permission requests, which an abort alone leaves standing. The rejection matters: approving a left-over request after an abort can still start its command, while a rejected one never does. The abort, the approval cleanup and the stop check are reported separately, each under its own deadline: a slow or failed cleanup is named as such and never turns an accepted abort into an uncertain one.
+
+**Resume ownership.** On v1 the plugin refuses a `task` call that resumes a `task_id` the calling session did not dispatch. On v2 the host's own `subagent` tool enforces that. The refusal reaches the model as a tool error and nothing is started or stored.
+
+### Host differences
+
+| | OpenCode v1 | OpenCode v2 |
+|---|---|---|
+| Background dispatch | Needs `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` in the environment you start OpenCode from. Without it a `task` call runs in the foreground and blocks until the child finishes, and a background request fails. | Built in. The dispatch returns a handle, and a report reaches the parent when the child goes idle. |
+| Resume | `task` with `task_id`. | `subagent` with `sessionID`. |
+| Status source | `session.status`: only busy and retrying sessions appear, so a known session with no entry reads idle. | The session record's busy and idle times and its outcome. Signals that are missing or disagree read `unknown`. |
+| Message | A `noReply` prompt that carries the child's own agent and model. | A queued prompt behind the child's current round. |
+| Cancel | Abort, then reject the child's pending permission requests. | Interrupt. |
+| Default agent | Set when `default_agent` is unset or names a subagent. | Set only when `default_agent` is unset. |
+| Read-only roles | A deny list. | An allowlist in a tool guard. |
+
+## Read-only roles
+
+`explorer`, `oracle`, `councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch`, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
+
+The two hosts enforce this differently:
+
+- **v1** writes explicit denies for `bash`, `edit` and `task` and applies them after your overlays, so an overlay cannot bring them back. It does not use a blanket `'*': deny`. A deny list names what it blocks: any other tool the host offers stays offered, including a tool a later host version adds and every MCP tool.
+- **v2** refuses every call that is not on the role's allowlist, direct or from inside Code Mode, whatever the session's permission rules say. If the guard cannot register, the read-only agents and your seats are left out of the plan rather than run unguarded.
+
+### MCP access
+
+MCP access differs by host:
+
+- **v1** offers a read-only role every MCP tool the host exposes. The deny list names only `bash`, `edit` and `task`, so no grant is needed and nothing narrows the set.
+- **v2** needs an operator grant. A read-only role is not offered an MCP tool unless you set it to `allow`. An `ask` rule is not a grant, because a read-only child has no one to answer the prompt.
+
+On v2 a grant must go through a Systematic overlay. Name the tool and allow it with a resource of `*`:
+
+```jsonc title="~/.config/opencode/systematic.json"
+{
+  "agents": {
+    "explorer": { "permission": { "context7_*": "allow" } }
+  }
+}
+```
+
+A grant written only in OpenCode's own `agent.<name>.permission` is refused on v2: the host applies it after this plugin, so the guard never sees it. A bare `'*': allow` is not a grant either, and a later blanket deny revokes an earlier grant: the last rule that matches the tool decides. The v2 rule that recognizes an MCP tool has not been run against a real MCP server. It fails closed, so the worst case is a tool you granted being refused. If a granted tool is refused on v2, tell us.
+
+MCP side effects are outside the read-only guarantee on both hosts. A role that can call a server's tools (every one on v1, the ones you grant on v2) can use whatever those tools do, including writes. The guarantee covers the host's own shell, edit and write tools, and nothing else. What an MCP tool may do is your choice.
+
+### Which agents the v2 guard covers
+
+On v2 the guard covers the role and seat names the plugin itself created on the latest load. An agent of the same name that another plugin already defined when the plugin ran is left as that plugin wrote it, is not guarded and is never made the default; if that definition is gone on a later load, the plugin's own agent is guarded again. One limit: your own `agent` entries in `opencode.json` are applied after every plugin, and OpenCode's agent record has no field saying who defined it. A native definition that overlays a role of the same name is therefore not detected, and the guard keeps covering that name rather than skipping it.
+
+## Writer roles and dispatch
+
+`designer` and `fixer` may write files, so they are not read-only. They are kept from starting other agents differently on each host:
+
+- **v1:** each file carries `task: deny`, and the host's default subagent depth limit (`subagent_depth`, 1) stops a child from nesting. Both are defaults, not a guard. An operator overlay that grants `task` to either role, or a higher `subagent_depth`, allows nesting.
+- **v2:** the tool guard refuses both roles the `subagent` tool and the three child-control tools, whatever the session's permission rules say. If the guard cannot register, the two roles are left out of the plan with the other guarded agents.
+
+## Council
+
+The council is a procedure the orchestrator follows, not an agent. It sends the same brief to each seat, records one entry per seat with a status (valid, failed, malformed or unavailable), and synthesizes from the valid entries only. Partial coverage is labeled. With no usable entry it makes no recommendation. Dissent stays attributed to its seat, and a seat that exhausts its retries counts as failed. Seats that share a provider run one at a time.
+
+With no `seats` set, the council uses the bundled `councillor`. That is one view, not a consensus, so define at least two seats on different providers before you rely on it.
+
+## If you use oh-my-opencode-slim
+
+Slim registers its own `orchestrator`, `explorer`, `oracle`, `designer` and `fixer`, and Systematic registers the same names. Do not load both in one session: you would carry two sets of agents and two bootstraps. Pick one. To keep Slim, disable Systematic's agents with `disabled_agents` (`orchestrator`, `explorer`, `oracle`, `designer`, `fixer`, `councillor`). To use Systematic's, remove `oh-my-opencode-slim` from the `plugin` list, in your global config and in any project config that names it, and start fresh sessions.
+
+On v1, when Slim is declared in the merged `plugin` list and Systematic emits its orchestrator, the plugin writes one warning per start that names the entry and both fixes. It matches the package name with or without a version or tag, and a local path whose directory name or `package.json` name is Slim. It only warns. A Slim install that sits only in the package cache is not a declaration and does not warn. OpenCode v2 has no equivalent warning.
+
+If you move, translate your Slim configuration with the mechanisms above: model per role through `profiles`, a role's bundled skills through `agents.<role>.skills`, a role's MCP list through `agents.<role>.permission` allows, council presets through `council_seats`, and config-only agents such as `fast-generic` as ordinary agents in your OpenCode `agent` config, described in the routing file. Drain long-lived Slim sessions first: a session Slim started keeps using Slim's job state.
+
+## What you give up
+
+If you come from Slim, these behaviors have no counterpart here:
+
+- **The wake.** Nothing nudges an idle parent about unfinished todos. A finished child still reaches its parent through the host's own completion notice.
+- **Wait for user.** There is no tool for pausing a session until you answer.
+- **Child-question replies.** The orchestrator has no tool to answer a question a child asks.
+- **Model fallback chains.** A role runs on the one model you route to it. A failing provider is not skipped for the next model.
+
+## What the tests show
+
+The role tool limits, the child-control behavior and the Slim warning are proven against real OpenCode hosts, with a scripted model that makes the calls. They show what the host offers a role, what the tools do with the host's answers and what a refusal looks like. They do not show what a live model chooses to do with them.
+
+The council is checked only at the prompt-contract level: the tests pin the procedure's wording and the roster text, and they do not show that a live model synthesizes well. The v2 MCP passthrough is untested against a real MCP tool. Evidence for each host is in [HARNESSES](https://github.com/marcusrbrown/systematic/blob/main/HARNESSES.md).

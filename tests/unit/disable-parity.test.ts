@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { flattenAgents } from '../../scripts/build-claude-code-plugin.js'
 import { buildAgentCatalog } from '../../src/lib/agent-resolver.js'
 import { isAgentDisabled, loadConfigWithSources } from '../../src/lib/config.js'
 import { createConfigHandler } from '../../src/lib/config-handler.js'
@@ -19,6 +20,17 @@ const bundledAgentsDir = fileURLToPath(new URL('../../agents', import.meta.url))
 const bundledCommandsDir = fileURLToPath(
   new URL('../../commands', import.meta.url),
 )
+
+const PROJECT_ROOT = fileURLToPath(new URL('../..', import.meta.url))
+
+/** The five roles every harness ships, beside the OpenCode-only orchestrator. */
+const ORCHESTRATION_ROLES = [
+  'councillor',
+  'designer',
+  'explorer',
+  'fixer',
+  'oracle',
+] as const
 
 interface ParityRow {
   label: string
@@ -179,5 +191,41 @@ describe('disable parity between Pi and OpenCode', () => {
     for (const entry of catalog) {
       expect(entry.name).toBe(entry.key)
     }
+  })
+  describe('the orchestration roles', () => {
+    test('Pi lists all five roles and none is disabled by default', () => {
+      writeUserConfig({})
+      expect(allStems()).toEqual(
+        expect.arrayContaining([...ORCHESTRATION_ROLES]),
+      )
+      expect(piDisabled()).toEqual([])
+    })
+
+    test('Claude Code builds all five roles', () => {
+      writeUserConfig({})
+      const stems = flattenAgents(PROJECT_ROOT).map((agent) => agent.stem)
+      expect(stems).toEqual(expect.arrayContaining([...ORCHESTRATION_ROLES]))
+    })
+
+    test('OpenCode emits all five roles and withholds nothing by default', async () => {
+      writeUserConfig({})
+      expect(await openCodeOmitted()).toEqual([])
+    })
+
+    test('disabling a role is the same disable on Pi and OpenCode, bare or qualified', async () => {
+      writeUserConfig({
+        disabled_agents: ['oracle', 'workflow/fixer'],
+      })
+      expect(piDisabled()).toEqual(['fixer', 'oracle'])
+      expect(await openCodeOmitted()).toEqual(['fixer', 'oracle'])
+    })
+
+    test('the orchestrator is OpenCode only: Pi and Claude Code never list it', () => {
+      writeUserConfig({})
+      expect(allStems()).not.toContain('orchestrator')
+      expect(
+        flattenAgents(PROJECT_ROOT).map((agent) => agent.stem),
+      ).not.toContain('orchestrator')
+    })
   })
 })

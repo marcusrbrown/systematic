@@ -1,7 +1,7 @@
 ---
 title: On OpenCode v2 a session-level allow overrides an agent's deny, so a read-only subagent needs an execute.before allowlist
 date: 2026-11-09
-last_updated: 2026-11-27
+last_updated: 2026-11-30
 category: integration-issues
 module: opencode-v2-adapter
 problem_type: integration_issue
@@ -61,7 +61,9 @@ permission:
   external_directory: allow
 ```
 
-The hook is an allowlist keyed on the exact agent name. `installToolGuard` registers one `execute.before` hook (`src/lib/opencode-v2-tool-guard.ts:77-79`). `decideToolCall` allows only the tools in `READ_ONLY_TOOL_ALLOWLIST` for an agent named in `READ_ONLY_AGENT_NAMES`, refuses every other tool including ones it has never heard of, and leaves other agents alone (`src/lib/opencode-v2-tool-guard.ts:31-64`). The hook body throws to refuse a call (`src/lib/opencode-v2-tool-guard.ts:72-75`, `refuseOutsideAllowlist`).
+The hook is an allowlist keyed on the exact agent name. `installToolGuard` registers one `execute.before` hook (`src/lib/opencode-v2-tool-guard.ts:77-79`). `decideToolCall` allows only the tools in `READ_ONLY_TOOL_ALLOWLIST` for an agent named in `READ_ONLY_AGENT_NAMES`, refuses every other tool including ones it has never heard of, and leaves other agents alone (`src/lib/opencode-v2-tool-guard.ts:31-64`).
+
+*Update 2026-11-30:* the fixed `READ_ONLY_TOOL_ALLOWLIST` and `READ_ONLY_AGENT_NAMES` described above are now the researcher's baseline only. Who is read-only and what each agent may call come from one shared policy in `src/lib/read-only-policy.ts`, and the guard keeps a per-agent table built from the plan (the roles and seats get `webfetch`, and an MCP tool the operator granted in the agent's planned rules). The writer roles `designer` and `fixer` are in the same table with a dispatch-only refusal. The MCP passthrough rule is not host-verified: no real MCP server's tool has been observed arriving with a host-set namespace, and it fails closed. The hook body throws to refuse a call (`src/lib/opencode-v2-tool-guard.ts:72-75`, `refuseOutsideAllowlist`).
 
 What the host does with that hook, checked against 2.2.5 sources and live runs:
 

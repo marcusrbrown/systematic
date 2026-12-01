@@ -4,9 +4,11 @@ import type { Plugin } from '@opencode/plugin'
 import {
   type AssetPlan,
   buildAssetPlan,
+  ORCHESTRATOR_AGENT,
   type PlannedAgent,
 } from './asset-plan.js'
 import { composeBootstrapContent } from './bootstrap.js'
+import { installChildControl } from './child-control.js'
 import { loadConfigWithSources, type SystematicConfig } from './config.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
 import {
@@ -22,9 +24,11 @@ import {
 } from './opencode-v2-permissions.js'
 import { installSkills } from './opencode-v2-skills.js'
 import {
+  guardedAgentNames,
   installToolGuard,
   READ_ONLY_AGENT_NAMES,
 } from './opencode-v2-tool-guard.js'
+import { composeOrchestratorPrompt } from './orchestrator.js'
 import { installSearch } from './search-tool.js'
 import { isRecord } from './validation.js'
 
@@ -113,6 +117,16 @@ export interface V2Snapshot {
   /** The project directory the config was loaded for. */
   readonly directory: string
   readonly packageRoot: string
+  /**
+   * Names of bundled agents that another plugin already defined, so this
+   * plugin did not create them. Each run of the agent transform rebuilds it
+   * from that run's editor, so it never carries a name over from an earlier
+   * load. The tool guard
+   * reads it per call and leaves those agents alone, since a name the plugin
+   * did not create is not one of its read-only agents. Absent in a snapshot a
+   * test builds by hand.
+   */
+  readonly heldAgentNames?: Set<string>
 }
 
 export interface V2InstallInput {
@@ -131,6 +145,7 @@ export interface V2Installers {
   toolGuard: V2Installer
   skills: V2Installer
   search: V2Installer
+  childControl: V2Installer
   commands: V2Installer
   bootstrap: V2Installer
 }
@@ -283,19 +298,21 @@ function replaceReadOnlyAgent(
 /**
  * Create one planned agent on a transform editor. An id that already exists
  * belongs to the host or another plugin and is left alone, except for an agent
- * in `READ_ONLY_AGENT_NAMES`: that definition is replaced by ours. A same-named
- * user agent needs no check for an ordinary agent: user config applies after
- * every plugin transform and overlays what is created here.
+ * in `readOnlyNames` (the researcher): that definition is replaced by ours.
+ * Every other bundled agent, the roles included, gives way. A same-named user
+ * agent needs no check for an ordinary agent: user config applies after every
+ * plugin transform and overlays what is created here.
  */
 export function applyPlannedAgent(
   editor: V2AgentEditor,
   planned: PlannedAgent,
   reported: Set<string> = new Set(),
+  readOnlyNames: readonly string[] = READ_ONLY_AGENT_NAMES,
 ): void {
   if (planned.config.disable === true) return
   const existing = editor.get(planned.name)
   if (existing !== undefined) {
-    if (READ_ONLY_AGENT_NAMES.includes(planned.name)) {
+    if (readOnlyNames.includes(planned.name)) {
       replaceReadOnlyAgent(editor, planned, existing, reported)
       return
     }
@@ -313,6 +330,79 @@ export function applyPlannedAgent(
 }
 
 /**
+ * The council seats another definition already holds a name for. A seat takes
+ * no part in the read-only replacement a role gets: an agent of the same name
+ * belongs to the host or another plugin, so the seat is skipped and that agent
+ * stays exactly as it is. Reported once per name.
+ */
+function findCollidingSeats(
+  editor: V2AgentEditor,
+  snapshot: V2Snapshot,
+  reported: Set<string>,
+): Set<string> {
+  const colliding = new Set<string>()
+  const { config, plan } = snapshot
+  const seats = config.council_seats ?? {}
+  for (const planned of Object.values(plan.agents)) {
+    if (!Object.hasOwn(seats, planned.name)) continue
+    if (planned.config.disable === true) continue
+    if (editor.get(planned.name) === undefined) continue
+    colliding.add(planned.name)
+    const key = `seat-clash:${planned.name}`
+    if (reported.has(key)) continue
+    reported.add(key)
+    console.error(
+      `${DIAGNOSTIC_PREFIX} agent "${planned.name}" is also defined by the host or another plugin; skipping the council seat of that name and leaving that agent untouched`,
+    )
+  }
+  return colliding
+}
+
+/**
+ * The orchestrator composed again from what this transform run created: the
+ * plan's agents less every name another definition holds (skipped seats and
+ * held roles alike), so the prompt never routes to an agent this plugin did not
+ * create. The same pure composer and the same inputs as the plan, less those
+ * names: the bytes depend only on which names the host already holds, which is
+ * stable across replays.
+ */
+function withoutUncreatedAgents(
+  planned: PlannedAgent,
+  snapshot: V2Snapshot,
+  skipped: ReadonlySet<string>,
+): PlannedAgent {
+  const { config, plan } = snapshot
+  const { orchestratorBase } = plan
+  if (
+    planned.name !== ORCHESTRATOR_AGENT ||
+    skipped.size === 0 ||
+    orchestratorBase === undefined
+  ) {
+    return planned
+  }
+  const seats = Object.fromEntries(
+    Object.entries(config.council_seats ?? {}).filter(
+      ([name]) => !skipped.has(name),
+    ),
+  )
+  return {
+    ...planned,
+    config: {
+      ...planned.config,
+      prompt: composeOrchestratorPrompt({
+        base: orchestratorBase,
+        host: 'opencode-v2',
+        agents: Object.keys(plan.agents).filter((name) => !skipped.has(name)),
+        seats,
+        ...(plan.routingAppend !== undefined && {
+          routingAppend: plan.routingAppend,
+        }),
+      }),
+    },
+  }
+}
+
+/**
  * Registers the planned agents through one transform. Each agent runs under
  * its own guard, so one failing `update` leaves the others registered. The
  * diagnostic set belongs to this `setup`; it only keeps a replay from
@@ -320,11 +410,49 @@ export function applyPlannedAgent(
  */
 export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
   const reported = new Set<string>()
+  const { defaultAgent } = snapshot.plan
   await ctx.agent.transform(
     guard.sync('agent transform', (editor) => {
+      // An id another definition already holds is skipped below, and the
+      // default must not name an agent this plugin did not create.
+      const ownsDefault =
+        defaultAgent !== undefined && editor.get(defaultAgent) === undefined
+      const skippedSeats = findCollidingSeats(editor, snapshot, reported)
+      // Another plugin's agent that holds the name of a bundled one stays as it
+      // is, and the tool guard must not treat it as ours. The set is rebuilt on
+      // every load: a collision that is gone on a reload hands the name back to
+      // the plugin's own agent, which the guard must cover again.
+      snapshot.heldAgentNames?.clear()
+      const held = new Set<string>()
       for (const planned of Object.values(snapshot.plan.agents)) {
+        if (
+          !READ_ONLY_AGENT_NAMES.includes(planned.name) &&
+          editor.get(planned.name) !== undefined
+        ) {
+          snapshot.heldAgentNames?.add(planned.name)
+          held.add(planned.name)
+        }
+      }
+      // Every name this run does not create: a held role or agent, and a
+      // skipped seat. The orchestrator prompt is composed without them.
+      const uncreated = new Set([...held, ...skippedSeats])
+      for (const planned of Object.values(snapshot.plan.agents)) {
+        if (skippedSeats.has(planned.name)) continue
         const apply = guard.sync(`agent "${planned.name}"`, applyPlannedAgent)
-        apply(editor, planned, reported)
+        apply(
+          editor,
+          withoutUncreatedAgents(planned, snapshot, uncreated),
+          reported,
+        )
+      }
+      // The host applies a `default_agent` from the user's own config after
+      // every plugin transform, so naming it here never overrides that choice.
+      if (
+        defaultAgent !== undefined &&
+        ownsDefault &&
+        editor.get(defaultAgent) !== undefined
+      ) {
+        editor.default(defaultAgent)
       }
     }),
   )
@@ -336,19 +464,24 @@ const DEFAULT_INSTALLERS: V2Installers = {
   toolGuard: installToolGuard,
   skills: installSkills,
   search: installSearch,
+  childControl: installChildControl,
   commands: installCommands,
   bootstrap: installBootstrap,
 }
 
 /**
  * Installers run in this order. The tool guard comes first: the agents it
- * protects are exposed only after it has registered.
+ * protects are exposed only after it has registered. Child control comes
+ * before the agents: a registration that fails withholds the orchestrator, so
+ * the outcome has to be known before the agent transform is installed. Skills
+ * and search stay ahead of it, so the tool transforms keep their order.
  */
 const INSTALLER_ORDER = [
   'toolGuard',
-  'agents',
   'skills',
   'search',
+  'childControl',
+  'agents',
   'commands',
   'bootstrap',
 ] as const satisfies readonly (keyof V2Installers)[]
@@ -458,6 +591,7 @@ function buildSnapshot(
       homeDir,
       opencodeConfigDir,
       opencodeConfigDirOverride,
+      host: 'opencode-v2',
     })
   } catch (error) {
     reportDiagnostic(`asset plan could not be built: ${messageOf(error)}`)
@@ -472,6 +606,7 @@ function buildSnapshot(
     bootstrapContent,
     directory,
     packageRoot,
+    heldAgentNames: new Set<string>(),
   })
 }
 
@@ -501,6 +636,19 @@ export async function setupOpenCodeV2(
       }
       continue
     }
+    if (slot === 'childControl') {
+      // Not run through the never-throw guard either: a rejected registration
+      // takes the orchestrator and its default out of the plan.
+      try {
+        await installers.childControl({ ctx, snapshot, guard, report })
+      } catch (error) {
+        report(
+          `child control tool registration failed: ${messageOf(error)}; the orchestrator is not installed`,
+        )
+        snapshot = withoutOrchestrator(snapshot)
+      }
+      continue
+    }
     const install = guard.async(`${slot} installer`, installers[slot])
     await install({ ctx, snapshot, guard, report })
   }
@@ -521,8 +669,9 @@ async function installGuardOrReport(
     })
     return true
   } catch (error) {
+    const withheld = withheldAgentNames(snapshot)
     reportDiagnostic(
-      `tool guard registration failed: ${messageOf(error)}; the read-only agents (${READ_ONLY_AGENT_NAMES.join(', ')}) are not installed`,
+      `tool guard registration failed: ${messageOf(error)}; the guarded agents (${withheld.join(', ')}) are not installed`,
     )
     return false
   }
@@ -530,13 +679,46 @@ async function installGuardOrReport(
 
 /** The snapshot with the agents the tool guard protects taken out of the plan. */
 function withoutGuardedAgents(snapshot: V2Snapshot): V2Snapshot {
+  const withheld = withheldAgentNames(snapshot)
   const agents = Object.fromEntries(
     Object.entries(snapshot.plan.agents).filter(
-      ([name]) => !READ_ONLY_AGENT_NAMES.includes(name),
+      ([name]) => !withheld.includes(name),
     ),
   )
+  // The default is withheld with the orchestrator: it must never be named.
+  const { defaultAgent, ...rest } = snapshot.plan
   return Object.freeze({
     ...snapshot,
-    plan: { ...snapshot.plan, agents },
+    plan: {
+      ...rest,
+      agents,
+      ...(defaultAgent !== undefined &&
+        !withheld.includes(defaultAgent) && { defaultAgent }),
+    },
   })
+}
+
+/** The snapshot with the orchestrator and the default designation taken out of the plan. */
+function withoutOrchestrator(snapshot: V2Snapshot): V2Snapshot {
+  const { [ORCHESTRATOR_AGENT]: _removed, ...agents } = snapshot.plan.agents
+  const { defaultAgent: _default, ...rest } = snapshot.plan
+  return Object.freeze({
+    ...snapshot,
+    plan: { ...rest, agents },
+  })
+}
+
+/**
+ * What a failed guard registration leaves out: every guarded agent, and the
+ * orchestrator too. The orchestrator routes to the roles and seats by name, so
+ * without them it would send work to agents that are not there, and it must not
+ * become the default.
+ */
+function withheldAgentNames(snapshot: V2Snapshot): string[] {
+  const { config, plan } = snapshot
+  const names = guardedAgentNames(config, plan.agents)
+  if (Object.hasOwn(plan.agents, ORCHESTRATOR_AGENT)) {
+    names.push(ORCHESTRATOR_AGENT)
+  }
+  return names
 }

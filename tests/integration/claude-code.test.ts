@@ -43,6 +43,12 @@ import {
   HOOK_PAYLOAD_CAP,
   writePluginFiles,
 } from '../../scripts/build-claude-code-plugin.ts'
+import {
+  findOrchestrationLeaks,
+  orchestrationOnlyMarkers,
+  ROLE_NAMES,
+  readRoleDefinition,
+} from '../helpers/orchestration-roles.ts'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -83,7 +89,13 @@ function listSourceSkillNames(): string[] {
     .sort((a, b) => a.localeCompare(b))
 }
 
-function listSourceAgentStems(): string[] {
+/**
+ * Every bundled agent stem. `portableOnly` drops `mode: primary` agents, which
+ * are OpenCode session agents (today the orchestrator) and never ship here. The
+ * mode is read with its own pattern, not the build's predicate, so the test does
+ * not share the code it checks.
+ */
+function listSourceAgentStems(portableOnly = false): string[] {
   const agentsDir = path.join(REPO_ROOT, 'agents')
   const categories = fs
     .readdirSync(agentsDir, { withFileTypes: true })
@@ -93,6 +105,8 @@ function listSourceAgentStems(): string[] {
     const categoryDir = path.join(agentsDir, category.name)
     for (const file of fs.readdirSync(categoryDir)) {
       if (file.endsWith('.md') && file.toLowerCase() !== 'readme.md') {
+        const text = fs.readFileSync(path.join(categoryDir, file), 'utf8')
+        if (portableOnly && /^mode:\s*primary\s*$/m.test(text)) continue
         stems.push(path.basename(file, '.md'))
       }
     }
@@ -230,7 +244,11 @@ describe('claude-code bundle — shared-core content fidelity', () => {
   })
 
   test('generated agent set matches flattened source agents/**/*.md 1:1 by stem, globally unique', () => {
-    const sourceStems = listSourceAgentStems()
+    const sourceStems = listSourceAgentStems(true)
+    // The orchestrator is the one primary agent; it is not a Claude Code agent.
+    expect(
+      listSourceAgentStems().filter((s) => !sourceStems.includes(s)),
+    ).toEqual(['orchestrator'])
     // Global uniqueness: no duplicate stems across categories.
     expect(new Set(sourceStems).size).toBe(sourceStems.length)
 
@@ -437,6 +455,67 @@ describe('claude-code bundle — shadow paths (over-cap + missing-source)', () =
       )
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 5. ORCHESTRATION ROLES (AE9): the five roles ship, the OpenCode-only
+// orchestrator and its guidance do not. The real `claude` dispatch check is a
+// manual script, `tests/manual/claude-code-roles.ts`, not a test here: CI does
+// not install the CLI, and the host-contract guard tolerates no skipped test.
+// ---------------------------------------------------------------------------
+
+describe('claude-code bundle — orchestration roles ship without the orchestrator', () => {
+  const markers = orchestrationOnlyMarkers(REPO_ROOT)
+
+  test('the five roles are agents of the bundle and the orchestrator is not', () => {
+    const shipped = fs.readdirSync(path.join(BUILD_DIR, 'agents'))
+
+    for (const role of ROLE_NAMES) expect(shipped).toContain(`${role}.md`)
+    expect(shipped).not.toContain('orchestrator.md')
+  })
+
+  test('no shipped file names a child-control tool or carries the council procedure, and the real bins do not either', () => {
+    const files = walkAllFiles(BUILD_DIR)
+    expect(files.length).toBeGreaterThan(0)
+
+    for (const file of files) {
+      const text = fs.readFileSync(file, 'utf8')
+      expect({
+        file: path.relative(BUILD_DIR, file),
+        leaks: findOrchestrationLeaks(text, markers),
+      }).toEqual({ file: path.relative(BUILD_DIR, file), leaks: [] })
+    }
+  })
+
+  test('the hook and output style claim no orchestrator, no council and no child control', () => {
+    const style = fs.readFileSync(
+      path.join(BUILD_DIR, 'output-styles/systematic.md'),
+      'utf8',
+    )
+    const hooks = fs.readFileSync(
+      path.join(BUILD_DIR, 'hooks/hooks.json'),
+      'utf8',
+    )
+
+    for (const text of [style, hooks]) {
+      expect(text).not.toMatch(/systematic[:_]orchestrator/)
+      expect(text).not.toMatch(/systematic_task_(message|status|cancel)/)
+    }
+  })
+
+  test('each role keeps the tools line the source declares', () => {
+    for (const role of ROLE_NAMES) {
+      const source = readRoleDefinition(REPO_ROOT, role)
+      const shipped = fs.readFileSync(
+        path.join(BUILD_DIR, 'agents', `${role}.md`),
+        'utf8',
+      )
+      expect(shipped).toContain(`tools: ${source.tools}`)
+      if (source.disallowedTools !== undefined) {
+        expect(shipped).toContain(`disallowedTools: ${source.disallowedTools}`)
+      }
     }
   })
 })

@@ -72,9 +72,11 @@ Bundles allow you to install entire categories of Systematic assets in one comma
 # Install all bundled Systematic skills
 ocx add systematic/skills
 
-# Install all bundled Systematic agents
+# Install all bundled Systematic agents, the five role agents included
 ocx add systematic/agents
 ```
+
+The `agents` bundle copies the portable agent files into your project and nothing else. It leaves out the primary `orchestrator`, as the Pi and Claude Code builds do: the orchestrator needs the plugin's child-control tools and resume check, which a file-only install does not have. Plugin users get the orchestrator from the plugin, so do not install it as a file alongside the plugin: on OpenCode v1 a native `orchestrator` entry shadows the one the plugin emits, and the file version skips the prompt the plugin composes from your roles and seats, the default-agent choice and the child-control tools. The role agents carry a written `bash: deny` (the read-only ones) in their files, so a file-only install does not give them a shell. The plugin is what registers the orchestrator, adds the child-control tools and applies the rest of the read-only limits. See [Native orchestration](/systematic/guides/native-orchestration/).
 
 ## Using Profiles
 

@@ -18,8 +18,14 @@ import {
 } from '../../src/lib/config-handler.js'
 import { formatFrontmatter } from '../../src/lib/frontmatter.js'
 import {
+  FIXTURE_WORKFLOW_AGENT,
+  ORCHESTRATION_AGENT_NAMES,
+  ORCHESTRATION_FIXTURE_FILES,
+} from '../helpers/orchestration-fixture.js'
+import {
   evaluate,
   flattenV1Permission,
+  isToolHidden,
   type PermissionRule,
 } from '../helpers/permission-evaluator.js'
 
@@ -2578,7 +2584,9 @@ model: gpt-4
       })
       const config: Config = {}
 
-      await expect(handler(config)).resolves.toBeUndefined()
+      await expect(handler(config)).resolves.toEqual({
+        orchestratorEmitted: false,
+      })
       expect(config.agent).toHaveProperty('review-agent')
       expect(config.agent).toHaveProperty('workflow-agent')
       expect(warnSpy.mock.calls[0]?.[0]).toMatch(/categories\.docs/)
@@ -4145,5 +4153,600 @@ Discovered body for hidden.`,
         )
       })
     })
+  })
+})
+
+describe('config-handler: the orchestrator, its roles and council seats', () => {
+  let testDir: string
+  let bundledDir: string
+  let projectDir: string
+  let customDir: string
+  let originalOsHomedir: () => string
+  let originalConfigDir: string | undefined
+
+  /** The v1 `Config` has no `default_agent` member; the host reads it all the same. */
+  type HostConfig = Config & { default_agent?: string }
+
+  function writeTree(files: Readonly<Record<string, string>>): void {
+    for (const [relative, content] of Object.entries(files)) {
+      const target = path.join(bundledDir, relative)
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.writeFileSync(target, content)
+    }
+  }
+
+  beforeEach(() => {
+    testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-orch-v1-'))
+    bundledDir = path.join(testDir, 'bundled')
+    projectDir = path.join(testDir, 'project')
+    customDir = path.join(testDir, 'custom')
+    originalOsHomedir = os.homedir
+    originalConfigDir = process.env.OPENCODE_CONFIG_DIR
+    os.homedir = () => path.join(testDir, 'home')
+    for (const dir of ['skills', 'commands']) {
+      fs.mkdirSync(path.join(bundledDir, dir), { recursive: true })
+    }
+    fs.mkdirSync(projectDir, { recursive: true })
+    fs.mkdirSync(customDir, { recursive: true })
+    writeTree(ORCHESTRATION_FIXTURE_FILES)
+  })
+
+  afterEach(() => {
+    os.homedir = originalOsHomedir
+    if (originalConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = originalConfigDir
+    fs.rmSync(testDir, { recursive: true, force: true })
+  })
+
+  function writeUserConfig(value: Record<string, unknown>): void {
+    fs.writeFileSync(
+      path.join(customDir, 'systematic.json'),
+      JSON.stringify(value),
+    )
+    process.env.OPENCODE_CONFIG_DIR = customDir
+  }
+
+  function handler() {
+    return createConfigHandler({
+      directory: projectDir,
+      bundledSkillsDir: path.join(bundledDir, 'skills'),
+      bundledAgentsDir: path.join(bundledDir, 'agents'),
+      bundledCommandsDir: path.join(bundledDir, 'commands'),
+      homeDir: path.join(testDir, 'home'),
+    })
+  }
+
+  async function run(incoming: HostConfig = {}): Promise<HostConfig> {
+    await handler()(incoming)
+    return incoming
+  }
+
+  describe('default-on registration', () => {
+    test('with no config the six agents are emitted beside the other bundled agent and the orchestrator is the default', async () => {
+      const config = await run()
+      expect(Object.keys(config.agent ?? {}).sort()).toEqual(
+        [FIXTURE_WORKFLOW_AGENT, ...ORCHESTRATION_AGENT_NAMES].sort(),
+      )
+      expect(config.agent?.orchestrator?.mode).toBe('primary')
+      expect(config.agent?.oracle?.mode).toBe('subagent')
+      expect(config.default_agent).toBe('orchestrator')
+    })
+
+    test('disabled_agents: ["orchestrator"] emits no orchestrator and leaves default_agent alone', async () => {
+      writeUserConfig({ disabled_agents: ['orchestrator'] })
+      const config = await run({ default_agent: 'general' })
+      expect(config.agent).not.toHaveProperty('orchestrator')
+      expect(config.agent).toHaveProperty('oracle')
+      expect(config.default_agent).toBe('general')
+    })
+
+    test('disabled_agents: ["orchestrator"] with no default_agent set names none', async () => {
+      writeUserConfig({ disabled_agents: ['orchestrator'] })
+      const config = await run()
+      expect(config).not.toHaveProperty('default_agent')
+    })
+
+    test('agents.orchestrator.disable is the same as listing it in disabled_agents', async () => {
+      writeUserConfig({ agents: { orchestrator: { disable: true } } })
+      const config = await run()
+      expect(config.agent).not.toHaveProperty('orchestrator')
+      expect(config).not.toHaveProperty('default_agent')
+    })
+
+    test.each([
+      ['explorer', 'research/explorer'],
+      ['oracle', 'review/oracle'],
+      ['designer', 'design/designer'],
+      ['fixer', 'workflow/fixer'],
+      ['councillor', 'review/councillor'],
+    ])(
+      'a disabled %s is not emitted and the other five agents are',
+      async (name, qualified) => {
+        for (const entry of [name, qualified]) {
+          writeUserConfig({ disabled_agents: [entry] })
+          const config = await run()
+          expect(config.agent).not.toHaveProperty(name)
+          expect(config.agent).toHaveProperty('orchestrator')
+          expect(Object.keys(config.agent ?? {})).toHaveLength(
+            ORCHESTRATION_AGENT_NAMES.length,
+          )
+        }
+      },
+    )
+
+    test('a project config setting council_seats changes nothing', async () => {
+      fs.mkdirSync(path.join(projectDir, '.opencode'), { recursive: true })
+      fs.writeFileSync(
+        path.join(projectDir, '.opencode/systematic.json'),
+        JSON.stringify({ council_seats: { evil: { model: 'a/b' } } }),
+      )
+      const warn = spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const config = await run()
+        expect(config.agent).not.toHaveProperty('evil')
+      } finally {
+        warn.mockRestore()
+      }
+    })
+  })
+
+  describe('the default agent', () => {
+    test.each([
+      ['is unset', undefined, 'orchestrator'],
+      ['names the built-in subagent general', 'general', 'orchestrator'],
+      ['names the built-in subagent explore', 'explore', 'orchestrator'],
+      ['names a user agent with mode subagent', 'my-worker', 'orchestrator'],
+      ['names the built-in primary plan', 'plan', 'plan'],
+      ['names the built-in primary build', 'build', 'build'],
+      ['names a user agent with mode primary', 'my-primary', 'my-primary'],
+      ['names a user agent with mode all', 'my-flex', 'my-flex'],
+      ['names an agent that does not exist', 'ghost', 'ghost'],
+      ['already names the orchestrator', 'orchestrator', 'orchestrator'],
+    ])(
+      'with default_agent that %s the result is %s',
+      async (_label, named, expected) => {
+        writeUserConfig({})
+        const incoming: HostConfig = {
+          agent: {
+            'my-worker': { mode: 'subagent', prompt: 'w' },
+            'my-primary': { mode: 'primary', prompt: 'p' },
+            'my-flex': { mode: 'all', prompt: 'f' },
+          },
+          ...(named !== undefined && { default_agent: named }),
+        }
+        const config = await run(incoming)
+        expect(config.default_agent).toBe(expected)
+      },
+    )
+
+    test('a user agent that redefines a built-in subagent as primary is preserved', async () => {
+      writeUserConfig({})
+      const config = await run({
+        default_agent: 'general',
+        agent: { general: { mode: 'primary', prompt: 'mine' } },
+      })
+      expect(config.default_agent).toBe('general')
+    })
+
+    test('running the hook again keeps the first result', async () => {
+      writeUserConfig({})
+      const incoming: HostConfig = { default_agent: 'general' }
+      await run(incoming)
+      // Key order may change (a protected agent keeps its place); content must not.
+      const first = structuredClone(incoming)
+      await run(incoming)
+      expect(incoming).toEqual(first)
+      expect(incoming.default_agent).toBe('orchestrator')
+    })
+
+    test('a native agent named orchestrator wins and no default is set', async () => {
+      writeUserConfig({})
+      const config = await run({
+        agent: { orchestrator: { mode: 'primary', prompt: 'mine' } },
+      })
+      expect(config.agent?.orchestrator?.prompt).toBe('mine')
+      expect(config).not.toHaveProperty('default_agent')
+    })
+
+    test('an overlay that moves the orchestrator off primary leaves default_agent alone', async () => {
+      writeUserConfig({ agents: { orchestrator: { mode: 'subagent' } } })
+      const config = await run({ default_agent: 'general' })
+      expect(config.default_agent).toBe('general')
+    })
+  })
+
+  describe('seats', () => {
+    const seats = {
+      'seat-a': { model: 'anthropic/claude-opus-5-5', variant: 'high' },
+      'seat-b': { model: 'openai/gpt-6-astra' },
+    }
+
+    test('each seat is emitted as a councillor copy with its model and variant', async () => {
+      writeUserConfig({ council_seats: seats })
+      const config = await run()
+      const councillor = config.agent?.councillor
+      expect(config.agent?.['seat-a']).toMatchObject({
+        prompt: councillor?.prompt,
+        mode: 'subagent',
+        model: 'anthropic/claude-opus-5-5',
+        variant: 'high',
+      })
+      expect(config.agent?.['seat-a']?.tools).toEqual(councillor?.tools)
+      expect(config.agent?.['seat-a']?.permission).toEqual(
+        councillor?.permission,
+      )
+      expect(config.agent?.['seat-b']?.model).toBe('openai/gpt-6-astra')
+      expect(config.agent?.['seat-b']).not.toHaveProperty('variant')
+    })
+
+    test('a seat named like an agent the host config already defines fails with a clear error', async () => {
+      writeUserConfig({ council_seats: { 'my-agent': { model: 'a/b' } } })
+      await expect(
+        run({ agent: { 'my-agent': { prompt: 'mine' } } }),
+      ).rejects.toThrow(/"my-agent".*host agent/)
+    })
+
+    test('seats are still emitted with the bundled councillor disabled', async () => {
+      writeUserConfig({ council_seats: seats, disabled_agents: ['councillor'] })
+      const config = await run()
+      expect(config.agent).not.toHaveProperty('councillor')
+      expect(config.agent).toHaveProperty('seat-a')
+    })
+  })
+
+  describe('orchestrator_routing_file', () => {
+    test('a missing file fails the hook with a clear error', async () => {
+      writeUserConfig({
+        orchestrator_routing_file: path.join(testDir, 'missing.md'),
+      })
+      await expect(run()).rejects.toThrow(/orchestrator_routing_file/)
+    })
+
+    test('with the orchestrator disabled a missing file is never read', async () => {
+      writeUserConfig({
+        disabled_agents: ['orchestrator'],
+        orchestrator_routing_file: path.join(testDir, 'missing.md'),
+      })
+      await expect(run()).resolves.toBeDefined()
+    })
+  })
+})
+
+describe('config-handler: the shipped orchestrator and roles on OpenCode v1', () => {
+  const REAL_AGENTS_DIR = fileURLToPath(
+    new URL('../../agents', import.meta.url),
+  )
+  const READ_ONLY: string[] = ['explorer', 'oracle', 'councillor']
+  const WRITERS: string[] = ['designer', 'fixer']
+
+  let testDir: string
+  let customDir: string
+  let originalOsHomedir: () => string
+  let originalConfigDir: string | undefined
+
+  type HostConfig = Config & { default_agent?: string }
+
+  beforeEach(() => {
+    resetSecuritySensitiveAgentNotices()
+    testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-roles-v1-'))
+    customDir = path.join(testDir, 'custom')
+    originalOsHomedir = os.homedir
+    originalConfigDir = process.env.OPENCODE_CONFIG_DIR
+    os.homedir = () => path.join(testDir, 'home')
+    for (const dir of ['project', 'skills', 'commands', 'custom']) {
+      fs.mkdirSync(path.join(testDir, dir), { recursive: true })
+    }
+  })
+
+  afterEach(() => {
+    os.homedir = originalOsHomedir
+    if (originalConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = originalConfigDir
+    fs.rmSync(testDir, { recursive: true, force: true })
+  })
+
+  function writeUserConfig(value: Record<string, unknown>): void {
+    fs.writeFileSync(
+      path.join(customDir, 'systematic.json'),
+      JSON.stringify(value),
+    )
+    process.env.OPENCODE_CONFIG_DIR = customDir
+  }
+
+  async function run(incoming: HostConfig = {}): Promise<HostConfig> {
+    const handler = createConfigHandler({
+      directory: path.join(testDir, 'project'),
+      bundledSkillsDir: path.join(testDir, 'skills'),
+      bundledAgentsDir: REAL_AGENTS_DIR,
+      bundledCommandsDir: path.join(testDir, 'commands'),
+      homeDir: path.join(testDir, 'home'),
+    })
+    await handler(incoming)
+    return incoming
+  }
+
+  /** The host reads a bare setting (`edit: 'deny'`) as `{ '*': setting }`. */
+  function agentRules(config: HostConfig, agent: string) {
+    const permission = readEmittedAgentPermission(config.agent?.[agent])
+    const normalized = Object.fromEntries(
+      Object.entries(permission ?? {}).map(([name, entry]) => [
+        name,
+        typeof entry === 'string' ? { '*': entry } : entry,
+      ]),
+    )
+    return emittedRules(normalized)
+  }
+
+  function hidden(config: HostConfig, agent: string, tool: string): boolean {
+    return isToolHidden(agentRules(config, agent), tool)
+  }
+
+  /** The effective decision for one tool, or `undefined` when the agent or its rules are missing. */
+  function decision(config: HostConfig, agent: string, tool: string) {
+    if (config.agent?.[agent] === undefined) return undefined
+    const rules = agentRules(config, agent)
+    return rules.length === 0 ? undefined : evaluate(rules, tool, 'x')
+  }
+
+  test('the orchestrator is a primary agent, the default agent, with the v1 composed prompt', async () => {
+    writeUserConfig({
+      council_seats: { 'seat-a': { model: 'anthropic/claude-opus-5-5' } },
+    })
+    const config = await run()
+    const orchestrator = config.agent?.orchestrator
+    expect(orchestrator?.mode).toBe('primary')
+    expect(orchestrator).not.toHaveProperty('model')
+    expect(config.default_agent).toBe('orchestrator')
+    const prompt = orchestrator?.prompt ?? ''
+    expect(prompt).toContain('You are the orchestrator.')
+    expect(prompt).toContain('`seat-a` (provider `anthropic`)')
+    expect(prompt).toContain('`task_id`')
+    expect(prompt).not.toContain('sessionID')
+    for (const tool of [
+      'systematic_task_message',
+      'systematic_task_status',
+      'systematic_task_cancel',
+    ]) {
+      expect(prompt).toContain(tool)
+    }
+  })
+
+  test('the composed prompt is identical across two runs of the hook', async () => {
+    writeUserConfig({})
+    const first = (await run()).agent?.orchestrator?.prompt
+    const second = (await run()).agent?.orchestrator?.prompt
+    expect(first).toBeDefined()
+    expect(second).toBe(first)
+  })
+
+  test('with the orchestrator disabled there is no orchestrator and no default agent, and the roles stay', async () => {
+    writeUserConfig({ disabled_agents: ['orchestrator'] })
+    const config = await run()
+    expect(config.agent).not.toHaveProperty('orchestrator')
+    expect(config).not.toHaveProperty('default_agent')
+    for (const name of [...READ_ONLY, ...WRITERS]) {
+      expect(config.agent).toHaveProperty(name)
+    }
+  })
+
+  test.each([...READ_ONLY, ...WRITERS])(
+    'with %s disabled only that role is missing',
+    async (name) => {
+      writeUserConfig({ disabled_agents: [name] })
+      const config = await run()
+      expect(config.agent).not.toHaveProperty(name)
+      for (const other of [...READ_ONLY, ...WRITERS].filter(
+        (n) => n !== name,
+      )) {
+        expect(config.agent).toHaveProperty(other)
+      }
+      expect(config.agent).toHaveProperty('orchestrator')
+      expect(config.default_agent).toBe('orchestrator')
+    },
+  )
+
+  test('by default all five are emitted as subagents with no model', async () => {
+    writeUserConfig({})
+    const config = await run()
+    for (const name of [...READ_ONLY, ...WRITERS]) {
+      expect(config.agent?.[name]?.mode).toBe('subagent')
+      expect(config.agent?.[name]).not.toHaveProperty('model')
+    }
+  })
+
+  test.each(READ_ONLY)(
+    '%s gets explicit edit, bash and dispatch denies and no wildcard deny',
+    async (name) => {
+      writeUserConfig({})
+      const config = await run()
+      const permission = config.agent?.[name]?.permission as
+        | Record<string, unknown>
+        | undefined
+      // The shell deny of oracle and councillor is appended by the read-only
+      // policy, so it can come out as a rule map rather than a bare setting.
+      for (const tool of ['edit', 'bash', 'task']) {
+        expect(hidden(config, name, tool)).toBe(true)
+      }
+      expect(permission).not.toHaveProperty('*')
+      // Web fetch stays available.
+      expect(permission?.webfetch).not.toBe('deny')
+    },
+  )
+
+  test.each(WRITERS)('%s may write but not dispatch', async (name) => {
+    writeUserConfig({})
+    const config = await run()
+    const permission = config.agent?.[name]?.permission as
+      | Record<string, unknown>
+      | undefined
+    expect(permission?.task).toBe('deny')
+    expect(permission?.edit).not.toBe('deny')
+    expect(permission?.bash).not.toBe('deny')
+  })
+
+  test.each(READ_ONLY)(
+    'an overlay that allows edit, bash and everything cannot re-enable them on %s',
+    async (name) => {
+      writeUserConfig({
+        agents: {
+          [name]: {
+            permission: {
+              edit: 'allow',
+              bash: 'allow',
+              task: 'allow',
+              '*': 'allow',
+            },
+          },
+        },
+        categories: { review: { permission: { '*': 'allow' } } },
+      })
+      const config = await run()
+      for (const tool of ['edit', 'bash', 'task']) {
+        expect(hidden(config, name, tool)).toBe(true)
+      }
+    },
+  )
+
+  test('an overlay can still give a read-only role an MCP grant', async () => {
+    writeUserConfig({
+      agents: { oracle: { permission: { github_search: 'allow' } } },
+    })
+    const config = await run()
+    expect(hidden(config, 'oracle', 'github_search')).toBe(false)
+    expect(hidden(config, 'oracle', 'bash')).toBe(true)
+  })
+
+  test('an overlay can give oracle a non-bundled skill through a permission rule', async () => {
+    writeUserConfig({
+      agents: {
+        oracle: { permission: { skill: { 'my-own-skill': 'allow' } } },
+      },
+    })
+    const config = await run()
+    const rules = emittedRules(readEmittedAgentPermission(config.agent?.oracle))
+    expect(evaluate(rules, 'skill', 'my-own-skill')).toBe('allow')
+    expect(hidden(config, 'oracle', 'edit')).toBe(true)
+  })
+
+  test('the researcher is the same whether or not the orchestrator is disabled', async () => {
+    writeUserConfig({})
+    const on = await run()
+    writeUserConfig({ disabled_agents: ['orchestrator'] })
+    const off = await run()
+    expect(JSON.stringify(on.agent?.['connections-researcher'])).toBe(
+      JSON.stringify(off.agent?.['connections-researcher']),
+    )
+  })
+
+  // The researcher's v1 permissions are the same as on main: its own
+  // frontmatter denies come first and an operator overlay that allows a tool is
+  // honored, with the orchestrator emitted or not.
+  test.each([
+    ['emitted', {}],
+    ['disabled', { disabled_agents: ['orchestrator'] }],
+  ])(
+    'a v1 overlay that allows bash and edit on the researcher is honored with the orchestrator %s',
+    async (_name, extra) => {
+      writeUserConfig({
+        ...extra,
+        agents: {
+          'connections-researcher': {
+            permission: { bash: 'allow', edit: 'allow' },
+          },
+        },
+      })
+      const config = await run()
+      expect(decision(config, 'connections-researcher', 'bash')).toBe('allow')
+      expect(decision(config, 'connections-researcher', 'edit')).toBe('allow')
+    },
+  )
+
+  test('the researcher keeps its frontmatter denies when no overlay touches it', async () => {
+    writeUserConfig({})
+    const config = await run()
+    expect(decision(config, 'connections-researcher', 'bash')).toBe('deny')
+    expect(decision(config, 'connections-researcher', 'edit')).toBe('deny')
+  })
+
+  describe('seats copy the shipped councillor', () => {
+    const seats = {
+      'seat-a': { model: 'anthropic/claude-opus-5-5', variant: 'high' },
+    }
+
+    test('a seat has the councillor prompt and tools and the same read-only denies', async () => {
+      writeUserConfig({ council_seats: seats })
+      const config = await run()
+      const councillor = config.agent?.councillor
+      const seat = config.agent?.['seat-a']
+      expect(seat?.prompt).toBe(councillor?.prompt)
+      expect(seat?.prompt?.length).toBeGreaterThan(200)
+      expect(seat?.model).toBe('anthropic/claude-opus-5-5')
+      expect(seat?.variant).toBe('high')
+      for (const tool of ['edit', 'bash', 'task']) {
+        expect(hidden(config, 'seat-a', tool)).toBe(true)
+      }
+    })
+
+    test('a seat keeps its denies against an overlay on the whole category', async () => {
+      writeUserConfig({
+        council_seats: seats,
+        categories: {
+          review: { permission: { '*': 'allow', bash: 'allow' } },
+        },
+      })
+      const config = await run()
+      for (const tool of ['edit', 'bash', 'task']) {
+        expect(hidden(config, 'seat-a', tool)).toBe(true)
+      }
+    })
+
+    test('a host entry of the seat name is a collision, never a replacement', async () => {
+      writeUserConfig({ council_seats: seats })
+
+      await expect(
+        run({
+          agent: {
+            'seat-a': { permission: { bash: 'allow', edit: 'allow' } },
+          },
+        }),
+      ).rejects.toThrow(/seat-a/)
+    })
+
+    test('a rerun over its own output keeps the seat and its denies', async () => {
+      writeUserConfig({ council_seats: seats })
+      const incoming: HostConfig = {}
+      await run(incoming)
+      await run(incoming)
+
+      expect(incoming.agent?.['seat-a']?.model).toBe(
+        'anthropic/claude-opus-5-5',
+      )
+      for (const tool of ['edit', 'bash', 'task']) {
+        expect(hidden(incoming, 'seat-a', tool)).toBe(true)
+      }
+    })
+  })
+
+  describe('a same-named entry of the host or another plugin', () => {
+    // A bundled role is an ordinary bundled agent here: an agent of that name
+    // the user or another plugin already defined is theirs, and it stays
+    // exactly as written. Only the connections researcher is replaced.
+    test.each(READ_ONLY)(
+      "a user's own %s is left exactly as written and Systematic's is not emitted",
+      async (name) => {
+        const mine = { prompt: 'MINE', permission: { bash: 'allow' as const } }
+        const config = await run({ agent: { [name]: { ...mine } } })
+        expect(config.agent?.[name]).toEqual(mine)
+      },
+    )
+
+    test.each(WRITERS)(
+      "a user's own %s is left exactly as written",
+      async (name) => {
+        const mine = { prompt: 'MINE' }
+        const config = await run({ agent: { [name]: { ...mine } } })
+        expect(config.agent?.[name]).toEqual(mine)
+      },
+    )
   })
 })

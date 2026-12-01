@@ -4,12 +4,13 @@ import type { AgentConfig } from '@opencode-ai/sdk'
 import {
   type AssetPlan,
   buildAssetPlan,
+  ORCHESTRATOR_AGENT,
   type PermissionRuleTriple,
   type PlannedAgent,
 } from './asset-plan.js'
 import { loadConfigWithSources } from './config.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
-import { READ_ONLY_AGENT_NAMES } from './opencode-v2-tool-guard.js'
+import { RESEARCHER_AGENT } from './read-only-policy.js'
 import { formatSkillCommandName } from './skill-loader.js'
 import { isRecord, type PermissionSetting } from './validation.js'
 
@@ -108,11 +109,14 @@ function mergeSystematicEntries<T>(
 /**
  * Bundled agents whose safety is their own definition: the permission denies,
  * the tool limits and the prompt. Another entry of the same name must never
- * replace it. This is the list the v2 tool guard keys on, so the two harnesses
- * name the same agents.
+ * replace it. The names come from the shared read-only policy, the same list
+ * the v2 tool guard keys on, so the two harnesses name the same agents.
  */
-function isSecuritySensitiveAgent(name: string): boolean {
-  return READ_ONLY_AGENT_NAMES.includes(name)
+function isSecuritySensitiveAgent(
+  name: string,
+  protectedNames: readonly string[],
+): boolean {
+  return protectedNames.includes(name)
 }
 
 /** The string `model` and `variant` of another entry, nothing else. */
@@ -152,8 +156,9 @@ function enforceSecuritySensitiveAgent(
   name: string,
   present: AgentConfig | undefined,
   emitted: AgentConfig,
+  protectedNames: readonly string[],
 ): AgentConfig {
-  if (!isSecuritySensitiveAgent(name)) return present ?? emitted
+  if (!isSecuritySensitiveAgent(name, protectedNames)) return present ?? emitted
 
   const captured = foreignRoutingByConfig.get(config) ?? new Map()
   foreignRoutingByConfig.set(config, captured)
@@ -592,6 +597,47 @@ const OPENCODE_V1_BUILT_IN_AGENTS = [
   'explore',
 ] as const
 
+/** The built-ins above that run only as a child: the host refuses them as a default. */
+const OPENCODE_V1_BUILT_IN_SUBAGENTS: readonly string[] = ['general', 'explore']
+
+/**
+ * The host config with the one top-level key this hook may write that the v1
+ * SDK types leave out. The host reads it all the same.
+ */
+type ConfigWithDefaultAgent = Config & { default_agent?: string }
+
+/**
+ * Whether OpenCode would run `name` only as a child: its entry says
+ * `mode: subagent`, or it has no `mode` and is a built-in subagent (an entry
+ * of the same name merges over the built-in, which keeps its mode). An unknown
+ * name is not a subagent here; the host reports that one itself.
+ */
+function namesSubagent(
+  agents: Record<string, AgentConfig | undefined> | undefined,
+  name: string,
+): boolean {
+  const mode = agents?.[name]?.mode
+  if (mode !== undefined) return mode === 'subagent'
+  return OPENCODE_V1_BUILT_IN_SUBAGENTS.includes(name)
+}
+
+/**
+ * Make the plan's default agent the host's default, but never over a choice
+ * the user made. The host refuses a subagent as the default, so a
+ * `default_agent` that names one is replaced; a primary agent, `build` and an
+ * unknown name are left alone.
+ */
+function applyDefaultAgent(
+  config: ConfigWithDefaultAgent,
+  planned: string | undefined,
+): void {
+  if (planned === undefined) return
+  const named = config.default_agent
+  if (named === undefined || namesSubagent(config.agent, named)) {
+    config.default_agent = planned
+  }
+}
+
 /**
  * Agent names a command can route to once every plugin has merged its agents:
  * the built-ins plus every key of `config.agent`, except an agent switched off
@@ -686,6 +732,18 @@ function applyDiscoveredRouting(
   }
 }
 
+/** What one run of the config hook emitted. */
+export interface ConfigHandlerResult {
+  /**
+   * Whether the plan emitted the bundled orchestrator into this host config.
+   * False when it is disabled, when the host or the user already defines an
+   * agent of that name, or when the plan could not be built (the hook throws
+   * then and returns nothing). The adapter registers child control from this
+   * and nothing else.
+   */
+  readonly orchestratorEmitted: boolean
+}
+
 /**
  * Create the config hook handler for the Systematic plugin.
  *
@@ -711,18 +769,23 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
   const reportedRouting = new Set<string>()
   const reportedPermissionFallback = new Set<string>()
 
-  return async (config: Config): Promise<void> => {
+  return async (config: Config): Promise<ConfigHandlerResult> => {
     // An invalid user-level config throws here, before any plan is built (not fail-open).
     const { config: systematicConfig, overlays } =
       loadConfigWithSources(directory)
     const existingAgents = { ...(config.agent ?? {}) }
     const existingCommands = { ...(config.command ?? {}) }
-    // A security-sensitive agent is never a native replacement: its own
-    // definition is applied over any entry of the same name (see below).
+    // The researcher is never a native replacement: its own definition is
+    // applied over any entry of the same name (see below). Every other bundled
+    // agent, the read-only roles included, gives way to an agent of its name
+    // that the host or the user already defined, and a seat that clashes with
+    // one is a collision the plan reports.
+    const protectedNames = [RESEARCHER_AGENT]
     const nativeAgentNames = Object.entries(existingAgents)
       .filter(
         ([name, agent]) =>
-          !isSystematicAgentConfig(agent) && !isSecuritySensitiveAgent(name),
+          !isSystematicAgentConfig(agent) &&
+          !isSecuritySensitiveAgent(name, protectedNames),
       )
       .map(([name]) => name)
 
@@ -737,6 +800,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
       homeDir,
       opencodeConfigDir,
       opencodeConfigDirOverride,
+      host: 'opencode-v1',
     })
     const bundledAgents: Record<string, AgentConfig> = Object.fromEntries(
       Object.entries(plan.agents).map(([name, planned]) => [
@@ -762,10 +826,21 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
       (key, agent) =>
         bundledAgentKeys.has(key) &&
         isSystematicAgentConfig(agent) &&
-        !isSecuritySensitiveAgent(key),
+        !isSecuritySensitiveAgent(key, protectedNames),
       (key, present, emitted) =>
-        enforceSecuritySensitiveAgent(config, key, present, emitted),
+        enforceSecuritySensitiveAgent(
+          config,
+          key,
+          present,
+          emitted,
+          protectedNames,
+        ),
     )
+
+    // Only with the orchestrator emitted does the plan name a default;
+    // otherwise (disabled, or replaced by a host agent of that name) the host
+    // config's `default_agent` is not touched.
+    applyDefaultAgent(config, plan.defaultAgent)
 
     // Bundled commands/skills carry the `(Systematic) ` marker and are
     // dropped-then-re-emitted every load (refresh semantics). Discovered-skill
@@ -787,6 +862,10 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     // The whole bundled skills directory is registered above, so OpenCode's
     // native `skill` tool would still list and load a disabled skill.
     denyDisabledSkills(config, systematicConfig.disabled_skills)
+
+    return {
+      orchestratorEmitted: Object.hasOwn(plan.agents, ORCHESTRATOR_AGENT),
+    }
   }
 }
 

@@ -30,6 +30,11 @@ import {
   GOLDEN_ASSET_FILES,
   GOLDEN_DISCOVERED_SKILL_FILES,
 } from '../fixtures/opencode-v1-goldens/assets.js'
+import {
+  FIXTURE_WORKFLOW_AGENT,
+  ORCHESTRATION_AGENT_NAMES,
+  ORCHESTRATION_FIXTURE_FILES,
+} from '../helpers/orchestration-fixture.js'
 import { createTempDirTracker } from '../helpers/temp-dirs.js'
 
 const tempDirs = createTempDirTracker()
@@ -815,5 +820,546 @@ describe('buildAssetPlan: an overlay rule for a tool the shipped reviewer block 
 
     expect(outcome(rules, 'edit')).toBe('deny')
     expect(outcome(rules, 'webfetch')).toBe('allow')
+  })
+})
+
+describe('buildAssetPlan: the orchestrator and its roles', () => {
+  const GOLDEN_AGENTS = [
+    'adversarial-reviewer',
+    'correctness-reviewer',
+    'repo-research-analyst',
+    'security-reviewer',
+  ]
+  const OTHER_AGENTS = [...GOLDEN_AGENTS, FIXTURE_WORKFLOW_AGENT].sort()
+
+  beforeEach(() => {
+    writeTree(fixture.bundledRoot, ORCHESTRATION_FIXTURE_FILES)
+  })
+
+  function names(plan: AssetPlan): string[] {
+    return Object.keys(plan.agents).sort()
+  }
+
+  test('with no config at all the plan holds the six agents beside every other bundled agent', () => {
+    const plan = planWith(undefined)
+    expect(names(plan)).toEqual(
+      [...OTHER_AGENTS, ...ORCHESTRATION_AGENT_NAMES].sort(),
+    )
+    expect(agentNamed(plan, 'orchestrator').config.mode).toBe('primary')
+    expect(agentNamed(plan, 'oracle').config.mode).toBe('subagent')
+    expect(agentNamed(plan, 'oracle').config.description).toEndWith(
+      '(Oracle - Systematic)',
+    )
+  })
+
+  test('the orchestrator is named the default agent', () => {
+    const plan = planWith(undefined)
+    expect(plan.defaultAgent).toBe('orchestrator')
+  })
+
+  test('the orchestrator in disabled_agents leaves no orchestrator, no default and no composed prompt, and keeps the roles', () => {
+    writeSystematicConfig({})
+    const input = planInput()
+    for (const entry of ['orchestrator', 'workflow/orchestrator']) {
+      const plan = buildAssetPlan({
+        ...input,
+        config: { ...input.config, disabled_agents: [entry] },
+      })
+      expect(plan.agents).not.toHaveProperty('orchestrator')
+      expect(plan).not.toHaveProperty('defaultAgent')
+      expect(plan).not.toHaveProperty('orchestratorBase')
+      expect(names(plan)).toContain('oracle')
+    }
+  })
+
+  test('a disabled role leaves no role, keeps the orchestrator and the default, and the rest of the roles', () => {
+    writeSystematicConfig({})
+    const input = planInput()
+    for (const entry of ['explorer', 'research/explorer']) {
+      const plan = buildAssetPlan({
+        ...input,
+        config: { ...input.config, disabled_agents: [entry] },
+      })
+      expect(plan.agents).not.toHaveProperty('explorer')
+      expect(plan.agents).toHaveProperty('orchestrator')
+      expect(plan.defaultAgent).toBe('orchestrator')
+      for (const role of ['oracle', 'designer', 'fixer', 'councillor']) {
+        expect(plan.agents).toHaveProperty(role)
+      }
+    }
+  })
+
+  test('an overlay with disable: true on a role leaves no role', () => {
+    writeSystematicConfig({})
+    const input = planInput()
+    const plan = buildAssetPlan({
+      ...input,
+      overlays: {
+        ...input.overlays,
+        agents: {
+          oracle: {
+            value: { disable: true },
+            sourcePath: 'test',
+            keyPath: 'agents.oracle',
+          },
+        },
+      },
+    })
+    expect(plan.agents).not.toHaveProperty('oracle')
+    expect(plan.agents).toHaveProperty('orchestrator')
+  })
+
+  test('an overlay with disable: true on the orchestrator leaves no orchestrator and no default', () => {
+    writeSystematicConfig({})
+    const input = planInput()
+    const plan = buildAssetPlan({
+      ...input,
+      overlays: {
+        ...input.overlays,
+        agents: {
+          orchestrator: {
+            value: { disable: true },
+            sourcePath: 'test',
+            keyPath: 'agents.orchestrator',
+          },
+        },
+      },
+    })
+    expect(plan.agents).not.toHaveProperty('orchestrator')
+    expect(plan).not.toHaveProperty('defaultAgent')
+  })
+
+  test('a native agent named orchestrator replaces the bundled one and no default is named', () => {
+    writeSystematicConfig({})
+    const plan = buildAssetPlan(planInput(['orchestrator']))
+    expect(plan.agents).not.toHaveProperty('orchestrator')
+    expect(plan).not.toHaveProperty('defaultAgent')
+  })
+
+  test('an orchestrator an overlay moved off primary is not named the default', () => {
+    writeSystematicConfig({ agents: { orchestrator: { mode: 'subagent' } } })
+    const plan = buildAssetPlan(planInput())
+    expect(agentNamed(plan, 'orchestrator').config.mode).toBe('subagent')
+    expect(plan).not.toHaveProperty('defaultAgent')
+  })
+
+  test.each([
+    ['a category overlay', { categories: { workflow: { hidden: true } } }],
+    ['an agent overlay', { agents: { orchestrator: { hidden: true } } }],
+  ])('an orchestrator %s hides is not named the default', (_name, config) => {
+    writeSystematicConfig(config)
+    const plan = buildAssetPlan(planInput())
+    expect(agentNamed(plan, 'orchestrator').config.hidden).toBe(true)
+    // The v1 host rejects a hidden explicit default, so none is nominated.
+    expect(plan).not.toHaveProperty('defaultAgent')
+  })
+
+  describe('the composed orchestrator prompt routes only to emitted agents', () => {
+    // The shipped orchestrator body, so the route lines and the council
+    // section the composer prunes are the real ones.
+    beforeEach(() => {
+      const shipped = fs.readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          '../../agents/workflow/orchestrator.md',
+        ),
+        'utf8',
+      )
+      fs.writeFileSync(
+        path.join(fixture.bundledRoot, 'agents/workflow/orchestrator.md'),
+        shipped,
+      )
+    })
+
+    function promptFor(config: Record<string, unknown>): string {
+      writeSystematicConfig({})
+      const input = planInput()
+      const plan = buildAssetPlan({
+        ...input,
+        config: { ...input.config, ...config },
+      })
+      return agentNamed(plan, 'orchestrator').config.prompt ?? ''
+    }
+
+    test('a disabled role has no route line and the others keep theirs', () => {
+      const prompt = promptFor({ disabled_agents: ['oracle'] })
+      expect(prompt).not.toMatch(/^- `oracle`: /m)
+      expect(prompt).toMatch(/^- `explorer`: /m)
+      expect(prompt).toMatch(/^- `fixer`: /m)
+    })
+
+    test('a disabled councillor with no seats leaves no council section and no roster', () => {
+      const prompt = promptFor({ disabled_agents: ['councillor'] })
+      expect(prompt).not.toContain('## Council')
+      expect(prompt).not.toContain('`councillor`')
+      expect(prompt).toContain('## This host')
+    })
+
+    test('a disabled councillor with seats keeps the council and lists the seats', () => {
+      const prompt = promptFor({
+        disabled_agents: ['councillor'],
+        council_seats: { 'seat-a': { model: 'anthropic/claude-opus-5-5' } },
+      })
+      expect(prompt).toContain('## Council\n')
+      expect(prompt).toContain('`seat-a` (provider `anthropic`)')
+      expect(prompt).not.toContain('`councillor`')
+    })
+
+    test('an agent overlay that disables a role removes its route too', () => {
+      writeSystematicConfig({})
+      const input = planInput()
+      const plan = buildAssetPlan({
+        ...input,
+        overlays: {
+          ...input.overlays,
+          agents: {
+            designer: {
+              value: { disable: true },
+              sourcePath: 'test',
+              keyPath: 'agents.designer',
+            },
+          },
+        },
+      })
+      const prompt = agentNamed(plan, 'orchestrator').config.prompt ?? ''
+      expect(prompt).not.toMatch(/^- `designer`: /m)
+    })
+
+    test('the stock config keeps every route and the roster, byte for byte stable', () => {
+      const first = promptFor({})
+      expect(first).toMatch(/^- `explorer`: /m)
+      expect(first).toContain('## Council roster')
+      expect(promptFor({})).toBe(first)
+    })
+  })
+
+  describe('seats', () => {
+    const SEATS = {
+      'seat-b': { model: 'openai/gpt-6-astra' },
+      'seat-a': { model: 'anthropic/claude-opus-5-5', variant: 'high' },
+    }
+
+    test('each seat is a copy of the bundled councillor with the seat model and variant', () => {
+      const plan = planWith({ council_seats: SEATS })
+      const councillor = agentNamed(plan, 'councillor')
+      const a = agentNamed(plan, 'seat-a')
+      const b = agentNamed(plan, 'seat-b')
+
+      expect(a.config.model).toBe('anthropic/claude-opus-5-5')
+      expect(a.config.variant).toBe('high')
+      expect(b.config.model).toBe('openai/gpt-6-astra')
+      expect(b.config).not.toHaveProperty('variant')
+      for (const seat of [a, b]) {
+        expect(seat.config.prompt).toBe(councillor.config.prompt)
+        expect(seat.config.mode).toBe('subagent')
+        expect(seat.config.tools).toEqual(councillor.config.tools)
+        expect(seat.config.permission).toEqual(councillor.config.permission)
+        expect(seat.permission).toEqual(councillor.permission)
+      }
+      // The bundled councillor stays model-free.
+      expect(councillor.config).not.toHaveProperty('model')
+    })
+
+    test("a seat description carries its own Systematic marker, not the councillor's", () => {
+      const plan = planWith({ council_seats: SEATS })
+      expect(agentNamed(plan, 'seat-a').config.description).toEndWith(
+        '(Seat-A - Systematic)',
+      )
+      expect(agentNamed(plan, 'seat-a').config.description).not.toContain(
+        'Councillor - Systematic',
+      )
+    })
+
+    test('seats follow the bundled agents in name order, whatever order they were written', () => {
+      const plan = planWith({ council_seats: SEATS })
+      const order = Object.keys(plan.agents)
+      expect(order.slice(-2)).toEqual(['seat-a', 'seat-b'])
+    })
+
+    test('a seat inherits permission rules an overlay gave the category', () => {
+      const plan = planWith({
+        council_seats: SEATS,
+        categories: { review: { permission: { webfetch: 'allow' } } },
+      })
+      const rules = managedRules(plan, 'seat-a')
+      expect(rules).toContainEqual({
+        permission: 'webfetch',
+        pattern: '*',
+        setting: 'allow',
+      })
+      expect(rules).toEqual(managedRules(plan, 'councillor'))
+    })
+
+    test('seats are still emitted when the bundled councillor is disabled', () => {
+      writeSystematicConfig({ council_seats: SEATS })
+      const input = planInput()
+      const plan = buildAssetPlan({
+        ...input,
+        config: { ...input.config, disabled_agents: ['councillor'] },
+      })
+      expect(plan.agents).not.toHaveProperty('councillor')
+      expect(plan.agents).toHaveProperty('seat-a')
+      expect(plan.agents).toHaveProperty('seat-b')
+    })
+
+    test('no seats emits no seat agents', () => {
+      const plan = planWith({})
+      expect(names(plan)).toEqual(
+        [...OTHER_AGENTS, ...ORCHESTRATION_AGENT_NAMES].sort(),
+      )
+    })
+
+    test.each([
+      ['a bundled role', 'oracle', /"oracle".*bundled agent/],
+      ['the orchestrator', 'orchestrator', /"orchestrator".*bundled agent/],
+      [
+        'a bundled workflow agent',
+        FIXTURE_WORKFLOW_AGENT,
+        /"fixture-reviewer".*bundled agent/,
+      ],
+      ['a host built-in agent', 'build', /"build".*host agent/],
+      ['another host built-in agent', 'explore', /"explore".*host agent/],
+    ])(
+      'a seat named like %s fails with a clear error',
+      (_label, name, message) => {
+        writeSystematicConfig({
+          council_seats: { [name]: { model: 'a/b' } },
+        })
+        expect(() => buildAssetPlan(planInput())).toThrow(message)
+      },
+    )
+
+    test('a seat named like a native agent fails with a clear error', () => {
+      writeSystematicConfig({
+        council_seats: { 'my-agent': { model: 'a/b' } },
+      })
+      expect(() => buildAssetPlan(planInput(['my-agent']))).toThrow(
+        /"my-agent".*host agent/,
+      )
+    })
+
+    test('a seat named like a disabled bundled agent still fails', () => {
+      writeSystematicConfig({
+        council_seats: { councillor: { model: 'a/b' } },
+      })
+      const input = planInput()
+      expect(() =>
+        buildAssetPlan({
+          ...input,
+          config: { ...input.config, disabled_agents: ['councillor'] },
+        }),
+      ).toThrow(/"councillor".*bundled agent/)
+    })
+
+    test('seats with no bundled councillor fail with a clear error', () => {
+      fs.rmSync(path.join(fixture.bundledRoot, 'agents/review/councillor.md'))
+      writeSystematicConfig({ council_seats: SEATS })
+      expect(() => buildAssetPlan(planInput())).toThrow(
+        /council_seats.*councillor/,
+      )
+    })
+  })
+
+  describe('orchestrator_routing_file', () => {
+    function writeRouting(content: string | Buffer): string {
+      const file = path.join(fixture.root, 'routing.md')
+      fs.writeFileSync(file, content)
+      return file
+    }
+
+    test('the file text is read once into the plan', () => {
+      const file = writeRouting('Route design questions to the designer.\n')
+      const plan = planWith({
+        orchestrator_routing_file: file,
+      })
+      expect(plan.routingAppend).toBe(
+        'Route design questions to the designer.\n',
+      )
+    })
+
+    test('a home-relative path resolves against the input home directory', () => {
+      fs.writeFileSync(path.join(fixture.homeDir, 'routing.md'), 'HOME-ROUTING')
+      const plan = planWith({
+        orchestrator_routing_file: '~/routing.md',
+      })
+      expect(plan.routingAppend).toBe('HOME-ROUTING')
+    })
+
+    test('the plan keeps the text it read, whatever the file does afterwards', () => {
+      const file = writeRouting('FIRST')
+      const plan = planWith({
+        orchestrator_routing_file: file,
+      })
+      fs.writeFileSync(file, 'SECOND')
+      expect(plan.routingAppend).toBe('FIRST')
+    })
+
+    test('no routing file leaves no routingAppend', () => {
+      const plan = planWith({})
+      expect(plan).not.toHaveProperty('routingAppend')
+    })
+
+    test('a disabled orchestrator reads nothing: a bad path is not looked at and no text is kept', () => {
+      const plan = planWith({
+        disabled_agents: ['orchestrator'],
+        orchestrator_routing_file: '/no/such/file.md',
+      })
+      expect(plan).not.toHaveProperty('routingAppend')
+      expect(plan.agents).not.toHaveProperty('orchestrator')
+    })
+
+    test('a missing file fails with a clear error naming the field and the path', () => {
+      const missing = path.join(fixture.root, 'missing.md')
+      writeSystematicConfig({
+        orchestrator_routing_file: missing,
+      })
+      expect(() => buildAssetPlan(planInput())).toThrow(
+        /orchestrator_routing_file/,
+      )
+      expect(() => buildAssetPlan(planInput())).toThrow(missing)
+    })
+
+    // The config accepts a drive-letter path on any platform. Where it is not
+    // absolute, opening it would resolve against the working directory and
+    // could pull an unintended local file into the prompt.
+    test.skipIf(process.platform === 'win32')(
+      'a drive-letter path is rejected on a platform where it is not absolute, and nothing is opened',
+      () => {
+        const foreign = 'C:\\x\\routing.md'
+        // A relative file of that very name is the bait: opened as a relative
+        // path, it would be read.
+        const originalCwd = process.cwd()
+        process.chdir(fixture.root)
+        fs.writeFileSync(foreign, 'LOCAL-TEXT')
+        try {
+          writeSystematicConfig({
+            orchestrator_routing_file: foreign,
+          })
+          expect(() => buildAssetPlan(planInput())).toThrow(
+            /orchestrator_routing_file/,
+          )
+          expect(() => buildAssetPlan(planInput())).toThrow(
+            /absolute path or a path starting with ~\//,
+          )
+        } finally {
+          fs.rmSync(foreign, { force: true })
+          process.chdir(originalCwd)
+        }
+      },
+    )
+
+    test('a directory fails with a clear error', () => {
+      const dir = path.join(fixture.root, 'a-directory')
+      fs.mkdirSync(dir)
+      writeSystematicConfig({
+        orchestrator_routing_file: dir,
+      })
+      expect(() => buildAssetPlan(planInput())).toThrow(
+        /orchestrator_routing_file/,
+      )
+    })
+
+    test('a file over the size cap fails with a clear error', () => {
+      const file = writeRouting(Buffer.alloc(64 * 1024 + 1, 'a'))
+      writeSystematicConfig({
+        orchestrator_routing_file: file,
+      })
+      expect(() => buildAssetPlan(planInput())).toThrow(/larger than 65536/)
+    })
+
+    test('a file exactly at the size cap is read', () => {
+      const file = writeRouting(Buffer.alloc(64 * 1024, 'a'))
+      const plan = planWith({
+        orchestrator_routing_file: file,
+      })
+      expect(plan.routingAppend?.length).toBe(64 * 1024)
+    })
+  })
+})
+
+describe('buildAssetPlan: the composed orchestrator prompt', () => {
+  const ON = {}
+  const SEATS = {
+    'seat-b': { model: 'openai/gpt-6-astra' },
+    'seat-a': { model: 'anthropic/claude-opus-5-5' },
+  }
+
+  beforeEach(() => {
+    writeTree(fixture.bundledRoot, ORCHESTRATION_FIXTURE_FILES)
+  })
+
+  function promptOf(
+    config: Record<string, unknown>,
+    host?: 'opencode-v1' | 'opencode-v2',
+  ): string {
+    writeSystematicConfig(config)
+    const plan = buildAssetPlan({
+      ...planInput(),
+      ...(host !== undefined && { host }),
+    })
+    return agentNamed(plan, 'orchestrator').config.prompt ?? ''
+  }
+
+  test('starts with the agent file body and ends with the host section', () => {
+    const prompt = promptOf(ON, 'opencode-v1')
+    expect(prompt.startsWith('FIXTURE-PROMPT-orchestrator')).toBe(true)
+    expect(prompt).toContain('## Council roster')
+    expect(prompt).toContain('## This host')
+    expect(prompt).toContain('systematic_task_cancel')
+  })
+
+  test('names the host the plan was built for', () => {
+    expect(promptOf(ON, 'opencode-v1')).toContain('`task_id`')
+    expect(promptOf(ON, 'opencode-v2')).toContain('`sessionID`')
+    expect(promptOf(ON, 'opencode-v2')).not.toContain('`task_id`')
+  })
+
+  test('the roster lists the configured seats in sorted order and the bundled councillor with none', () => {
+    const withSeats = promptOf({ council_seats: SEATS })
+    expect(withSeats.indexOf('`seat-a`')).toBeLessThan(
+      withSeats.indexOf('`seat-b`'),
+    )
+    expect(promptOf(ON)).toContain("`councillor` (runs on the session's model)")
+  })
+
+  test('appends the routing file last and only the routing file', () => {
+    const file = path.join(fixture.homeDir, 'routing.md')
+    fs.writeFileSync(file, 'ROUTE-GUIDANCE-MARKER for fast-generic\n')
+    const without = promptOf(ON, 'opencode-v1')
+    const withAppend = promptOf(
+      { orchestrator_routing_file: file },
+      'opencode-v1',
+    )
+    expect(withAppend.endsWith('ROUTE-GUIDANCE-MARKER for fast-generic')).toBe(
+      true,
+    )
+    expect(withAppend.startsWith(without)).toBe(true)
+  })
+
+  test('is built once: a second plan from the same config has the same bytes', () => {
+    writeSystematicConfig({ council_seats: SEATS })
+    const first = buildAssetPlan(planInput())
+    const second = buildAssetPlan(planInput())
+    expect(agentNamed(first, 'orchestrator').config.prompt).toBe(
+      agentNamed(second, 'orchestrator').config.prompt,
+    )
+  })
+
+  test('no other agent prompt is touched', () => {
+    writeSystematicConfig({ council_seats: SEATS })
+    const plan = buildAssetPlan(planInput())
+    expect(agentNamed(plan, 'oracle').config.prompt).toBe(
+      'FIXTURE-PROMPT-oracle',
+    )
+    expect(agentNamed(plan, 'seat-a').config.prompt).toBe(
+      'FIXTURE-PROMPT-councillor',
+    )
+  })
+
+  test('with the orchestrator disabled no prompt composition happens', () => {
+    writeSystematicConfig({ disabled_agents: ['orchestrator'] })
+    const plan = buildAssetPlan(planInput())
+    expect(plan.agents).not.toHaveProperty('orchestrator')
+    expect(plan).not.toHaveProperty('orchestratorBase')
   })
 })

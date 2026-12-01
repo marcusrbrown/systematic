@@ -298,25 +298,32 @@ describe('registered plugin surface', () => {
       const pluginModule = (await import(pathToFileURL(pluginPath).href)) as {
         default: { server: (args: object) => Promise<Record<string, unknown>> }
       }
-      return await pluginModule.default.server({
+      const hooks = await pluginModule.default.server({
         client: { app: { log: async () => {} } },
         directory: tempDir,
       })
+      // The child-control tools and the resume hook join the surface when the
+      // host's config callback has run and the plan emitted the orchestrator.
+      await (hooks.config as (config: unknown) => Promise<void>)({})
+      return hooks
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true })
     }
   }
 
-  test('the plugin registers exactly the skill and search tools', async () => {
+  test('the plugin registers exactly the skill, search and child-control tools', async () => {
     const hooks = await loadSurface()
 
     expect(Object.keys(hooks.tool as Record<string, unknown>)).toEqual([
       'systematic_skill',
       'systematic_search',
+      'systematic_task_message',
+      'systematic_task_status',
+      'systematic_task_cancel',
     ])
   })
 
-  test('the plugin registers exactly the config, tool, after, messages transform and system transform hooks', async () => {
+  test('the plugin registers exactly the config, tool, before, after, messages transform and system transform hooks', async () => {
     const hooks = await loadSurface()
 
     // Written out because the plugin entry keeps its hook inventory private;
@@ -327,6 +334,7 @@ describe('registered plugin surface', () => {
       'experimental.chat.system.transform',
       'tool',
       'tool.execute.after',
+      'tool.execute.before',
     ])
   })
 })

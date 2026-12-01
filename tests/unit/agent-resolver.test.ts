@@ -9,6 +9,12 @@ import {
   resolveAgent,
   resolveToolAllowlist,
 } from '../../src/lib/agent-resolver.js'
+import {
+  READ_ONLY_ROLES,
+  ROLE_CATEGORY,
+  ROLE_NAMES,
+  WRITER_ROLES,
+} from '../helpers/orchestration-roles.js'
 
 const tempDirs: string[] = []
 
@@ -444,5 +450,112 @@ describe('real bundled agents catalog', () => {
     ).toEqual({
       tools: [...DEFAULT_READONLY_TOOLS],
     })
+  })
+})
+
+describe('orchestration roles in the Pi catalog', () => {
+  const repoRoot = path.resolve(import.meta.dirname, '../..')
+  const agentsDir = path.join(repoRoot, 'agents')
+
+  test('the five roles are in the catalog and the primary orchestrator is not', () => {
+    const catalog = buildAgentCatalog(agentsDir)
+    const names = catalog.map((entry) => entry.name)
+
+    for (const role of ROLE_NAMES) {
+      const entry = resolveAgent(catalog, role)
+      expect(entry?.id).toBe(`${ROLE_CATEGORY[role]}/${role}`)
+      // Qualified dispatch names resolve too.
+      expect(
+        resolveAgent(catalog, `systematic:${ROLE_CATEGORY[role]}:${role}`),
+      ).toBe(entry)
+    }
+    expect(names).not.toContain('orchestrator')
+    expect(resolveAgent(catalog, 'orchestrator')).toBeUndefined()
+    expect(
+      resolveAgent(catalog, 'systematic:workflow:orchestrator'),
+    ).toBeUndefined()
+  })
+
+  test('the orchestrator is excluded by its mode, not its name', () => {
+    const dir = makeTempAgentsDir({
+      'workflow/boss.md': `---
+name: boss
+description: A primary agent under another name
+mode: primary
+---
+Run the show.`,
+      'workflow/helper.md': `---
+name: helper
+description: A subagent
+mode: subagent
+---
+Help.`,
+    })
+
+    expect(buildAgentCatalog(dir).map((entry) => entry.name)).toEqual([
+      'helper',
+    ])
+  })
+
+  test('read-only roles resolve to read, grep and find; writers add edit, write and bash', () => {
+    const catalog = buildAgentCatalog(agentsDir)
+
+    for (const role of READ_ONLY_ROLES) {
+      expect(
+        resolveToolAllowlist(resolveAgent(catalog, role)?.toolsSource),
+      ).toEqual({ tools: ['read', 'grep', 'find'] })
+    }
+    for (const role of WRITER_ROLES) {
+      expect(
+        resolveToolAllowlist(resolveAgent(catalog, role)?.toolsSource),
+      ).toEqual({ tools: ['read', 'grep', 'find', 'bash', 'edit', 'write'] })
+    }
+  })
+
+  test('no role may start another agent: none lists the delegate tool or Task', () => {
+    const catalog = buildAgentCatalog(agentsDir)
+
+    for (const role of ROLE_NAMES) {
+      const { tools } = resolveToolAllowlist(
+        resolveAgent(catalog, role)?.toolsSource,
+      )
+      expect(tools).not.toContain('systematic_delegate')
+      expect(resolveAgent(catalog, role)?.toolsSource).not.toMatch(/\bTask\b/)
+    }
+  })
+
+  // The sentinel. Pi accepts Read, Grep, Glob, Bash, Edit, Write and
+  // `systematic_search`, and a name outside that set fails the whole catalog,
+  // which removes `systematic_delegate` for every persona. A role that picks up
+  // a Claude Code tool name (a second layer such as WebFetch belongs in
+  // `disallowedTools`, which Pi does not read) must fail here first.
+  describe.each([...ROLE_NAMES])(
+    'a %s role with a tools: name Pi does not accept',
+    (role) => {
+      for (const foreign of ['WebFetch', 'NotebookEdit', 'Task', 'read']) {
+        test(`${foreign} fails the catalog and names the file`, () => {
+          const source = fs.readFileSync(
+            path.join(agentsDir, ROLE_CATEGORY[role], `${role}.md`),
+            'utf8',
+          )
+          const mutated = source.replace(
+            /^tools: (.*)$/m,
+            (_line, list: string) => `tools: ${list}, ${foreign}`,
+          )
+          expect(mutated).not.toBe(source)
+          const dir = makeTempAgentsDir({
+            [`${ROLE_CATEGORY[role]}/${role}.md`]: mutated,
+          })
+
+          expect(() => buildAgentCatalog(dir)).toThrow(
+            new RegExp(`${role}\\.md.*Unknown declared tool "${foreign}"`, 's'),
+          )
+        })
+      }
+    },
+  )
+
+  test('the real catalog still builds once every role is present', () => {
+    expect(() => buildAgentCatalog(agentsDir)).not.toThrow()
   })
 })

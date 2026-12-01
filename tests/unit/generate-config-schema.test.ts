@@ -1266,6 +1266,22 @@ describe('AJV parity: Zod runtime contract vs generated JSON Schema', () => {
     expect(ajvValidate(config)).toBe(true)
   })
 
+  test.each([
+    ['gpt-6', false],
+    ['', false],
+    ['/x', false],
+    ['x/', false],
+    ['anthropic/claude-x', true],
+  ])('parity: council seat model %p accepted=%p by both', (model, accepted) => {
+    if (!ajvAvailable) {
+      console.warn('SKIP: ajv not available')
+      return
+    }
+    const config = { council_seats: { alpha: { model } } }
+    expect(zodParse(config).success).toBe(accepted)
+    expect(ajvValidate(config)).toBe(accepted)
+  })
+
   test('parity: never-existed skill name rejected by both', () => {
     if (!ajvAvailable) {
       console.warn('SKIP: ajv not available')

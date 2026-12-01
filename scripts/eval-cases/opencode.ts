@@ -824,15 +824,20 @@ export default async function systematicModelInheritanceProbe() {
   }
 }
 
-export function validateModelInheritanceManifest(
-  manifest: ModelInheritanceCaseManifest,
-): void {
-  const bundledAgentIds = Object.keys(
+/** The bundled agents a default install registers: every one of them. */
+export function defaultBundledAgentIds(): string[] {
+  return Object.keys(
     buildBundledAgentInventory(
       path.resolve(import.meta.dirname, '../../agents'),
       [],
     ).agentsByQualifiedId,
   ).sort()
+}
+
+export function validateModelInheritanceManifest(
+  manifest: ModelInheritanceCaseManifest,
+): void {
+  const bundledAgentIds = defaultBundledAgentIds()
   const expectedAgentIds = [...manifest.expectedAgentIds].sort()
   if (
     bundledAgentIds.length !== expectedAgentIds.length ||

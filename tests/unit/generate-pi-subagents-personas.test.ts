@@ -41,6 +41,7 @@ import {
   type ManifestEntry,
   sanitizeName,
 } from '../../src/lib/pi-subagents-personas.ts'
+import { ROLE_NAMES } from '../helpers/orchestration-roles.ts'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -521,6 +522,26 @@ describe('CURATED_PERSONAS list', () => {
     expect(paths).not.toContain('agents/research/slack-researcher.md')
     // learnings-researcher: not curated; it reads the host project's docs/solutions/ layout
     expect(paths).not.toContain('agents/research/learnings-researcher.md')
+  })
+
+  test('no orchestration role and no primary agent is curated, so no persona fixture exists for them', () => {
+    const roleFiles = new Set([
+      'agents/research/explorer.md',
+      'agents/review/oracle.md',
+      'agents/design/designer.md',
+      'agents/workflow/fixer.md',
+      'agents/review/councillor.md',
+      'agents/workflow/orchestrator.md',
+    ])
+    expect(CURATED_PERSONAS.filter((e) => roleFiles.has(e.relPath))).toEqual([])
+    for (const { relPath } of CURATED_PERSONAS) {
+      const raw = fs.readFileSync(path.join(REPO_ROOT, relPath), 'utf-8')
+      expect(raw).not.toMatch(/^mode:\s*primary\s*$/m)
+    }
+    const fixtureNames = fs.readdirSync(COMMITTED_FIXTURE_DIR)
+    for (const name of ['orchestrator', ...ROLE_NAMES]) {
+      expect(fixtureNames).not.toContain(`systematic-${name}.md`)
+    }
   })
 
   test('curated list includes expected self-contained research personas', () => {

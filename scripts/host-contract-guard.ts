@@ -79,6 +79,8 @@ const V2_SUITE_FILES: readonly string[] = [
   'tests/integration/eval-fixture.test.ts',
   'tests/integration/opencode-v2.test.ts',
   'tests/integration/opencode.test.ts',
+  'tests/integration/orchestration-child-control.test.ts',
+  'tests/integration/orchestration-probe.test.ts',
   'tests/integration/pi.test.ts',
   'tests/integration/release-notes-ci.test.ts',
   'tests/integration/validate-release-target.test.ts',
@@ -120,10 +122,19 @@ const V1_SMOKE_FILES: readonly string[] = [
  * - `opencode-v1-isolation.test.ts` observes the read-only researcher's tool
  *   denies on the current v1 pin. The behavior is claimed for that pin only, so
  *   the floor job must not run it.
+ * - `orchestration-probe.test.ts` pins what the current v1 host does with a
+ *   running child (status, `noReply` messages, abort, the `task` resume hook).
+ *   Those answers are recorded for the current pin only. The same file runs on
+ *   the v2 host with its own describe, so a v2 job runs the v2 half.
+ * - `orchestration-child-control.test.ts` runs the child-control tools and the
+ *   resume check against the current v1 pin, with a scripted model. The same
+ *   file runs on the v2 host with its own describe.
  */
 const V1_CURRENT_ONLY_FILES: readonly string[] = [
   'tests/integration/eval-runner.test.ts',
   'tests/integration/opencode-v1-isolation.test.ts',
+  'tests/integration/orchestration-child-control.test.ts',
+  'tests/integration/orchestration-probe.test.ts',
 ]
 
 /**
@@ -177,13 +188,20 @@ export const PROFILE_EXEMPT_SKIPS: Readonly<
  * (v1 current), all green, which puts the floors at roughly 86%, 87% and 83%
  * of those counts. Raise a floor as its suite grows, and do not lower it
  * without a documented reason.
+ *
+ * The native-orchestration tests added since that run are 25 on v2 (the probe's
+ * 14, the child-control file's 6, five role-guard tests), 5 on the v1 floor
+ * (the Slim warning and the system-prefix capture) and 42 on v1 current (those
+ * 5, the probe's 23, the child-control file's 6, eight role-denial tests). The
+ * floors rose by about 85% of each. The counts come from local runs, not from
+ * CI, so the next green CI run should replace them.
  */
 export const PROFILE_PASS_FLOORS: Readonly<
   Record<HostContractProfile, number>
 > = {
-  v2: 144,
-  'v1-floor': 33,
-  'v1-current': 65,
+  v2: 165,
+  'v1-floor': 37,
+  'v1-current': 100,
 }
 
 export interface SkippedTestCase {

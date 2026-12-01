@@ -79,9 +79,22 @@ import {
   type DelegatedSearchScript,
   evaluateDelegatedSearchProof,
   hasResearcherSystemMarker,
+  messageText,
   plantDelegatedSearchFixture,
   researcherSystemMarker,
+  roleOf,
+  systemTextOf,
+  toolNamesOf,
 } from '../helpers/delegated-search-proof.js'
+import {
+  findOrchestrationLeaks,
+  orchestrationOnlyMarkers,
+  READ_ONLY_ROLES,
+  ROLE_NAMES,
+  type RoleName,
+  readRoleDefinition,
+  WRITER_ROLES,
+} from '../helpers/orchestration-roles.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const PI_CLI = path.join(
@@ -138,6 +151,14 @@ if (!fs.existsSync(piSubagentsExtensionPath)) {
 const TIMEOUT_MS = 60_000
 const MOCK_MODEL_ID = 'systematic-mock'
 const MOCK_PROVIDER_ID = 'systematic-mock-provider'
+
+/** Every file under `dir`, for scanning what a package ships. */
+function listFilesRecursive(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name)
+    return entry.isDirectory() ? listFilesRecursive(full) : [full]
+  })
+}
 
 // ---------------------------------------------------------------------------
 // Isolated fixture (mirrors tests/integration/opencode.test.ts discipline:
@@ -1071,6 +1092,246 @@ describe('Pi subprocess integration', () => {
     },
     TIMEOUT_MS,
   )
+
+  // AE9 on Pi: the five bundled roles dispatch through `systematic_delegate`,
+  // the bundled `councillor` included, a read-only role is offered no write
+  // tool and cannot write, and nothing the host sends or ships names the
+  // OpenCode-only orchestrator, its council procedure or its child-control
+  // tools. The model is scripted: this shows what the host offers a role, not
+  // what a live model does with it.
+  describe('orchestration roles', () => {
+    const PROBE_FILE = 'role-write-probe.txt'
+
+    interface RoleRun {
+      toolEnd: RpcMessage
+      childRequests: ChatRequest[]
+      parentRequests: ChatRequest[]
+    }
+
+    async function dispatchRole(
+      agent: string,
+      options: { childWrites?: boolean; marker?: string } = {},
+    ): Promise<RoleRun> {
+      const marker =
+        options.marker ??
+        readRoleDefinition(REPO_ROOT, agent as RoleName).marker
+      const childRequests: ChatRequest[] = []
+      const parentRequests: ChatRequest[] = []
+      const hasToolMessage = (request: ChatRequest) =>
+        (request.messages ?? []).some((m) => roleOf(m) === 'tool')
+      mockModel.push((request) => {
+        if (systemTextOf(request).includes(marker)) {
+          childRequests.push(request)
+          if (options.childWrites && !hasToolMessage(request)) {
+            return {
+              toolCalls: [
+                {
+                  id: 'call_child_write',
+                  name: 'write',
+                  arguments: {
+                    path: PROBE_FILE,
+                    content: `written by ${agent}`,
+                  },
+                },
+              ],
+            }
+          }
+          return { text: `ROLE-DONE:${agent}` }
+        }
+        parentRequests.push(request)
+        if (!hasToolMessage(request)) {
+          return {
+            toolCalls: [
+              {
+                id: 'call_role_dispatch',
+                name: 'systematic_delegate',
+                arguments: { agent, task: `Report for ${agent} in one line.` },
+              },
+            ],
+          }
+        }
+        return { text: 'done' }
+      })
+
+      client = spawnPiRpc({ fixture })
+      await client.send({
+        type: 'set_model',
+        provider: MOCK_PROVIDER_ID,
+        modelId: MOCK_MODEL_ID,
+      })
+      const promptResponse = await client.send({
+        type: 'prompt',
+        message: `Delegate to ${agent}.`,
+      })
+      expect(promptResponse.success).toBe(true)
+      const toolEnd = await client.waitFor(
+        (msg) =>
+          msg.type === 'tool_execution_end' &&
+          (msg as { toolName?: string }).toolName === 'systematic_delegate',
+        TIMEOUT_MS,
+      )
+      await client.waitFor((msg) => msg.type === 'agent_settled', TIMEOUT_MS)
+      return { toolEnd, childRequests, parentRequests }
+    }
+
+    function detailsOf(toolEnd: RpcMessage) {
+      const result = (toolEnd as { result?: unknown }).result as
+        | { details?: { persona?: string; outcome?: string } }
+        | undefined
+      return result?.details
+    }
+
+    test.each([...ROLE_NAMES])(
+      'the %s role dispatches and completes',
+      async (role) => {
+        const { toolEnd, childRequests } = await dispatchRole(role)
+
+        expect((toolEnd as { isError?: boolean }).isError).not.toBe(true)
+        expect(detailsOf(toolEnd)).toMatchObject({
+          persona: role,
+          outcome: 'completed',
+        })
+        expect(childRequests.length).toBeGreaterThan(0)
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'the bundled councillor dispatches by its qualified name as well',
+      async () => {
+        const { toolEnd } = await dispatchRole('systematic:review:councillor', {
+          marker: readRoleDefinition(REPO_ROOT, 'councillor').marker,
+        })
+
+        expect(detailsOf(toolEnd)).toMatchObject({
+          persona: 'councillor',
+          outcome: 'completed',
+        })
+      },
+      TIMEOUT_MS,
+    )
+
+    test.each([...READ_ONLY_ROLES])(
+      'the read-only %s role is offered read, grep and find and no write tool, and its write attempt changes nothing',
+      async (role) => {
+        const { toolEnd, childRequests } = await dispatchRole(role, {
+          childWrites: true,
+        })
+
+        expect(detailsOf(toolEnd)).toMatchObject({ outcome: 'completed' })
+        const first = childRequests[0]
+        expect(first).toBeDefined()
+        expect(toolNamesOf(first as ChatRequest).sort()).toEqual([
+          'find',
+          'grep',
+          'read',
+        ])
+        // The scripted child asked for `write` anyway. The host refused it:
+        // the second child request carries an error tool result, and no file
+        // exists.
+        expect(childRequests.length).toBeGreaterThan(1)
+        const refusal = (childRequests[1]?.messages ?? [])
+          .filter((m) => roleOf(m) === 'tool')
+          .map((m) => messageText(m))
+          .join('\n')
+        expect(refusal).toMatch(/write/i)
+        expect(refusal).not.toMatch(/written by|successfully/i)
+        expect(fs.existsSync(path.join(fixture.projectDir, PROBE_FILE))).toBe(
+          false,
+        )
+      },
+      TIMEOUT_MS,
+    )
+
+    test.each([...WRITER_ROLES])(
+      'the %s role is offered write tools and the same write succeeds (the control for the refusals)',
+      async (role) => {
+        const { toolEnd, childRequests } = await dispatchRole(role, {
+          childWrites: true,
+        })
+
+        expect(detailsOf(toolEnd)).toMatchObject({ outcome: 'completed' })
+        expect(toolNamesOf(childRequests[0] as ChatRequest).sort()).toEqual([
+          'bash',
+          'edit',
+          'find',
+          'grep',
+          'read',
+          'write',
+        ])
+        expect(
+          fs.readFileSync(path.join(fixture.projectDir, PROBE_FILE), 'utf8'),
+        ).toBe(`written by ${role}`)
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'the orchestrator is not a Pi persona: delegating to it is refused and lists the roles',
+      async () => {
+        const { toolEnd } = await dispatchRole('orchestrator', {
+          marker: 'You are the orchestrator.',
+        })
+
+        expect((toolEnd as { isError?: boolean }).isError).toBe(true)
+        const result = (toolEnd as { result?: unknown }).result as
+          | { content?: { text?: string }[] }
+          | undefined
+        const text = result?.content?.[0]?.text ?? ''
+        expect(text).toContain('Unknown persona "orchestrator"')
+        for (const role of ROLE_NAMES) expect(text).toContain(role)
+        // The refusal's persona list is the whole catalog: it names no orchestrator.
+        const listed = text.split('Available personas:')[1] ?? ''
+        expect(listed).not.toMatch(/\borchestrator\b/)
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'what Pi sends the model names no child-control tool and carries no council procedure',
+      async () => {
+        const { parentRequests } = await dispatchRole('explorer')
+        const markers = orchestrationOnlyMarkers(REPO_ROOT)
+
+        expect(parentRequests.length).toBeGreaterThan(0)
+        for (const request of parentRequests) {
+          // The system prompt, the messages and every tool's name and
+          // description: the whole request body.
+          expect(
+            findOrchestrationLeaks(JSON.stringify(request), markers),
+          ).toEqual([])
+        }
+        // The delegate tool still lists the roles.
+        const body = JSON.stringify(parentRequests[0])
+        for (const role of ROLE_NAMES) expect(body).toContain(role)
+      },
+      TIMEOUT_MS,
+    )
+
+    test('the packaged Pi output carries no orchestrator persona and no orchestration-only text', () => {
+      const packageDir = path.join(fixture.projectDir, 'packaged', 'systematic')
+      const markers = orchestrationOnlyMarkers(REPO_ROOT)
+      const personas = path.join(packageDir, 'dist/pi-subagents/agents')
+      const names = fs.readdirSync(personas)
+
+      expect(names.length).toBeGreaterThan(0)
+      for (const stem of ['orchestrator', ...ROLE_NAMES]) {
+        expect(names).not.toContain(`systematic-${stem}.md`)
+      }
+
+      const shipped = [
+        path.join(packageDir, 'dist/pi.js'),
+        ...names.map((name) => path.join(personas, name)),
+        ...listFilesRecursive(path.join(packageDir, 'skills')),
+      ]
+      for (const file of shipped) {
+        expect({
+          file: path.relative(packageDir, file),
+          leaks: findOrchestrationLeaks(fs.readFileSync(file, 'utf8'), markers),
+        }).toEqual({ file: path.relative(packageDir, file), leaks: [] })
+      }
+    })
+  })
 
   // The parent delegates to the researcher persona by its bare name, the
   // persona's default read-only tools include the search tool, and the result

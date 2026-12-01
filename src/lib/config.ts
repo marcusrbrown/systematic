@@ -259,6 +259,12 @@ export interface PiSubagentsOverlayMap {
   agents?: OverlayConfigMap
 }
 
+/** One `council_seats` entry: a councillor copy on its own model. */
+export interface CouncilSeat {
+  model: string
+  variant?: string
+}
+
 export interface SystematicConfig {
   disabled_skills: string[]
   disabled_agents: string[]
@@ -294,6 +300,19 @@ export interface SystematicConfig {
    * (`loadConnectAllowList`) and never consults this value.
    */
   connect?: ConnectSettings
+  /**
+   * Merged `council_seats` from user and custom config only: the seats by
+   * name, a later layer replacing a same-named seat whole. Absent when no layer
+   * sets it. A project config's `council_seats` is stripped at load with a
+   * warning and never appears here.
+   */
+  council_seats?: Record<string, CouncilSeat>
+  /**
+   * The last user or custom `orchestrator_routing_file`: a path whose text is
+   * appended to the orchestrator's prompt. Absent when no layer sets it. A
+   * project config's value is stripped at load with a warning.
+   */
+  orchestrator_routing_file?: string
 }
 
 export const DEFAULT_CONFIG: SystematicConfig = {
@@ -325,13 +344,22 @@ interface RawProfileBundle {
 interface RawSystematicConfig
   extends Omit<
     Partial<SystematicConfig>,
-    'agents' | 'categories' | 'pi_subagents' | 'search' | 'searchUnreadable'
+    | 'agents'
+    | 'categories'
+    | 'pi_subagents'
+    | 'search'
+    | 'searchUnreadable'
+    | 'council_seats'
+    | 'orchestrator_routing_file'
   > {
   agents?: unknown
   categories?: unknown
   pi_subagents?: { categories?: unknown; agents?: unknown }
   /** Raw and unvalidated: `splitSearchBlock` validates it apart from the rest of the file. */
   search?: unknown
+  /** As the file wrote it (schema-validated for a user-level file, stripped from a project file). */
+  council_seats?: Record<string, CouncilSeat>
+  orchestrator_routing_file?: string
   profiles?: Record<string, RawProfileBundle>
   profile?: string | null
 }
@@ -468,6 +496,8 @@ const PROTECTED_OVERLAY_FIELD_PATHS = {
 const PROJECT_ALWAYS_PROTECTED_FIELDS = new Set([
   'allow_project_profiles',
   'connect',
+  'council_seats',
+  'orchestrator_routing_file',
 ])
 
 /** The `search` fields only user and custom config may set. */
@@ -1309,6 +1339,24 @@ function collectProjectProtectedFields(
       ? [
           {
             fieldPath: 'connect' as const,
+            outcome: 'blocked' as const,
+            sourceKind: 'project' as const,
+          },
+        ]
+      : []),
+    ...(Object.hasOwn(rawConfig, 'council_seats')
+      ? [
+          {
+            fieldPath: 'council_seats' as const,
+            outcome: 'blocked' as const,
+            sourceKind: 'project' as const,
+          },
+        ]
+      : []),
+    ...(Object.hasOwn(rawConfig, 'orchestrator_routing_file')
+      ? [
+          {
+            fieldPath: 'orchestrator_routing_file' as const,
             outcome: 'blocked' as const,
             sourceKind: 'project' as const,
           },
@@ -2254,6 +2302,37 @@ function mergeConnect(
   }
 }
 
+/**
+ * `council_seats` of the chain: the seats by name, a later file replacing a
+ * same-named seat whole. Nothing when no file sets it. The project's value was
+ * stripped before this point.
+ */
+function mergeCouncilSeats(
+  sources: readonly FileConfigSource[],
+): { council_seats: Record<string, CouncilSeat> } | Record<string, never> {
+  const seats: Record<string, CouncilSeat> = {}
+  let present = false
+  for (const source of sources) {
+    const block = source.config.council_seats
+    if (block === undefined) continue
+    present = true
+    for (const [name, seat] of Object.entries(block)) {
+      seats[name] = { ...seat }
+    }
+  }
+  return present ? { council_seats: seats } : {}
+}
+
+/** `orchestrator_routing_file` of the chain: the last file that sets it. */
+function mergeRoutingFile(
+  sources: readonly FileConfigSource[],
+): { orchestrator_routing_file: string } | Record<string, never> {
+  const file = sources.findLast(
+    (source) => source.config.orchestrator_routing_file !== undefined,
+  )?.config.orchestrator_routing_file
+  return file === undefined ? {} : { orchestrator_routing_file: file }
+}
+
 /** `bootstrap` fields spread in chain order, each file's fields over the ones before it. */
 function mergeBootstrap(sources: readonly FileConfigSource[]): BootstrapConfig {
   const merged: BootstrapConfig = { ...DEFAULT_CONFIG.bootstrap }
@@ -2446,6 +2525,23 @@ function loadConfigLayers(
     boundedProjectStrip.sink,
   )
 
+  // Same rule for the council seats and the orchestrator routing file: a
+  // repository cannot choose the models an operator's session runs on or the
+  // text in the orchestrator's system prompt. The message never names the
+  // value.
+  emitTopLevelProtectedFieldWarning(
+    projectSource,
+    'council_seats',
+    `\`council_seats\` in project config (%PATH%) is only valid in user config or OPENCODE_CONFIG_DIR config and has been ignored.`,
+    boundedProjectStrip.sink,
+  )
+  emitTopLevelProtectedFieldWarning(
+    projectSource,
+    'orchestrator_routing_file',
+    `\`orchestrator_routing_file\` in project config (%PATH%) is only valid in user config or OPENCODE_CONFIG_DIR config and has been ignored.`,
+    boundedProjectStrip.sink,
+  )
+
   emitProjectSearchProtectedWarnings(projectSource, boundedProjectStrip.sink)
 
   const suppressedStripCount = boundedProjectStrip.suppressedCount()
@@ -2575,6 +2671,8 @@ function loadConfigLayers(
     ...(mergedSearch.settings && { search: mergedSearch.settings }),
     ...(mergedSearch.unreadable && { searchUnreadable: true }),
     ...mergeConnect(sources),
+    ...mergeCouncilSeats(sources),
+    ...mergeRoutingFile(sources),
   }
 
   // Drop removed names from the effective config and warn about each one.

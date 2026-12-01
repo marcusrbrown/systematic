@@ -1,0 +1,231 @@
+import type { PermissionRuleTriple } from './asset-plan.js'
+
+/**
+ * The one place a read-only agent's tools are defined. OpenCode v1 turns it
+ * into explicit denies (`finalDeniesFor`, appended after every overlay, for the
+ * roles and seats only: the researcher's v1 permissions are its
+ * own frontmatter plus the operator's overlays) and OpenCode v2 turns it into
+ * an `execute.before` allowlist (`decideReadOnlyCall`, which covers the
+ * researcher too). Neither host restates the tool lists.
+ *
+ * Who is read-only:
+ * - `connections-researcher`, always. No web access and no MCP passthrough.
+ * - `explorer`, `oracle` and `councillor`, when the plan emits them. A caller
+ *   narrows to the emitted agents (`readOnlyAgentNames` takes the plan's
+ *   agents), so a role the user disabled, or a host agent of the same name the
+ *   plan did not replace, is left alone.
+ * - every `council_seats` name, with the councillor's policy: a seat is a copy
+ *   of the councillor on another model.
+ *
+ * No read-only agent gets a shell. They keep read, grep, glob, skill lookup,
+ * `systematic_search`, and (roles and seats) `webfetch`.
+ *
+ * MCP passthrough rule (v2). The guard cannot tell an MCP tool from a host
+ * tool by name, so it takes three facts together and refuses on any miss:
+ *
+ *   1. the host marks the tool as namespaced (`event.info.options.namespace`
+ *      is a non-empty string other than `opencode`, the host-native Code Mode
+ *      namespace). MCP tools and other plugins' namespaced tools carry one;
+ *      `shell`, `edit`, `write`, `execute` and `subagent` never do.
+ *   2. the agent's own planned permission rules, read in order with the last
+ *      match winning, end on a rule for the tool that covers every resource
+ *      and is not a deny, and a rule naming the tool (exactly, or with a
+ *      `*`/`?` wildcard that is not the bare `*`) allowed it with a resource
+ *      of `*`. Every rule that matches the tool counts for the last match, a
+ *      bare `*` blanket included, so a later blanket deny revokes an earlier
+ *      grant. The operator wrote those rules in `agents.<name>.permission` (or
+ *      a category overlay).
+ *   3. the policy has `mcp: true` (the researcher's does not).
+ *
+ * A blanket `*` rule is not a per-tool grant. A grant written only in
+ * OpenCode's own config (`agent.<name>.permission`) is applied by the host
+ * after this plugin and is not seen here, so it is refused: grant MCP access
+ * through a Systematic overlay.
+ *
+ * On v1 there is no MCP rule: the deny list names only `bash`, `edit` and
+ * `task`, so every MCP tool the host
+ * exposes stays offered and only v2 needs an operator grant. "Read-only"
+ * covers the host's own shell and local file mutation. What an MCP tool does
+ * is the operator's choice on both hosts; nothing here enforces it.
+ *
+ * This module imports nothing at runtime.
+ */
+
+/** Tools every read-only agent may call. */
+export const READ_ONLY_BASE_TOOLS: readonly string[] = [
+  'read',
+  'grep',
+  'glob',
+  'skill',
+  'systematic_search',
+  'systematic_skill',
+]
+
+/** The bundled roles that are read-only. */
+export const READ_ONLY_ROLE_NAMES: readonly string[] = [
+  'explorer',
+  'oracle',
+  'councillor',
+]
+
+/** The researcher: read-only on every host, whatever the config says. */
+export const RESEARCHER_AGENT = 'connections-researcher'
+const RESEARCHER = RESEARCHER_AGENT
+
+/** The host-native namespace of Code Mode's nested calls. Never an MCP tool. */
+const HOST_NATIVE_NAMESPACE = 'opencode'
+
+export interface ReadOnlyPolicy {
+  /** The agent may call `webfetch`. */
+  readonly webfetch: boolean
+  /** The agent may call a namespaced tool the operator granted it. */
+  readonly mcp: boolean
+}
+
+const RESEARCHER_POLICY: ReadOnlyPolicy = { webfetch: false, mcp: false }
+const ROLE_POLICY: ReadOnlyPolicy = { webfetch: true, mcp: true }
+
+/** The part of the loaded config this module reads. */
+export interface ReadOnlyConfigView {
+  readonly council_seats?: Readonly<Record<string, unknown>>
+}
+
+/** The policy for `name` under `config`, or `undefined` when it is not read-only. */
+export function readOnlyPolicyOf(
+  name: string,
+  config: ReadOnlyConfigView,
+): ReadOnlyPolicy | undefined {
+  if (name === RESEARCHER) return RESEARCHER_POLICY
+  if (READ_ONLY_ROLE_NAMES.includes(name)) return ROLE_POLICY
+  const seats = config.council_seats
+  if (seats !== undefined && Object.hasOwn(seats, name)) return ROLE_POLICY
+  return undefined
+}
+
+/**
+ * Every read-only agent name under `config`. With `emitted` (the plan's agents)
+ * the roles and seats are narrowed to the ones the plugin actually emits; the
+ * researcher is always listed, because its name is protected whether or not
+ * the plan holds it.
+ */
+export function readOnlyAgentNames(
+  config: ReadOnlyConfigView,
+  emitted?: Readonly<Record<string, unknown>>,
+): string[] {
+  const names = [RESEARCHER]
+  const candidates = [
+    ...READ_ONLY_ROLE_NAMES,
+    ...Object.keys(config.council_seats ?? {}).sort(),
+  ]
+  for (const name of candidates) {
+    if (names.includes(name)) continue
+    if (emitted !== undefined && !Object.hasOwn(emitted, name)) continue
+    names.push(name)
+  }
+  return names
+}
+
+/**
+ * The permission names a v1 definition must deny outright for this policy.
+ * Never a `'*'` rule: a wildcard deny hides MCP tools and every unnamed tool,
+ * which HARNESSES.md rules out for bundled agents.
+ */
+export function finalDeniesFor(policy: ReadOnlyPolicy): readonly string[] {
+  return policy.webfetch
+    ? ['bash', 'edit', 'task']
+    : ['bash', 'edit', 'task', 'webfetch', 'websearch']
+}
+
+/** `*` any run, `?` one character, everything else literal. */
+function nameMatches(pattern: string, tool: string): boolean {
+  if (!pattern.includes('*') && !pattern.includes('?')) return pattern === tool
+  const escaped = pattern.replaceAll(/[.+^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(
+    `^${escaped.replaceAll('*', '.*').replaceAll('?', '.')}$`,
+    's',
+  ).test(tool)
+}
+
+/**
+ * Whether the operator granted `tool` in these rules. The rules are read in
+ * order, last match wins. Two matches must both pass, and each must cover every
+ * resource and be an explicit `allow`:
+ *
+ * - the last rule that matches at all, a bare `*` blanket included, so a later
+ *   blanket deny revokes an earlier grant;
+ * - the last rule that names the tool (exactly or by wildcard, never the bare
+ *   `*`), so a specific grant that a later wildcard deny revoked stays revoked
+ *   even when a blanket allow follows. A blanket allow alone is not a grant of
+ *   one tool.
+ *
+ * Only `allow` grants. `ask` pauses for a person, which a read-only role does
+ * not have, so a prompt is not a grant.
+ */
+export function grantsTool(
+  rules: readonly PermissionRuleTriple[],
+  tool: string,
+): boolean {
+  const covers = (rule: PermissionRuleTriple | undefined): boolean =>
+    rule !== undefined && rule.pattern === '*' && rule.setting === 'allow'
+  const matching = rules.filter((rule) => nameMatches(rule.permission, tool))
+  const last = matching.at(-1)
+  const lastNamed = matching.findLast((rule) => rule.permission !== '*')
+  return covers(last) && covers(lastNamed)
+}
+
+export interface ReadOnlyCall {
+  readonly tool: unknown
+  /** The host's namespace for the tool (`event.info.options.namespace`). */
+  readonly namespace?: unknown
+  /** The agent's planned permission rules, for the MCP grant check. */
+  readonly rules?: readonly PermissionRuleTriple[]
+}
+
+export type ReadOnlyVerdict =
+  | { readonly allowed: true }
+  | { readonly allowed: false; readonly message: string }
+
+function allowedList(policy: ReadOnlyPolicy): string {
+  const tools = policy.webfetch
+    ? [...READ_ONLY_BASE_TOOLS, 'webfetch']
+    : [...READ_ONLY_BASE_TOOLS]
+  return policy.mcp
+    ? `${tools.join(', ')}, and the MCP tools the operator granted it`
+    : tools.join(', ')
+}
+
+function isGrantedMcpCall(
+  policy: ReadOnlyPolicy,
+  tool: string,
+  call: ReadOnlyCall,
+): boolean {
+  if (!policy.mcp) return false
+  const { namespace } = call
+  if (
+    typeof namespace !== 'string' ||
+    namespace === '' ||
+    namespace === HOST_NATIVE_NAMESPACE
+  ) {
+    return false
+  }
+  return grantsTool(call.rules ?? [], tool)
+}
+
+/** Pure decision: may a read-only `agent` with this `policy` make this call? Never throws. */
+export function decideReadOnlyCall(
+  agent: string,
+  policy: ReadOnlyPolicy,
+  call: ReadOnlyCall,
+): ReadOnlyVerdict {
+  const { tool } = call
+  if (typeof tool === 'string') {
+    if (READ_ONLY_BASE_TOOLS.includes(tool)) return { allowed: true }
+    if (policy.webfetch && tool === 'webfetch') return { allowed: true }
+    if (isGrantedMcpCall(policy, tool, call)) return { allowed: true }
+  }
+  const name = typeof tool === 'string' ? tool : 'unknown'
+  return {
+    allowed: false,
+    message: `The tool "${name}" is not available to the read-only ${agent} agent. It may call only: ${allowedList(policy)}.`,
+  }
+}

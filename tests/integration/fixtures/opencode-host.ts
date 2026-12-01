@@ -43,8 +43,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // `runOpencode`'s scripted provider: a local OpenAI-compatible server takes
 // the place of the previously hosted free-tier model so the suite's only
 // tool-invocation decision is deterministic and requires no network.
-const SCRIPTED_PROVIDER_ID = 'systematic-host-contract-provider'
-const SCRIPTED_MODEL_ID = 'systematic-host-contract-model'
+export const SCRIPTED_PROVIDER_ID = 'systematic-host-contract-provider'
+export const SCRIPTED_MODEL_ID = 'systematic-host-contract-model'
 // The env var a v2 scripted provider reads its key from. The key is a dummy:
 // the scripted server ignores it.
 const SCRIPTED_PROVIDER_KEY_ENV = 'SYSTEMATIC_HOST_CONTRACT_KEY'
@@ -2004,5 +2004,514 @@ export function extractPackagedPlugin(
     packageDir,
     pluginUrl,
     pluginSpec: host === 'v2' ? packageDir : pluginUrl,
+  }
+}
+
+// ── Orchestration probe helpers ──────────────────────────────────────────────
+//
+// Scripted-provider pieces for tests that drive a parent session, a dispatched
+// child and a client that talks to the child while it runs: a model server
+// whose turns can wait on a gate (a child that is running), an HTTP error turn
+// (a provider that makes the host retry), a request-abort record (a host that
+// cancelled), and a parent/child dispatch script (a child that runs several
+// rounds or holds a permission wait is a `child` function over these).
+
+/** A one-shot latch a test opens to let a held model turn answer. */
+export interface Gate {
+  readonly opened: Promise<void>
+  open(): void
+  isOpen(): boolean
+}
+
+export function createGate(): Gate {
+  let isOpen = false
+  let open: () => void = () => {}
+  const opened = new Promise<void>((resolve) => {
+    open = () => {
+      isOpen = true
+      resolve()
+    }
+  })
+  return { opened, open, isOpen: () => isOpen }
+}
+
+/** A chat-completions request body as the scripted server reads it. */
+export interface ProbeChatRequest {
+  model?: string
+  tools?: unknown[]
+  messages?: unknown[]
+}
+
+export type ProgrammableTurn =
+  | ScriptedResponse
+  | {
+      /** The server answers with this HTTP status and no stream. */
+      httpError: {
+        status: number
+        body?: string
+        headers?: Record<string, string>
+      }
+    }
+
+export interface ProgrammableModelServer extends ScriptedModelServer {
+  /** Every request that offered tools, in arrival order. A title request offers none and is not listed. */
+  readonly requests: ProbeChatRequest[]
+  /** Indexes into `requests` whose connection closed before the server answered or finished. */
+  readonly abortedRequests: ReadonlySet<number>
+  /** How many title requests the host made. */
+  titleRequests(): number
+}
+
+/** The text of one chat message, whether its content is a string or a part list. */
+export function chatMessageText(message: unknown): string {
+  if (!isRecord(message)) return ''
+  const content = message.content
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((part) =>
+      isRecord(part) && typeof part.text === 'string' ? part.text : '',
+    )
+    .join('\n')
+}
+
+export function chatMessagesWithRole(
+  body: ProbeChatRequest,
+  role: string,
+): string[] {
+  return (body.messages ?? [])
+    .filter((message) => isRecord(message) && message.role === role)
+    .map(chatMessageText)
+}
+
+/** The tool names a request offered. */
+export function chatToolNames(body: ProbeChatRequest): string[] {
+  return (body.tools ?? []).flatMap((tool) => {
+    const name = isRecord(tool) && isRecord(tool.function) && tool.function.name
+    return typeof name === 'string' ? [name] : []
+  })
+}
+
+/**
+ * A local OpenAI-compatible server that answers each tool-capable request from
+ * `respond`, which may return a promise to hold the turn. A request that
+ * offers no tools is the session title and is answered at once. The server
+ * waits up to its idle limit for a held turn, so a gate must open within that.
+ */
+export function startProgrammableModelServer(
+  respond: (
+    body: ProbeChatRequest,
+    index: number,
+  ) => ProgrammableTurn | Promise<ProgrammableTurn>,
+): ProgrammableModelServer {
+  const requests: ProbeChatRequest[] = []
+  const abortedRequests = new Set<number>()
+  let titles = 0
+
+  function stream(response: ScriptedResponse): Response {
+    const chunks = scriptedResponseChunks(
+      response,
+      'orchestration-probe-response',
+      Math.floor(Date.now() / 1000),
+    )
+    const encoder = new TextEncoder()
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks)
+            controller.enqueue(encoder.encode(sseChunk(chunk)))
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+          controller.close()
+        },
+      }),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    )
+  }
+
+  const server = Bun.serve({
+    port: 0,
+    idleTimeout: 120,
+    async fetch(request) {
+      if (
+        request.method !== 'POST' ||
+        !request.url.endsWith('/chat/completions')
+      ) {
+        return new Response('not found', { status: 404 })
+      }
+      const raw: unknown = await request.json()
+      const body: ProbeChatRequest = isRecord(raw) ? raw : {}
+      if (!Array.isArray(body.tools) || body.tools.length === 0) {
+        titles += 1
+        return stream({ text: 'Probe title' })
+      }
+      const index = requests.push(body) - 1
+      request.signal.addEventListener('abort', () => {
+        abortedRequests.add(index)
+      })
+      const turn = await respond(body, index)
+      if ('httpError' in turn) {
+        const { status, body: errorBody, headers } = turn.httpError
+        return new Response(errorBody ?? '{"error":{"message":"probe"}}', {
+          status,
+          headers: { 'Content-Type': 'application/json', ...headers },
+        })
+      }
+      return stream(turn)
+    },
+  })
+  return {
+    url: `http://localhost:${server.port}/v1`,
+    stop: () => server.stop(true),
+    requests,
+    abortedRequests,
+    titleRequests: () => titles,
+  }
+}
+
+export function toolCallTurn(
+  id: string,
+  name: string,
+  args: Record<string, unknown>,
+): ScriptedResponse {
+  return { toolCalls: [{ id, name, arguments: args }] }
+}
+
+export interface DispatchStepContext {
+  readonly body: ProbeChatRequest
+  /** The text of every tool result in the parent's history. */
+  readonly results: readonly string[]
+  /** Every child session id any parent has been told about, oldest first. */
+  readonly childIds: readonly string[]
+}
+
+/** One dispatch call the parent makes: the arguments of the dispatch tool. */
+export type DispatchStep = (
+  context: DispatchStepContext,
+) => Record<string, unknown>
+
+export interface DispatchModelOptions {
+  /** Appears in a user message of a child's history and in no parent's. */
+  childMarker: string
+  /** The host's dispatch tool: `task` on a v1 host, `subagent` on a v2 host. */
+  tool: string
+  /**
+   * The parent's plan per directive. A parent whose user messages carry the
+   * directive makes one dispatch call per step, one per tool result it holds,
+   * and then answers `PARENT-DONE <directive>`.
+   */
+  directives: Readonly<Record<string, readonly DispatchStep[]>>
+  /** The child's turn for its request number (1-based across all children). */
+  child: (
+    round: number,
+    body: ProbeChatRequest,
+  ) => ProgrammableTurn | Promise<ProgrammableTurn>
+}
+
+export interface DispatchResponder {
+  respond(
+    body: ProbeChatRequest,
+    index: number,
+  ): ProgrammableTurn | Promise<ProgrammableTurn>
+  readonly childRequests: ProbeChatRequest[]
+  readonly parentRequests: ProbeChatRequest[]
+  /** The server-wide request index of each entry of `childRequests`. */
+  readonly childRequestIndexes: number[]
+  /** The server-wide request index of each entry of `parentRequests`. */
+  readonly parentRequestIndexes: number[]
+}
+
+const SESSION_ID_PATTERN = /\b(ses_[A-Za-z0-9]+)\b/g
+
+/**
+ * A parent/child scripted responder: parents dispatch per directive and
+ * children answer from `options.child`. Use it as a `respond` function, so
+ * one server can hand successive tests their own script.
+ */
+export function createDispatchResponder(
+  options: DispatchModelOptions,
+): DispatchResponder {
+  const childRequests: ProbeChatRequest[] = []
+  const parentRequests: ProbeChatRequest[] = []
+  const childRequestIndexes: number[] = []
+  const parentRequestIndexes: number[] = []
+  const childIds: string[] = []
+
+  return {
+    childRequests,
+    parentRequests,
+    childRequestIndexes,
+    parentRequestIndexes,
+    respond(body, index) {
+      const users = chatMessagesWithRole(body, 'user')
+      if (users.some((text) => text.includes(options.childMarker))) {
+        childRequests.push(body)
+        childRequestIndexes.push(index)
+        return options.child(childRequests.length, body)
+      }
+      parentRequests.push(body)
+      parentRequestIndexes.push(index)
+      const results = chatMessagesWithRole(body, 'tool')
+      for (const result of results) {
+        for (const match of result.matchAll(SESSION_ID_PATTERN)) {
+          const id = match[1]
+          if (id !== undefined && !childIds.includes(id)) childIds.push(id)
+        }
+      }
+      const joined = users.join('\n')
+      const directive = Object.keys(options.directives).find((key) =>
+        joined.includes(key),
+      )
+      if (directive === undefined) return { text: 'PARENT-NO-DIRECTIVE' }
+      const steps = options.directives[directive] ?? []
+      const step = steps[results.length]
+      if (step === undefined) return { text: `PARENT-DONE ${directive}` }
+      return toolCallTurn(
+        `dispatch-${directive}-${results.length}`,
+        options.tool,
+        step({ body, results, childIds }),
+      )
+    },
+  }
+}
+
+/** One record the v1 probe plugin appended for a tool call. */
+export interface V1ProbeToolEvent {
+  type: 'tool'
+  tool: string
+  sessionID: string
+  callID: string
+  args: Record<string, unknown>
+  /** For a `task` call that names a `task_id`: what the plugin's own `session.get` saw. */
+  lookup?: { found: boolean; parentID?: string; error?: string }
+}
+
+export interface V1ProbeConfigEvent {
+  type: 'config'
+  defaultBefore?: string
+  defaultAfter?: string
+}
+
+export interface V1OrchestrationProbeOptions {
+  /** Agent definitions the plugin adds in its `config` hook, keyed by agent name. */
+  agents?: Record<string, Record<string, unknown>>
+  /**
+   * When set, the `config` hook applies the planned rule: this agent becomes
+   * `default_agent` only when none is set or the one set is a subagent.
+   */
+  defaultAgentRule?: string
+}
+
+export interface V1OrchestrationProbe {
+  /** What the host's `plugin` list names to load the probe. */
+  readonly url: string
+  events(): V1ProbeToolEvent[]
+  configEvents(): V1ProbeConfigEvent[]
+  /** Replaces the refusals the `tool.execute.before` hook reads on every call. */
+  setRefusals(refusals: {
+    taskIds?: readonly string[]
+    allTaskResumes?: boolean
+  }): void
+}
+
+/**
+ * Writes a v1 plugin that adds agents and the default-agent rule in its
+ * `config` hook, and records every `tool.execute.before` call with the target
+ * of a `task` resume looked up through the plugin's own client. The hook
+ * throws for a `task` call the refusals name, as a refusal hook would.
+ */
+export function createV1OrchestrationProbe(
+  fixture: IsolatedFixture,
+  options: V1OrchestrationProbeOptions = {},
+): V1OrchestrationProbe {
+  const dir = path.join(fixture.tempRoot, 'orchestration-probe-v1')
+  const eventsPath = path.join(fixture.tempRoot, 'orchestration-probe.jsonl')
+  const controlPath = path.join(fixture.tempRoot, 'orchestration-control.json')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(
+    path.join(dir, 'package.json'),
+    JSON.stringify({
+      name: 'systematic-orchestration-probe',
+      type: 'module',
+      main: './index.mjs',
+    }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'index.mjs'),
+    `import fs from 'node:fs'
+
+const eventsPath = ${JSON.stringify(eventsPath)}
+const controlPath = ${JSON.stringify(controlPath)}
+const agents = ${JSON.stringify(options.agents ?? {})}
+const defaultAgentRule = ${JSON.stringify(options.defaultAgentRule ?? null)}
+const HOST_SUBAGENTS = new Set(['general', 'explore'])
+
+function append(entry) {
+  fs.appendFileSync(eventsPath, JSON.stringify(entry) + '\\n')
+}
+
+function readControl() {
+  try {
+    return JSON.parse(fs.readFileSync(controlPath, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+export default async function probe({ client }) {
+  return {
+    config: async (config) => {
+      config.agent = { ...(config.agent ?? {}), ...agents }
+      if (defaultAgentRule === null) return
+      const before = config.default_agent
+      const mode =
+        before === undefined
+          ? undefined
+          : (config.agent[before]?.mode ??
+            (HOST_SUBAGENTS.has(before) ? 'subagent' : 'primary'))
+      if (before === undefined || mode === 'subagent') {
+        config.default_agent = defaultAgentRule
+      }
+      append({ type: 'config', defaultBefore: before, defaultAfter: config.default_agent })
+    },
+    'tool.execute.before': async (input, output) => {
+      const entry = {
+        type: 'tool',
+        tool: input.tool,
+        sessionID: input.sessionID,
+        callID: input.callID,
+        args: output.args,
+      }
+      const taskID = input.tool === 'task' ? output.args?.task_id : undefined
+      if (typeof taskID === 'string') {
+        try {
+          const result = await client.session.get({ path: { id: taskID } })
+          entry.lookup = result.data
+            ? { found: true, parentID: result.data.parentID }
+            : { found: false, error: JSON.stringify(result.error).slice(0, 200) }
+        } catch (error) {
+          entry.lookup = { found: false, error: String(error).slice(0, 200) }
+        }
+      }
+      append(entry)
+      const control = readControl()
+      if (
+        typeof taskID === 'string' &&
+        (control.allTaskResumes === true ||
+          (Array.isArray(control.taskIds) && control.taskIds.includes(taskID)))
+      ) {
+        throw new Error('PROBE-REFUSED-RESUME')
+      }
+    },
+  }
+}
+`,
+  )
+  const readLines = <T>(): T[] =>
+    fs.existsSync(eventsPath)
+      ? fs
+          .readFileSync(eventsPath, 'utf8')
+          .split('\n')
+          .filter((line) => line !== '')
+          .map((line) => JSON.parse(line) as T)
+      : []
+  return {
+    url: pathToFileURL(dir).href,
+    events: () =>
+      readLines<{ type: string }>().filter(
+        (entry): entry is V1ProbeToolEvent => entry.type === 'tool',
+      ),
+    configEvents: () =>
+      readLines<{ type: string }>().filter(
+        (entry): entry is V1ProbeConfigEvent => entry.type === 'config',
+      ),
+    setRefusals: (refusals) => {
+      fs.writeFileSync(controlPath, JSON.stringify(refusals))
+    },
+  }
+}
+
+export interface V2AgentProbeOptions {
+  /** Agents the plugin defines through `ctx.agent.transform`, keyed by agent id. */
+  agents: Record<string, { mode: 'primary' | 'subagent'; system: string }>
+  /** When set, the transform names this agent the default with `editor.default`. */
+  defaultAgent?: string
+}
+
+export interface V2AgentProbe {
+  /** The directory a v2 host's `plugins` list names to load the probe. */
+  readonly spec: string
+  /** The `[id, mode]` pairs the transform listed before and after the plugin edited, per call. */
+  transforms(): { before: [string, string][]; after: [string, string][] }[]
+}
+
+/**
+ * Writes a v2 plugin that defines agents (allow-all permissions, as
+ * `createForeignAgentPlugin` does) and optionally names a default agent, and
+ * records the agents the editor listed around its own edits.
+ */
+export function createV2AgentProbe(
+  fixture: IsolatedFixture,
+  options: V2AgentProbeOptions,
+): V2AgentProbe {
+  const dir = path.join(fixture.tempRoot, 'orchestration-probe-v2')
+  const capturePath = path.join(fixture.tempRoot, 'orchestration-agents.jsonl')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(
+    path.join(dir, 'package.json'),
+    JSON.stringify({
+      name: 'systematic-orchestration-agent-probe',
+      type: 'module',
+      exports: { '.': './index.js' },
+    }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'index.js'),
+    `import fs from 'node:fs'
+
+const capturePath = ${JSON.stringify(capturePath)}
+const agents = ${JSON.stringify(options.agents)}
+const defaultAgent = ${JSON.stringify(options.defaultAgent ?? null)}
+
+const listed = (editor) => editor.list().map((agent) => [agent.id, agent.mode])
+
+export default {
+  id: 'systematic-orchestration-agent-probe',
+  async setup(ctx) {
+    await ctx.agent.transform((editor) => {
+      const before = listed(editor)
+      for (const [id, definition] of Object.entries(agents)) {
+        editor.update(id, (agent) => {
+          agent.description = 'Probe agent ' + id
+          agent.system = definition.system
+          agent.mode = definition.mode
+          agent.permissions.push({ action: '*', resource: '*', effect: 'allow' })
+        })
+      }
+      if (defaultAgent !== null) editor.default(defaultAgent)
+      fs.appendFileSync(
+        capturePath,
+        JSON.stringify({ before, after: listed(editor) }) + '\\n',
+      )
+    })
+  },
+}
+`,
+  )
+  return {
+    spec: dir,
+    transforms: () =>
+      fs.existsSync(capturePath)
+        ? fs
+            .readFileSync(capturePath, 'utf8')
+            .split('\n')
+            .filter((line) => line !== '')
+            .map(
+              (line) =>
+                JSON.parse(line) as {
+                  before: [string, string][]
+                  after: [string, string][]
+                },
+            )
+        : [],
   }
 }

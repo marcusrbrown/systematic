@@ -1328,6 +1328,64 @@ dependencies.opencode
 ```
 
 
+## council_seats
+
+Councillor seats for the council procedure, keyed by seat name. Each seat is emitted as a copy of the bundled `councillor` agent with its own model and variant (the variant applies on v2 only; v1 dispatch drops it), so it is read-only like the councillor. A seat name is 1 to 64 characters of lowercase letters, digits and hyphens, led by a letter or digit (`^[a-z0-9][a-z0-9-]{0,63}$`), and must not match any bundled or host agent name: such a name stops the plugin from building its agent plan with an error that names the seat. Seats merge by name across user, user.local, custom and custom.local config, and a later file replaces a same-named seat whole. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.
+
+**Type:** `object`
+**Examples:**
+
+```json
+{
+  "seat-anthropic": {
+    "model": "anthropic/claude-opus-5-5"
+  },
+  "seat-openai": {
+    "model": "openai/gpt-6-astra",
+    "variant": "high"
+  }
+}
+```
+
+
+### `<name>.model`
+
+The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits.
+
+**Type:** `string`
+
+**Examples:**
+
+```json
+anthropic/claude-opus-5-5
+```
+
+
+### `<name>.variant`
+
+Optional variant of the seat model, such as a reasoning level. Left out, the seat uses the model default. Applied on OpenCode v2 only: on v1 the native `task` dispatch drops the agent variant from the child request, so a v1 seat runs on the model default.
+
+**Type:** `string`
+
+**Examples:**
+
+```json
+high
+```
+
+
+## orchestrator_routing_file
+
+Path to a text file whose contents are appended to the orchestrator prompt, for routing guidance about your own agents. Absolute, or starting with `~/`. A path must be absolute on the platform that runs the plugin, so a drive-letter path is refused on macOS and Linux. Read once when the plugin builds its agent plan, at most 65536 bytes; a file that is missing, is not a regular file or is larger stops the plugin with an error that names the field. The text is sent to the model provider with every request. Ignored while the orchestrator is disabled. User-owned only: a project config setting it has the field ignored with a warning.
+
+**Type:** `string`
+**Examples:**
+
+```json
+~/.config/opencode/routing.md
+```
+
+
 ## Profile Bundle Overlay Fields
 
 Each named bundle under `profiles` may set `agents.<name>` and `categories.<name>` entries using a routing-only subset of the [Agent/Category Overlay Fields](#agentcategory-overlay-fields): `model`, `variant`, `temperature`, `top_p`, and the harness routing blocks `opencode`/`pi`. Non-routing fields (`permission`, `skills`, `mode`, `hidden`, `disable`, `steps`, `color`) are rejected.

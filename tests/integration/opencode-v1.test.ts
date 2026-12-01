@@ -19,7 +19,9 @@ import {
 } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
+import { createOpencodeClient } from '@opencode-ai/sdk/v2'
 import { requireOpencodeAvailable } from '../../scripts/lib/opencode-availability.js'
 import { SEARCH_ERRORS } from '../../src/lib/search-core.js'
 import {
@@ -38,6 +40,7 @@ import {
   assertProbeCapturedEvents,
   buildIsolatedOpencodeEnv,
   buildOpencodeRunArgv,
+  chatMessagesWithRole,
   cleanupPackedTarball,
   createIsolatedFixture,
   createProbePlugin,
@@ -51,15 +54,21 @@ import {
   MAX_RETRIES,
   type OpencodeResult,
   opencodeAvailabilityReason,
+  type ProbeChatRequest,
   packTarballOnce,
   REPO_ROOT,
   runOpencode,
+  SCRIPTED_MODEL_ID,
+  SCRIPTED_PROVIDER_ID,
   type ScriptedModelServer,
   scriptedResponseChunks,
   seedProjectOpencodeDir,
   spawnOpencodeChild,
+  startOpencodeServer,
+  startProgrammableModelServer,
   TARGET_OPENCODE_HOST,
   TIMEOUT_MS,
+  toolCallTurn,
   withScriptedProvider,
 } from './fixtures/opencode-host.js'
 
@@ -632,6 +641,243 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
         expect(script.observation().childRequests.length).toBeGreaterThan(0)
       },
       TIMEOUT_MS * 2,
+    )
+
+    // U6: Slim declared in the merged plugin list next to the orchestrator. The
+    // stub below is a real, loadable plugin named for Slim, so the host loads
+    // both and the warning is the only difference. `debug config` runs every
+    // plugin's config hook and needs no model.
+    describe('Slim preflight', () => {
+      const WARNING_FIX = 'then restart OpenCode. Systematic continues to load.'
+
+      function plantSlimStub(): string {
+        const dir = path.join(fixture.tempRoot, 'oh-my-opencode-slim')
+        fs.mkdirSync(dir, { recursive: true })
+        fs.writeFileSync(
+          path.join(dir, 'package.json'),
+          JSON.stringify({
+            name: 'oh-my-opencode-slim',
+            type: 'module',
+            main: './index.mjs',
+          }),
+        )
+        fs.writeFileSync(
+          path.join(dir, 'index.mjs'),
+          'export default async function slimStub() { return {} }\n',
+        )
+        return pathToFileURL(dir).href
+      }
+
+      function countWarnings(stderr: string): number {
+        return stderr.split(WARNING_FIX).length - 1
+      }
+
+      test(
+        'with Slim declared in the project config, one warning names it and both fixes, and the orchestrator still loads',
+        async () => {
+          const { pluginUrl } = extractPackagedPlugin(fixture)
+          const slim = plantSlimStub()
+          fs.writeFileSync(
+            path.join(fixture.projectDir, 'opencode.json'),
+            JSON.stringify({ plugin: [slim] }),
+          )
+
+          const result = await runOpencodeDebugConfig(
+            fixture,
+            JSON.stringify({ plugin: [pluginUrl] }),
+          )
+
+          expect(result.exitCode).toBe(0)
+          expect(countWarnings(result.stderr)).toBe(1)
+          expect(result.stderr).toContain(slim)
+          expect(result.stderr).toContain('disabled_agents')
+          // Not blocked: the host config still carries the orchestrator.
+          expect(result.stdout).toContain('"orchestrator"')
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test(
+        'with Slim declared in the global config, listed before Systematic, one warning',
+        async () => {
+          const { pluginUrl } = extractPackagedPlugin(fixture)
+          const slim = plantSlimStub()
+          fs.writeFileSync(
+            path.join(fixture.configDir, 'opencode.json'),
+            JSON.stringify({ plugin: [slim] }),
+          )
+
+          const result = await runOpencodeDebugConfig(
+            fixture,
+            JSON.stringify({ plugin: [pluginUrl] }),
+          )
+
+          expect(result.exitCode).toBe(0)
+          expect(countWarnings(result.stderr)).toBe(1)
+          expect(result.stderr).toContain(slim)
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test(
+        'with no Slim there is no warning',
+        async () => {
+          const { pluginUrl } = extractPackagedPlugin(fixture)
+
+          const result = await runOpencodeDebugConfig(
+            fixture,
+            JSON.stringify({ plugin: [pluginUrl] }),
+          )
+
+          expect(result.exitCode).toBe(0)
+          expect(countWarnings(result.stderr)).toBe(0)
+          expect(result.stdout).toContain('"orchestrator"')
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test(
+        'with the orchestrator disabled and Slim declared there is no warning and no orchestrator',
+        async () => {
+          const { pluginUrl } = extractPackagedPlugin(fixture)
+          const slim = plantSlimStub()
+          fs.writeFileSync(
+            path.join(fixture.configDir, 'systematic.json'),
+            JSON.stringify({ disabled_agents: ['orchestrator'] }),
+          )
+          fs.writeFileSync(
+            path.join(fixture.projectDir, 'opencode.json'),
+            JSON.stringify({ plugin: [slim] }),
+          )
+
+          const result = await runOpencodeDebugConfig(
+            fixture,
+            JSON.stringify({ plugin: [pluginUrl] }),
+          )
+
+          expect(result.exitCode).toBe(0)
+          expect(countWarnings(result.stderr)).toBe(0)
+          expect(result.stderr).not.toContain('disabled_agents')
+          expect(result.stdout).not.toContain('"orchestrator"')
+        },
+        TIMEOUT_MS * 2,
+      )
+    })
+
+    // AE8: the orchestrator is the default agent and its
+    // system prefix is the same bytes on every request of a multi-turn
+    // session: a read, an edit, a background dispatch and the completion
+    // notice that wakes the parent. A scripted model makes every call, so this
+    // pins what the host sends, not what a live model would choose.
+    test(
+      'the orchestrator system prefix is byte-identical across a session of reads, an edit, a background dispatch and a completion notice',
+      async () => {
+        const { pluginUrl } = extractPackagedPlugin(fixture)
+        const project = fs.realpathSync(fixture.projectDir)
+        const notes = path.join(project, 'notes.txt')
+        fs.writeFileSync(notes, 'alpha\nbeta\n')
+
+        const ORCHESTRATOR_LINE = 'You are the orchestrator.'
+        const CHILD_BRIEF = 'AE8-CHILD-BRIEF'
+        const isParent = (body: ProbeChatRequest): boolean =>
+          chatMessagesWithRole(body, 'system').some((text) =>
+            text.includes(ORCHESTRATOR_LINE),
+          )
+        let parentTurn = 0
+        const model = startProgrammableModelServer((body) => {
+          if (!isParent(body)) return { text: 'CHILD-REPORT found beta' }
+          const turn = parentTurn
+          parentTurn += 1
+          switch (turn) {
+            case 0:
+              return toolCallTurn('ae8-read', 'read', { filePath: notes })
+            case 1:
+              return toolCallTurn('ae8-edit', 'edit', {
+                filePath: notes,
+                oldString: 'beta',
+                newString: 'gamma',
+              })
+            case 2:
+              return toolCallTurn('ae8-task', 'task', {
+                description: 'Find gamma',
+                prompt: `${CHILD_BRIEF} Report where gamma appears.`,
+                subagent_type: 'explorer',
+                background: true,
+              })
+            case 3:
+              return { text: 'PARENT-WAITING' }
+            default:
+              return { text: 'PARENT-DONE' }
+          }
+        })
+        const server = await startOpencodeServer(
+          fixture,
+          withScriptedProvider(
+            JSON.stringify({
+              plugin: [pluginUrl],
+              snapshot: false,
+              formatter: false,
+              lsp: false,
+              share: 'disabled',
+              model: `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}`,
+              permission: { edit: 'allow', read: 'allow' },
+            }),
+            model.url,
+          ),
+          { OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS: 'true' },
+        )
+        try {
+          const client = createOpencodeClient({
+            baseUrl: server.url,
+            directory: project,
+          })
+          const created = await client.session.create({
+            directory: project,
+            title: 'ae8',
+          })
+          const sessionID = created.data?.id
+          if (sessionID === undefined) throw new Error('no session id')
+          // No agent and no model named: the host picks the default agent.
+          await client.session.promptAsync({
+            sessionID,
+            directory: project,
+            model: {
+              providerID: SCRIPTED_PROVIDER_ID,
+              modelID: SCRIPTED_MODEL_ID,
+            },
+            parts: [{ type: 'text', text: 'Find where beta is, rename it.' }],
+          })
+
+          const deadline = Date.now() + TIMEOUT_MS
+          while (parentTurn < 5 && Date.now() < deadline) await Bun.sleep(200)
+          // Settle: the last parent turn is a plain answer.
+          await Bun.sleep(500)
+
+          const parentRequests = model.requests.filter(isParent)
+          const prefixes = parentRequests.map((body) =>
+            JSON.stringify(chatMessagesWithRole(body, 'system')),
+          )
+          // The read, the edit, the dispatch, the turn after its handle and
+          // the turn after the completion notice: at least five requests.
+          expect(parentRequests.length).toBeGreaterThanOrEqual(5)
+          expect(new Set(prefixes).size).toBe(1)
+          expect(prefixes[0]).toContain(ORCHESTRATOR_LINE)
+          expect(prefixes[0]).toContain('systematic_task_message')
+          expect(prefixes[0]).toContain('`task_id`')
+          expect(fs.readFileSync(notes, 'utf8')).toContain('gamma')
+          // The dispatch really ran as a child of this session.
+          const children = await client.session.children({
+            sessionID,
+            directory: project,
+          })
+          expect(children.data?.length).toBe(1)
+          expect(model.requests.some((body) => !isParent(body))).toBe(true)
+        } finally {
+          await server.stop()
+          model.stop()
+        }
+      },
+      TIMEOUT_MS * 3,
     )
   },
 )

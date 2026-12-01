@@ -118,6 +118,14 @@ export default SystematicPlugin
 `createConfigHandler`, `createSkillTool` — for every source that lists the plugin. No process-level
 state, no `globalThis` slots, no shared mutable references.
 
+*Update 2026-11-30:* "every tool and hook" means the enabled set for that load. The v1 adapter
+registers `systematic_search` only when `search.enabled` is on, and while the plan emits the
+orchestrator (the default) it adds the three child-control tools and the `tool.execute.before`
+resume hook; with the orchestrator disabled none of those exist (`src/lib/opencode-v1.ts`). Whether
+the orchestrator is emitted is decided by the config callback's own plan, which then attaches or
+removes the tools and the hook on the returned hooks object, so one load never emits the orchestrator
+without its tools or the tools without the orchestrator. (An earlier design pinned the answer at init.)
+
 ### Marker-based bootstrap idempotency
 
 `applyBootstrapContent` in `src/lib/bootstrap.ts` handles the one piece that must not multiply:
