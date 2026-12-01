@@ -1522,7 +1522,7 @@ function resetModelInheritanceConfig(fixture: EvalFixture): void {
   }
 }
 
-function writeModelInheritanceScenario(
+export function writeModelInheritanceScenario(
   fixture: EvalFixture,
   manifest: ModelInheritanceCaseManifest,
   policy: ModelInheritancePolicy,

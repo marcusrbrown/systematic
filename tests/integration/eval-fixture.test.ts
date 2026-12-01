@@ -6,6 +6,7 @@ import path from 'node:path'
 import {
   createOpencodeProbe,
   startScriptedModelServer,
+  writeModelInheritanceScenario,
 } from '../../scripts/eval-cases/opencode.ts'
 import {
   assertEvalPathContained,
@@ -14,6 +15,7 @@ import {
   cleanupEvalFixture,
   createEvalFixture,
   type EvalFixture,
+  parseCaseManifest,
 } from '../../scripts/run-evals.ts'
 
 function fixtureOptions(parentDir: string, runId: string) {
@@ -116,6 +118,37 @@ describe('eval fixture isolation', () => {
           ),
         ),
       ).toBe(false)
+    } finally {
+      cleanupEvalFixture(fixture)
+      fs.rmSync(parentDir, { recursive: true, force: true })
+    }
+  })
+
+  test('the model-inheritance project-error scenario seeds the project .opencode it creates', () => {
+    const parentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eval-seed-test-'))
+    const fixture = createEvalFixture(fixtureOptions(parentDir, 'project'))
+    const manifest = parseCaseManifest(
+      JSON.parse(
+        fs.readFileSync(
+          path.join(
+            import.meta.dir,
+            '../../evals/cases/opencode/model-inheritance.json',
+          ),
+          'utf8',
+        ),
+      ),
+    )
+    if (manifest.caseId !== 'model-inheritance') {
+      throw new Error('expected model-inheritance manifest')
+    }
+    try {
+      writeModelInheritanceScenario(fixture, manifest, 'project-error')
+      const dir = path.join(fixture.projectRoot, '.opencode')
+      expect(fs.existsSync(path.join(dir, 'systematic.json'))).toBe(true)
+      expect(fs.statSync(path.join(dir, 'node_modules')).isDirectory()).toBe(
+        true,
+      )
+      expect(fs.existsSync(path.join(dir, 'package-lock.json'))).toBe(true)
     } finally {
       cleanupEvalFixture(fixture)
       fs.rmSync(parentDir, { recursive: true, force: true })

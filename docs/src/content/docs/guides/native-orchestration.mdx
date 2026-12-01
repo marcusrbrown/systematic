@@ -37,7 +37,7 @@ A disabled orchestrator means no orchestrator agent, no child-control tools, no 
 
 ## Council seats and routing text
 
-Two optional settings are user-owned. Put them in `~/.config/opencode/systematic.json` or in `$OPENCODE_CONFIG_DIR/systematic.json`. A project config that sets either has it ignored with a warning, because a repository cannot use Systematic's config to choose the models your session runs on or the text in your orchestrator prompt. OpenCode's own config is separate: a project `opencode.json` can still set `agent.<name>.model` for a role or seat.
+Two optional settings are user-owned. Put them in `~/.config/opencode/systematic.json` or in `$OPENCODE_CONFIG_DIR/systematic.json`. A project config that sets either has it ignored with a warning, because a repository cannot use Systematic's config to choose the models your session runs on or the text in your orchestrator prompt. OpenCode's own `agent` entries are separate, and a project `opencode.json` can set them. On v2 such an entry is applied after the plugin, so `agent.<name>.model` changes a role's or seat's model. On v1 an entry named like a role replaces that role, and an entry named like a seat is a collision that stops the plugin from building its agents (see Seats below); set a seat's model in `council_seats` instead.
 
 ```jsonc title="~/.config/opencode/systematic.json"
 {
