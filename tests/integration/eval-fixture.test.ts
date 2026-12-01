@@ -148,7 +148,12 @@ describe('eval fixture isolation', () => {
       expect(fs.statSync(path.join(dir, 'node_modules')).isDirectory()).toBe(
         true,
       )
-      expect(fs.existsSync(path.join(dir, 'package-lock.json'))).toBe(true)
+      const lock = JSON.parse(
+        fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8'),
+      ) as { packages: Record<string, { dependencies: object }> }
+      expect(Object.keys(lock.packages['']?.dependencies ?? {})).toContain(
+        '@opencode-ai/plugin',
+      )
     } finally {
       cleanupEvalFixture(fixture)
       fs.rmSync(parentDir, { recursive: true, force: true })
