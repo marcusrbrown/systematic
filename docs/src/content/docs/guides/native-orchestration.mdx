@@ -37,7 +37,7 @@ A disabled orchestrator means no orchestrator agent, no child-control tools, no 
 
 ## Council seats and routing text
 
-Two optional settings are user-owned. Put them in `~/.config/opencode/systematic.json` or in `$OPENCODE_CONFIG_DIR/systematic.json`. A project config that sets either has it ignored with a warning, because a repository cannot choose the models your session runs on or the text in your orchestrator prompt.
+Two optional settings are user-owned. Put them in `~/.config/opencode/systematic.json` or in `$OPENCODE_CONFIG_DIR/systematic.json`. A project config that sets either has it ignored with a warning, because a repository cannot use Systematic's config to choose the models your session runs on or the text in your orchestrator prompt. OpenCode's own `agent` entries are separate, and a project `opencode.json` can set them. On v2 such an entry is applied after the plugin, so `agent.<name>.model` changes a role's or seat's model. On v1 an entry named like a role replaces that role, and an entry named like a seat is a collision that stops the plugin from building its agents (see Seats below); set a seat's model in `council_seats` instead.
 
 ```jsonc title="~/.config/opencode/systematic.json"
 {
@@ -51,7 +51,7 @@ Two optional settings are user-owned. Put them in `~/.config/opencode/systematic
 
 The fields are in the configuration reference: [`council_seats`](/systematic/reference/configuration/#council_seats) and [`orchestrator_routing_file`](/systematic/reference/configuration/#orchestrator_routing_file). Two points are worth knowing before you set them:
 
-- **Seats.** A seat name must not match a bundled or host agent name. A clash stops the plugin from building its agent plan, with an error that names the seat. A seat's `variant` is applied on v2 only. On v1 the native `task` dispatch drops the agent's variant from the child's request, so the seat runs on its model's default variant; the seat's `model` is applied on both hosts.
+- **Seats.** A seat name must not match a bundled or host agent name. On v1 a clash stops the plugin from building its agent plan, with an error that names the seat. On v2 a name that already exists when the plugin adds its agents skips only that seat, and the orchestrator does not advertise it; an `opencode.json` entry applied afterward can still change the seat's model. A seat's `variant` is applied on v2 only. On v1 the native `task` dispatch drops the agent's variant from the child's request, so the seat runs on its model's default variant; the seat's `model` is applied on both hosts.
 - **Routing file.** Its text is appended to the orchestrator prompt, and the whole prompt is sent to your model provider with every request. Put nothing in it you would not send to the provider on each turn. The file is read once, when the plugin builds its agents, and may be at most 64 KiB. The agent overlays have no prompt field, so this is the way to add routing guidance for your own agents.
 
 The orchestrator prompt is built once when the plugin starts and does not change between requests, so the cached system prefix stays stable. A change to the file or the seats takes effect after a restart.
@@ -146,7 +146,7 @@ MCP side effects are outside the read-only guarantee on both hosts. A role that 
 
 ### Which agents the v2 guard covers
 
-On v2 the guard covers the role and seat names the plugin itself created on the latest load. An agent of the same name that another plugin already defined when the plugin ran is left as that plugin wrote it, is not guarded and is never made the default; if that definition is gone on a later load, the plugin's own agent is guarded again. One limit: your own `agent` entries in `opencode.json` are applied after every plugin, and OpenCode's agent record has no field saying who defined it. A native definition that overlays a role of the same name is therefore not detected, and the guard keeps covering that name rather than skipping it.
+On v2 the guard covers the role and seat names the plugin itself created on the latest load. An agent of the same name that another plugin already defined when the plugin ran is left as that plugin wrote it, is not guarded and is never made the default; if that definition is gone on a later load, the plugin's own agent is guarded again. One limit: `agent` entries in `opencode.json`, global or project, are applied after every plugin, and OpenCode's agent record has no field saying who defined it. A native definition that overlays a role of the same name is therefore not detected, and the guard keeps covering that name rather than skipping it.
 
 ## Writer roles and dispatch
 

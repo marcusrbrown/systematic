@@ -588,7 +588,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     })
 
     beforeEach(() => {
-      fixture = createIsolatedFixture()
+      fixture = createIsolatedFixture(HOST)
       model = startTextModelServer(REPLY_TEXT)
     })
 
@@ -3628,7 +3628,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       ) {
         const reviewer = await dispatch(REVIEWER_AGENT, options)
         destroyIsolatedFixture(fixture)
-        fixture = createIsolatedFixture()
+        fixture = createIsolatedFixture(HOST)
         const control = await dispatch(CONTROL_AGENT, options)
         return { reviewer, control }
       }
@@ -3736,7 +3736,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           expect(skillCallFailures(reviewer)).toEqual([])
 
           destroyIsolatedFixture(fixture)
-          fixture = createIsolatedFixture()
+          fixture = createIsolatedFixture(HOST)
           const control = await runReviewerOffer(HOST, fixture, {
             agent: CONTROL_AGENT,
             marker: shippedAgentMarker(CONTROL_AGENT),
@@ -3865,7 +3865,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           expect(denied.childCallResult).not.toContain(EXTERNAL_NOTE_MARKER)
 
           destroyIsolatedFixture(fixture)
-          fixture = createIsolatedFixture()
+          fixture = createIsolatedFixture(HOST)
           const allowed = await runReviewerOffer(HOST, fixture, {
             agent: THROWAWAY_AGENT,
             marker: THROWAWAY_MARKER,
