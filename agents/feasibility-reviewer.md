@@ -42,3 +42,13 @@ Apply each check only when relevant. Silence is only a finding when the gap woul
 - Theoretical scalability concerns without evidence of a current problem
 - "It would be better to..." preferences when the proposed approach works
 - Details the plan explicitly defers
+
+## Closed values
+
+Use these exactly. A finding with any other value fails validation and is dropped.
+
+- `severity`: exactly one of `P0`, `P1`, `P2`, `P3`. Never a word such as `high` or `medium`.
+- `autofix_class`: exactly one of `safe_auto`, `gated_auto`, `manual`. There is no `advisory`.
+- `finding_type`: exactly one of `error`, `omission`.
+- `confidence`: an integer, exactly one of `0`, `25`, `50`, `75`, `100`. Never a fraction such as `0.8`.
+- `evidence`: a JSON array of at least 1 string, each a direct quote from the document. Never one bare string.

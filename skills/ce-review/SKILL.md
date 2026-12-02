@@ -525,8 +525,10 @@ Closed values. Use these exactly. Any other value fails validation and the whole
 - `autofix_class`: exactly one of `safe_auto`, `gated_auto`, `manual`, `advisory`.
 - `owner`: exactly one of `review-fixer`, `downstream-resolver`, `human`, `release`. Never a role or a name.
 - Routing pairings of `autofix_class` with `owner` (the parent routes by them; validation does not check them): `safe_auto` with `review-fixer`; `gated_auto` or `manual` with `downstream-resolver` or `human`; `advisory` with `human` or `release`.
-- `evidence`: a JSON array of 1 to 5 entries, each a string of at most 500 characters or `{ "overflow": true, "excerpt": "..." }` with an excerpt of at most 500 characters. Never one bare string.
+- `evidence`: a JSON array of 1 to 5 entries. Each entry is a string of at most 500 characters, or `{ "overflow": true, "excerpt": "..." }` with an excerpt of at most 500 characters when the evidence does not fit. A string or an excerpt must not be blank and must not start with an absolute path (`/...`, `\...`, or `C:\...`). Never one bare string in place of the array.
 ```
+
+The bundled persona agent files also carry these closed values in their own "Closed values" section. Keep copying the block: a reviewer that is not a bundled persona has no other source for it.
 
 Record each persona's child session or task id from the launch result, against the persona name. The re-ask needs it, and no other handle continues that reviewer.
 
