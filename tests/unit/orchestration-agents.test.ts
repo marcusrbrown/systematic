@@ -184,8 +184,15 @@ describe('the orchestration role files', () => {
 
     test('declares tools that Pi accepts', () => {
       const { data } = readRole(name)
-      expect(typeof data.tools).toBe('string')
-      expect(() => resolveToolAllowlist(data.tools as string)).not.toThrow()
+      const scout = SCOUT_ROLES.includes(name)
+      // The scouts declare no tools line and inherit by disallowedTools.
+      expect(typeof data.tools).toBe(scout ? 'undefined' : 'string')
+      expect(() =>
+        resolveToolAllowlist(
+          data.tools as string | undefined,
+          data.disallowedTools as string | undefined,
+        ),
+      ).not.toThrow()
     })
   })
 
@@ -244,16 +251,10 @@ describe('the orchestration role files', () => {
   })
 
   describe('explorer', () => {
-    test('may run commands and write: Pi and Claude Code get Bash, Edit and Write, and only dispatch is denied', () => {
+    test('declares no tools line, so Pi and Claude Code inherit every tool, and blocks dispatch with disallowedTools', () => {
       const { data } = readRole('explorer')
-      const tools = String(data.tools)
-        .split(',')
-        .map((tool) => tool.trim())
-      for (const tool of ['Read', 'Grep', 'Glob', 'Bash', 'Edit', 'Write']) {
-        expect(tools).toContain(tool)
-      }
-      expect(tools).not.toContain('Task')
-      expect(data.disallowedTools).toBeUndefined()
+      expect(data).not.toHaveProperty('tools')
+      expect(data.disallowedTools).toBe('Task')
       expect(permissionOf(data)).toEqual({ task: 'deny' })
     })
 
@@ -272,14 +273,16 @@ describe('the orchestration role files', () => {
   })
 
   describe('oracle', () => {
-    test('may run commands and read the web, and denies edit and dispatch only', () => {
+    test('declares no tools line and blocks file edits and dispatch with disallowedTools, and denies edit and task for OpenCode', () => {
       const { data } = readRole('oracle')
+      expect(data).not.toHaveProperty('tools')
+      expect(
+        String(data.disallowedTools)
+          .split(',')
+          .map((tool) => tool.trim())
+          .sort(),
+      ).toEqual(['Edit', 'NotebookEdit', 'Task', 'Write'])
       expect(permissionOf(data)).toEqual({ edit: 'deny', task: 'deny' })
-      const tools = String(data.tools)
-        .split(',')
-        .map((tool) => tool.trim())
-      expect(tools).toEqual(['Read', 'Grep', 'Glob', 'Bash'])
-      expect(data.disallowedTools).toBeUndefined()
     })
 
     test('is not in the read-only policy', () => {

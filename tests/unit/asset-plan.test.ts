@@ -1373,6 +1373,25 @@ describe('buildAssetPlan: child-control denies', () => {
     }
   })
 
+  test('a managed list marks its three denies as trailing, and the orchestrator marks none', () => {
+    const plan = planWith({
+      agents: { explorer: { permission: { read: 'allow' } } },
+    })
+    for (const name of scopedOut(plan)) {
+      const { permission } = agentNamed(plan, name)
+      if (permission.kind !== 'managed') continue
+      expect(permission.trailingDenies, name).toBe(3)
+      expect(
+        permission.rules.slice(-3).map((rule) => rule.permission),
+        name,
+      ).toEqual([...CHILD_CONTROL_TOOL_NAMES])
+    }
+    const orchestrator = agentNamed(plan, 'orchestrator').permission
+    expect(
+      orchestrator.kind === 'managed' ? orchestrator.trailingDenies : undefined,
+    ).toBeUndefined()
+  })
+
   test('the orchestrator is not denied them, with or without a permission overlay', () => {
     for (const config of [
       undefined,
@@ -1440,6 +1459,10 @@ describe('buildAssetPlan: child-control denies', () => {
         for (const tool of CHILD_CONTROL_TOOL_NAMES) {
           expect(folded[tool]).toEqual({ '*': 'deny' })
         }
+        // Written last, after every lowered entry, whatever overlay named them.
+        expect(Object.keys(folded).slice(-3)).toEqual([
+          ...CHILD_CONTROL_TOOL_NAMES,
+        ])
       }
     }
   })

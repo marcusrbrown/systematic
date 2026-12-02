@@ -1,7 +1,7 @@
 ---
 name: oracle
 description: "Senior advisor for hard problems. Reasons about architecture, root causes, tradeoffs and the risk of a change, and returns a recommendation with its evidence. Can run commands that only read to check its claims, and makes no file edits. Use when a decision is costly to reverse or a bug has resisted attempts."
-tools: Read, Grep, Glob, Bash
+disallowedTools: Edit, Write, NotebookEdit, Task
 permission:
   edit: deny
   task: deny

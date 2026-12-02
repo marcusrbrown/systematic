@@ -512,7 +512,13 @@ describe('claude-code bundle — orchestration roles ship without the orchestrat
         path.join(BUILD_DIR, 'agents', `${role}.md`),
         'utf8',
       )
-      expect(shipped).toContain(`tools: ${source.tools}`)
+      if (source.tools === undefined) {
+        // The explorer and the oracle declare none: Claude Code gives them
+        // every tool less `disallowedTools`.
+        expect(shipped).not.toMatch(/^tools:/m)
+      } else {
+        expect(shipped).toContain(`tools: ${source.tools}`)
+      }
       if (source.disallowedTools !== undefined) {
         expect(shipped).toContain(`disallowedTools: ${source.disallowedTools}`)
       }

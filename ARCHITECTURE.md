@@ -55,7 +55,7 @@ installer lives in its own module and registers through a native v2 domain, not 
   The researcher is the exception: an earlier definition of it is replaced, as "What enforces the researcher's tool limits" says.
   The hook runs for direct calls and for calls made from inside Code Mode, and a session-level allow rule
   does not reach it. The writer roles `designer` and `fixer` and the scouts `explorer` and `oracle` are guarded for dispatch only: they are
-  refused `subagent` and the three child-control tools, because their own `task` deny is an agent rule that
+  refused `subagent`, the three child-control tools and `automation_create` (a created automation can start a child of the caller on each run), because their own `task` deny is an agent rule that
   a permissive session lifts, and nothing else of theirs is refused (shell, write and edit stay with their
   agent rules). Other agents are left alone. If the hook cannot register, every guarded agent (these roles
   included) is left out of the plan.
@@ -468,7 +468,7 @@ tools out of a reviewer's model request. The block is a deny list on purpose: an
 after the host's defaults and the user's top-level rules, so an allow in a bundled agent would
 override the user's own deny or ask for that tool. Nothing guards the calls: this narrows what is
 offered and is not enforcement. `tests/unit/reviewer-tool-deny-list-contract.test.ts` parses each
-shipped file and holds the 18 original reviewers' blocks equal. `oracle` and `councillor` are two of the 20. `councillor` carries the same 13 denies plus a written `bash: deny` last, and the plain `tools: Read, Grep, Glob` line (the contract test takes that exemption from the read-only policy's agent list), so a file-only install has no shell either. The policy's appended deny still covers OpenCode after every overlay, so an overlay cannot bring `bash`, `edit` or `task` back for it. `oracle` is exempt from the block by name: it carries `edit: deny` and `task: deny` and the line `Read, Grep, Glob, Bash`, with no policy deny after overlays. The "Bash unset, overlays can restore" reading holds for the 18 original reviewers. The per-host result and its limits are in `HARNESSES.md`
+shipped file and holds the 18 original reviewers' blocks equal. `oracle` and `councillor` are two of the 20. `councillor` carries the same 13 denies plus a written `bash: deny` last, and the plain `tools: Read, Grep, Glob` line (the contract test takes that exemption from the read-only policy's agent list), so a file-only install has no shell either. The policy's appended deny still covers OpenCode after every overlay, so an overlay cannot bring `bash`, `edit` or `task` back for it. `oracle` is exempt from the block by name: it carries `edit: deny` and `task: deny`, no `tools:` line and a `disallowedTools` line, with no policy deny after overlays. The "Bash unset, overlays can restore" reading holds for the 18 original reviewers. The per-host result and its limits are in `HARNESSES.md`
 (RT-1, RT-2). Pi and Claude Code read the `tools:` line instead.
 
 ## Native Orchestration
@@ -482,8 +482,9 @@ agent.
   `councillor` in `agents/review/`. The `orchestrator` is the one primary agent `checkAgentMode` allows, by
   exact path. `collectAgents` treats them like every other bundled agent, so v1 and v2 emit the same set.
   `councillor` carries the review deny block and the plain `tools: Read, Grep, Glob` line, which Pi and
-  Claude Code read as is. `explorer` lists `Read, Grep, Glob, Bash, Edit, Write` and denies `task` only;
-  `oracle` lists `Read, Grep, Glob, Bash` and denies `edit` and `task`. Each entry of `council_seats` is emitted as a copy of `councillor` on
+  Claude Code read as is. `explorer` and `oracle` declare no `tools:` line, so Pi and Claude Code give them every tool less
+  `disallowedTools` (`Task` for `explorer`; `Edit, Write, NotebookEdit, Task` for `oracle`). On OpenCode
+  `explorer` denies `task` only and `oracle` denies `edit` and `task`. Each entry of `council_seats` is emitted as a copy of `councillor` on
   its own model, with overlays applied; a name that clashes with a bundled, native or host agent stops
   `buildAssetPlan` with an error naming the seat. The orchestrator prompt is composed once per plan, only when
   the plan emits the orchestrator, from the agent body, the council roster, a host section and the

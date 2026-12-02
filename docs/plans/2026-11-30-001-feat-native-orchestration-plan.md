@@ -8,6 +8,8 @@ origin: docs/brainstorms/2026-08-01-systematic-native-orchestration-requirements
 
 # feat: Replace oh-my-opencode-slim with native Systematic orchestration on OpenCode
 
+> **Later change (2026-12-02):** `explorer` and `oracle` are no longer read-only. Usage evidence showed both running shell commands (and `explorer` writing scratch files), so `explorer` now has shell, write and edit and `oracle` has shell and no file edits. Only `councillor` and the seats stay read-only (R8 below now covers them). Both are kept from dispatching by a permission deny and, on v2, by the tool guard. The text below is the plan as built and is not rewritten.
+
 > **Superseded in part (2026-11-30):** the opt-in `orchestration` category and the `orchestration.enabled` key described below were replaced by default-on placement of the roles and the orchestrator in the existing agent categories (`research`, `design`, `review`, `workflow`). Seats are now the top-level `council_seats`, and `routing_file` is the top-level `orchestrator_routing_file`.
 
 ## Overview

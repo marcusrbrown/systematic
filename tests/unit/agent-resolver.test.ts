@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  ALL_PI_TOOLS,
   buildAgentCatalog,
   DEFAULT_READONLY_TOOLS,
   renderAgentCatalogCompact,
@@ -292,6 +293,68 @@ describe('renderAgentCatalogCompact', () => {
   })
 })
 
+describe('resolveToolAllowlist with disallowedTools', () => {
+  test('no tools and a disallowedTools line inherit every Pi tool, less what it names', () => {
+    expect(resolveToolAllowlist(undefined, 'Task')).toEqual({
+      tools: [...ALL_PI_TOOLS],
+    })
+    expect(
+      resolveToolAllowlist(undefined, 'Edit, Write, NotebookEdit, Task'),
+    ).toEqual({
+      tools: [...ALL_PI_TOOLS].filter(
+        (tool) => tool !== 'edit' && tool !== 'write',
+      ),
+    })
+  })
+
+  test('every Pi tool is the built-ins plus systematic_search, and never the delegate tool', () => {
+    expect([...ALL_PI_TOOLS].sort() as string[]).toEqual(
+      [
+        'bash',
+        'edit',
+        'find',
+        'grep',
+        'ls',
+        'read',
+        'systematic_search',
+        'write',
+      ].sort(),
+    )
+  })
+
+  test('with a tools line, disallowedTools is ignored: the list is the allowlist as written', () => {
+    expect(resolveToolAllowlist('Read, Bash, Edit', 'Edit')).toEqual({
+      tools: ['read', 'bash', 'edit'],
+    })
+    expect(resolveToolAllowlist('Read', 'Frobnicate')).toEqual({
+      tools: ['read'],
+    })
+  })
+
+  test('the Claude Code only names are accepted in disallowedTools and remove nothing Pi has', () => {
+    expect(
+      resolveToolAllowlist(
+        'Read, Grep',
+        'Task, NotebookEdit, WebFetch, WebSearch',
+      ),
+    ).toEqual({
+      tools: ['read', 'grep'],
+    })
+  })
+
+  test('an unknown name in disallowedTools fails closed, as one in tools does', () => {
+    expect(() => resolveToolAllowlist(undefined, 'Frobnicate')).toThrow(
+      /Frobnicate/,
+    )
+  })
+
+  test('no tools and no disallowedTools still default to the read-only allowlist', () => {
+    expect(resolveToolAllowlist(undefined, undefined)).toEqual({
+      tools: [...DEFAULT_READONLY_TOOLS],
+    })
+  })
+})
+
 describe('resolveToolAllowlist', () => {
   test('undeclared tools defaults to the read-only allowlist', () => {
     expect(resolveToolAllowlist(undefined)).toEqual({
@@ -396,7 +459,9 @@ describe('real bundled agents catalog', () => {
     const agentsDir = path.resolve(import.meta.dirname, '../../agents')
     const catalog = buildAgentCatalog(agentsDir)
     for (const entry of catalog) {
-      expect(() => resolveToolAllowlist(entry.toolsSource)).not.toThrow()
+      expect(() =>
+        resolveToolAllowlist(entry.toolsSource, entry.disallowedToolsSource),
+      ).not.toThrow()
     }
   })
 
@@ -510,25 +575,33 @@ Help.`,
         resolveToolAllowlist(resolveAgent(catalog, role)?.toolsSource),
       ).toEqual({ tools: ['read', 'grep', 'find', 'bash', 'edit', 'write'] })
     }
-    // The scouts: the explorer may run commands and write, the oracle may run
-    // commands and not edit.
-    expect(
-      resolveToolAllowlist(resolveAgent(catalog, 'explorer')?.toolsSource),
-    ).toEqual({ tools: ['read', 'grep', 'find', 'bash', 'edit', 'write'] })
-    expect(
-      resolveToolAllowlist(resolveAgent(catalog, 'oracle')?.toolsSource),
-    ).toEqual({ tools: ['read', 'grep', 'find', 'bash'] })
+    // The scouts declare no `tools:` and block with `disallowedTools`, so Pi
+    // gives them every tool less what the line names: the explorer all of them,
+    // the oracle none of the file writers.
+    const resolve = (name: string) => {
+      const entry = resolveAgent(catalog, name)
+      return resolveToolAllowlist(
+        entry?.toolsSource,
+        entry?.disallowedToolsSource,
+      )
+    }
+    expect(resolve('explorer')).toEqual({ tools: [...ALL_PI_TOOLS] })
+    expect(resolve('oracle')).toEqual({
+      tools: ALL_PI_TOOLS.filter((tool) => tool !== 'edit' && tool !== 'write'),
+    })
   })
 
   test('no role may start another agent: none lists the delegate tool or Task', () => {
     const catalog = buildAgentCatalog(agentsDir)
 
     for (const role of ROLE_NAMES) {
+      const entry = resolveAgent(catalog, role)
       const { tools } = resolveToolAllowlist(
-        resolveAgent(catalog, role)?.toolsSource,
+        entry?.toolsSource,
+        entry?.disallowedToolsSource,
       )
       expect(tools).not.toContain('systematic_delegate')
-      expect(resolveAgent(catalog, role)?.toolsSource).not.toMatch(/\bTask\b/)
+      expect(entry?.toolsSource ?? '').not.toMatch(/\bTask\b/)
     }
   })
 
@@ -546,10 +619,14 @@ Help.`,
             path.join(agentsDir, ROLE_CATEGORY[role], `${role}.md`),
             'utf8',
           )
-          const mutated = source.replace(
-            /^tools: (.*)$/m,
-            (_line, list: string) => `tools: ${list}, ${foreign}`,
-          )
+          // The explorer and the oracle declare no `tools:` line, so the name
+          // goes in a new one.
+          const mutated = /^tools: /m.test(source)
+            ? source.replace(
+                /^tools: (.*)$/m,
+                (_line, list: string) => `tools: ${list}, ${foreign}`,
+              )
+            : source.replace(/^mode:/m, `tools: Read, ${foreign}\nmode:`)
           expect(mutated).not.toBe(source)
           const dir = makeTempAgentsDir({
             [`${ROLE_CATEGORY[role]}/${role}.md`]: mutated,
@@ -560,6 +637,28 @@ Help.`,
           )
         })
       }
+    },
+  )
+
+  test.each(['explorer', 'oracle'] as const)(
+    'a %s disallowedTools name Pi does not know fails the catalog and names the file',
+    (role) => {
+      const source = fs.readFileSync(
+        path.join(agentsDir, ROLE_CATEGORY[role], `${role}.md`),
+        'utf8',
+      )
+      const mutated = source.replace(
+        /^disallowedTools: (.*)$/m,
+        (_line, list: string) => `disallowedTools: ${list}, Frobnicate`,
+      )
+      expect(mutated).not.toBe(source)
+      const dir = makeTempAgentsDir({
+        [`${ROLE_CATEGORY[role]}/${role}.md`]: mutated,
+      })
+
+      expect(() => buildAgentCatalog(dir)).toThrow(
+        new RegExp(`${role}\\.md.*Unknown declared tool "Frobnicate"`, 's'),
+      )
     },
   )
 

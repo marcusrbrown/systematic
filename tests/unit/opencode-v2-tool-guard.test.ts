@@ -351,6 +351,8 @@ describe('the guard table', () => {
           'grep',
           'webfetch',
           'execute',
+          'automation_list',
+          'automation_delete',
         ]) {
           expect(decideToolCall(agent, tool, { table })).toEqual({
             allowed: true,
@@ -360,13 +362,14 @@ describe('the guard table', () => {
     )
 
     test.each(['designer', 'fixer', 'explorer', 'oracle'])(
-      '%s is refused the dispatch tool and the three child-control tools, naming the tool and the agent',
+      '%s is refused the dispatch tool, the three child-control tools and automation_create, naming the tool and the agent',
       (agent) => {
         for (const tool of [
           'subagent',
           'systematic_task_message',
           'systematic_task_status',
           'systematic_task_cancel',
+          'automation_create',
         ]) {
           const verdict = decideToolCall(agent, tool, { table })
           expect(verdict.allowed, `${agent} ${tool}`).toBe(false)

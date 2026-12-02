@@ -70,7 +70,11 @@ const ADVISOR_PERMISSION: [string, string][] = [
   ['edit', 'deny'],
   ['task', 'deny'],
 ]
-const ADVISOR_TOOLS_LINE = 'Read, Grep, Glob, Bash'
+/**
+ * The advisor declares no `tools:` line. Pi and Claude Code give it every tool
+ * less `disallowedTools`, which blocks file edits and dispatch.
+ */
+const ADVISOR_DISALLOWED = ['Edit', 'NotebookEdit', 'Task', 'Write']
 const isAdvisor = (file: string): boolean =>
   ADVISOR_STEMS.includes(path.basename(file, '.md'))
 
@@ -95,9 +99,10 @@ const expectedKeys = (file: string): string[] =>
     : isReadOnlyReview(file)
       ? [...DENIED_TOOLS, 'bash']
       : [...DENIED_TOOLS]
-const toolsLineFor = (file: string): string =>
+/** The `tools:` line a file ships, or `undefined` for the advisor, which declares none. */
+const toolsLineFor = (file: string): string | undefined =>
   isAdvisor(file)
-    ? ADVISOR_TOOLS_LINE
+    ? undefined
     : isReadOnlyReview(file)
       ? READ_ONLY_TOOLS_LINE
       : REVIEW_TOOLS_LINE
@@ -174,10 +179,11 @@ describe('review agent tool deny list', () => {
         expect(values, `${agent.file}: carries an ask`).not.toContain('ask')
       })
 
-      test('keeps the tools line for Pi and Claude Code, directly before permission', () => {
+      test('keeps the tools line for Pi and Claude Code, directly before permission (the advisor declares none)', () => {
         expect(agent.rawTools, `${agent.file}: tools line`).toBe(
           toolsLineFor(agent.file),
         )
+        if (isAdvisor(agent.file)) return
         expect(
           agent.rawKeys.indexOf('permission'),
           `${agent.file}: permission position`,
@@ -247,9 +253,23 @@ describe('the read-only roles in agents/review', () => {
     const { data } = parseFrontmatter(
       fs.readFileSync(path.join(REVIEW_DIR, name), 'utf8'),
     )
-    test(`${agent.file} declares no disallowedTools`, () => {
-      expect(data.disallowedTools).toBeUndefined()
-    })
+    test(
+      isAdvisor(agent.file)
+        ? `${agent.file} blocks file edits and dispatch with disallowedTools`
+        : `${agent.file} declares no disallowedTools`,
+      () => {
+        if (!isAdvisor(agent.file)) {
+          expect(data.disallowedTools).toBeUndefined()
+          return
+        }
+        expect(
+          String(data.disallowedTools)
+            .split(',')
+            .map((tool) => tool.trim())
+            .sort(),
+        ).toEqual(ADVISOR_DISALLOWED)
+      },
+    )
   }
 })
 

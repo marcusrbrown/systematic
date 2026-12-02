@@ -554,6 +554,24 @@ export function foldPermissionRulesToV1Map(
 }
 
 /**
+ * The folded map with each trailing deny written over any entry of its name and
+ * placed last, in order. Every trailing rule is an exact-name deny of every
+ * resource, so each is one `{ '*': 'deny' }` entry.
+ */
+function withTrailingDenies(
+  folded: Record<string, Record<string, PermissionSetting>> | undefined,
+  trailing: readonly PermissionRuleTriple[],
+): Record<string, Record<string, PermissionSetting>> | undefined {
+  if (trailing.length === 0) return folded
+  const map = { ...folded }
+  for (const rule of trailing) {
+    delete map[rule.permission]
+    map[rule.permission] = { [rule.pattern]: rule.setting }
+  }
+  return map
+}
+
+/**
  * Turn a planned agent into the v1 `config.agent` entry. A managed
  * permission replaces the agent's own permission in place (key position is
  * kept) or removes it when the folded map is empty. `reported` holds the
@@ -566,16 +584,21 @@ export function toV1AgentConfig(
   const result: AgentConfig = { ...planned.config }
   if (planned.permission.kind === 'unmanaged') return result
 
-  const permission = foldPermissionRulesToV1Map(
-    planned.permission.rules,
-    () => {
-      if (reported.has(planned.name)) return
-      reported.add(planned.name)
-      console.warn(
-        `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold, so a later rule may lose to an earlier one; the rules are applied grouped by permission name. Causes: two permission names that can match one tool with rules written in between each other or before a rule named *, an integer-like pattern that would be reordered, or a deny of the tool-output directory that would be added or replaced. Writing exact tool names in place of wildcard names avoids the first.`,
-      )
-    },
-  )
+  // Exact-name denies the plan marks as the last word stay out of the lowering:
+  // a wildcard rule such as `systematic_*` beside them would push it into the
+  // grouped fallback and cost an agent a rule it wrote. They replace any entry
+  // of the same name and come last.
+  const { rules, trailingDenies = 0 } = planned.permission
+  const written = trailingDenies > 0 ? rules.slice(0, -trailingDenies) : rules
+  const trailing = trailingDenies > 0 ? rules.slice(-trailingDenies) : []
+  const folded = foldPermissionRulesToV1Map(written, () => {
+    if (reported.has(planned.name)) return
+    reported.add(planned.name)
+    console.warn(
+      `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold, so a later rule may lose to an earlier one; the rules are applied grouped by permission name. Causes: two permission names that can match one tool with rules written in between each other or before a rule named *, an integer-like pattern that would be reordered, or a deny of the tool-output directory that would be added or replaced. Writing exact tool names in place of wildcard names avoids the first.`,
+    )
+  })
+  const permission = withTrailingDenies(folded, trailing)
   if (permission) {
     result.permission = permission as AgentConfig['permission']
   } else {

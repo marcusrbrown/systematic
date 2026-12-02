@@ -1211,9 +1211,24 @@ describe('Pi subprocess integration', () => {
       TIMEOUT_MS,
     )
 
+    // Neither declares a `tools:` line: Pi gives each every tool less what its
+    // `disallowedTools` names, so the explorer has all of them and the oracle
+    // none of the file writers. `systematic_search` is offered with them.
     test.each([
-      ['explorer', ['bash', 'edit', 'find', 'grep', 'read', 'write']],
-      ['oracle', ['bash', 'find', 'grep', 'read']],
+      [
+        'explorer',
+        [
+          'bash',
+          'edit',
+          'find',
+          'grep',
+          'ls',
+          'read',
+          'systematic_search',
+          'write',
+        ],
+      ],
+      ['oracle', ['bash', 'find', 'grep', 'ls', 'read', 'systematic_search']],
     ] as const)(
       'the %s role is offered the tools its file lists and no delegate tool',
       async (role, expected) => {

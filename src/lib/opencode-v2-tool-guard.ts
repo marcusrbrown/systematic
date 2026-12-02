@@ -39,9 +39,10 @@ import {
  * The writer roles (`designer`, `fixer`) and the scouts (`explorer`, `oracle`)
  * are guarded for dispatch only. Their own `task: deny` is an agent rule, and a
  * session-level allow lifts it, so without this one of them could start or
- * control other agents. The guard refuses the dispatch tool and the three
- * child-control tools for them and nothing else: their shell and file tools
- * stay allowed, and the `oracle`'s `edit` deny stays an agent rule.
+ * control other agents. The guard refuses the dispatch tool, the three
+ * child-control tools and `automation_create` for them and nothing else:
+ * their shell and file tools stay allowed, and the `oracle`'s `edit` deny stays
+ * an agent rule.
  *
  * The throw is deliberate and is not routed through the adapter's never-throw
  * guard, which would swallow it and let the call run.
@@ -82,10 +83,18 @@ const NO_DISPATCH_ROLE_NAMES: readonly string[] = [
   'oracle',
 ]
 
-/** The tools a no-dispatch role is refused: the v2 dispatch tool and the child-control tools. */
+/**
+ * The tools a no-dispatch role is refused: the v2 dispatch tool, the
+ * child-control tools and `automation_create`. A created automation can start a
+ * child session of the caller on each run (a prompt action to `{ subagent }`, or
+ * a code action that sends to one), and the host starts it outside any tool
+ * call, so the creation call is the only place to refuse it. The other
+ * automation tools stay allowed: they act on automations that already exist.
+ */
 const DISPATCH_TOOLS: readonly string[] = [
   'subagent',
   ...CHILD_CONTROL_TOOL_NAMES,
+  'automation_create',
 ]
 
 /** What the guard keeps for one guarded agent. */

@@ -1109,15 +1109,24 @@ describe('real repo: orchestration roles in the Claude Code bundle', () => {
     }
   })
 
-  test('the explorer lists Bash, Edit and Write and the oracle lists Bash, and neither is denied a tool', () => {
-    const lineOf = (role: string) =>
+  // Claude Code gives an agent with no `tools:` every tool, less the ones
+  // `disallowedTools` names, and accepts `Task` as the old name of the Agent
+  // tool. The build copies the line as written.
+  test('the explorer and the oracle declare no tools line and block with disallowedTools', () => {
+    const dataOf = (role: string) =>
       parseFrontmatter<Record<string, unknown>>(
         files.get(`agents/${role}.md`)?.toString('utf8') ?? '',
       ).data
-    expect(lineOf('explorer').tools).toBe('Read, Grep, Glob, Bash, Edit, Write')
-    expect(lineOf('explorer').disallowedTools).toBeUndefined()
-    expect(lineOf('oracle').tools).toBe('Read, Grep, Glob, Bash')
-    expect(lineOf('oracle').disallowedTools).toBeUndefined()
+    const names = (role: string) =>
+      String(dataOf(role).disallowedTools)
+        .split(',')
+        .map((tool) => tool.trim())
+        .sort()
+
+    expect(dataOf('explorer')).not.toHaveProperty('tools')
+    expect(names('explorer')).toEqual(['Task'])
+    expect(dataOf('oracle')).not.toHaveProperty('tools')
+    expect(names('oracle')).toEqual(['Edit', 'NotebookEdit', 'Task', 'Write'])
   })
 
   test('writer roles list Bash, Edit and Write and deny nothing', () => {

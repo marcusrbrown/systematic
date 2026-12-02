@@ -3,7 +3,7 @@ name: explorer
 description: "Codebase scout. Finds where something lives, how a feature is wired, and which files a change would touch, then reports paths and line numbers. May run commands and write scratch files and briefs to get the answer, but does not change repo source unless asked. Use for fast, parallel discovery before planning or editing."
 mode: subagent
 temperature: 0.1
-tools: Read, Grep, Glob, Bash, Edit, Write
+disallowedTools: Task
 permission:
   task: deny
 ---

@@ -4777,6 +4777,42 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
     expect(hidden(config, 'oracle', 'edit')).toBe(true)
   })
 
+  // Regression (todo 048): the three exact child-control denies sat beside a
+  // `systematic_*` rule, which made v1 lowering fall back to grouping by name
+  // and lose a read the agent's own `'*': deny` then `read: allow` granted.
+  test('a category `systematic_*` rule does not make the child-control denies cost an agent its read', async () => {
+    writeUserConfig({
+      categories: {
+        research: { permission: { read: 'ask', 'systematic_*': 'allow' } },
+      },
+      agents: {
+        'repo-research-analyst': {
+          permission: { '*': 'deny', read: 'allow' },
+        },
+      },
+    })
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const config = await run()
+
+      expect(decision(config, 'repo-research-analyst', 'read')).toBe('allow')
+      for (const tool of [
+        'systematic_task_message',
+        'systematic_task_status',
+        'systematic_task_cancel',
+      ]) {
+        expect(hidden(config, 'repo-research-analyst', tool), tool).toBe(true)
+      }
+      expect(
+        warn.mock.calls.filter((call) =>
+          String(call[0]).includes('cannot hold'),
+        ),
+      ).toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   test('the researcher is the same whether or not the orchestrator is disabled', async () => {
     writeUserConfig({})
     const on = await run()

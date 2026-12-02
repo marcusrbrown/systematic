@@ -2184,6 +2184,9 @@ describe('the orchestrator, its roles and council seats', () => {
         expect(() =>
           hook?.({ agent, tool: 'systematic_task_message' }),
         ).toThrow(/systematic_task_message/)
+        expect(() => hook?.({ agent, tool: 'automation_create' })).toThrow(
+          /automation_create/,
+        )
       }
       expect(() =>
         hook?.({ agent: 'orchestrator', tool: 'subagent' }),

@@ -7,6 +7,8 @@ date: 2026-11-27
 
 # fix: Offer review agents only the tools they use on OpenCode
 
+> **Later change (2026-12-02):** `oracle` lives in `agents/review/` but is no longer one of the reviewers this plan covers. It is an advisor: it may run commands and carries `edit: deny` and `task: deny` only, with no `tools:` line. The "18 files carry the identical block" claim holds for the 18 original reviewers, and `councillor` adds `bash: deny`. The text below is the plan as built and is not rewritten.
+
 ## Overview
 
 On OpenCode, the 18 code-review agents are offered every tool the session has, because the host drops their

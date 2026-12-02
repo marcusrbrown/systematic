@@ -89,7 +89,18 @@ export interface PermissionRuleTriple {
  */
 export type PlannedAgentPermission =
   | { kind: 'unmanaged' }
-  | { kind: 'managed'; rules: readonly PermissionRuleTriple[] }
+  | {
+      kind: 'managed'
+      rules: readonly PermissionRuleTriple[]
+      /**
+       * How many rules at the end of `rules` are exact-name denies that must
+       * stay the last word. v2 takes the list as written. v1 lowers the rules
+       * before them, then writes these over any entry of the same name, so an
+       * overlapping wildcard rule cannot push its lowering into the grouped
+       * fallback (see `toV1AgentConfig`).
+       */
+      trailingDenies?: number
+    }
 
 export interface PlannedAgent {
   /** Emitted agent key (the bare agent name, category dropped). */
@@ -407,6 +418,9 @@ function withReadOnlyDenies(
  * keys, in the bare-setting form its frontmatter uses. A `'*'` deny is never
  * written: it would hide MCP and every unnamed tool.
  *
+ * The managed list marks the three as `trailingDenies`, so v1 lowers the
+ * written rules first and writes them last, outside that lowering.
+ *
  * A setting written in OpenCode's own `agent.<name>.permission` is applied by the
  * host after this plugin and is not seen here.
  */
@@ -427,6 +441,7 @@ function withChildControlDenies(planned: PlannedAgent): PlannedAgent {
             }),
           ),
         ],
+        trailingDenies: CHILD_CONTROL_TOOL_NAMES.length,
       },
     }
   }
