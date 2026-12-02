@@ -57,10 +57,12 @@ enforce that at config-load time, not at config-application time:
    - `skills` — managed skill allowlist (translates to `permission.skill`)
    - `opencode` — OpenCode harness block, carries per-harness routing
    - `pi` — Pi harness block, carries per-harness routing
-2. **Reject project-source attempts to set protected fields** with an error
-   that names the source path and config key. The error message should be
-   actionable: "Field `agents.correctness-reviewer.model` is only valid in
-   user config or OPENCODE_CONFIG_DIR config".
+2. **Strip project-source attempts to set protected fields** before schema
+   validation and warn with a message that names the source path and config
+   key. The warning should be actionable: "`agents.correctness-reviewer.model`
+   in project config (<path>) is only valid in user config or
+   OPENCODE_CONFIG_DIR config and has been ignored". The load succeeds; the
+   field never takes effect.
 3. **Allow project sources to set non-protected fields** (`temperature`,
    `top_p`, `mode`, `color`, `steps`, `hidden`, exact-agent `disable`) since
    those don't carry the same trust weight.
@@ -70,7 +72,8 @@ enforce that at config-load time, not at config-application time:
    survive even when a lower-trust source replaces the same key wholesale.
 5. **Test the security boundary explicitly**, not as a side effect. A project
    config file containing `agents.x.model: ...` must have a regression test
-   that asserts it throws.
+   that asserts the field is stripped from the loaded config and a warning
+   names the file and key.
 6. **When a new field gets proposed, classify it through this boundary first.**
    Future overlay fields like fallback chains or MCP-capability allowlists
    should be classified through this same trust-sensitive boundary before

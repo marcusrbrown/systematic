@@ -21,7 +21,7 @@ tags:
 
 ## Context
 
-Current state: there is no runtime temperature inference. Every bundled agent declares an explicit frontmatter `temperature`, and `applyAgentOverlays` (`src/lib/asset-plan.ts`) applies only a user overlay `temperature`. The content-integrity temperature check (`checkAgentTemperature` in `scripts/content-integrity.ts`) requires a finite-number `temperature` in every bundled agent's frontmatter.
+Current state: there is no runtime temperature inference. Every bundled agent declares an explicit frontmatter `temperature`, and `applyAgentOverlays` (`src/lib/asset-plan.ts`) applies only an effective overlay `temperature` (user and project config). The content-integrity temperature check (`checkAgentTemperature` in `scripts/content-integrity.ts`) requires a finite-number `temperature` in every bundled agent's frontmatter.
 
 History: before v2.29.0, `temperature` was computed for every agent from a name/description regex (`inferBuiltInTemperature`, since removed) and the config hook unconditionally overwrote any explicit `temperature:` in agent frontmatter with that inferred value. The v3.0.0 plan removed a CLI converter the runtime depended on, so the resolved value was first made explicit and source-visible. The same shape applied earlier to agent `mode` (v2.27.0); `temperature` was the second instance (v2.29.0).
 
@@ -31,12 +31,12 @@ Harden each converter-injected default with the same shape:
 
 1. **Derive the resolved value mechanically** from the *actual* runtime function — not by hand, not from the converter's copy. Import the real function, compute the value per agent, and diff against what's on disk.
 2. **Write the value explicitly** into each agent's frontmatter.
-3. **Stop the runtime from overriding or inferring it.** The only runtime writer left is the user overlay layer.
+3. **Stop the runtime from overriding or inferring it.** The only runtime writer left is the effective overlay layer (user and project config).
 4. **Add a content-integrity gate** that requires the explicit value to be present *and usable*.
 
 Two details that are easy to get wrong:
 
-- **Precedence is `user overlay > explicit frontmatter`.** No inferred fallback exists. The overlay layer that lets user config override must stay untouched.
+- **Precedence is `effective overlay (user and project config) > frontmatter`.** No inferred fallback exists. `temperature` is not a protected overlay field, so a project value replaces a user value (`tests/unit/config.test.ts`). The overlay layer that lets config override frontmatter must stay untouched.
 - **A legitimate falsy value (e.g. `0`) must survive.** Check `typeof === 'number'` and finiteness, not truthiness; `||` would clobber `0`.
 
 ## Why This Matters
@@ -53,7 +53,7 @@ Two details that are easy to get wrong:
 
 ## Examples
 
-### Runtime: user overlay only
+### Runtime: effective overlay only
 
 `applyAgentOverlays` (`src/lib/asset-plan.ts`) copies the agent's frontmatter config, then applies category and exact overlays through `applyOverlayObjectFields`:
 
@@ -63,7 +63,7 @@ if (typeof overlay.temperature === 'number') {
 }
 ```
 
-A user setting `temperature` in their own config overrides the frontmatter value; nothing else writes it.
+A `temperature` set in user or project config overrides the frontmatter value; nothing else writes it.
 
 Historical (v2.29.0): the runtime first moved from an unconditional `result.temperature = inferBuiltInTemperature(...)` overwrite to fill-if-absent (`result.temperature ?? inferBuiltInTemperature(...)`) while the frontmatter values were made explicit. The inference was removed afterwards.
 

@@ -46,7 +46,7 @@ Candidate matching uses a boundary-aware regex (`\b(?:ce:[a-z0-9-]+|systematic:[
 
 **Don't emit facts the build can't state truthfully.** `package.json` version is a `0.0.0-semantic-release` placeholder, so the plugin manifest omits `version` entirely (Claude Code versions the plugin by the source commit SHA of the published branch), and the `SessionStart` hook emits declarative counts only — no version, no name list.
 
-**Publish from CI to an orphan branch, gated on release.** `.github/workflows/publish-claude-code-plugin.yaml` runs on `release: published` (or a manual dispatch with an existing release `tag`). `main.yaml` has no publish job; `tests/unit/main-release-workflow.test.ts` asserts that. A read-only `build` job checks out the release tag, builds the bundle, guards it and uploads it as an artifact. A separate `push` job holds the only write credential and does not check out the repository. It publishes the bundle to the orphan `claude-code-plugin` branch (bundle at the branch root) with the built-in `GITHUB_TOKEN` (`permissions: contents: write` job-scoped; no App token or PAT — and `GITHUB_TOKEN` pushes do not recursively retrigger workflows). Publication is gated on a published release, so the plugin never diverges from npm.
+**Publish from CI to an orphan branch, gated on release.** `.github/workflows/publish-claude-code-plugin.yaml` runs on `release: published` (or a manual dispatch with a `tag`). A manual dispatch accepts only the repository's latest stable release, authored by the configured release author: the workflow sets `REQUIRE_LATEST: "true"` and `scripts/validate-release-target.sh` fails on a historical, draft or prerelease tag. `main.yaml` has no publish job; `tests/unit/main-release-workflow.test.ts` asserts that. A read-only `build` job checks out the release tag, builds the bundle, guards it and uploads it as an artifact. A separate `push` job holds the only write credential and does not check out the repository. It publishes the bundle to the orphan `claude-code-plugin` branch (bundle at the branch root) with the built-in `GITHUB_TOKEN` (`permissions: contents: write` job-scoped; no App token or PAT — and `GITHUB_TOKEN` pushes do not recursively retrigger workflows). Publication is gated on a published release.
 
 The `push` job runs `git init` in a fresh directory, then `git ls-remote --exit-code --heads origin claude-code-plugin`. Exit 0 means the branch exists: depth-1 fetch and reset to `FETCH_HEAD`. Exit 2 means it does not: `git checkout --orphan claude-code-plugin`. Any other exit fails the job. Either way the tree is replaced with the unpacked bundle and committed only if changed; the push is never `--force`, and a guard in `build` refuses to publish an incomplete bundle.
 
@@ -55,7 +55,7 @@ The `push` job runs `git init` in a fresh directory, then `git ls-remote --exit-
 ## Why This Matters
 
 - **Single source of truth.** No committed duplication of 148 files; the bundle is derived, not stored.
-- **npm ↔ plugin lockstep.** Gating publish on an actually-cut release means the plugin never ships a non-release commit or a release-failed state.
+- **npm ↔ plugin lockstep.** Gating publish on a published release means the plugin never ships a non-release commit or a release-failed state. The two publishes are separate workflows, so a failed plugin build or push can leave the plugin branch behind a successful npm publish until the latest release is re-published by manual dispatch.
 - **Least-privilege, non-recursive publishing.** `GITHUB_TOKEN` scoped to one job, and its push to the orphan branch doesn't retrigger CI or Renovate.
 - **No fake versioning channel.** SHA-based versioning avoids injecting npm's semantic version into a second distribution channel with its own cadence.
 
@@ -76,6 +76,8 @@ Release-gated publish (`.github/workflows/publish-claude-code-plugin.yaml`, `pus
 
 ```bash
 git init -q "$WORKTREE_DIR" && cd "$WORKTREE_DIR"
+git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+# authenticate with the job's GITHUB_TOKEN via a masked http extraheader
 rc=0
 git ls-remote --exit-code --heads origin claude-code-plugin > /dev/null || rc=$?
 case "$rc" in

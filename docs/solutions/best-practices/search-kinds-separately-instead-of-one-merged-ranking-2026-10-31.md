@@ -31,9 +31,9 @@ When the learnings-researcher searches several kinds, it makes one call per kind
 
 > Make one search per kind, `solution`, `plan`, `brainstorm` and `ideation`, and merge the hits by repo-root path … Never search `all`: long plans crowd the other kinds out of its top results.
 
-A wiring test pins the rule with `expect(text).not.toMatch(/kind: "?all"?/)` (test "the researcher never searches kind all, with the tool or the command" in `tests/unit/past-work-wiring-contract.test.ts`). Keep `all` as a selector for people.
+A wiring test pins the rule with `expect(text).not.toMatch(/kind: "?all"?/)` (test "the researcher never searches kind all, with the tool or the command" in `tests/unit/past-work-wiring-contract.test.ts`). Keep `all` as a selector for people. Plan decision KTD12 records the researcher rule (`docs/plans/2026-10-30-001-feat-search-past-work-plan.md`).
 
-Exception: ce-brainstorm's Lightweight path calls `kind: "all"` directly instead of dispatching the researcher, because a researcher dispatch costs more than a Lightweight brainstorm is worth (`skills/ce-brainstorm/SKILL.md`, pinned by the test "Lightweight searches directly with kind all" in `tests/unit/past-work-wiring-contract.test.ts`). Plan decision KTD12 records the same choice (`docs/plans/2026-10-30-001-feat-search-past-work-plan.md:205`).
+Exception: when a search tool is available, ce-brainstorm's Lightweight prompt tells the agent to call `kind: "all"` directly instead of dispatching the researcher, because a researcher dispatch costs more than a Lightweight brainstorm is worth (`skills/ce-brainstorm/SKILL.md`; plan decision KTD16). The test "Lightweight searches directly with kind all" in `tests/unit/past-work-wiring-contract.test.ts` checks the prompt text, not runtime behavior.
 
 Treat the design as a hypothesis with a structural reason, not as a measured win.
 
