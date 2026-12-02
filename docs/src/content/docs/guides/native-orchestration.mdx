@@ -152,7 +152,7 @@ On v2 the guard covers the role and seat names the plugin itself created on the 
 
 ## Explorer and oracle
 
-`explorer` and `oracle` are not read-only. Their limits are permission rules in their files, so an overlay can change them. On v2 the tool guard also refuses both the dispatch tool, the three child-control tools and `automation_create`, and nothing else. An automation can start a child session of its creator on each run, so creating one counts as dispatch.
+`explorer` and `oracle` are not read-only. Their limits are permission rules in their files, so an overlay can change them. On v2 the tool guard also refuses both the dispatch tool, the three child-control tools, `automation_create` and `automation_resume`, and nothing else. An automation can start a child session of its creator on each run, so creating one, or resuming a paused one, counts as dispatch.
 
 - `explorer` is offered every tool the host offers (shell, write, edit, `webfetch`, `websearch`, skills, `systematic_search`, MCP). It is denied dispatch only (`task` on v1, `subagent` on v2).
 - `oracle` is offered shell, read, grep, glob, `webfetch`, `websearch`, `skill`, `systematic_skill`, `systematic_search` and MCP. It is denied `edit` (the host applies that one rule to `write` and `patch` too) and dispatch. A shell command can still write a file: the rule covers the file tools, not what a command does.
@@ -164,7 +164,7 @@ Both are also denied the three child-control tools. On v2 a session-level allow 
 `designer` and `fixer` may write files, so they are not read-only. They are kept from starting other agents differently on each host:
 
 - **v1:** each file carries `task: deny`, and the host's default subagent depth limit (`subagent_depth`, 1) stops a child from nesting. Both are defaults, not a guard. An operator overlay that grants `task` to either role, or a higher `subagent_depth`, allows nesting.
-- **v2:** the tool guard refuses both roles the `subagent` tool, the three child-control tools and `automation_create`, whatever the session's permission rules say. If the guard cannot register, the two roles are left out of the plan with the other guarded agents.
+- **v2:** the tool guard refuses both roles the `subagent` tool, the three child-control tools, `automation_create` and `automation_resume`, whatever the session's permission rules say. If the guard cannot register, the two roles are left out of the plan with the other guarded agents.
 
 ## Council
 

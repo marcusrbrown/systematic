@@ -348,6 +348,24 @@ describe('resolveToolAllowlist with disallowedTools', () => {
     )
   })
 
+  test.each([',', ', ,', ' , ,, '])(
+    'a disallowedTools value of only separators (%j) fails closed instead of widening to every tool',
+    (separators) => {
+      expect(() => resolveToolAllowlist(undefined, separators)).toThrow(
+        /disallowedTools.*no tool names/i,
+      )
+    },
+  )
+
+  test('a catalog file whose disallowedTools holds only separators fails the build and names the file', () => {
+    const dir = makeTempAgentsDir({
+      'research/odd.md': `---\nname: odd\ndescription: "Odd."\ndisallowedTools: ", ,"\n---\n\nBody.\n`,
+    })
+    expect(() => buildAgentCatalog(dir)).toThrow(
+      /odd\.md.*disallowedTools.*no tool names/is,
+    )
+  })
+
   test('no tools and no disallowedTools still default to the read-only allowlist', () => {
     expect(resolveToolAllowlist(undefined, undefined)).toEqual({
       tools: [...DEFAULT_READONLY_TOOLS],

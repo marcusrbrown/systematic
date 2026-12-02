@@ -55,7 +55,7 @@ installer lives in its own module and registers through a native v2 domain, not 
   The researcher is the exception: an earlier definition of it is replaced, as "What enforces the researcher's tool limits" says.
   The hook runs for direct calls and for calls made from inside Code Mode, and a session-level allow rule
   does not reach it. The writer roles `designer` and `fixer` and the scouts `explorer` and `oracle` are guarded for dispatch only: they are
-  refused `subagent`, the three child-control tools and `automation_create` (a created automation can start a child of the caller on each run), because their own `task` deny is an agent rule that
+  refused `subagent`, the three child-control tools, `automation_create` and `automation_resume` (an automation can start a child of its creator on each run, and a resume runs a due one-shot at once), because their own `task` deny is an agent rule that
   a permissive session lifts, and nothing else of theirs is refused (shell, write and edit stay with their
   agent rules). Other agents are left alone. If the hook cannot register, every guarded agent (these roles
   included) is left out of the plan.

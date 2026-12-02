@@ -362,7 +362,7 @@ describe('the guard table', () => {
     )
 
     test.each(['designer', 'fixer', 'explorer', 'oracle'])(
-      '%s is refused the dispatch tool, the three child-control tools and automation_create, naming the tool and the agent',
+      '%s is refused the dispatch tool, the three child-control tools, automation_create and automation_resume, naming the tool and the agent',
       (agent) => {
         for (const tool of [
           'subagent',
@@ -370,6 +370,7 @@ describe('the guard table', () => {
           'systematic_task_status',
           'systematic_task_cancel',
           'automation_create',
+          'automation_resume',
         ]) {
           const verdict = decideToolCall(agent, tool, { table })
           expect(verdict.allowed, `${agent} ${tool}`).toBe(false)

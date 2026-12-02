@@ -2187,6 +2187,12 @@ describe('the orchestrator, its roles and council seats', () => {
         expect(() => hook?.({ agent, tool: 'automation_create' })).toThrow(
           /automation_create/,
         )
+        expect(() => hook?.({ agent, tool: 'automation_resume' })).toThrow(
+          /automation_resume/,
+        )
+        for (const allowed of ['automation_list', 'automation_delete']) {
+          expect(() => hook?.({ agent, tool: allowed })).not.toThrow()
+        }
       }
       expect(() =>
         hook?.({ agent: 'orchestrator', tool: 'subagent' }),

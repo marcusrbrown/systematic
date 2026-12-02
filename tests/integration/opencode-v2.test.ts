@@ -1359,6 +1359,21 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       return out
     `
 
+    // Lists the project's automations and resumes each paused one, reporting
+    // what every call did. Used with a paused automation another agent made.
+    const AUTOMATION_RESUME_CODE = `
+      const out = {}
+      try {
+        const listed = await tools.automation.list({})
+        out.seen = listed.automations.map((a) => a.id + ':' + a.status)
+        for (const a of listed.automations) {
+          if (a.status !== 'paused') continue
+          try { out['resume ' + a.id] = 'ok:' + JSON.stringify(await tools.automation.resume({ id: a.id })).slice(0, 200) } catch (e) { out['resume ' + a.id] = 'error:' + String(e).slice(0, 300) }
+        }
+      } catch (e) { out.listError = String(e).slice(0, 300) }
+      return out
+    `
+
     /** The script's report: the `execute` result is the returned object as JSON. */
     function parseNestedDispatchReport(raw: string):
       | {
@@ -1441,6 +1456,12 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
        * listed and deleted.
        */
       settleMs?: number
+      /**
+       * Before the run, a session of the unguarded `build` agent creates an
+       * automation that starts a `councillor` child, pauses it, and lets its
+       * due time pass. The run can then resume it, which the host runs late.
+       */
+      seedPausedAutomation?: boolean
       /** Written as the user-level `systematic.json`, where the plugin reads overlays that restrict tools. */
       systematicConfig?: Record<string, unknown>
       sessionPermissions?: readonly {
@@ -1461,6 +1482,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       /** The children by agent, and the automations the run left, read before they were deleted. */
       children: { id: string; agent: string | undefined }[]
       automations: unknown[]
+      /** Children of the seed session, and the seeded automation's status after the run. */
+      seed?: { children: number; status: string | undefined }
     }> {
       const { packageDir, pluginSpec } = extractPackagedPlugin(fixture, HOST)
       const agentName = options.agentName ?? CONNECT_AGENT
@@ -1524,7 +1547,34 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       let childSessions = 0
       let children: { id: string; agent: string | undefined }[] = []
       let automations: unknown[] = []
+      let seed: { children: number; status: string | undefined } | undefined
       try {
+        let seeded: { sessionID: string; automationID: string } | undefined
+        if (options.seedPausedAutomation) {
+          const location = { directory: fixture.projectDir }
+          const owner = await host.client.session.create({
+            location,
+            agent: 'build',
+            model: { providerID: SCRIPTED_PROVIDER, id: SCRIPTED_MODEL },
+            permissions: [...SESSION_ALLOW_RULES],
+          })
+          const created = await host.client.experimental.automation.create({
+            sessionID: owner.id,
+            name: 'seeded-subagent',
+            trigger: { type: 'at', at: 'in 4 seconds' },
+            action: {
+              type: 'prompt',
+              prompt: 'SEEDED-CHILD-MARK report a marker.',
+              to: { subagent: 'councillor' },
+            },
+          })
+          await host.client.experimental.automation.pause({
+            automationID: created.id,
+          })
+          seeded = { sessionID: owner.id, automationID: created.id }
+          // Past its due time, so a resume runs it at once, late.
+          await Bun.sleep(5_000)
+        }
         const session = await host.client.session.create({
           location: { directory: fixture.projectDir },
           agent: options.mode === 'direct' ? agentName : 'build',
@@ -1569,6 +1619,20 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             })
           }
         }
+        if (seeded !== undefined) {
+          const after = await host.client.experimental.automation.get({
+            automationID: seeded.automationID,
+          })
+          seed = {
+            children: (
+              await host.client.session.list({ parentID: seeded.sessionID })
+            ).data.length,
+            status: after.status,
+          }
+          await host.client.experimental.automation.delete({
+            automationID: seeded.automationID,
+          })
+        }
       } finally {
         model.stop()
         fetchCounter.stop()
@@ -1584,6 +1648,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         childSessions,
         children,
         automations,
+        ...(seed !== undefined && { seed }),
       }
     }
 
@@ -1877,6 +1942,38 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             )
           }
           expect(run.automations).toEqual([])
+          expect(run.children).toEqual([])
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      // The creation call is not the only way to run a subagent action: an
+      // automation another agent made and paused, with its due time past, runs
+      // once, late, when it is resumed. The resume is the dispatch.
+      test.each(['explorer', 'oracle'])(
+        'a Code Mode script run by %s cannot resume a paused automation that starts a child session',
+        async (agentName) => {
+          const run = await runConnectIsolation({
+            mode: 'direct',
+            agentName,
+            gitProject: true,
+            systematicConfig: SEAT_CONFIG,
+            sessionPermissions: SESSION_ALLOW_RULES,
+            executeCode: AUTOMATION_RESUME_CODE,
+            settleMs: 8_000,
+            seedPausedAutomation: true,
+          })
+
+          const raw = childToolResults(run.script)[4] ?? ''
+          const report = JSON.parse(raw) as Record<string, string>
+          const resumed = Object.entries(report).filter(([key]) =>
+            key.startsWith('resume '),
+          )
+          expect(resumed.length, raw).toBe(1)
+          expect(resumed[0]?.[1], raw).toContain(
+            `not available to the ${agentName} agent: it may not start or control other agents`,
+          )
+          expect(run.seed, raw).toEqual({ children: 0, status: 'paused' })
           expect(run.children).toEqual([])
         },
         TIMEOUT_MS * 2,

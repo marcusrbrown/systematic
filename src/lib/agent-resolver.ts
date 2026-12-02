@@ -280,8 +280,18 @@ export function resolveToolAllowlist(
 /** The Pi tools a `disallowedTools:` line removes. Unknown names fail closed, like a typo in `tools:`. */
 function resolveDisallowedTools(source: string | undefined): Set<string> {
   const denied = new Set<string>()
-  for (const name of (source ?? '').split(',').map((t) => t.trim())) {
-    if (name === '' || CLAUDE_ONLY_DENIED_TOOLS.includes(name)) continue
+  const names = (source ?? '')
+    .split(',')
+    .map((t) => t.trim())
+    .filter((t) => t !== '')
+  // A line of only separators names nothing, and would otherwise inherit every tool.
+  if (names.length === 0) {
+    throw new Error(
+      'The disallowedTools line names no tool names; refusing to inherit every Pi tool (fail-closed).',
+    )
+  }
+  for (const name of names) {
+    if (CLAUDE_ONLY_DENIED_TOOLS.includes(name)) continue
     const piName = OPENCODE_TO_PI_TOOL[name]
     if (!piName) throw unknownDeclaredToolError(name)
     denied.add(piName)
