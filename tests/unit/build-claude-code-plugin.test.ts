@@ -1099,20 +1099,25 @@ describe('real repo: orchestration roles in the Claude Code bundle', () => {
     },
   )
 
-  test('read-only roles carry a positive Read, Grep, Glob line, and explorer adds a shell and write second layer', () => {
+  test('the councillor carries a positive Read, Grep, Glob line and denies nothing more', () => {
     for (const role of READ_ONLY_ROLES) {
       const { data } = parseFrontmatter<Record<string, unknown>>(
         files.get(`agents/${role}.md`)?.toString('utf8') ?? '',
       )
       expect(data.tools).toBe('Read, Grep, Glob')
-      if (role === 'explorer') {
-        for (const denied of ['Bash', 'Edit', 'Write']) {
-          expect(String(data.disallowedTools)).toContain(denied)
-        }
-      } else {
-        expect(data.disallowedTools).toBeUndefined()
-      }
+      expect(data.disallowedTools).toBeUndefined()
     }
+  })
+
+  test('the explorer lists Bash, Edit and Write and the oracle lists Bash, and neither is denied a tool', () => {
+    const lineOf = (role: string) =>
+      parseFrontmatter<Record<string, unknown>>(
+        files.get(`agents/${role}.md`)?.toString('utf8') ?? '',
+      ).data
+    expect(lineOf('explorer').tools).toBe('Read, Grep, Glob, Bash, Edit, Write')
+    expect(lineOf('explorer').disallowedTools).toBeUndefined()
+    expect(lineOf('oracle').tools).toBe('Read, Grep, Glob, Bash')
+    expect(lineOf('oracle').disallowedTools).toBeUndefined()
   })
 
   test('writer roles list Bash, Edit and Write and deny nothing', () => {

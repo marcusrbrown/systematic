@@ -737,13 +737,14 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         TIMEOUT_MS * 3,
       )
     })
-    // The orchestration roles are read-only by the shared policy: explicit
-    // denies on v1, which an overlay cannot lift. Each run dispatches the
+    // The councillor and the seats are read-only by the shared policy: explicit
+    // denies on v1, which an overlay cannot lift. The explorer and oracle are
+    // not: their limits are permission rules in their files. Each run dispatches the
     // role from the packed plugin; the roles are on by default.
     describe('a dispatched orchestration role', () => {
       const ON = {}
       const SEAT_MODEL = `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}`
-      const READ_ONLY_ROLES: string[] = ['oracle', 'explorer', 'councillor']
+      const READ_ONLY_ROLES: string[] = ['councillor']
       /** Tools a read-only role must not be offered, in v1's names. */
       const WITHHELD = ['edit', 'write', 'bash', 'task']
 
@@ -783,13 +784,57 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         TIMEOUT_MS * 2,
       )
 
+      // Web search is not asserted here: v1 hides it unless an Exa key or
+      // `OPENCODE_ENABLE_EXA` is set, which the tool-scope file sets.
       test(
-        'an overlay that allows edit, shell, dispatch and everything does not bring those tools back to oracle',
+        'explorer is offered the shell, write, edit and web tools, and no dispatch tool',
         async () => {
-          const run = await role('oracle', {
+          const run = await role('explorer', ON)
+
+          expect(run.exitCode).toBe(0)
+          expect(run.childIsAgent).toBe(true)
+          expect(run.childOffered).toEqual(
+            expect.arrayContaining([
+              'read',
+              'bash',
+              'edit',
+              'write',
+              'webfetch',
+              'skill',
+            ]),
+          )
+          expect(run.childOffered).not.toContain('task')
+          expect(run.parentOffered).toContain('task')
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test(
+        'oracle is offered the shell and web tools, and no edit, write or dispatch tool',
+        async () => {
+          const run = await role('oracle', ON)
+
+          expect(run.exitCode).toBe(0)
+          expect(run.childIsAgent).toBe(true)
+          expect(run.childOffered).toEqual(
+            expect.arrayContaining(['read', 'bash', 'webfetch', 'skill']),
+          )
+          for (const tool of ['edit', 'write', 'patch', 'task']) {
+            expect(run.childOffered, `child is offered ${tool}`).not.toContain(
+              tool,
+            )
+          }
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test(
+        'an overlay that allows edit, shell, dispatch and everything does not bring those tools back to the councillor',
+        async () => {
+          const run = await role('councillor', {
             ...ON,
             agents: {
-              oracle: {
+              councillor: {
                 permission: {
                   edit: 'allow',
                   bash: 'allow',

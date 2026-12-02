@@ -1444,11 +1444,11 @@ describe('buildAssetPlan: child-control denies', () => {
     }
   })
 
-  test('a read-only role keeps its read-only denies and gains these after them', () => {
+  test('the councillor keeps its read-only denies and gains these after them', () => {
     const plan = planWith({
-      agents: { oracle: { permission: { edit: 'allow' } } },
+      agents: { councillor: { permission: { edit: 'allow' } } },
     })
-    const rules = rawManagedRules(plan, 'oracle')
+    const rules = rawManagedRules(plan, 'councillor')
     const names = rules.map((rule) => rule.permission)
     expect(names.slice(-6)).toEqual([
       'bash',
@@ -1457,6 +1457,24 @@ describe('buildAssetPlan: child-control denies', () => {
       ...CHILD_CONTROL_TOOL_NAMES,
     ])
     expect(outcome(rules, 'edit')).toBe('deny')
+  })
+
+  test('explorer and oracle are not read-only: an overlay can allow what their files deny, and the child-control denies still come last', () => {
+    const plan = planWith({
+      agents: {
+        explorer: { permission: { task: 'allow' } },
+        oracle: { permission: { edit: 'allow', task: 'allow' } },
+      },
+    })
+    for (const name of ['explorer', 'oracle']) {
+      const rules = rawManagedRules(plan, name)
+      expect(outcome(rules, 'task'), `${name} task`).toBe('allow')
+      expect(
+        rules.slice(-3).map((rule) => rule.permission),
+        name,
+      ).toEqual([...CHILD_CONTROL_TOOL_NAMES])
+    }
+    expect(outcome(rawManagedRules(plan, 'oracle'), 'edit')).toBe('allow')
   })
 
   test('a seat is denied them like the councillor it copies', () => {

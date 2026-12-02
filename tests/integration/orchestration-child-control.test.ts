@@ -1310,9 +1310,9 @@ if (HOST === 'v2') {
     describe.skipIf(!isOpencodeAvailable('v2'))(
       'OpenCode v2 read-only role and a namespaced tool',
       () => {
-        async function runOracle(
+        async function runReadOnly(
           systematicConfig: Record<string, unknown>,
-          agent = 'oracle',
+          agent = 'councillor',
         ) {
           const fixture = createIsolatedFixture()
           const { pluginSpec } = extractPackagedPlugin(fixture, 'v2')
@@ -1339,7 +1339,7 @@ if (HOST === 'v2') {
             await awaitV2Done(script, directive)
             await waitFor(
               () => script.childRequests.length >= 2,
-              'the oracle to see the tool result',
+              'the councillor to see the tool result',
             )
             const result =
               chatMessagesWithRole(script.childRequests[1] ?? {}, 'tool').at(
@@ -1354,10 +1354,10 @@ if (HOST === 'v2') {
         }
 
         test(
-          'a tool a plugin registers reaches the guard without a namespace, so an oracle is refused it even with an overlay grant',
+          'a tool a plugin registers reaches the guard without a namespace, so a councillor is refused it even with an overlay grant',
           async () => {
-            const run = await runOracle({
-              agents: { oracle: { permission: { [NS_TOOL]: 'allow' } } },
+            const run = await runReadOnly({
+              agents: { councillor: { permission: { [NS_TOOL]: 'allow' } } },
             })
             note('v2.namespace.granted', run)
             // The hook saw the call, the host's tool info was present, and the
@@ -1365,14 +1365,14 @@ if (HOST === 'v2') {
             expect(run.calls).toEqual([
               {
                 tool: NS_TOOL,
-                agent: 'oracle',
+                agent: 'councillor',
                 hasInfo: true,
                 namespace: null,
               },
             ])
             expect(run.result).not.toContain(NS_MARKER)
             expect(run.result).toContain(
-              'not available to the read-only oracle agent',
+              'not available to the read-only councillor agent',
             )
           },
           TIMEOUT_MS * 2,
@@ -1381,7 +1381,7 @@ if (HOST === 'v2') {
         test(
           'control: the same tool is not refused for an agent the guard does not cover',
           async () => {
-            const run = await runOracle({}, 'designer')
+            const run = await runReadOnly({}, 'designer')
             note('v2.namespace.control', run)
             expect(run.calls).toHaveLength(1)
             expect(run.result).toContain(NS_MARKER)

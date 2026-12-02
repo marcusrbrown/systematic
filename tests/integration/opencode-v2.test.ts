@@ -1646,7 +1646,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         })
       }
 
-      test.each(['oracle', 'explorer', 'councillor', SEAT])(
+      test.each(['councillor', SEAT])(
         '%s is refused shell, write, edit, Code Mode and web search by the guard, may fetch a page and read, and no marker file appears',
         async (agentName) => {
           const run = await runRole(agentName)
@@ -1680,7 +1680,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
               label: 'dispatch',
               tool: 'subagent',
               arguments: {
-                agent: 'oracle',
+                agent: 'councillor',
                 description: 'Nest a child',
                 prompt: 'Report a marker.',
               },

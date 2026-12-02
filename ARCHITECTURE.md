@@ -162,7 +162,7 @@ OpenCode v2 adapter
   src/lib/child-control.ts — child control for the orchestrator: `createChildControl` (host-neutral: ownership by `session.get` `parentID`, one fixed refusal for a confirmed foreign or unknown child and a different "could not be verified" answer, with one retry allowed, when the lookup itself failed, a deadline on every host call, results that say only what is known, no resend of an uncertain write), a v1 port and a v2 port, the three tools `systematic_task_message`, `systematic_task_status` and `systematic_task_cancel` for each host, the v1 `tool.execute.before` resume guard and the v2 `installChildControl` installer; registers only while the plan emits the orchestrator; imports no `@opencode-ai/*` module at runtime
   src/lib/slim-preflight.ts — createSlimPreflight: the v1 config hook's check for `oh-my-opencode-slim` in the host's merged `plugin` list (a package name with or without a version or tag, or a local path whose basename or nearest package.json name is Slim); with the orchestrator emitted it writes one warning per plugin init naming the declaration and both fixes (remove Slim, or disable Systematic's agents with `disabled_agents`), and never blocks; reads no package cache; imports only node builtins
   src/lib/orchestrator.ts — composeOrchestratorPrompt: the orchestrator's system prompt, built once per host at init from the agent file body, the council roster (seats in sorted order with providers, shared-provider groups marked), a host section naming only that host's child-control tools, and the operator's routing append; pure, no date, id or count, so the prefix is the same bytes every turn; imports nothing at runtime
-  src/lib/read-only-policy.ts — the one source of who is read-only (researcher, the three read-only roles, every seat) and what each may call; v1 turns it into explicit denies after overlays for the orchestration roles and seats only (the researcher's v1 permissions are its own frontmatter plus the operator's overlays, as before), v2 into the guard's allowlist and MCP grant rule; imports nothing at runtime
+  src/lib/read-only-policy.ts — the one source of who is read-only (researcher, `councillor`, every seat) and what each may call; v1 turns it into explicit denies after overlays for the orchestration roles and seats only (the researcher's v1 permissions are its own frontmatter plus the operator's overlays, as before), v2 into the guard's allowlist and MCP grant rule; imports nothing at runtime
   src/lib/opencode-v2-skills.ts — installSkills: registers the enabled bundled skills via ctx.skill.transform, ports systematic_skill through ctx.tool.transform, and restores the host-truncated skill output in the context hook (from memory, and after a restart from loads kept, best effort, in the plugin's `ctx.storage`)
   src/lib/opencode-v2-commands.ts — installCommands: registers the planned commands through ctx.command.transform; expands arguments and submits one prompt on the invoking session; refuses a command that declares agent, model or subtask, which v2 plugin commands cannot route; never runs !-backtick blocks
   src/lib/opencode-v2-bootstrap.ts — installBootstrap: puts the composed bootstrap as one keyed instruction entry per session from the prompt hook; OPENCODE_V2_USAGE_TEMPLATE names only tools registered on v2; an entry over 256 KiB is skipped with a diagnostic
@@ -467,7 +467,7 @@ tools out of a reviewer's model request. The block is a deny list on purpose: an
 after the host's defaults and the user's top-level rules, so an allow in a bundled agent would
 override the user's own deny or ask for that tool. Nothing guards the calls: this narrows what is
 offered and is not enforcement. `tests/unit/reviewer-tool-deny-list-contract.test.ts` parses each
-shipped file and holds the 18 original reviewers' blocks equal. `oracle` and `councillor` are two of the 20: they carry the same 13 denies plus a written `bash: deny` last, and the plain `tools: Read, Grep, Glob` line (the contract test takes both exemptions from the read-only policy's agent list), so a file-only install has no shell either. The policy's appended deny still covers OpenCode after every overlay, so for those two an overlay cannot bring `bash`, `edit` or `task` back; the "Bash unset, overlays can restore" reading holds only for the 18 original reviewers. The per-host result and its limits are in `HARNESSES.md`
+shipped file and holds the 18 original reviewers' blocks equal. `oracle` and `councillor` are two of the 20. `councillor` carries the same 13 denies plus a written `bash: deny` last, and the plain `tools: Read, Grep, Glob` line (the contract test takes that exemption from the read-only policy's agent list), so a file-only install has no shell either. The policy's appended deny still covers OpenCode after every overlay, so an overlay cannot bring `bash`, `edit` or `task` back for it. `oracle` is exempt from the block by name: it carries `edit: deny` and `task: deny` and the line `Read, Grep, Glob, Bash`, with no policy deny after overlays. The "Bash unset, overlays can restore" reading holds for the 18 original reviewers. The per-host result and its limits are in `HARNESSES.md`
 (RT-1, RT-2). Pi and Claude Code read the `tools:` line instead.
 
 ## Native Orchestration
@@ -480,8 +480,9 @@ agent.
   `designer` in `agents/design/`, `fixer` and the `orchestrator` in `agents/workflow/`, `oracle` and
   `councillor` in `agents/review/`. The `orchestrator` is the one primary agent `checkAgentMode` allows, by
   exact path. `collectAgents` treats them like every other bundled agent, so v1 and v2 emit the same set.
-  `oracle` and `councillor` carry the review deny block and the plain `tools: Read, Grep, Glob` line, which Pi and
-  Claude Code read as is. Each entry of `council_seats` is emitted as a copy of `councillor` on
+  `councillor` carries the review deny block and the plain `tools: Read, Grep, Glob` line, which Pi and
+  Claude Code read as is. `explorer` lists `Read, Grep, Glob, Bash, Edit, Write` and denies `task` only;
+  `oracle` lists `Read, Grep, Glob, Bash` and denies `edit` and `task`. Each entry of `council_seats` is emitted as a copy of `councillor` on
   its own model, with overlays applied; a name that clashes with a bundled, native or host agent stops
   `buildAssetPlan` with an error naming the seat. The orchestrator prompt is composed once per plan, only when
   the plan emits the orchestrator, from the agent body, the council roster, a host section and the
@@ -489,16 +490,18 @@ agent.
   requests. It routes only to what the plan emitted: a role the plan does not hold has no route line, a
   disabled `councillor` with no seats leaves no council section or roster, and v2 composes again without a
   seat it skipped. The plan names the orchestrator the default only when it is a visible primary agent (a
-  `hidden` overlay on it or its category withholds the default, which the v1 host would reject). `oracle` and
-  `councillor` ship a written `bash: deny`. Pi and Claude Code take the five roles as ordinary subagents;
+  `hidden` overlay on it or its category withholds the default, which the v1 host would reject). `councillor`
+  ships a written `bash: deny`. Pi and Claude Code take the five roles as ordinary subagents;
   `findPortableAgentsInDir` skips any `mode: primary` file, so the orchestrator never reaches their
   catalogs, personas or bundles, nor the OCX `agents` bundle.
 - **Config.** `council_seats` and `orchestrator_routing_file` are user-owned: both are in
   `CONFIG_PROTECTED_FIELD_PATHS` and `PROJECT_ALWAYS_PROTECTED_FIELDS`, so a project config never sets
   them (stripped before validation, with the shared top-level warning that never prints the value). There is
   no switch: the key that turned the profile on is gone.
-- **One read-only policy.** `src/lib/read-only-policy.ts` defines who is read-only (the researcher, `explorer`,
-  `oracle`, `councillor` and every seat) and what each may call. v1 turns it into explicit `bash`, `edit` and
+- **One read-only policy.** `src/lib/read-only-policy.ts` defines who is read-only (the researcher,
+  `councillor` and every seat) and what each may call. `explorer` and `oracle` are not in it: they may run
+  commands, and their file-edit and dispatch limits are permission rules in their files, which an overlay can
+  change. v1 turns it into explicit `bash`, `edit` and
   `task` denies appended after every overlay for the roles and seats (the researcher keeps its
   frontmatter denies and honors an operator overlay on v1, as on main); v2 turns it into the tool guard's
   allowlist, which also decides whether a namespaced tool the operator granted may pass. The guard fails

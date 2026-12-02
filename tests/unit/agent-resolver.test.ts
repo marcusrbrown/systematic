@@ -497,7 +497,7 @@ Help.`,
     ])
   })
 
-  test('read-only roles resolve to read, grep and find; writers add edit, write and bash', () => {
+  test('the councillor resolves to read, grep and find; writers and the explorer add edit, write and bash; the oracle adds bash', () => {
     const catalog = buildAgentCatalog(agentsDir)
 
     for (const role of READ_ONLY_ROLES) {
@@ -510,6 +510,14 @@ Help.`,
         resolveToolAllowlist(resolveAgent(catalog, role)?.toolsSource),
       ).toEqual({ tools: ['read', 'grep', 'find', 'bash', 'edit', 'write'] })
     }
+    // The scouts: the explorer may run commands and write, the oracle may run
+    // commands and not edit.
+    expect(
+      resolveToolAllowlist(resolveAgent(catalog, 'explorer')?.toolsSource),
+    ).toEqual({ tools: ['read', 'grep', 'find', 'bash', 'edit', 'write'] })
+    expect(
+      resolveToolAllowlist(resolveAgent(catalog, 'oracle')?.toolsSource),
+    ).toEqual({ tools: ['read', 'grep', 'find', 'bash'] })
   })
 
   test('no role may start another agent: none lists the delegate tool or Task', () => {

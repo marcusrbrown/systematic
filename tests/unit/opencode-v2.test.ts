@@ -1790,14 +1790,14 @@ describe('the orchestrator, its roles and council seats', () => {
       writeUserConfig()
       const { replay, callTool } = await register()
 
-      replay(['oracle'])
-      expect(() => callTool('oracle', 'shell')).not.toThrow()
+      replay(['councillor'])
+      expect(() => callTool('councillor', 'shell')).not.toThrow()
       // The same role of ours, on the load after the other definition went.
       replay()
-      expect(() => callTool('oracle', 'shell')).toThrow(/shell/)
+      expect(() => callTool('councillor', 'shell')).toThrow(/shell/)
       // And held again when the collision comes back.
-      replay(['oracle'])
-      expect(() => callTool('oracle', 'shell')).not.toThrow()
+      replay(['councillor'])
+      expect(() => callTool('councillor', 'shell')).not.toThrow()
     })
 
     test('a writer role is held and released the same way', async () => {
@@ -1811,12 +1811,12 @@ describe('the orchestrator, its roles and council seats', () => {
     })
 
     test('a role the plugin created is guarded, and an agent that shares only a name with one it did not create is not', async () => {
-      writeUserConfig()
+      writeUserConfig({ council_seats: { 'seat-a': { model: 'a/b' } } })
       const { replay, callTool } = await register()
 
-      replay(['explorer'])
-      expect(() => callTool('oracle', 'shell')).toThrow(/shell/)
-      expect(() => callTool('explorer', 'shell')).not.toThrow()
+      replay(['councillor'])
+      expect(() => callTool('seat-a', 'shell')).toThrow(/shell/)
+      expect(() => callTool('councillor', 'shell')).not.toThrow()
     })
 
     test('a native opencode.json agent that overlays a role after the transforms is not visible to the plugin, so the guard still applies to that name', async () => {
@@ -1825,9 +1825,9 @@ describe('the orchestrator, its roles and council seats', () => {
 
       // Nothing in the editor at transform time: the user's own definition is
       // applied by the host afterwards and the pinned editor carries no
-      // provenance. The plugin created `oracle`, so the guard covers the name.
+      // provenance. The plugin created `councillor`, so the guard covers the name.
       replay()
-      expect(() => callTool('oracle', 'shell')).toThrow(/shell/)
+      expect(() => callTool('councillor', 'shell')).toThrow(/shell/)
     })
   })
 
@@ -2128,13 +2128,7 @@ describe('the orchestrator, its roles and council seats', () => {
       'seat-a': { model: 'a/b' },
       'seat-b': { model: 'c/d' },
     }
-    const PROTECTED = [
-      'explorer',
-      'oracle',
-      'councillor',
-      'seat-a',
-      'seat-b',
-    ].sort()
+    const PROTECTED = ['councillor', 'seat-a', 'seat-b'].sort()
 
     /** Registers with a fake host whose hook registry records each callback. */
     async function registerWithHooks(options: { hookRejects?: boolean } = {}) {
@@ -2188,14 +2182,29 @@ describe('the orchestrator, its roles and council seats', () => {
       ).not.toThrow()
     })
 
-    test('with oracle disabled the guard leaves a user agent named oracle alone', async () => {
-      writeUserConfig({ disabled_agents: ['oracle'] })
+    test('the guard leaves explorer and oracle alone: their limits are permission rules, not the guard', async () => {
+      writeUserConfig({ council_seats: SEATS })
       const { hooks } = await registerWithHooks()
-      expect(() => hooks[0]?.({ agent: 'oracle', tool: 'shell' })).not.toThrow()
+      for (const agent of ['explorer', 'oracle']) {
+        for (const tool of ['shell', 'write', 'websearch', 'execute']) {
+          expect(
+            () => hooks[0]?.({ agent, tool }),
+            `${agent} ${tool}`,
+          ).not.toThrow()
+        }
+      }
     })
 
-    test('an oracle another plugin defined first is not guarded, and the roles the plan created stay guarded', async () => {
-      writeUserConfig({})
+    test('with councillor disabled the guard leaves a user agent named councillor alone', async () => {
+      writeUserConfig({ disabled_agents: ['councillor'] })
+      const { hooks } = await registerWithHooks()
+      expect(() =>
+        hooks[0]?.({ agent: 'councillor', tool: 'shell' }),
+      ).not.toThrow()
+    })
+
+    test('a councillor another plugin defined first is not guarded, and the seats the plan created stay guarded', async () => {
+      writeUserConfig({ council_seats: SEATS })
       const fake = createFakeContext(projectDir)
       const hooks: ((event: Record<string, unknown>) => unknown)[] = []
       ;(fake.ctx as unknown as { tool: { hook: unknown } }).tool.hook = async (
@@ -2205,7 +2214,7 @@ describe('the orchestrator, its roles and council seats', () => {
         hooks.push(callback)
       }
       await setupOpenCodeV2(fake.ctx, deps({ packageRoot: fixtureRoot }))
-      const editor = Object.assign(createHostEditor([skeleton('oracle')]), {
+      const editor = Object.assign(createHostEditor([skeleton('councillor')]), {
         default: () => {},
       })
       for (const transform of fake.transforms as unknown as ((
@@ -2213,8 +2222,10 @@ describe('the orchestrator, its roles and council seats', () => {
       ) => unknown)[]) {
         transform(editor)
       }
-      expect(() => hooks[0]?.({ agent: 'oracle', tool: 'shell' })).not.toThrow()
-      expect(() => hooks[0]?.({ agent: 'explorer', tool: 'shell' })).toThrow(
+      expect(() =>
+        hooks[0]?.({ agent: 'councillor', tool: 'shell' }),
+      ).not.toThrow()
+      expect(() => hooks[0]?.({ agent: 'seat-a', tool: 'shell' })).toThrow(
         /shell/,
       )
     })
@@ -2226,6 +2237,9 @@ describe('the orchestrator, its roles and council seats', () => {
       for (const name of [...PROTECTED, 'designer', 'fixer', 'orchestrator']) {
         expect(created).not.toContain(name)
       }
+      // Not guarded, so a failed guard does not take them out.
+      expect(created).toContain('explorer')
+      expect(created).toContain('oracle')
       expect(created).toContain(FIXTURE_WORKFLOW_AGENT)
     })
 
@@ -2259,17 +2273,12 @@ describe('the orchestrator, its roles and council seats', () => {
 
     test('a guard that cannot register, with every guarded agent disabled, leaves the rest alone', async () => {
       writeUserConfig({
-        disabled_agents: [
-          'orchestrator',
-          'explorer',
-          'oracle',
-          'designer',
-          'fixer',
-          'councillor',
-        ],
+        disabled_agents: ['orchestrator', 'designer', 'fixer', 'councillor'],
       })
       const { created } = await registerWithHooks({ hookRejects: true })
-      expect(created).toEqual([FIXTURE_WORKFLOW_AGENT])
+      expect(created).toEqual(
+        ['explorer', 'oracle', FIXTURE_WORKFLOW_AGENT].sort(),
+      )
     })
 
     test('an oracle another plugin already defined is left exactly as it was and reported as a clash', async () => {

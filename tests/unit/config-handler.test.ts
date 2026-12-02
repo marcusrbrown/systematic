@@ -4499,8 +4499,10 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
   const REAL_AGENTS_DIR = fileURLToPath(
     new URL('../../agents', import.meta.url),
   )
-  const READ_ONLY: string[] = ['explorer', 'oracle', 'councillor']
+  const READ_ONLY: string[] = ['councillor']
+  const SCOUTS: string[] = ['explorer', 'oracle']
   const WRITERS: string[] = ['designer', 'fixer']
+  const ALL_ROLES: string[] = [...READ_ONLY, ...SCOUTS, ...WRITERS]
 
   let testDir: string
   let customDir: string
@@ -4607,20 +4609,18 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
     const config = await run()
     expect(config.agent).not.toHaveProperty('orchestrator')
     expect(config).not.toHaveProperty('default_agent')
-    for (const name of [...READ_ONLY, ...WRITERS]) {
+    for (const name of ALL_ROLES) {
       expect(config.agent).toHaveProperty(name)
     }
   })
 
-  test.each([...READ_ONLY, ...WRITERS])(
+  test.each(ALL_ROLES)(
     'with %s disabled only that role is missing',
     async (name) => {
       writeUserConfig({ disabled_agents: [name] })
       const config = await run()
       expect(config.agent).not.toHaveProperty(name)
-      for (const other of [...READ_ONLY, ...WRITERS].filter(
-        (n) => n !== name,
-      )) {
+      for (const other of ALL_ROLES.filter((n) => n !== name)) {
         expect(config.agent).toHaveProperty(other)
       }
       expect(config.agent).toHaveProperty('orchestrator')
@@ -4631,7 +4631,7 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
   test('by default all five are emitted as subagents with no model', async () => {
     writeUserConfig({})
     const config = await run()
-    for (const name of [...READ_ONLY, ...WRITERS]) {
+    for (const name of ALL_ROLES) {
       expect(config.agent?.[name]?.mode).toBe('subagent')
       expect(config.agent?.[name]).not.toHaveProperty('model')
     }
@@ -4645,14 +4645,80 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
       const permission = config.agent?.[name]?.permission as
         | Record<string, unknown>
         | undefined
-      // The shell deny of oracle and councillor is appended by the read-only
-      // policy, so it can come out as a rule map rather than a bare setting.
+      // The shell deny of the councillor is appended by the read-only policy,
+      // so it can come out as a rule map rather than a bare setting.
       for (const tool of ['edit', 'bash', 'task']) {
         expect(hidden(config, name, tool)).toBe(true)
       }
       expect(permission).not.toHaveProperty('*')
       // Web fetch stays available.
       expect(permission?.webfetch).not.toBe('deny')
+    },
+  )
+
+  test('explorer may run commands, write and use the web, and is denied dispatch only', async () => {
+    writeUserConfig({})
+    const config = await run()
+    expect(hidden(config, 'explorer', 'task')).toBe(true)
+    for (const tool of [
+      'bash',
+      'edit',
+      'write',
+      'webfetch',
+      'websearch',
+      'skill',
+      'systematic_skill',
+      'systematic_search',
+      'github_search',
+    ]) {
+      expect(hidden(config, 'explorer', tool), tool).toBe(false)
+    }
+    expect(
+      readEmittedAgentPermission(config.agent?.explorer),
+    ).not.toHaveProperty('*')
+  })
+
+  test('oracle may run commands and use the web and skills, and is denied file edits and dispatch only', async () => {
+    writeUserConfig({})
+    const config = await run()
+    // The host applies the one `edit` rule to write and patch too; the
+    // integration test shows that on each host.
+    for (const tool of ['edit', 'task']) {
+      expect(hidden(config, 'oracle', tool), tool).toBe(true)
+    }
+    for (const tool of [
+      'bash',
+      'read',
+      'webfetch',
+      'websearch',
+      'skill',
+      'systematic_skill',
+      'systematic_search',
+      'github_search',
+    ]) {
+      expect(hidden(config, 'oracle', tool), tool).toBe(false)
+    }
+    expect(readEmittedAgentPermission(config.agent?.oracle)).not.toHaveProperty(
+      '*',
+    )
+  })
+
+  test.each(SCOUTS)(
+    '%s is not given the read-only policy denies: an overlay can allow what its file denies, except the child-control tools',
+    async (name) => {
+      writeUserConfig({
+        agents: { [name]: { permission: { edit: 'allow', task: 'allow' } } },
+      })
+      const config = await run()
+      expect(hidden(config, name, 'edit')).toBe(false)
+      expect(hidden(config, name, 'task')).toBe(false)
+      for (const tool of [
+        'systematic_task_message',
+        'systematic_task_status',
+        'systematic_task_cancel',
+      ]) {
+        expect(hidden(config, name, tool), tool).toBe(true)
+      }
     },
   )
 
@@ -4692,11 +4758,11 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
 
   test('an overlay can still give a read-only role an MCP grant', async () => {
     writeUserConfig({
-      agents: { oracle: { permission: { github_search: 'allow' } } },
+      agents: { councillor: { permission: { github_search: 'allow' } } },
     })
     const config = await run()
-    expect(hidden(config, 'oracle', 'github_search')).toBe(false)
-    expect(hidden(config, 'oracle', 'bash')).toBe(true)
+    expect(hidden(config, 'councillor', 'github_search')).toBe(false)
+    expect(hidden(config, 'councillor', 'bash')).toBe(true)
   })
 
   test('an overlay can give oracle a non-bundled skill through a permission rule', async () => {

@@ -20,12 +20,11 @@ export const ROLE_NAMES = [
 
 export type RoleName = (typeof ROLE_NAMES)[number]
 
-/** Roles with no shell and no write tool. Designer and fixer are the writers. */
-export const READ_ONLY_ROLES: readonly RoleName[] = [
-  'explorer',
-  'oracle',
-  'councillor',
-]
+/** Roles with no shell and no write tool. */
+export const READ_ONLY_ROLES: readonly RoleName[] = ['councillor']
+/** The explorer (shell, write, edit) and the oracle (shell, no file edits): neither dispatches. */
+export const SCOUT_ROLES: readonly RoleName[] = ['explorer', 'oracle']
+/** Designer and fixer write files and run commands. */
 export const WRITER_ROLES: readonly RoleName[] = ['designer', 'fixer']
 
 export interface RoleDefinition {

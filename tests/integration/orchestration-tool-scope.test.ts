@@ -8,6 +8,10 @@
 // what the pinned host really offers, on whichever host line the run targets
 // (`SYSTEMATIC_OPENCODE_HOST`). No paid calls.
 //
+// The same offers show the role permissions. `explorer` may run commands and
+// write; `oracle` may run commands and read the web but makes no file edits;
+// neither may dispatch. `councillor` and the seats stay read-only.
+//
 // What this does not show: a live model's choices, or what a session-level
 // permission rule does (a session allow is evaluated after an agent's rules and
 // lifts them; the v2 tool guard is the second layer for the writers).
@@ -69,6 +73,12 @@ const SCOPED_OUT = [
   'connections-researcher',
   'repo-research-analyst',
 ] as const
+/** Each host's name for the shell and the dispatch tool. */
+const SHELL = HOST === 'v1' ? 'bash' : 'shell'
+const DISPATCH = HOST === 'v1' ? 'task' : 'subagent'
+/** Every tool a host uses to change a file. */
+const FILE_WRITERS = ['edit', 'write', 'patch', 'apply_patch', 'multiedit']
+
 /** Agents that keep them: the orchestrator, and a host agent Systematic does not own. */
 const KEEPS = ['orchestrator', 'build'] as const
 
@@ -128,6 +138,77 @@ function defineScopeTests(offered: () => Record<string, string[]>): void {
   )
 }
 
+/** What each role is offered. The roles are bundled, so these hold for every host. */
+function defineRoleTests(offered: () => Record<string, string[]>): void {
+  const tools = (agent: string): string[] => {
+    const found = offered()[agent]
+    expect(found, `${agent} was probed`).toBeDefined()
+    return found ?? []
+  }
+
+  test('build, the control, is offered the shell, write and edit', () => {
+    expect(tools('build')).toEqual(
+      expect.arrayContaining([SHELL, 'write', 'edit']),
+    )
+  })
+
+  test('explorer is offered the shell, write, edit, the web and skills, and is not offered dispatch', () => {
+    expect(tools('explorer')).toEqual(
+      expect.arrayContaining([
+        SHELL,
+        'write',
+        'edit',
+        'webfetch',
+        'websearch',
+        'skill',
+        'systematic_skill',
+        'systematic_search',
+      ]),
+    )
+    expect(tools('explorer')).not.toContain(DISPATCH)
+  })
+
+  test('oracle is offered the shell, the web and skills, and is not offered a file writer or dispatch', () => {
+    expect(tools('oracle')).toEqual(
+      expect.arrayContaining([
+        SHELL,
+        'read',
+        'grep',
+        'glob',
+        'webfetch',
+        'websearch',
+        'systematic_skill',
+        'systematic_search',
+      ]),
+    )
+    for (const denied of [...FILE_WRITERS, DISPATCH]) {
+      expect(tools('oracle'), `oracle is offered ${denied}`).not.toContain(
+        denied,
+      )
+    }
+  })
+
+  test.each(['councillor', SEAT])(
+    '%s is still read-only: no shell, no file writer, no dispatch, no web search',
+    (agent) => {
+      expect(tools(agent)).toEqual(
+        expect.arrayContaining(['read', 'grep', 'glob', 'webfetch']),
+      )
+      for (const denied of [
+        SHELL,
+        ...FILE_WRITERS,
+        DISPATCH,
+        'websearch',
+        'systematic_skill',
+      ]) {
+        expect(tools(agent), `${agent} is offered ${denied}`).not.toContain(
+          denied,
+        )
+      }
+    },
+  )
+}
+
 if (HOST === 'v1') {
   describe.skipIf(!isOpencodeAvailable('v1'))(
     'OpenCode v1 child-control tool scope',
@@ -157,7 +238,8 @@ if (HOST === 'v1') {
             recording.model.url,
             'v1',
           ),
-          undefined,
+          // v1 offers web search only when this is set or the provider is its own.
+          { OPENCODE_ENABLE_EXA: 'true' },
           'v1',
         )
         stop = async () => {
@@ -196,6 +278,7 @@ if (HOST === 'v1') {
       }, TIMEOUT_MS)
 
       defineScopeTests(() => offered)
+      defineRoleTests(() => offered)
     },
   )
 }
@@ -256,6 +339,7 @@ if (HOST === 'v2') {
       }, TIMEOUT_MS)
 
       defineScopeTests(() => offered)
+      defineRoleTests(() => offered)
     },
   )
 }

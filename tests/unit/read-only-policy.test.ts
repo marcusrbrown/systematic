@@ -30,15 +30,19 @@ describe('which agents are read-only', () => {
     expect(readOnlyPolicyOf('connections-researcher', ON)).toBeDefined()
   })
 
-  test('explorer, oracle and councillor are read-only with no config at all', () => {
-    for (const name of ['explorer', 'oracle', 'councillor']) {
-      expect(readOnlyPolicyOf(name, OFF)).toBeDefined()
-      expect(readOnlyPolicyOf(name, ON_NO_SEATS)).toBeDefined()
-    }
+  test('councillor is read-only with no config at all', () => {
+    expect(readOnlyPolicyOf('councillor', OFF)).toBeDefined()
+    expect(readOnlyPolicyOf('councillor', ON_NO_SEATS)).toBeDefined()
   })
 
-  test('designer, fixer and the orchestrator are never read-only', () => {
-    for (const name of ['designer', 'fixer', 'orchestrator']) {
+  test('explorer, oracle, designer, fixer and the orchestrator are never read-only', () => {
+    for (const name of [
+      'explorer',
+      'oracle',
+      'designer',
+      'fixer',
+      'orchestrator',
+    ]) {
       expect(readOnlyPolicyOf(name, ON)).toBeUndefined()
     }
   })
@@ -62,33 +66,40 @@ describe('which agents are read-only', () => {
     }
   })
 
-  test('lists the researcher, the three roles and the seats', () => {
+  test('lists the researcher, the councillor and the seats', () => {
     expect([...readOnlyAgentNames(ON)].sort()).toEqual([
       'connections-researcher',
       'councillor',
-      'explorer',
-      'oracle',
       'seat-a',
       'seat-b',
     ])
   })
 
   test('an emitted set narrows the list to agents the plugin actually emits', () => {
-    const emitted = { oracle: {}, 'seat-a': {}, build: {} }
+    const emitted = { councillor: {}, 'seat-a': {}, build: {} }
     expect([...readOnlyAgentNames(ON, emitted)].sort()).toEqual([
       'connections-researcher',
-      'oracle',
+      'councillor',
       'seat-a',
     ])
   })
 
   test('a seat name that matches the researcher or a role does not change their policy', () => {
     const odd: ReadOnlyConfigView = {
-      council_seats: { oracle: { model: 'a/b' } },
+      council_seats: { councillor: { model: 'a/b' } },
     }
-    expect(readOnlyPolicyOf('oracle', odd)).toEqual(
-      readOnlyPolicyOf('oracle', ON_NO_SEATS),
+    expect(readOnlyPolicyOf('councillor', odd)).toEqual(
+      readOnlyPolicyOf('councillor', ON_NO_SEATS),
     )
+  })
+
+  test('a seat named for a role that is no longer read-only makes that role read-only', () => {
+    // A seat is read-only whatever its name, so `explorer` as a seat name is.
+    const seat: ReadOnlyConfigView = {
+      council_seats: { explorer: { model: 'a/b' } },
+    }
+    expect(readOnlyPolicyOf('explorer', seat)).toBeDefined()
+    expect(readOnlyPolicyOf('explorer', OFF)).toBeUndefined()
   })
 })
 
@@ -100,7 +111,7 @@ describe('the policy per agent', () => {
     })
   })
 
-  test.each(['explorer', 'oracle', 'councillor', 'seat-a'])(
+  test.each(['councillor', 'seat-a'])(
     '%s may fetch web pages and use operator-granted MCP tools',
     (name) => {
       expect(readOnlyPolicyOf(name, ON)).toEqual({ webfetch: true, mcp: true })
@@ -110,7 +121,7 @@ describe('the policy per agent', () => {
 
 describe('finalDeniesFor', () => {
   test('a role is denied edit, shell and dispatch, and keeps web fetch', () => {
-    const policy = readOnlyPolicyOf('oracle', ON)
+    const policy = readOnlyPolicyOf('councillor', ON)
     if (policy === undefined) throw new Error('no policy')
     expect([...finalDeniesFor(policy)].sort()).toEqual(['bash', 'edit', 'task'])
   })

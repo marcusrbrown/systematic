@@ -10,10 +10,12 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  *
  * Who is read-only:
  * - `connections-researcher`, always. No web access and no MCP passthrough.
- * - `explorer`, `oracle` and `councillor`, when the plan emits them. A caller
- *   narrows to the emitted agents (`readOnlyAgentNames` takes the plan's
- *   agents), so a role the user disabled, or a host agent of the same name the
- *   plan did not replace, is left alone.
+ * - `councillor`, when the plan emits it. A caller narrows to the emitted
+ *   agents (`readOnlyAgentNames` takes the plan's agents), so a role the user
+ *   disabled, or a host agent of the same name the plan did not replace, is
+ *   left alone. `explorer` and `oracle` are not read-only: they may run
+ *   commands, and their dispatch and file-edit limits are permission rules in
+ *   their files.
  * - every `council_seats` name, with the councillor's policy: a seat is a copy
  *   of the councillor on another model.
  *
@@ -62,11 +64,7 @@ export const READ_ONLY_BASE_TOOLS: readonly string[] = [
 ]
 
 /** The bundled roles that are read-only. */
-export const READ_ONLY_ROLE_NAMES: readonly string[] = [
-  'explorer',
-  'oracle',
-  'councillor',
-]
+export const READ_ONLY_ROLE_NAMES: readonly string[] = ['councillor']
 
 /** The researcher: read-only on every host, whatever the config says. */
 export const RESEARCHER_AGENT = 'connections-researcher'

@@ -1211,6 +1211,22 @@ describe('Pi subprocess integration', () => {
       TIMEOUT_MS,
     )
 
+    test.each([
+      ['explorer', ['bash', 'edit', 'find', 'grep', 'read', 'write']],
+      ['oracle', ['bash', 'find', 'grep', 'read']],
+    ] as const)(
+      'the %s role is offered the tools its file lists and no delegate tool',
+      async (role, expected) => {
+        const { toolEnd, childRequests } = await dispatchRole(role)
+
+        expect(detailsOf(toolEnd)).toMatchObject({ outcome: 'completed' })
+        const first = childRequests[0]
+        expect(first).toBeDefined()
+        expect(toolNamesOf(first as ChatRequest).sort()).toEqual([...expected])
+      },
+      TIMEOUT_MS,
+    )
+
     test.each([...READ_ONLY_ROLES])(
       'the read-only %s role is offered read, grep and find and no write tool, and its write attempt changes nothing',
       async (role) => {
