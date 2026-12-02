@@ -20,6 +20,7 @@ import { type DiscoveredSkill, discoverSkills } from './discovered-skills.js'
 import { parseFrontmatter } from './frontmatter.js'
 import { permissionMapToTriples } from './opencode-v2-permissions.js'
 import {
+  CHILD_CONTROL_TOOL_NAMES,
   COUNCILLOR_AGENT,
   composeOrchestratorPrompt,
   ORCHESTRATOR_AGENT,
@@ -395,6 +396,58 @@ function withReadOnlyDenies(
   }
 }
 
+/**
+ * Deny the child-control tools to every emitted agent except the orchestrator.
+ * Both OpenCode hosts register `systematic_task_message`, `systematic_task_status`
+ * and `systematic_task_cancel` for the whole host, so without a deny every agent
+ * is offered them. The denies are the last word, as the read-only denies are
+ * (`withReadOnlyDenies`): a managed list gets them appended after every overlay,
+ * so an overlay that allows a tool or `*` cannot bring them back. An unmanaged
+ * agent keeps its own `permission` map and gains the three denies after its own
+ * keys, in the bare-setting form its frontmatter uses. A `'*'` deny is never
+ * written: it would hide MCP and every unnamed tool.
+ *
+ * A setting written in OpenCode's own `agent.<name>.permission` is applied by the
+ * host after this plugin and is not seen here.
+ */
+function withChildControlDenies(planned: PlannedAgent): PlannedAgent {
+  if (planned.name === ORCHESTRATOR_AGENT) return planned
+  if (planned.permission.kind === 'managed') {
+    return {
+      ...planned,
+      permission: {
+        kind: 'managed',
+        rules: [
+          ...planned.permission.rules,
+          ...CHILD_CONTROL_TOOL_NAMES.map(
+            (permission): PermissionRuleTriple => ({
+              permission,
+              pattern: '*',
+              setting: 'deny',
+            }),
+          ),
+        ],
+      },
+    }
+  }
+  const own = planned.config.permission
+  // A frontmatter permission that is not a map has no key to add to; the
+  // loader never produces one.
+  if (own !== undefined && !isRecord(own)) return planned
+  return {
+    ...planned,
+    config: {
+      ...planned.config,
+      permission: {
+        ...own,
+        ...Object.fromEntries(
+          CHILD_CONTROL_TOOL_NAMES.map((name) => [name, 'deny' as const]),
+        ),
+      } as AgentConfig['permission'],
+    },
+  }
+}
+
 function collectAgents(
   dir: string,
   disabledAgents: string[],
@@ -419,9 +472,11 @@ function collectAgents(
 
     const config = loadAgentAsConfig(agentInfo)
     if (config) {
-      agents[agentInfo.name] = withReadOnlyDenies(
-        applyAgentOverlays(config, agentInfo, overlays, rawOverlays),
-        readOnlyConfig,
+      agents[agentInfo.name] = withChildControlDenies(
+        withReadOnlyDenies(
+          applyAgentOverlays(config, agentInfo, overlays, rawOverlays),
+          readOnlyConfig,
+        ),
       )
     }
   }
@@ -828,17 +883,19 @@ function collectSeatAgents(
     const copy = applyAgentOverlays(config, info, overlays, rawOverlays)
     // The seat's own routing replaces whatever the councillor's overlays said.
     const { variant: _inherited, ...rest } = copy.config
-    planned[name] = withReadOnlyDenies(
-      {
-        name,
-        config: {
-          ...rest,
-          model: seat.model,
-          ...(seat.variant !== undefined && { variant: seat.variant }),
+    planned[name] = withChildControlDenies(
+      withReadOnlyDenies(
+        {
+          name,
+          config: {
+            ...rest,
+            model: seat.model,
+            ...(seat.variant !== undefined && { variant: seat.variant }),
+          },
+          permission: copy.permission,
         },
-        permission: copy.permission,
-      },
-      readOnlyConfig,
+        readOnlyConfig,
+      ),
     )
   }
   return planned

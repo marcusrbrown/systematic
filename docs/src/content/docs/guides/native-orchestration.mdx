@@ -17,7 +17,7 @@ Systematic ships one primary agent for OpenCode, the `orchestrator`, that hands 
 | `designer` | Interface work. May write files. |
 | `fixer` | A bounded change that is already specified. May write files. Takes an ad hoc brief and is written not to dispatch (see [Writer roles and dispatch](#writer-roles-and-dispatch)). |
 | `councillor` and your seats | One independent view in a council. Read-only. Each seat you define is a copy of `councillor` on its own model. |
-| `systematic_task_message`, `systematic_task_status`, `systematic_task_cancel` | Child control, on both OpenCode hosts. |
+| `systematic_task_message`, `systematic_task_status`, `systematic_task_cancel` | Child control, on both OpenCode hosts. Offered to the orchestrator only. |
 
 The orchestrator, the roles and the tools are bundled assets and the plugin's own code. Nothing here replaces the workflow agents (reviewers, researchers, `systematic-implementer`). The orchestrator dispatches them when a workflow skill names them. Skill loading stays with the bootstrap: the orchestrator prompt carries no skill index.
 
@@ -95,6 +95,8 @@ Every child session belongs to the session that dispatched it. The three tools a
 | `systematic_task_cancel` | Stops a running child. |
 
 The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a message, the text.
+
+**Who is offered them.** Only the orchestrator. Every other agent Systematic emits (the bundled agents, the roles and the seats) carries a `deny` for each of the three tools, written after every overlay, so an overlay cannot allow them again. Host agents such as `build` and `general`, and agents you define, keep them. A rule in OpenCode's own `agent.<name>.permission` applies after the plugin and can allow them. On v2 a session-level allow rule also lifts an agent's rules, so the tool guard still refuses the three tools to the writer roles and the read-only agents.
 
 **Message semantics.** A message is stored in the child and read on its next round. The result says "stored, consumption unconfirmed": the child may finish before it reads the note. A message is never resent. If the write times out or errors, the result says the outcome is uncertain, because the host may already have stored it, and the orchestrator reads the child's status before doing anything else. A child that reads as not running when the note is sent is sent nothing. A child can still finish between that read and the write. On v1 the note is then stored anyway, and the child reads it on its next continuation; the result still says "stored, consumption unconfirmed". Continue a finished child by dispatching again with its id.
 

@@ -30,6 +30,15 @@
             "systematic:fixture-alpha": "allow",
             "fixture-beta": "allow",
             "systematic:fixture-beta": "allow"
+          },
+          "systematic_task_message": {
+            "*": "deny"
+          },
+          "systematic_task_status": {
+            "*": "deny"
+          },
+          "systematic_task_cancel": {
+            "*": "deny"
           }
         }
       },
@@ -48,6 +57,15 @@
             "*": "deny",
             "fixture-beta": "allow",
             "systematic:fixture-beta": "allow"
+          },
+          "systematic_task_message": {
+            "*": "deny"
+          },
+          "systematic_task_status": {
+            "*": "deny"
+          },
+          "systematic_task_cancel": {
+            "*": "deny"
           }
         }
       },
@@ -58,6 +76,15 @@
         "mode": "subagent",
         "permission": {
           "skill": {
+            "*": "deny"
+          },
+          "systematic_task_message": {
+            "*": "deny"
+          },
+          "systematic_task_status": {
+            "*": "deny"
+          },
+          "systematic_task_cancel": {
             "*": "deny"
           }
         }

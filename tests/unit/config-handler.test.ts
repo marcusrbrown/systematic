@@ -17,6 +17,7 @@ import {
   toTitleCase,
 } from '../../src/lib/config-handler.js'
 import { formatFrontmatter } from '../../src/lib/frontmatter.js'
+import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
 import {
   FIXTURE_WORKFLOW_AGENT,
   ORCHESTRATION_AGENT_NAMES,
@@ -45,6 +46,26 @@ function emittedRules(
     entries[name] = settings
   }
   return flattenV1Permission(entries)
+}
+
+/**
+ * What every emitted agent but the orchestrator ends its permission on: a deny
+ * for each child-control tool. Tests of other permission behavior read the
+ * emitted map without them; the describe that names them checks they are there.
+ */
+const CHILD_CONTROL_DENIES: Record<string, 'deny'> = Object.fromEntries(
+  CHILD_CONTROL_TOOL_NAMES.map((tool) => [tool, 'deny' as const]),
+)
+
+function withoutChildControlKeys<T>(
+  permission: Record<string, T> | undefined,
+): Record<string, T> | undefined {
+  if (permission === undefined) return undefined
+  return Object.fromEntries(
+    Object.entries(permission).filter(
+      ([tool]) => !Object.hasOwn(CHILD_CONTROL_DENIES, tool),
+    ),
+  )
 }
 
 describe('config-handler', () => {
@@ -969,7 +990,10 @@ Skill content for ce:plan.`,
       expect(agent?.color).toBe('#ff0000')
       expect(agent?.mode).toBe('subagent')
       expect(agent?.tools).toEqual({ bash: true, read: false })
-      expect(agent?.permission).toEqual({ edit: 'ask' })
+      expect(agent?.permission).toEqual({
+        edit: 'ask',
+        ...CHILD_CONTROL_DENIES,
+      })
     })
 
     test('includes agent field in command config', async () => {
@@ -1435,8 +1459,8 @@ model: gpt-4
         })
         const config: Config = {}
         await handler(config)
-        return readEmittedAgentPermission(
-          config.agent?.['correctness-reviewer'],
+        return withoutChildControlKeys(
+          readEmittedAgentPermission(config.agent?.['correctness-reviewer']),
         )
       }
 
@@ -3345,6 +3369,8 @@ Discovered body for hidden.`,
       websearch: 'deny',
       task: 'deny',
     }
+    // The plan adds the child-control denies to every agent but the orchestrator.
+    const RESEARCHER_EMITTED = { ...RESEARCHER_DENIES, ...CHILD_CONTROL_DENIES }
     const FIXTURE_PROMPT =
       '# connections-researcher\n\nAgent prompt for connections-researcher.'
 
@@ -3395,7 +3421,7 @@ Discovered body for hidden.`,
           'Reads allowed projects (Connections-Researcher - Systematic)',
         )
         expect(agent?.mode).toBe('subagent')
-        expect<unknown>(agent?.permission).toEqual(RESEARCHER_DENIES)
+        expect<unknown>(agent?.permission).toEqual(RESEARCHER_EMITTED)
         expect(agent?.tools).toEqual({
           read: true,
           grep: true,
@@ -3431,7 +3457,7 @@ Discovered body for hidden.`,
 
         const agent = config.agent?.[RESEARCHER]
         // Replaced, not merged: a key only the other entry set must not survive.
-        expect<unknown>(agent?.permission).toEqual(RESEARCHER_DENIES)
+        expect<unknown>(agent?.permission).toEqual(RESEARCHER_EMITTED)
         expect(agent?.tools).toEqual({
           read: true,
           grep: true,
@@ -3679,7 +3705,7 @@ Discovered body for hidden.`,
             bash: false,
             edit: false,
           },
-          permission: RESEARCHER_DENIES,
+          permission: RESEARCHER_EMITTED,
         }
         expect<unknown>(alone.agent?.[RESEARCHER]).toEqual(expected)
         expect(JSON.stringify(withNeighbour.agent?.[RESEARCHER])).toBe(
@@ -3738,7 +3764,7 @@ Discovered body for hidden.`,
         prompt: frontmatter.prompt,
         mode: frontmatter.mode,
         temperature: frontmatter.temperature,
-        permission: frontmatter.permission,
+        permission: { ...frontmatter.permission, ...CHILD_CONTROL_DENIES },
       })
       expect(frontmatter.permission).toBeDefined()
       expect(agent.model).toBeUndefined()
@@ -3749,6 +3775,55 @@ Discovered body for hidden.`,
       expect(agent.color).toBeUndefined()
       expect(agent.steps).toBeUndefined()
       expect(agent.hidden).toBeUndefined()
+    })
+  })
+
+  describe('child-control denies on the real bundle', () => {
+    async function emitReal(): Promise<Config> {
+      const handler = createConfigHandler({
+        directory: projectDir,
+        bundledSkillsDir: path.resolve(
+          path.dirname(fileURLToPath(import.meta.url)),
+          '../../skills',
+        ),
+        bundledAgentsDir: path.resolve(
+          path.dirname(fileURLToPath(import.meta.url)),
+          '../../agents',
+        ),
+        bundledCommandsDir: path.join(bundledDir, 'commands'),
+      })
+      const config: Config = {}
+      await handler(config)
+      return config
+    }
+
+    /** A v1 entry hides a tool when its `*` setting is a deny: bare `deny` or `{ '*': 'deny' }`. */
+    function hidesTool(
+      agent: NonNullable<Config['agent']>[string],
+      tool: string,
+    ): boolean {
+      const entry = readEmittedAgentPermission(agent)?.[tool] as unknown
+      if (entry === 'deny') return true
+      return (
+        typeof entry === 'object' &&
+        entry !== null &&
+        (entry as Record<string, unknown>)['*'] === 'deny'
+      )
+    }
+
+    test('every emitted agent hides the three tools except the orchestrator, which keeps them', async () => {
+      const config = await emitReal()
+      const names = Object.keys(config.agent ?? {})
+      expect(names).toContain('orchestrator')
+      for (const name of names) {
+        const agent = config.agent?.[name]
+        if (agent === undefined) continue
+        for (const tool of CHILD_CONTROL_TOOL_NAMES) {
+          expect(hidesTool(agent, tool), `${name} ${tool}`).toBe(
+            name !== 'orchestrator',
+          )
+        }
+      }
     })
   })
 
@@ -3961,7 +4036,15 @@ Discovered body for hidden.`,
         const canonical: NonNullable<Config['agent']> = {}
         for (const key of Object.keys(agent ?? {}).sort()) {
           const value = agent?.[key]
-          if (value !== undefined) canonical[key] = value
+          if (value === undefined) continue
+          // The child-control denies sit last in `permission` for every agent;
+          // this test pins routing field order, so it reads past them.
+          const { permission, ...rest } = value
+          const own = withoutChildControlKeys(permission)
+          canonical[key] =
+            own === undefined || Object.keys(own).length === 0
+              ? rest
+              : { ...rest, permission: own }
         }
         return JSON.stringify(canonical)
       }

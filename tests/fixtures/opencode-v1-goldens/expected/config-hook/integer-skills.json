@@ -14,7 +14,12 @@
       "adversarial-reviewer": {
         "description": "Adversarially reviews fixtures (Adversarial-Reviewer - Systematic)",
         "prompt": "# Adversarial Reviewer\n\nAdversarial fixture prompt.",
-        "mode": "subagent"
+        "mode": "subagent",
+        "permission": {
+          "systematic_task_message": "deny",
+          "systematic_task_status": "deny",
+          "systematic_task_cancel": "deny"
+        }
       },
       "correctness-reviewer": {
         "description": "Reviews fixture correctness (Correctness-Reviewer - Systematic)",
@@ -33,6 +38,15 @@
             "fixture-alpha": "allow",
             "systematic:fixture-alpha": "allow",
             "systematic:2": "allow"
+          },
+          "systematic_task_message": {
+            "*": "deny"
+          },
+          "systematic_task_status": {
+            "*": "deny"
+          },
+          "systematic_task_cancel": {
+            "*": "deny"
           }
         }
       },
@@ -40,7 +54,12 @@
         "description": "Researches fixture repos (Repo-Research-Analyst - Systematic)",
         "prompt": "# Repo Research Analyst\n\nFixture research prompt.",
         "model": "fixture-provider/planner-model",
-        "mode": "subagent"
+        "mode": "subagent",
+        "permission": {
+          "systematic_task_message": "deny",
+          "systematic_task_status": "deny",
+          "systematic_task_cancel": "deny"
+        }
       },
       "security-reviewer": {
         "description": "User native agent",

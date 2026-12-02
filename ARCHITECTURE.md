@@ -515,13 +515,18 @@ agent.
   attaches the tools and the hook to its returned hooks object from the config callback, from the plan it just
   built (the host runs every config callback before it reads a plugin's `tool` map or looks up the hook, at
   v1.19.6), so the tools, the hook and the agents are one decision; v2 reads the plan. With the
-  orchestrator disabled neither the hook nor a tool exists.
+  orchestrator disabled neither the hook nor a tool exists. Both hosts register the three tools for the whole
+  host, so only the orchestrator is offered them: `withChildControlDenies` in `asset-plan.ts` gives every
+  other emitted agent (bundled agents, roles and seats) a deny for each tool, after the read-only denies and
+  every overlay, and both adapters translate it like any other permission rule. Host agents such as `build`
+  keep the tools. The v2 tool guard stays as the second layer for the writer roles and the read-only agents,
+  because a session-level allow rule lifts an agent's rules.
 - **Slim preflight.** On v1, with the orchestrator emitted, the config hook warns once per start when
   `oh-my-opencode-slim` is in the merged `plugin` list (`slim-preflight.ts`), naming both fixes. It never
   blocks. v2 has no preflight.
 - **Host differences.** v1 sets `default_agent` only when it is unset or names a subagent, and v2 sets it only
   when it is unset. v1 background dispatch needs `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`. The
-  per-host evidence is in `HARNESSES.md` (ORCH-1 to ORCH-10); the operator view is the Native orchestration guide.
+  per-host evidence is in `HARNESSES.md` (ORCH-1 to ORCH-11); the operator view is the Native orchestration guide.
 
 ## Skill Discovery and Fallbacks
 
