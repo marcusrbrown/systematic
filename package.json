@@ -152,6 +152,7 @@
     "@earendil-works/pi-ai": "1.6.1",
     "brace-expansion": "^5.0.8",
     "conventional-changelog-writer": ">=9",
+    "cross-spawn": "^7.1.0",
     "devalue": "^6.0.3",
     "dompurify": "~3.5.0",
     "fast-uri": "~3.1.7",
