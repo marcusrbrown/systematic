@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T23:07:07.230Z",
+  "generatedAt": "2026-12-02T01:05:25.731Z",
   "entries": [
     {
       "filename": "systematic-best-practices-researcher.md",
@@ -125,43 +125,43 @@
       "filename": "systematic-adversarial-document-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/adversarial-document-reviewer.md",
-      "hash": "297335375ed79f746fd11ab384ce1fa7f8978602c33d814e6570b08c64df5123"
+      "hash": "a95b44d0deac11d135c7969f79582c4c23b6faf49060291c9e6e9a6ce84b7f4d"
     },
     {
       "filename": "systematic-coherence-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/coherence-reviewer.md",
-      "hash": "354f5337583a9c324d23a51eb9593648b3f5206c05fe93024f09c31d924adaca"
+      "hash": "6ab8a3f35ec7a368c7537bca7300c60630d3e644ce88f968cca16ad9fcb81c75"
     },
     {
       "filename": "systematic-design-lens-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/design-lens-reviewer.md",
-      "hash": "191356dcfea9b85348aa2942e4b79620e107e9acb33b506d90281a14ef111f2b"
+      "hash": "7ce2afec9dbfe82723cd3a76a14145dd0a79ae5bbacb169e2c3d0d651e2a242e"
     },
     {
       "filename": "systematic-feasibility-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/feasibility-reviewer.md",
-      "hash": "cd58e5e500d8dffbd8a7b1d384d8866f496ef464fa7a8742e1bd175eda07c328"
+      "hash": "15f0d7933f32edc64e1ff3b4081f3bddc63a33a825bc807695283c8595da3200"
     },
     {
       "filename": "systematic-product-lens-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/product-lens-reviewer.md",
-      "hash": "e8998764ba18d06b347666a75c04a6eab4448a90f2522549b463790e3a07058a"
+      "hash": "53b90dc4516a29b4762dede3f0667b57bda20adc0a27ac4935444f7f7e549090"
     },
     {
       "filename": "systematic-scope-guardian-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/scope-guardian-reviewer.md",
-      "hash": "7a1c324f237a6c310bbff1b41dd2030489e3260425c6f3efdcb453a4976d8b04"
+      "hash": "0944f01b8c0fcf336466df682e971cecefa91df93fe2a036a441813445b5b25e"
     },
     {
       "filename": "systematic-security-lens-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/security-lens-reviewer.md",
-      "hash": "4bd8ba4cd600ac9618868c9c1021182ffd8c627527d02192c08bb5178c03ed4c"
+      "hash": "c4eabd69991c750bcc28c488631543fcb119a3d24b754cee8b4a773f5c3bb5ed"
     },
     {
       "filename": "systematic-spec-flow-analyzer.md",

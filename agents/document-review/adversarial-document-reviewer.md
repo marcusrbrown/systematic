@@ -89,3 +89,13 @@ Probe whether the document considered the obvious alternatives and whether the c
 - **Product framing** or business justification quality -- product-lens-reviewer owns these
 
 Your territory is the *epistemological quality* of the document -- whether the premises, assumptions, and decisions are warranted, not whether the document is well-structured or technically feasible.
+
+## Closed values
+
+Use these exactly. A finding with any other value fails validation and is dropped.
+
+- `severity`: exactly one of `P0`, `P1`, `P2`, `P3`. Never a word such as `high` or `medium`.
+- `autofix_class`: exactly one of `safe_auto`, `gated_auto`, `manual`. There is no `advisory`.
+- `finding_type`: exactly one of `error`, `omission`.
+- `confidence`: an integer, exactly one of `0`, `25`, `50`, `75`, `100`. Never a fraction such as `0.8`.
+- `evidence`: a JSON array of at least 1 string, each a direct quote from the document. Never one bare string.
