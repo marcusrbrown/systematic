@@ -364,7 +364,7 @@ describe('closed values block', () => {
     expect(overflow.required).toEqual(['overflow', 'excerpt'])
     expect(excerpt.maxLength).toBe(text.maxLength)
     expect(block).toContain(
-      `\`evidence\`: a JSON array of ${evidence.minItems} to ${evidence.maxItems} entries. Each entry is a string of at most ${text.maxLength} characters, or \`{ "overflow": true, "excerpt": "..." }\` with an excerpt of at most ${excerpt.maxLength} characters when the evidence does not fit. Never one bare string in place of the array.`,
+      `\`evidence\`: a JSON array of ${evidence.minItems} to ${evidence.maxItems} entries. Each entry is a string of at most ${text.maxLength} characters, or \`{ "overflow": true, "excerpt": "..." }\` with an excerpt of at most ${excerpt.maxLength} characters when the evidence does not fit. A string or an excerpt must not be blank and must not start with an absolute path (\`/...\`, \`\\...\`, or \`C:\\...\`). Never one bare string in place of the array.`,
     )
   })
 

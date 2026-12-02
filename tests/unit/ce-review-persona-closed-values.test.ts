@@ -11,6 +11,7 @@
 import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
+import { screenReviewReturn } from '../../src/lib/review-pipeline.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const CATALOG = fs.readFileSync(
@@ -19,6 +20,10 @@ const CATALOG = fs.readFileSync(
 )
 const SKILL = fs.readFileSync(
   path.join(REPO_ROOT, 'skills/ce-review/SKILL.md'),
+  'utf8',
+)
+const TEMPLATE = fs.readFileSync(
+  path.join(REPO_ROOT, 'skills/ce-review/references/subagent-template.md'),
   'utf8',
 )
 
@@ -98,6 +103,37 @@ function listedValues(block: string, field: string): string[] {
   return backtickTokens(afterField.split(/\bNever\b/)[0] ?? '')
 }
 
+const PAIRINGS =
+  '`safe_auto` with `review-fixer`; `gated_auto` or `manual` with `downstream-resolver` or `human`; `advisory` with `human` or `release`.'
+const PAIRINGS_LEAD =
+  'Routing pairings of `autofix_class` with `owner` (the parent routes by them; validation does not check them):'
+
+const evidenceSchema = asRecord(findingProps.evidence)
+const evidenceBranches = (evidenceSchema.items as { anyOf: unknown[] }).anyOf
+const evidenceString = asRecord(evidenceBranches[0])
+const evidenceOverflow = asRecord(evidenceBranches[1])
+const evidenceExcerpt = asRecord(asRecord(evidenceOverflow.properties).excerpt)
+
+function overflowConst(): string {
+  const marker = asRecord(asRecord(evidenceOverflow.properties).overflow)
+  expect(evidenceOverflow.required).toEqual(['overflow', 'excerpt'])
+  return String(marker.const)
+}
+
+/** The `pattern` entries a schema node declares directly or inside `allOf`. */
+function patternsOf(node: JsonRecord): RegExp[] {
+  const nodes = [node, ...((node.allOf as unknown[] | undefined) ?? [])]
+  return nodes
+    .map((n) => asRecord(n).pattern)
+    .filter((p): p is string => typeof p === 'string')
+    .map((p) => new RegExp(p))
+}
+
+/** The single-sentence evidence bullet, with the numbers read from the schema. */
+function evidenceBullet(): string {
+  return `\`evidence\`: a JSON array of ${evidenceSchema.minItems} to ${evidenceSchema.maxItems} entries. Each entry is a string of at most ${evidenceString.maxLength} characters, or \`{ "overflow": ${overflowConst()}, "excerpt": "..." }\` with an excerpt of at most ${evidenceExcerpt.maxLength} characters when the evidence does not fit. A string or an excerpt must not be blank and must not start with an absolute path (\`/...\`, \`\\...\`, or \`C:\\...\`). Never one bare string in place of the array.`
+}
+
 const personaFiles = dispatchedPersonaFiles()
 
 describe('persona roster', () => {
@@ -152,21 +188,27 @@ describe('persona closed values block', () => {
       }
 
       test('evidence is an array of the schema-bounded entries, never one string', () => {
-        const evidence = asRecord(findingProps.evidence)
-        const branches = (evidence.items as { anyOf: unknown[] }).anyOf
-        const text = asRecord(branches[0])
-        const overflow = asRecord(branches[1])
-        const excerpt = asRecord(asRecord(overflow.properties).excerpt)
+        expect(normalize(section())).toContain(evidenceBullet())
+      })
 
+      test('evidence states the overflow marker the schema declares', () => {
         expect(normalize(section())).toContain(
-          `\`evidence\`: a JSON array of ${evidence.minItems} to ${evidence.maxItems} entries. Each entry is a string of at most ${text.maxLength} characters, or \`{ "overflow": true, "excerpt": "..." }\` with an excerpt of at most ${excerpt.maxLength} characters when the evidence does not fit. Never one bare string in place of the array.`,
+          `\`{ "overflow": ${overflowConst()}, "excerpt": "..." }\``,
+        )
+      })
+
+      test('evidence says an entry must not be blank and must not start with an absolute path', () => {
+        expect(normalize(section())).toMatch(
+          /A string or an excerpt must not be blank and must not start with an absolute path/,
         )
       })
 
       test('states the autofix_class to owner pairings', () => {
-        expect(normalize(section())).toContain(
-          '`safe_auto` with `review-fixer`; `gated_auto` or `manual` with `downstream-resolver` or `human`; `advisory` with `human` or `release`.',
-        )
+        expect(normalize(section())).toContain(PAIRINGS)
+      })
+
+      test('says the pairings guide the parent routing and validation does not check them', () => {
+        expect(normalize(section())).toContain(PAIRINGS_LEAD)
       })
     })
   }
@@ -193,4 +235,95 @@ describe('ce:review Stage 4', () => {
       /bundled persona[^.]*(?:also )?carr(?:y|ies)[^.]*closed values/i,
     )
   })
+})
+
+describe('what the validator enforces for evidence', () => {
+  for (const [label, node] of [
+    ['a string entry', evidenceString],
+    ['an overflow excerpt', evidenceExcerpt],
+  ] as const) {
+    test(`${label} must not be blank`, () => {
+      const patterns = patternsOf(node)
+
+      expect(patterns.some((p) => !p.test('   ') && p.test('x'))).toBe(true)
+    })
+
+    test(`${label} must not start with an absolute path`, () => {
+      const patterns = patternsOf(node)
+      const rejects = (value: string): boolean =>
+        patterns.some((p) => !p.test(value))
+
+      expect(rejects('/work/repo/src/a.ts')).toBe(true)
+      expect(rejects('\\\\host\\share\\a.ts')).toBe(true)
+      expect(rejects('C:\\work\\a.ts')).toBe(true)
+      expect(rejects('src/a.ts')).toBe(false)
+    })
+  }
+
+  test('the overflow object requires the marker and the excerpt and nothing else', () => {
+    expect(overflowConst()).toBe('true')
+    expect(evidenceOverflow.additionalProperties).toBe(false)
+  })
+})
+
+describe('autofix_class to owner pairings are not validated', () => {
+  const finding = (autofix_class: string, owner: string) => ({
+    title: 'Pairing probe',
+    severity: 'P2',
+    file: 'src/a.ts',
+    line: 1,
+    why_it_matters: 'Probe for pairing validation.',
+    autofix_class,
+    owner,
+    requires_verification: false,
+    confidence: 0.9,
+    evidence: ['src/a.ts:1 probe'],
+    pre_existing: false,
+  })
+  const screen = (autofix_class: string, owner: string) =>
+    screenReviewReturn({
+      expected_reviewer: 'correctness',
+      invoking_harness: 'opencode',
+      raw_return: JSON.stringify({
+        reviewer: 'correctness',
+        findings: [finding(autofix_class, owner)],
+        residual_risks: [],
+        testing_gaps: [],
+      }),
+    })
+
+  test('a pairing outside the routing guide is still admitted by validation', () => {
+    expect(screen('advisory', 'review-fixer').dispatch_outcome).toBe('findings')
+    expect(screen('safe_auto', 'release').dispatch_outcome).toBe('findings')
+  })
+
+  test('the finding schema declares no cross-field rule between them', () => {
+    const findingSchema = asRecord(asRecord(schema.definitions).subAgentFinding)
+
+    for (const keyword of ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf']) {
+      expect(findingSchema[keyword], keyword).toBeUndefined()
+    }
+  })
+})
+
+describe('the parent block and the template carry the same evidence and pairings bullets', () => {
+  function bulletLine(text: string, lead: string): string {
+    const line = text.split('\n').find((l) => l.trimStart().startsWith(lead))
+    if (!line) throw new Error(`no bullet starting ${lead}`)
+    return normalize(line).replace(/^- /, '')
+  }
+
+  for (const [label, text] of [
+    ['ce-review SKILL.md', SKILL],
+    ['subagent-template.md', TEMPLATE],
+  ] as const) {
+    test(`${label} evidence bullet equals the persona bullet`, () => {
+      expect(bulletLine(text, '- `evidence`')).toBe(evidenceBullet())
+    })
+
+    test(`${label} pairings bullet states the guide and the unchecked validation`, () => {
+      const line = bulletLine(text, '- Routing pairings')
+      expect(line).toBe(`${PAIRINGS_LEAD} ${PAIRINGS}`)
+    })
+  }
 })

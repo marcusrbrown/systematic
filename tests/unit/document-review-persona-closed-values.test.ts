@@ -100,6 +100,9 @@ function listedValues(block: string, field: string): string[] {
   return backtickTokens(afterField.split(/\bNever\b|\bThere is no\b/)[0] ?? '')
 }
 
+const evidenceSchema = asRecord(findingProps.evidence)
+const evidenceItems = asRecord(evidenceSchema.items)
+
 const personaFiles = dispatchedPersonaFiles()
 
 describe('persona roster', () => {
@@ -158,11 +161,9 @@ describe('persona closed values block', () => {
         expect(normalize(section())).toMatch(/Never a fraction such as `0\.8`/)
       })
 
-      test('evidence is an array of at least the schema minimum of quoted strings, never one string', () => {
-        const evidence = asRecord(findingProps.evidence)
-
+      test('evidence is an array of at least the schema minimum of items of the schema item type, never one string', () => {
         expect(normalize(section())).toContain(
-          `\`evidence\`: a JSON array of at least ${evidence.minItems} string, each a direct quote from the document. Never one bare string.`,
+          `\`evidence\`: a JSON array of at least ${evidenceSchema.minItems} ${evidenceItems.type}, each a direct quote from the document. Never one bare string.`,
         )
       })
 
@@ -193,5 +194,19 @@ describe('document-review Dispatch', () => {
     expect(normalize(SKILL)).toMatch(
       /bundled persona[^.]*(?:also )?carr(?:y|ies)[^.]*closed values/i,
     )
+  })
+})
+
+describe('what the schema enforces for evidence', () => {
+  test('items are strings with no blank or path rule, so the block states none', () => {
+    expect(evidenceItems.type).toBe('string')
+    for (const keyword of ['pattern', 'minLength', 'maxLength', 'allOf']) {
+      expect(evidenceItems[keyword], keyword).toBeUndefined()
+    }
+    for (const file of personaFiles) {
+      expect(closedValuesSection(file) ?? '', file).not.toMatch(
+        /blank|absolute path/i,
+      )
+    }
   })
 })
