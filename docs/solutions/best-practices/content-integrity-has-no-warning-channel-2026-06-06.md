@@ -26,10 +26,10 @@ omits `argument-hint`. A warning felt right: only one skill had the gap, so fail
 low-severity authoring nit seemed disproportionate.
 
 Plan review (feasibility + adversarial, converging) flagged the assumption as infeasible: the
-gate has **no general non-failing warning channel**. `CheckResult` has exactly one warning
-bucket, `allowlistWarnings`, which is allowlist-specific and the *only* count excluded from
-`totalViolations()`. Every other check sums into `totalViolations()`, and `main()` exits
-non-zero whenever that total is greater than zero. So "emit a warning" for an arbitrary new
+gate has **no general non-failing warning channel**. `CheckResult` has exactly two buckets
+outside `totalViolations()`: `allowlistWarnings` (allowlist-specific) and `exemptHits`
+(informational, printed as a count). Every other check sums into `totalViolations()`, and
+`main()` exits non-zero whenever that total is greater than zero. So "emit a warning" for an arbitrary new
 check actually means one of two things: build new warning plumbing (a `CheckResult` field +
 `printResult` wiring + exclusion from the failing total), or make it a hard violation.
 
@@ -42,7 +42,8 @@ gates.
 **Before planning a content-integrity check as "advisory," verify the gate's enforcement model.**
 content-integrity is binary: a check either records a violation (fails CI when the total is
 non-zero) or it does nothing. The `allowlistWarnings` bucket is not a general-purpose warning
-channel and should not be assumed reusable for unrelated checks.
+channel and should not be assumed reusable for unrelated checks. `exemptHits` is likewise
+informational only and is not a place for new advisory findings.
 
 When a one-time cleanup is small (here, a single skill), the durable value is the *guard*, not
 the cleanup. The guard only pays off if it actually blocks regressions, which on this gate means

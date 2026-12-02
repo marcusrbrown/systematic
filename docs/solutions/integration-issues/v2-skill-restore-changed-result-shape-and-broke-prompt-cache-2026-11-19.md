@@ -56,7 +56,7 @@ Fixed in #1459 (v3.35.3). `restorePart` used to assign a new `content` result wh
 part.result = { type: 'content', value: [{ type: 'text', text: full }] }
 ```
 
-It now goes through `restoredResult` (`src/lib/opencode-v2-skills.ts:177`). The helper (`src/lib/opencode-v2-skills.ts:187-205`) does three things:
+It now goes through `restoredResult` in `src/lib/opencode-v2-skills.ts`, which does three things:
 - It keeps the incoming kind: `text` stays `text`, and `content` stays `content`.
 - It returns the result unchanged when it already holds the full text.
 - It leaves error results alone.
@@ -72,7 +72,7 @@ With 3.35.3 the same v1/v2 comparison showed 0 shape changes across 189 tool out
 
 ## Why This Works
 
-The host sends a `content` result as an array and a `text` result as a string, and it stores a single text part as `text` ([`lowerToolResultOutput`, v2.3.2](https://github.com/anomalyco/opencode/blob/v2.3.2/packages/ai/src/protocols/open-responses.ts#L641-L652)). The store is a per-process `Map` (`src/lib/skill-tool.ts:43`) capped by `RESTORE_MAX_ENTRIES` (`src/lib/opencode-v2-skills.ts:80`). The hook is registered with `ctx.session.hook('context', restore)` (`src/lib/opencode-v2-skills.ts:305`) and runs on every request.
+The host sends a `content` result as an array and a `text` result as a string, and it stores a single text part as `text` ([`lowerToolResultOutput`, v2.3.2](https://github.com/anomalyco/opencode/blob/v2.3.2/packages/ai/src/protocols/open-responses.ts#L641-L652)). The store is a per-process `Map` (`createSkillOutputStore` in `src/lib/skill-tool.ts`) capped by `RESTORE_MAX_ENTRIES` (`src/lib/opencode-v2-skills.ts`). The hook is registered with `ctx.session.hook('context', restore)` (`src/lib/opencode-v2-skills.ts`) and runs on every request.
 
 The old rewrite therefore made the request bytes depend on a cache that a restart empties. The new output depends only on the result the host persisted, plus the full text, so a store hit and a store miss produce the same bytes whenever the host did not cut the result.
 

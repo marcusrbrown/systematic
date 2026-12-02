@@ -46,21 +46,16 @@ Candidate matching uses a boundary-aware regex (`\b(?:ce:[a-z0-9-]+|systematic:[
 
 **Don't emit facts the build can't state truthfully.** `package.json` version is a `0.0.0-semantic-release` placeholder, so the plugin manifest omits `version` entirely (Claude Code versions the plugin by the source commit SHA of the published branch), and the `SessionStart` hook emits declarative counts only — no version, no name list.
 
-**Publish from CI to an orphan branch, gated on release.** On push to `main`, a `publish-claude-code-plugin` job builds the bundle and fast-forwards it to the orphan `claude-code-plugin` branch (bundle at the branch root) with the built-in `GITHUB_TOKEN` (`permissions: contents: write` job-scoped; no App token or PAT — and `GITHUB_TOKEN` pushes do not recursively retrigger workflows). Publication is gated so the plugin never diverges from npm:
+**Publish from CI to an orphan branch, gated on release.** `.github/workflows/publish-claude-code-plugin.yaml` runs on `release: published` (or a manual dispatch with an existing release `tag`). `main.yaml` has no publish job; `tests/unit/main-release-workflow.test.ts` asserts that. A read-only `build` job checks out the release tag, builds the bundle, guards it and uploads it as an artifact. A separate `push` job holds the only write credential and does not check out the repository. It publishes the bundle to the orphan `claude-code-plugin` branch (bundle at the branch root) with the built-in `GITHUB_TOKEN` (`permissions: contents: write` job-scoped; no App token or PAT — and `GITHUB_TOKEN` pushes do not recursively retrigger workflows). Publication is gated on a published release, so the plugin never diverges from npm.
 
-```yaml
-if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release.outputs.new-release-published == 'true'
-needs: [build, typecheck, lint, test, release]
-```
-
-The `release` job exposes `new-release-published` / `new-release-version` (from the `semantic-release-export-data` plugin) as job outputs. First run creates the branch (`git worktree add --orphan -b claude-code-plugin`); later runs replace the tree and fast-forward — never `--force`, and a guard refuses to publish an incomplete bundle.
+The `push` job runs `git init` in a fresh directory, then `git ls-remote --exit-code --heads origin claude-code-plugin`. Exit 0 means the branch exists: depth-1 fetch and reset to `FETCH_HEAD`. Exit 2 means it does not: `git checkout --orphan claude-code-plugin`. Any other exit fails the job. Either way the tree is replaced with the unpacked bundle and committed only if changed; the push is never `--force`, and a guard in `build` refuses to publish an incomplete bundle.
 
 **Point a marketplace catalog at the branch.** `.claude-plugin/marketplace.json` on `main` (tracked, not gitignored) declares the plugin with `source: { source: github, repo: marcusrbrown/systematic, ref: claude-code-plugin }`. Users install with `claude plugin marketplace add marcusrbrown/systematic` then `claude plugin install systematic@systematic`.
 
 ## Why This Matters
 
 - **Single source of truth.** No committed duplication of 148 files; the bundle is derived, not stored.
-- **npm ↔ plugin lockstep.** Gating publish on an actually-cut release means the plugin never ships a non-release commit or a release-failed state. (Verified live: a `ci:` commit cut no release, so the publish job correctly *skipped* and the plugin branch stayed unchanged.)
+- **npm ↔ plugin lockstep.** Gating publish on an actually-cut release means the plugin never ships a non-release commit or a release-failed state.
 - **Least-privilege, non-recursive publishing.** `GITHUB_TOKEN` scoped to one job, and its push to the orphan branch doesn't retrigger CI or Renovate.
 - **No fake versioning channel.** SHA-based versioning avoids injecting npm's semantic version into a second distribution channel with its own cadence.
 
@@ -77,17 +72,19 @@ source body:   see `ce:brainstorm`, then dispatch `systematic:research:repo-rese
 built body:    see `systematic:ce-brainstorm`, then dispatch `systematic:repo-research-analyst`
 ```
 
-Release-gated publish (`.github/workflows/main.yaml`) and first-run orphan creation:
+Release-gated publish (`.github/workflows/publish-claude-code-plugin.yaml`, `push` job) and first-run orphan creation:
 
-```yaml
-- name: Publish bundle to claude-code-plugin branch
-  run: |
-    if git show-ref --verify --quiet refs/remotes/origin/claude-code-plugin; then
-      git worktree add "$WORKTREE_DIR" claude-code-plugin
-    else
-      git worktree add --orphan -b claude-code-plugin "$WORKTREE_DIR"
-    fi
-    # replace tree, git add -A, commit only if changed, push (never --force)
+```bash
+git init -q "$WORKTREE_DIR" && cd "$WORKTREE_DIR"
+rc=0
+git ls-remote --exit-code --heads origin claude-code-plugin > /dev/null || rc=$?
+case "$rc" in
+  0) git fetch --depth=1 origin claude-code-plugin
+     git checkout -q -B claude-code-plugin FETCH_HEAD ;;
+  2) git checkout -q --orphan claude-code-plugin ;;
+  *) exit 1 ;;
+esac
+# replace tree, git add -A, commit only if changed, push (never --force)
 ```
 
 ## Related

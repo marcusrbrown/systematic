@@ -28,7 +28,7 @@ applies_when:
 
 ## Context
 
-Systematic's release pipeline uses `@semantic-release/release-notes-generator` with the `conventionalcommits` preset. The plugin reads the conventional-commits in the release range, groups commit SUBJECT lines under section headers configured in `presetConfig.types[]` (`Features`, `Bug Fixes`, `Build System`, etc.), and writes the result to the GitHub release body via `@semantic-release/github`.
+Systematic's release pipeline uses `@semantic-release/release-notes-generator` with the `conventionalcommits` preset. `.releaserc.yaml` keeps it only for the release-PR preview. The plugin reads the conventional-commits in the release range and groups commit SUBJECT lines under section headers configured in `presetConfig.types[]` (`Features`, `Bug Fixes`, `Build System`, etc.). The gated publish drops it (`scripts/release/gated-config.ts`) and uses the approved `CHANGELOG.md` entry as the release notes, which `@semantic-release/github` writes to the GitHub release body.
 
 The common mistaken assumption — held by this author across multiple session arcs before being empirically falsified — is that the BODY of each conventional-commit also flows into the release notes. It does not. Only the subject line plus PR/commit links is included.
 
@@ -59,7 +59,7 @@ Mechanics that make this clean:
 Alternatives considered and rejected:
 
 - `@semantic-release/release-notes-generator`'s `writerOpts.transform` to inject body content. This is a `.releaserc.yaml` config change with broader semver implications across all future releases. Too heavy for the narrative-once-in-a-while case.
-- A CHANGELOG.md committed alongside the release. Not maintained in this repo and reintroducing it means adding `@semantic-release/changelog` to the plugin chain. More churn than the manual patch.
+- Hand-authoring the narrative in `CHANGELOG.md`. `CHANGELOG.md` is tracked and is the release PR's only change (see `RELEASING.md`); the publish uses its entry as the notes. Narrative edits belong in the post-publish patch, not the rendered entry.
 
 ## Why This Matters
 
@@ -81,7 +81,7 @@ what makes this doc's original framing dangerous rather than merely incomplete.
 
 | Stage | Mechanism | Reads |
 |---|---|---|
-| 1 | `@semantic-release/release-notes-generator` | commit **subjects** only |
+| 1 | `@semantic-release/release-notes-generator` (release-PR preview; publish uses the approved `CHANGELOG.md` entry) | commit **subjects** only |
 | 2 | `release-notes-narrative` skill via `release-notes.yaml` | commit **bodies** (`%b`) and PR descriptions |
 
 Stage 2 is dispatched by `scripts/dispatch-release-notes.sh` on every successful
