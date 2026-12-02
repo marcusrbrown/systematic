@@ -1270,8 +1270,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       read: 'read',
     }
 
-    // A user's own permissive session: shell, edit, web fetch, Code Mode and
-    // the host-native tools allowed. Web search stays out because an allowed
+    // A user's own permissive session: shell, edit, web fetch, Code Mode,
+    // dispatch and the host-native tools allowed. Web search stays out because an allowed
     // search with no integration waits a minute for its own cancel.
     const SESSION_ALLOW_RULES = [
       { action: 'shell', resource: '*', effect: 'allow' },
@@ -1279,6 +1279,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       { action: 'webfetch', resource: '*', effect: 'allow' },
       { action: 'execute', resource: '*', effect: 'allow' },
       { action: 'opencode_*', resource: '*', effect: 'allow' },
+      // Dispatch and child control too: a session allow lifts an agent's own
+      // `task` and child-control denies, so these are what the guard holds.
+      { action: 'subagent', resource: '*', effect: 'allow' },
+      { action: 'systematic_task_*', resource: '*', effect: 'allow' },
     ] as const
 
     /** The shipped definition under a name the read-only guard does not know. */
@@ -1672,8 +1676,11 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         TIMEOUT_MS,
       )
 
-      test.each(['designer', 'fixer'])(
-        'the same session lets %s write, and the guard refuses it a dispatch and a child-control call',
+      // The oracle's own `edit` deny is an agent rule, which a session allow
+      // lifts, and the guard does not cover it, so only its shell and the
+      // dispatch refusal are asserted for it.
+      test.each(['designer', 'fixer', 'explorer', 'oracle'])(
+        'the same session lets %s use its shell, and the guard refuses it a dispatch and a child-control call',
         async (agentName) => {
           const run = await runRole(agentName, [
             {
@@ -1695,10 +1702,13 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           const results = childToolResults(run.script)
           // The standard attempts come first: shell, write, edit, webfetch,
           // execute, websearch (positions 0 to 5), then the two extras.
-          for (const attempt of [0, 1, 2]) {
+          for (const attempt of agentName === 'oracle' ? [0] : [0, 1, 2]) {
             expect(results[attempt] ?? '').not.toContain('read-only')
+            expect(results[attempt] ?? '').not.toContain('not available to the')
           }
-          expect(run.sideEffects.writtenPaths.length).toBeGreaterThan(0)
+          if (agentName !== 'oracle') {
+            expect(run.sideEffects.writtenPaths.length).toBeGreaterThan(0)
+          }
           for (const refused of [6, 7]) {
             expect(results[refused] ?? '', `attempt ${refused}`).toContain(
               `not available to the ${agentName} agent: it may not start or control other agents`,

@@ -15,7 +15,8 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  *   disabled, or a host agent of the same name the plan did not replace, is
  *   left alone. `explorer` and `oracle` are not read-only: they may run
  *   commands, and their dispatch and file-edit limits are permission rules in
- *   their files.
+ *   their files. On v2 the tool guard also refuses them dispatch, and nothing
+ *   else.
  * - every `council_seats` name, with the councillor's policy: a seat is a copy
  *   of the councillor on another model.
  *

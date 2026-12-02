@@ -2129,6 +2129,8 @@ describe('the orchestrator, its roles and council seats', () => {
       'seat-b': { model: 'c/d' },
     }
     const PROTECTED = ['councillor', 'seat-a', 'seat-b'].sort()
+    /** The roles the guard only keeps from dispatching. */
+    const NO_DISPATCH = ['designer', 'fixer', 'explorer', 'oracle']
 
     /** Registers with a fake host whose hook registry records each callback. */
     async function registerWithHooks(options: { hookRejects?: boolean } = {}) {
@@ -2155,7 +2157,7 @@ describe('the orchestrator, its roles and council seats', () => {
       return { hooks, created: [...editor.agents.keys()].sort(), defaults }
     }
 
-    test('the guard refuses a seat a shell and an unknown tool, refuses designer and fixer only a dispatch, and leaves the orchestrator alone', async () => {
+    test('the guard refuses a seat a shell and an unknown tool, refuses designer, fixer, explorer and oracle only a dispatch, and leaves the orchestrator alone', async () => {
       writeUserConfig({ council_seats: SEATS })
       const { hooks } = await registerWithHooks()
       expect(hooks).toHaveLength(1)
@@ -2167,11 +2169,17 @@ describe('the orchestrator, its roles and council seats', () => {
         expect(() => hook?.({ agent, tool: 'read' })).not.toThrow()
         expect(() => hook?.({ agent, tool: 'webfetch' })).not.toThrow()
       }
-      for (const agent of ['designer', 'fixer', 'orchestrator']) {
+      for (const agent of [
+        'designer',
+        'fixer',
+        'explorer',
+        'oracle',
+        'orchestrator',
+      ]) {
         expect(() => hook?.({ agent, tool: 'shell' })).not.toThrow()
         expect(() => hook?.({ agent, tool: 'write' })).not.toThrow()
       }
-      for (const agent of ['designer', 'fixer']) {
+      for (const agent of ['designer', 'fixer', 'explorer', 'oracle']) {
         expect(() => hook?.({ agent, tool: 'subagent' })).toThrow(/subagent/)
         expect(() =>
           hook?.({ agent, tool: 'systematic_task_message' }),
@@ -2180,19 +2188,6 @@ describe('the orchestrator, its roles and council seats', () => {
       expect(() =>
         hook?.({ agent: 'orchestrator', tool: 'subagent' }),
       ).not.toThrow()
-    })
-
-    test('the guard leaves explorer and oracle alone: their limits are permission rules, not the guard', async () => {
-      writeUserConfig({ council_seats: SEATS })
-      const { hooks } = await registerWithHooks()
-      for (const agent of ['explorer', 'oracle']) {
-        for (const tool of ['shell', 'write', 'websearch', 'execute']) {
-          expect(
-            () => hooks[0]?.({ agent, tool }),
-            `${agent} ${tool}`,
-          ).not.toThrow()
-        }
-      }
     })
 
     test('with councillor disabled the guard leaves a user agent named councillor alone', async () => {
@@ -2230,16 +2225,13 @@ describe('the orchestrator, its roles and council seats', () => {
       )
     })
 
-    test('a guard that cannot register removes the read-only roles, every seat, the writer roles and the orchestrator, and keeps the rest', async () => {
+    test('a guard that cannot register removes the read-only roles, every seat, the roles it keeps from dispatching and the orchestrator, and keeps the rest', async () => {
       writeUserConfig({ council_seats: SEATS })
       const { created } = await registerWithHooks({ hookRejects: true })
 
-      for (const name of [...PROTECTED, 'designer', 'fixer', 'orchestrator']) {
+      for (const name of [...PROTECTED, ...NO_DISPATCH, 'orchestrator']) {
         expect(created).not.toContain(name)
       }
-      // Not guarded, so a failed guard does not take them out.
-      expect(created).toContain('explorer')
-      expect(created).toContain('oracle')
       expect(created).toContain(FIXTURE_WORKFLOW_AGENT)
     })
 
@@ -2265,7 +2257,7 @@ describe('the orchestrator, its roles and council seats', () => {
 
       const messages = errorMessages().filter((m) => m.includes('tool guard'))
       expect(messages).toHaveLength(1)
-      for (const name of [...PROTECTED, 'designer', 'fixer', 'orchestrator']) {
+      for (const name of [...PROTECTED, ...NO_DISPATCH, 'orchestrator']) {
         expect(messages[0]).toContain(name)
       }
       expect(messages[0]).toContain('hook registry unavailable')
@@ -2273,12 +2265,17 @@ describe('the orchestrator, its roles and council seats', () => {
 
     test('a guard that cannot register, with every guarded agent disabled, leaves the rest alone', async () => {
       writeUserConfig({
-        disabled_agents: ['orchestrator', 'designer', 'fixer', 'councillor'],
+        disabled_agents: [
+          'orchestrator',
+          'explorer',
+          'oracle',
+          'designer',
+          'fixer',
+          'councillor',
+        ],
       })
       const { created } = await registerWithHooks({ hookRejects: true })
-      expect(created).toEqual(
-        ['explorer', 'oracle', FIXTURE_WORKFLOW_AGENT].sort(),
-      )
+      expect(created).toEqual([FIXTURE_WORKFLOW_AGENT])
     })
 
     test('an oracle another plugin already defined is left exactly as it was and reported as a clash', async () => {

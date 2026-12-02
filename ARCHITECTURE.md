@@ -50,14 +50,15 @@ installer lives in its own module and registers through a native v2 domain, not 
   `systematic_skill`, plus `webfetch` for the roles and seats and an MCP tool the operator
   granted that agent in its planned permission rules (a namespaced tool, never `opencode_*`). Who is
   read-only, and with which allowlist, comes from `read-only-policy.ts`: `connections-researcher` always,
-  and `explorer`, `oracle`, `councillor` and every seat the plan emits. For the roles and seats, an agent of one of those names that
+  and `councillor` and every seat the plan emits. For the roles and seats, an agent of one of those names that
   another plugin defined first is the other plugin's: the agent transform records it and the hook leaves it alone.
   The researcher is the exception: an earlier definition of it is replaced, as "What enforces the researcher's tool limits" says.
   The hook runs for direct calls and for calls made from inside Code Mode, and a session-level allow rule
-  does not reach it. The writer roles `designer` and `fixer` are guarded for dispatch only: they are
+  does not reach it. The writer roles `designer` and `fixer` and the scouts `explorer` and `oracle` are guarded for dispatch only: they are
   refused `subagent` and the three child-control tools, because their own `task` deny is an agent rule that
-  a permissive session lifts, and nothing else of theirs is refused. Other agents are left alone. If the
-  hook cannot register, every guarded agent (the writer roles included) is left out of the plan.
+  a permissive session lifts, and nothing else of theirs is refused (shell, write and edit stay with their
+  agent rules). Other agents are left alone. If the hook cannot register, every guarded agent (these roles
+  included) is left out of the plan.
 - **agents** (`opencode-v2.ts`) — one `ctx.agent.transform` creates the planned agents. Permissions go
   through `opencode-v2-permissions.ts`, which turns the plan's ordered triples into v2
   `{action, resource, effect}` rules and appends them to the host defaults.
@@ -158,7 +159,7 @@ OpenCode v1 adapter
 
 OpenCode v2 adapter
   src/lib/opencode-v2.ts     — setupOpenCodeV2: loads config once, builds one frozen snapshot (asset plan + bootstrap content), runs the per-domain installer slots in order, tool guard first; every installer except the tool guard runs through createSafeGuard; installAgents registers the planned agents through one ctx.agent.transform; invalid config rejects
-  src/lib/opencode-v2-tool-guard.ts — installToolGuard: one execute.before hook that refuses any tool call from a read-only agent outside its allowlist, direct or from Code Mode, whatever the session's permission rules say; the guarded agents and allowlists come from read-only-policy.ts, and the writer roles `designer` and `fixer` are refused dispatch only
+  src/lib/opencode-v2-tool-guard.ts — installToolGuard: one execute.before hook that refuses any tool call from a read-only agent outside its allowlist, direct or from Code Mode, whatever the session's permission rules say; the guarded agents and allowlists come from read-only-policy.ts, and `designer`, `fixer`, `explorer` and `oracle` are refused dispatch only
   src/lib/child-control.ts — child control for the orchestrator: `createChildControl` (host-neutral: ownership by `session.get` `parentID`, one fixed refusal for a confirmed foreign or unknown child and a different "could not be verified" answer, with one retry allowed, when the lookup itself failed, a deadline on every host call, results that say only what is known, no resend of an uncertain write), a v1 port and a v2 port, the three tools `systematic_task_message`, `systematic_task_status` and `systematic_task_cancel` for each host, the v1 `tool.execute.before` resume guard and the v2 `installChildControl` installer; registers only while the plan emits the orchestrator; imports no `@opencode-ai/*` module at runtime
   src/lib/slim-preflight.ts — createSlimPreflight: the v1 config hook's check for `oh-my-opencode-slim` in the host's merged `plugin` list (a package name with or without a version or tag, or a local path whose basename or nearest package.json name is Slim); with the orchestrator emitted it writes one warning per plugin init naming the declaration and both fixes (remove Slim, or disable Systematic's agents with `disabled_agents`), and never blocks; reads no package cache; imports only node builtins
   src/lib/orchestrator.ts — composeOrchestratorPrompt: the orchestrator's system prompt, built once per host at init from the agent file body, the council roster (seats in sorted order with providers, shared-provider groups marked), a host section naming only that host's child-control tools, and the operator's routing append; pure, no date, id or count, so the prefix is the same bytes every turn; imports nothing at runtime
@@ -501,7 +502,7 @@ agent.
 - **One read-only policy.** `src/lib/read-only-policy.ts` defines who is read-only (the researcher,
   `councillor` and every seat) and what each may call. `explorer` and `oracle` are not in it: they may run
   commands, and their file-edit and dispatch limits are permission rules in their files, which an overlay can
-  change. v1 turns it into explicit `bash`, `edit` and
+  change; on v2 the tool guard also refuses them dispatch, and nothing else. v1 turns it into explicit `bash`, `edit` and
   `task` denies appended after every overlay for the roles and seats (the researcher keeps its
   frontmatter denies and honors an operator overlay on v1, as on main); v2 turns it into the tool guard's
   allowlist, which also decides whether a namespaced tool the operator granted may pass. The guard fails
@@ -522,7 +523,7 @@ agent.
   host, so only the orchestrator is offered them: `withChildControlDenies` in `asset-plan.ts` gives every
   other emitted agent (bundled agents, roles and seats) a deny for each tool, after the read-only denies and
   every overlay, and both adapters translate it like any other permission rule. Host agents such as `build`
-  keep the tools. The v2 tool guard stays as the second layer for the writer roles and the read-only agents,
+  keep the tools. The v2 tool guard stays as the second layer for `designer`, `fixer`, `explorer`, `oracle` and the read-only agents,
   because a session-level allow rule lifts an agent's rules.
 - **Slim preflight.** On v1, with the orchestrator emitted, the config hook warns once per start when
   `oh-my-opencode-slim` is in the merged `plugin` list (`slim-preflight.ts`), naming both fixes. It never

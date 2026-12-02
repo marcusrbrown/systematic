@@ -231,32 +231,34 @@ describe('the guard table', () => {
     planned(RESEARCHER),
   ]
 
-  test('guards the researcher and every emitted role and seat, and the writer roles for dispatch', () => {
+  test('guards the researcher and every emitted role and seat, and the roles that only may not dispatch', () => {
     const table = buildGuardTable(snapshotOf(ON, AGENTS))
     expect([...table.keys()].sort()).toEqual([
       RESEARCHER,
       'councillor',
       'designer',
+      'explorer',
       'fixer',
+      'oracle',
       'seat-a',
     ])
   })
 
-  test('does not guard explorer or oracle, which are not read-only', () => {
+  test('explorer and oracle are guarded for dispatch only, not as read-only roles', () => {
     const table = buildGuardTable(snapshotOf(ON, AGENTS))
-    expect(table.has('explorer')).toBe(false)
-    expect(table.has('oracle')).toBe(false)
-    const hook = decideToolCall('oracle', 'shell', { table })
-    expect(hook).toEqual({ allowed: true })
-    expect(decideToolCall('explorer', 'write', { table })).toEqual({
-      allowed: true,
-    })
+    for (const name of ['explorer', 'oracle']) {
+      expect(table.get(name), name).toEqual({ kind: 'no-dispatch' })
+    }
+    expect(table.get('councillor')?.kind).toBe('read-only')
   })
 
-  test('guards a writer role only when the plan emits it', () => {
-    const table = buildGuardTable(snapshotOf(ON, [planned('fixer')]))
-    expect([...table.keys()].sort()).toEqual([RESEARCHER, 'fixer'])
-  })
+  test.each(['designer', 'fixer', 'explorer', 'oracle'])(
+    'guards %s only when the plan emits it',
+    (name) => {
+      const table = buildGuardTable(snapshotOf(ON, [planned(name)]))
+      expect([...table.keys()].sort()).toEqual([RESEARCHER, name].sort())
+    },
+  )
 
   test('guards no seat when none is configured, whatever the plan holds', () => {
     const table = buildGuardTable(snapshotOf({}, AGENTS))
@@ -264,7 +266,9 @@ describe('the guard table', () => {
       RESEARCHER,
       'councillor',
       'designer',
+      'explorer',
       'fixer',
+      'oracle',
     ])
   })
 
@@ -335,7 +339,7 @@ describe('the guard table', () => {
       ).toBe(false)
     })
 
-    test.each(['designer', 'fixer'])(
+    test.each(['designer', 'fixer', 'explorer', 'oracle'])(
       '%s keeps its write tools: shell, edit, write and reads stay allowed',
       (agent) => {
         for (const tool of [
@@ -355,7 +359,7 @@ describe('the guard table', () => {
       },
     )
 
-    test.each(['designer', 'fixer'])(
+    test.each(['designer', 'fixer', 'explorer', 'oracle'])(
       '%s is refused the dispatch tool and the three child-control tools, naming the tool and the agent',
       (agent) => {
         for (const tool of [
@@ -643,16 +647,21 @@ describe('the guard table', () => {
       ).toThrow(/github_search/)
     })
 
-    test('refuses a writer role a dispatch under a permissive session, and lets its write tools run', async () => {
+    test('refuses a writer role, the explorer and the oracle a dispatch under a permissive session, and lets their write tools run', async () => {
       const { ctx, hooks } = createFakeContext()
       await install(
         ctx,
         undefined,
-        snapshotOf(ON, [planned('designer'), planned('fixer')]),
+        snapshotOf(ON, [
+          planned('designer'),
+          planned('fixer'),
+          planned('explorer'),
+          planned('oracle'),
+        ]),
       )
       const hook = hooks[0]?.callback
 
-      for (const agent of ['designer', 'fixer']) {
+      for (const agent of ['designer', 'fixer', 'explorer', 'oracle']) {
         expect(() => hook?.({ agent, tool: 'subagent' })).toThrow(/subagent/)
         expect(() => hook?.({ agent, tool: 'systematic_task_cancel' })).toThrow(
           /systematic_task_cancel/,

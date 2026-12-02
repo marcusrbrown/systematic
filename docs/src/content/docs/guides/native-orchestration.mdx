@@ -96,7 +96,7 @@ Every child session belongs to the session that dispatched it. The three tools a
 
 The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a message, the text.
 
-**Who is offered them.** Only the orchestrator. Every other agent Systematic emits (the bundled agents, the roles and the seats) carries a `deny` for each of the three tools, written after every overlay, so an overlay cannot allow them again. Host agents such as `build` and `general`, and agents you define, keep them. A rule in OpenCode's own `agent.<name>.permission` applies after the plugin and can allow them. On v2 a session-level allow rule also lifts an agent's rules, so the tool guard still refuses the three tools to the writer roles and the read-only agents.
+**Who is offered them.** Only the orchestrator. Every other agent Systematic emits (the bundled agents, the roles and the seats) carries a `deny` for each of the three tools, written after every overlay, so an overlay cannot allow them again. Host agents such as `build` and `general`, and agents you define, keep them. A rule in OpenCode's own `agent.<name>.permission` applies after the plugin and can allow them. On v2 a session-level allow rule also lifts an agent's rules, so the tool guard still refuses the three tools to `designer`, `fixer`, `explorer`, `oracle` and the read-only agents.
 
 **Message semantics.** A message is stored in the child and read on its next round. The result says "stored, consumption unconfirmed": the child may finish before it reads the note. A message is never resent. If the write times out or errors, the result says the outcome is uncertain, because the host may already have stored it, and the orchestrator reads the child's status before doing anything else. A child that reads as not running when the note is sent is sent nothing. A child can still finish between that read and the write. On v1 the note is then stored anyway, and the child reads it on its next continuation; the result still says "stored, consumption unconfirmed". Continue a finished child by dispatching again with its id.
 
@@ -152,12 +152,12 @@ On v2 the guard covers the role and seat names the plugin itself created on the 
 
 ## Explorer and oracle
 
-`explorer` and `oracle` are not read-only. Their limits are permission rules in their files, with no tool guard, so an overlay can change them.
+`explorer` and `oracle` are not read-only. Their limits are permission rules in their files, so an overlay can change them. On v2 the tool guard also refuses both the dispatch tool and the three child-control tools, and nothing else.
 
 - `explorer` is offered every tool the host offers (shell, write, edit, `webfetch`, `websearch`, skills, `systematic_search`, MCP). It is denied dispatch only (`task` on v1, `subagent` on v2).
 - `oracle` is offered shell, read, grep, glob, `webfetch`, `websearch`, `skill`, `systematic_skill`, `systematic_search` and MCP. It is denied `edit` (the host applies that one rule to `write` and `patch` too) and dispatch. A shell command can still write a file: the rule covers the file tools, not what a command does.
 
-Both are also denied the three child-control tools. On v2 a session-level allow rule lifts an agent's own rules, so a session that allows `edit` or `subagent` lifts these denies.
+Both are also denied the three child-control tools. On v2 a session-level allow rule lifts an agent's own rules, so a session that allows `edit` lifts the `oracle`'s edit deny. The same session cannot lift the dispatch denies: the guard refuses them whatever the session says. If the guard cannot register, both roles are left out of the plan with the other guarded agents.
 
 ## Writer roles and dispatch
 
