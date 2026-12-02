@@ -2297,12 +2297,13 @@ function collectBundledSkillNames(rootDir: string): Set<string> {
  * path prefixes where that is their meaning. `review-fixer` is the `ce:review`
  * owner route for safe automatic fixes, not an agent; the bundled `fixer` role
  * (agents/workflow) makes it look like a near miss. It is exempt only inside the
- * `ce:review` skill and its references, where the route vocabulary lives, so a
- * stray `review-fixer` anywhere else is still reported. Keep this to routes and
+ * `ce:review` skill and its references, and in the review persona agent files
+ * whose "Closed values" section names the owner values, so a stray
+ * `review-fixer` anywhere else is still reported. Keep this to routes and
  * labels, never to agent names.
  */
 const NEAR_MISS_EXEMPT_IDENTIFIERS: ReadonlyMap<string, readonly string[]> =
-  new Map([['review-fixer', ['skills/ce-review/']]])
+  new Map([['review-fixer', ['skills/ce-review/', 'agents/review/']]])
 
 function isNearMissExempt(identifier: string, relPath: string): boolean {
   return (NEAR_MISS_EXEMPT_IDENTIFIERS.get(identifier) ?? []).some((prefix) =>
