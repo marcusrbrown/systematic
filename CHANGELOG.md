@@ -4,6 +4,16 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.40.1](https://github.com/marcusrbrown/systematic/compare/v3.40.0...v3.40.1) (2026-12-02)
+
+### Bug Fixes
+
+* **agents:** give explorer and oracle the tools they are used with, and keep dispatch with the orchestrator ([#1607](https://github.com/marcusrbrown/systematic/issues/1607)) ([6f07c6b](https://github.com/marcusrbrown/systematic/commit/6f07c6b495e10f0e8b76be24b965210d8efc282b))
+
+### Build System
+
+* **dev:** update OpenCode v2 to v2.4.3 ([#1609](https://github.com/marcusrbrown/systematic/issues/1609)) ([b1d59c8](https://github.com/marcusrbrown/systematic/commit/b1d59c86b62364dd5f05a0b88a42f2ca18520629))
+
 ## [3.40.0](https://github.com/marcusrbrown/systematic/compare/v3.39.0...v3.40.0) (2026-12-02)
 
 ### Features
