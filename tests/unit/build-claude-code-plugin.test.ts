@@ -1099,20 +1099,34 @@ describe('real repo: orchestration roles in the Claude Code bundle', () => {
     },
   )
 
-  test('read-only roles carry a positive Read, Grep, Glob line, and explorer adds a shell and write second layer', () => {
+  test('the councillor carries a positive Read, Grep, Glob line and denies nothing more', () => {
     for (const role of READ_ONLY_ROLES) {
       const { data } = parseFrontmatter<Record<string, unknown>>(
         files.get(`agents/${role}.md`)?.toString('utf8') ?? '',
       )
       expect(data.tools).toBe('Read, Grep, Glob')
-      if (role === 'explorer') {
-        for (const denied of ['Bash', 'Edit', 'Write']) {
-          expect(String(data.disallowedTools)).toContain(denied)
-        }
-      } else {
-        expect(data.disallowedTools).toBeUndefined()
-      }
+      expect(data.disallowedTools).toBeUndefined()
     }
+  })
+
+  // Claude Code gives an agent with no `tools:` every tool, less the ones
+  // `disallowedTools` names, and accepts `Task` as the old name of the Agent
+  // tool. The build copies the line as written.
+  test('the explorer and the oracle declare no tools line and block with disallowedTools', () => {
+    const dataOf = (role: string) =>
+      parseFrontmatter<Record<string, unknown>>(
+        files.get(`agents/${role}.md`)?.toString('utf8') ?? '',
+      ).data
+    const names = (role: string) =>
+      String(dataOf(role).disallowedTools)
+        .split(',')
+        .map((tool) => tool.trim())
+        .sort()
+
+    expect(dataOf('explorer')).not.toHaveProperty('tools')
+    expect(names('explorer')).toEqual(['Task'])
+    expect(dataOf('oracle')).not.toHaveProperty('tools')
+    expect(names('oracle')).toEqual(['Edit', 'NotebookEdit', 'Task', 'Write'])
   })
 
   test('writer roles list Bash, Edit and Write and deny nothing', () => {

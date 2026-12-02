@@ -25,6 +25,8 @@ import {
   foldPermissionRulesToV1Map,
   toV1AgentConfig,
 } from '../../src/lib/config-handler.js'
+import { permissionMapToTriples } from '../../src/lib/opencode-v2-permissions.js'
+import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
 import { isRecord } from '../../src/lib/validation.js'
 import {
   GOLDEN_ASSET_FILES,
@@ -147,7 +149,27 @@ function agentNamed(plan: AssetPlan, name: string): PlannedAgent {
   return agent
 }
 
-function managedRules(
+/**
+ * Every agent but the orchestrator ends its rules on a deny for each
+ * child-control tool. They have their own describe below; the rule-order tests
+ * read the rules without them.
+ */
+function withoutChildControl<T extends { permission: string }>(
+  rules: readonly T[],
+): T[] {
+  const names: readonly string[] = CHILD_CONTROL_TOOL_NAMES
+  return rules.filter((rule) => !names.includes(rule.permission))
+}
+
+/** The agent's own permission map less the child-control keys. */
+function ownPermissionEntries(config: PlannedAgent['config']) {
+  const names: readonly string[] = CHILD_CONTROL_TOOL_NAMES
+  return Object.entries(config.permission ?? {}).filter(
+    ([tool]) => !names.includes(tool),
+  )
+}
+
+function rawManagedRules(
   plan: AssetPlan,
   name: string,
 ): readonly PermissionRuleTriple[] {
@@ -156,6 +178,13 @@ function managedRules(
     throw new Error(`Agent ${name} has no managed permission rules`)
   }
   return permission.rules
+}
+
+function managedRules(
+  plan: AssetPlan,
+  name: string,
+): readonly PermissionRuleTriple[] {
+  return withoutChildControl(rawManagedRules(plan, name))
 }
 
 function skillTriples(
@@ -344,11 +373,13 @@ describe('buildAssetPlan: ordered permission triples', () => {
     const plan = planWith(undefined)
     const agent = agentNamed(plan, 'adversarial-reviewer')
     expect(agent.permission).toEqual({ kind: 'unmanaged' })
-    expect(agent.config.permission).toBeUndefined()
+    expect(ownPermissionEntries(agent.config)).toEqual([])
 
     const frontmatterOwned = agentNamed(plan, 'correctness-reviewer')
     expect(frontmatterOwned.permission).toEqual({ kind: 'unmanaged' })
-    expect(frontmatterOwned.config.permission).toBeDefined()
+    expect(
+      ownPermissionEntries(frontmatterOwned.config).length,
+    ).toBeGreaterThan(0)
   })
 
   test('a managed skills list is deny * then one allow per skill, in list order', () => {
@@ -652,7 +683,7 @@ Fixture prompt.
     const agent = agentNamed(planWith(undefined), 'correctness-reviewer')
 
     expect(agent.permission).toEqual({ kind: 'unmanaged' })
-    expect(Object.entries(agent.config.permission ?? {})).toEqual(
+    expect(ownPermissionEntries(agent.config)).toEqual(
       blockTriples.map(({ permission, setting }) => [permission, setting]),
     )
   })
@@ -662,12 +693,12 @@ Fixture prompt.
       agentNamed(planWith(undefined), 'correctness-reviewer'),
     )
 
-    expect(Object.keys(folded.permission ?? {})).toEqual([...BLOCK_ORDER])
-    expect(folded.permission).toEqual(
-      Object.fromEntries(
-        blockTriples.map(({ permission, setting }) => [permission, setting]),
-      ),
+    expect(ownPermissionEntries(folded)).toEqual(
+      blockTriples.map(({ permission, setting }) => [permission, setting]),
     )
+    expect(ownPermissionEntries(folded).map(([tool]) => tool)).toEqual([
+      ...BLOCK_ORDER,
+    ])
   })
 
   test('an overlay that sets another permission keeps the block first, in order, as triples', () => {
@@ -1274,6 +1305,219 @@ describe('buildAssetPlan: the orchestrator and its roles', () => {
       })
       expect(plan.routingAppend?.length).toBe(64 * 1024)
     })
+  })
+})
+
+describe('buildAssetPlan: child-control denies', () => {
+  const SEATS = {
+    'seat-b': { model: 'openai/gpt-6-astra' },
+    'seat-a': { model: 'anthropic/claude-opus-5-5' },
+  }
+
+  beforeEach(() => {
+    writeTree(fixture.bundledRoot, ORCHESTRATION_FIXTURE_FILES)
+  })
+
+  /** The last rule that names `tool` (exactly or as `*`) wins; nothing matching is nothing. */
+  function outcome(
+    rules: readonly PermissionRuleTriple[],
+    tool: string,
+  ): PermissionRuleTriple['setting'] | undefined {
+    return rules.findLast(
+      (rule) => rule.permission === '*' || rule.permission === tool,
+    )?.setting
+  }
+
+  /** The agent's rules as a host reads them: the managed list, or its own map as triples. */
+  function agentRules(
+    plan: AssetPlan,
+    name: string,
+  ): readonly PermissionRuleTriple[] {
+    const { permission, config } = agentNamed(plan, name)
+    return permission.kind === 'managed'
+      ? permission.rules
+      : permissionMapToTriples(config.permission)
+  }
+
+  /** Every agent but the orchestrator: what a host would offer the tools to. */
+  function scopedOut(plan: AssetPlan): string[] {
+    return Object.keys(plan.agents).filter((name) => name !== 'orchestrator')
+  }
+
+  test('every emitted agent but the orchestrator denies each of the three tools', () => {
+    const plan = planWith({ council_seats: SEATS })
+    const names = scopedOut(plan)
+    // The fixture bundle's roles, a workflow agent, the golden agents and the seats.
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'explorer',
+        'oracle',
+        'designer',
+        'fixer',
+        'councillor',
+        'seat-a',
+        'seat-b',
+        FIXTURE_WORKFLOW_AGENT,
+        'adversarial-reviewer',
+      ]),
+    )
+    for (const name of names) {
+      const { permission, config } = agentNamed(plan, name)
+      const rules =
+        permission.kind === 'managed'
+          ? permission.rules
+          : permissionMapToTriples(config.permission)
+      for (const tool of CHILD_CONTROL_TOOL_NAMES) {
+        expect(outcome(rules, tool), `${name} ${tool}`).toBe('deny')
+      }
+    }
+  })
+
+  test('a managed list marks its three denies as trailing, and the orchestrator marks none', () => {
+    const plan = planWith({
+      agents: { explorer: { permission: { read: 'allow' } } },
+    })
+    for (const name of scopedOut(plan)) {
+      const { permission } = agentNamed(plan, name)
+      if (permission.kind !== 'managed') continue
+      expect(permission.trailingDenies, name).toBe(3)
+      expect(
+        permission.rules.slice(-3).map((rule) => rule.permission),
+        name,
+      ).toEqual([...CHILD_CONTROL_TOOL_NAMES])
+    }
+    const orchestrator = agentNamed(plan, 'orchestrator').permission
+    expect(
+      orchestrator.kind === 'managed' ? orchestrator.trailingDenies : undefined,
+    ).toBeUndefined()
+  })
+
+  test('the orchestrator is not denied them, with or without a permission overlay', () => {
+    for (const config of [
+      undefined,
+      { agents: { orchestrator: { permission: { question: 'allow' } } } },
+    ]) {
+      const planned = agentNamed(planWith(config), 'orchestrator')
+      const rules =
+        planned.permission.kind === 'managed'
+          ? planned.permission.rules
+          : permissionMapToTriples(planned.config.permission)
+      for (const tool of CHILD_CONTROL_TOOL_NAMES) {
+        expect(
+          rules.filter((rule) => rule.permission === tool),
+          `orchestrator ${tool}`,
+        ).toEqual([])
+        expect(outcome(rules, tool)).not.toBe('deny')
+      }
+    }
+  })
+
+  test('an agent without a permission overlay stays unmanaged and gains the denies after its own keys', () => {
+    const plan = planWith(undefined)
+    const denies = CHILD_CONTROL_TOOL_NAMES.map((tool): [string, 'deny'] => [
+      tool,
+      'deny',
+    ])
+
+    // No frontmatter permission: the map is the three denies.
+    const bare = agentNamed(plan, 'repo-research-analyst')
+    expect(bare.permission).toEqual({ kind: 'unmanaged' })
+    expect(Object.entries(bare.config.permission ?? {})).toEqual(denies)
+
+    // A frontmatter permission keeps its keys, in order, ahead of the denies.
+    const owned = agentNamed(plan, 'correctness-reviewer')
+    expect(owned.permission).toEqual({ kind: 'unmanaged' })
+    const entries = Object.entries(owned.config.permission ?? {})
+    expect(entries.slice(-3)).toEqual(denies)
+    expect(entries.length).toBeGreaterThan(3)
+  })
+
+  test('an overlay that allows a tool or * cannot bring the tools back: the denies are the last rules', () => {
+    for (const overlay of [
+      { systematic_task_status: 'allow', systematic_task_cancel: 'allow' },
+      { '*': 'allow' },
+    ]) {
+      const plan = planWith({
+        agents: { explorer: { permission: overlay } },
+        categories: { review: { permission: overlay } },
+      })
+      for (const name of ['explorer', 'oracle']) {
+        const rules = rawManagedRules(plan, name)
+        expect(rules.slice(-3)).toEqual(
+          CHILD_CONTROL_TOOL_NAMES.map((permission) => ({
+            permission,
+            pattern: '*',
+            setting: 'deny',
+          })),
+        )
+        for (const tool of CHILD_CONTROL_TOOL_NAMES) {
+          expect(outcome(rules, tool), `${name} ${tool}`).toBe('deny')
+        }
+        // Through the v1 fold the entries answer the same way.
+        const folded = toV1AgentConfig(agentNamed(plan, name))
+          .permission as Record<string, Record<string, string>>
+        for (const tool of CHILD_CONTROL_TOOL_NAMES) {
+          expect(folded[tool]).toEqual({ '*': 'deny' })
+        }
+        // Written last, after every lowered entry, whatever overlay named them.
+        expect(Object.keys(folded).slice(-3)).toEqual([
+          ...CHILD_CONTROL_TOOL_NAMES,
+        ])
+      }
+    }
+  })
+
+  test('the councillor keeps its read-only denies and gains these after them', () => {
+    const plan = planWith({
+      agents: { councillor: { permission: { edit: 'allow' } } },
+    })
+    const rules = rawManagedRules(plan, 'councillor')
+    const names = rules.map((rule) => rule.permission)
+    expect(names.slice(-6)).toEqual([
+      'bash',
+      'edit',
+      'task',
+      ...CHILD_CONTROL_TOOL_NAMES,
+    ])
+    expect(outcome(rules, 'edit')).toBe('deny')
+  })
+
+  test('explorer and oracle are not read-only: an overlay can allow what their files deny, and the child-control denies still come last', () => {
+    const plan = planWith({
+      agents: {
+        explorer: { permission: { task: 'allow' } },
+        oracle: { permission: { edit: 'allow', task: 'allow' } },
+      },
+    })
+    for (const name of ['explorer', 'oracle']) {
+      const rules = rawManagedRules(plan, name)
+      expect(outcome(rules, 'task'), `${name} task`).toBe('allow')
+      expect(
+        rules.slice(-3).map((rule) => rule.permission),
+        name,
+      ).toEqual([...CHILD_CONTROL_TOOL_NAMES])
+    }
+    expect(outcome(rawManagedRules(plan, 'oracle'), 'edit')).toBe('allow')
+  })
+
+  test('a seat is denied them like the councillor it copies', () => {
+    const plan = planWith({ council_seats: SEATS })
+    for (const name of ['seat-a', 'seat-b']) {
+      const rules = agentRules(plan, name)
+      for (const tool of CHILD_CONTROL_TOOL_NAMES) {
+        expect(outcome(rules, tool), `${name} ${tool}`).toBe('deny')
+      }
+    }
+  })
+
+  test('the denies are the same on a plan built for either host', () => {
+    const v1 = planWith(undefined)
+    const v2 = buildAssetPlan({ ...planInput(), host: 'opencode-v2' })
+    for (const name of scopedOut(v1)) {
+      expect(agentNamed(v2, name).config.permission).toEqual(
+        agentNamed(v1, name).config.permission,
+      )
+    }
   })
 })
 

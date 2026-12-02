@@ -15,14 +15,22 @@
         "temperature": 0.1,
         "mode": "subagent",
         "permission": {
-          "edit": "deny"
+          "edit": "deny",
+          "systematic_task_message": "deny",
+          "systematic_task_status": "deny",
+          "systematic_task_cancel": "deny"
         }
       },
       "repo-research-analyst": {
         "description": "Researches fixture repos (Repo-Research-Analyst - Systematic)",
         "prompt": "# Repo Research Analyst\n\nFixture research prompt.",
         "model": "fixture-provider/planner-model",
-        "mode": "subagent"
+        "mode": "subagent",
+        "permission": {
+          "systematic_task_message": "deny",
+          "systematic_task_status": "deny",
+          "systematic_task_cancel": "deny"
+        }
       },
       "security-reviewer": {
         "description": "User native agent",

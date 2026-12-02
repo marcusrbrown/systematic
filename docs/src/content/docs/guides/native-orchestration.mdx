@@ -12,12 +12,12 @@ Systematic ships one primary agent for OpenCode, the `orchestrator`, that hands 
 | Piece | What it is |
 |---|---|
 | `orchestrator` | A primary agent, and your default agent unless `default_agent` names another. It routes work by the artifact it needs, briefs each child, verifies what returns and runs the council procedure. |
-| `explorer` | Read-only reconnaissance of the local codebase: where something lives and how it is wired. It fetches a page only when you give it a URL, so questions about an outside library or API go to `framework-docs-researcher`, and questions about established practice go to `best-practices-researcher`. |
-| `oracle` | Read-only second opinion for hard decisions, bugs that resist fixing and risk review. |
+| `explorer` | A scout for the local codebase: where something lives and how it is wired. It may run commands (history, issues, builds) and write scratch files and briefs, and it does not change repo source unless you ask. It cannot dispatch children. Questions about an outside library or API go to `framework-docs-researcher`, and questions about established practice go to `best-practices-researcher`. |
+| `oracle` | Advisor for hard decisions, bugs that resist fixing and risk review. It may run commands, read the web and load skills, makes no file edits, and cannot dispatch children. |
 | `designer` | Interface work. May write files. |
 | `fixer` | A bounded change that is already specified. May write files. Takes an ad hoc brief and is written not to dispatch (see [Writer roles and dispatch](#writer-roles-and-dispatch)). |
 | `councillor` and your seats | One independent view in a council. Read-only. Each seat you define is a copy of `councillor` on its own model. |
-| `systematic_task_message`, `systematic_task_status`, `systematic_task_cancel` | Child control, on both OpenCode hosts. |
+| `systematic_task_message`, `systematic_task_status`, `systematic_task_cancel` | Child control, on both OpenCode hosts. Offered to the orchestrator only. |
 
 The orchestrator, the roles and the tools are bundled assets and the plugin's own code. Nothing here replaces the workflow agents (reviewers, researchers, `systematic-implementer`). The orchestrator dispatches them when a workflow skill names them. Skill loading stays with the bootstrap: the orchestrator prompt carries no skill index.
 
@@ -96,6 +96,8 @@ Every child session belongs to the session that dispatched it. The three tools a
 
 The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a message, the text.
 
+**Who is offered them.** Only the orchestrator. Every other agent Systematic emits (the bundled agents, the roles and the seats) carries a `deny` for each of the three tools, written after every overlay, so an overlay cannot allow them again. Host agents such as `build` and `general`, and agents you define, keep them. A rule in OpenCode's own `agent.<name>.permission` applies after the plugin and can allow them. On v2 a session-level allow rule also lifts an agent's rules, so the tool guard still refuses the three tools to `designer`, `fixer`, `explorer`, `oracle` and the read-only agents.
+
 **Message semantics.** A message is stored in the child and read on its next round. The result says "stored, consumption unconfirmed": the child may finish before it reads the note. A message is never resent. If the write times out or errors, the result says the outcome is uncertain, because the host may already have stored it, and the orchestrator reads the child's status before doing anything else. A child that reads as not running when the note is sent is sent nothing. A child can still finish between that read and the write. On v1 the note is then stored anyway, and the child reads it on its next continuation; the result still says "stored, consumption unconfirmed". Continue a finished child by dispatching again with its id.
 
 **Cancel.** A cancel asks the host to stop the child, then reads its state again. The result says "stop confirmed" only when the child reads settled, and "stop unconfirmed" when it does not. On v1 the cancel also rejects that child's own pending permission requests, which an abort alone leaves standing. The rejection matters: approving a left-over request after an abort can still start its command, while a rejected one never does. The abort, the approval cleanup and the stop check are reported separately, each under its own deadline: a slow or failed cleanup is named as such and never turns an accepted abort into an uncertain one.
@@ -112,11 +114,11 @@ The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a mess
 | Message | A `noReply` prompt that carries the child's own agent and model. | A queued prompt behind the child's current round. |
 | Cancel | Abort, then reject the child's pending permission requests. | Interrupt. |
 | Default agent | Set when `default_agent` is unset or names a subagent. | Set only when `default_agent` is unset. |
-| Read-only roles | A deny list. | An allowlist in a tool guard. |
+| Read-only roles (`councillor` and seats) | A deny list. | An allowlist in a tool guard. |
 
 ## Read-only roles
 
-`explorer`, `oracle`, `councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch`, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
+`councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch`, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
 
 The two hosts enforce this differently:
 
@@ -135,7 +137,7 @@ On v2 a grant must go through a Systematic overlay. Name the tool and allow it w
 ```jsonc title="~/.config/opencode/systematic.json"
 {
   "agents": {
-    "explorer": { "permission": { "context7_*": "allow" } }
+    "councillor": { "permission": { "context7_*": "allow" } }
   }
 }
 ```
@@ -148,12 +150,21 @@ MCP side effects are outside the read-only guarantee on both hosts. A role that 
 
 On v2 the guard covers the role and seat names the plugin itself created on the latest load. An agent of the same name that another plugin already defined when the plugin ran is left as that plugin wrote it, is not guarded and is never made the default; if that definition is gone on a later load, the plugin's own agent is guarded again. One limit: `agent` entries in `opencode.json`, global or project, are applied after every plugin, and OpenCode's agent record has no field saying who defined it. A native definition that overlays a role of the same name is therefore not detected, and the guard keeps covering that name rather than skipping it.
 
+## Explorer and oracle
+
+`explorer` and `oracle` are not read-only. Their limits are permission rules in their files, so an overlay can change them. On v2 the tool guard also refuses both the dispatch tool, the three child-control tools, `automation_create` and `automation_resume`, and nothing else. An automation can start a child session of its creator on each run, so creating one, or resuming a paused one, counts as dispatch.
+
+- `explorer` is offered every tool the host offers (shell, write, edit, `webfetch`, `websearch`, skills, `systematic_search`, MCP). It is denied dispatch only (`task` on v1, `subagent` on v2).
+- `oracle` is offered shell, read, grep, glob, `webfetch`, `websearch`, `skill`, `systematic_skill`, `systematic_search` and MCP. It is denied `edit` (the host applies that one rule to `write` and `patch` too) and dispatch. A shell command can still write a file: the rule covers the file tools, not what a command does.
+
+Both are also denied the three child-control tools. On v2 a session-level allow rule lifts an agent's own rules, so a session that allows `edit` lifts the `oracle`'s edit deny. The same session cannot lift the dispatch denies: the guard refuses them whatever the session says. If the guard cannot register, both roles are left out of the plan with the other guarded agents.
+
 ## Writer roles and dispatch
 
 `designer` and `fixer` may write files, so they are not read-only. They are kept from starting other agents differently on each host:
 
 - **v1:** each file carries `task: deny`, and the host's default subagent depth limit (`subagent_depth`, 1) stops a child from nesting. Both are defaults, not a guard. An operator overlay that grants `task` to either role, or a higher `subagent_depth`, allows nesting.
-- **v2:** the tool guard refuses both roles the `subagent` tool and the three child-control tools, whatever the session's permission rules say. If the guard cannot register, the two roles are left out of the plan with the other guarded agents.
+- **v2:** the tool guard refuses both roles the `subagent` tool, the three child-control tools, `automation_create` and `automation_resume`, whatever the session's permission rules say. If the guard cannot register, the two roles are left out of the plan with the other guarded agents.
 
 ## Council
 

@@ -1211,6 +1211,37 @@ describe('Pi subprocess integration', () => {
       TIMEOUT_MS,
     )
 
+    // Neither declares a `tools:` line: Pi gives each every tool less what its
+    // `disallowedTools` names, so the explorer has all of them and the oracle
+    // none of the file writers. `systematic_search` is offered with them.
+    test.each([
+      [
+        'explorer',
+        [
+          'bash',
+          'edit',
+          'find',
+          'grep',
+          'ls',
+          'read',
+          'systematic_search',
+          'write',
+        ],
+      ],
+      ['oracle', ['bash', 'find', 'grep', 'ls', 'read', 'systematic_search']],
+    ] as const)(
+      'the %s role is offered the tools its file lists and no delegate tool',
+      async (role, expected) => {
+        const { toolEnd, childRequests } = await dispatchRole(role)
+
+        expect(detailsOf(toolEnd)).toMatchObject({ outcome: 'completed' })
+        const first = childRequests[0]
+        expect(first).toBeDefined()
+        expect(toolNamesOf(first as ChatRequest).sort()).toEqual([...expected])
+      },
+      TIMEOUT_MS,
+    )
+
     test.each([...READ_ONLY_ROLES])(
       'the read-only %s role is offered read, grep and find and no write tool, and its write attempt changes nothing',
       async (role) => {

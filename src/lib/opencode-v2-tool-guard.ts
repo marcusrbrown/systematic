@@ -36,11 +36,14 @@ import {
  * agent of a bundled name that another plugin defined first is not one the
  * plan created: the agent transform records it, and the hook leaves it alone.
  *
- * The writer roles (`designer`, `fixer`) are guarded for dispatch only. Their
- * own `task: deny` is an agent rule, and a session-level allow lifts it, so
- * without this a writer could start or control other agents. The guard refuses
- * the dispatch tool and the three child-control tools for them and nothing
- * else: their write tools stay allowed.
+ * The writer roles (`designer`, `fixer`) and the scouts (`explorer`, `oracle`)
+ * are guarded for dispatch only. Their own `task: deny` is an agent rule, and a
+ * session-level allow lifts it, so without this one of them could start or
+ * control other agents. The guard refuses the dispatch tool, the three
+ * child-control tools, `automation_create` and `automation_resume` for them
+ * and nothing else:
+ * their shell and file tools stay allowed, and the `oracle`'s `edit` deny stays
+ * an agent rule.
  *
  * The throw is deliberate and is not routed through the adapter's never-throw
  * guard, which would swallow it and let the call run.
@@ -70,15 +73,33 @@ export type ToolCallVerdict =
 const ALLOWED: ToolCallVerdict = { allowed: true }
 
 /**
- * The bundled roles that may write files and so are not read-only, but must
- * never dispatch. Guarded only while the profile is on and the plan emits them.
+ * The bundled roles that may run commands or write files and so are not
+ * read-only, but must never dispatch. Guarded only while the profile is on and
+ * the plan emits them.
  */
-const WRITER_ROLE_NAMES: readonly string[] = ['designer', 'fixer']
+const NO_DISPATCH_ROLE_NAMES: readonly string[] = [
+  'designer',
+  'fixer',
+  'explorer',
+  'oracle',
+]
 
-/** The tools a writer role is refused: the v2 dispatch tool and the child-control tools. */
+/**
+ * The tools a no-dispatch role is refused: the v2 dispatch tool, the
+ * child-control tools, `automation_create` and `automation_resume`. An
+ * automation can start a child session of its creator on each run (a prompt
+ * action to `{ subagent }`, or a code action that sends to one), and the host
+ * starts it outside any tool call. Creating one and resuming a paused one are
+ * the two calls that make it run: a resume runs a due one-shot at once, late,
+ * and the host scopes it by project, not by session, so any agent can resume
+ * another's. `automation_list` and `automation_delete` stay allowed: they start
+ * nothing.
+ */
 const DISPATCH_TOOLS: readonly string[] = [
   'subagent',
   ...CHILD_CONTROL_TOOL_NAMES,
+  'automation_create',
+  'automation_resume',
 ]
 
 /** What the guard keeps for one guarded agent. */
@@ -137,27 +158,32 @@ export function buildGuardTable(snapshot: V2Snapshot): GuardTable {
       rules: planned === undefined ? [] : plannedRules(planned),
     })
   }
-  for (const name of writerRoleNames(agents)) {
+  for (const name of noDispatchRoleNames(agents)) {
     table.set(name, { kind: 'no-dispatch' })
   }
   return table
 }
 
-/** The writer roles the guard covers: those the plan emits. */
-function writerRoleNames(emitted: Readonly<Record<string, unknown>>): string[] {
-  return WRITER_ROLE_NAMES.filter((name) => Object.hasOwn(emitted, name))
+/** The no-dispatch roles the guard covers: those the plan emits. */
+function noDispatchRoleNames(
+  emitted: Readonly<Record<string, unknown>>,
+): string[] {
+  return NO_DISPATCH_ROLE_NAMES.filter((name) => Object.hasOwn(emitted, name))
 }
 
 /**
  * Every agent the guard protects under this config and plan: the read-only
- * agents and the writer roles. Setup leaves exactly these out of the plan when
+ * agents and the no-dispatch roles. Setup leaves exactly these out of the plan when
  * the guard cannot register.
  */
 export function guardedAgentNames(
   config: V2Snapshot['config'],
   emitted: Readonly<Record<string, unknown>>,
 ): string[] {
-  return [...readOnlyAgentNames(config, emitted), ...writerRoleNames(emitted)]
+  return [
+    ...readOnlyAgentNames(config, emitted),
+    ...noDispatchRoleNames(emitted),
+  ]
 }
 
 export interface DecideOptions {

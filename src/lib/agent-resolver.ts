@@ -16,6 +16,8 @@ export interface AgentCatalogEntry {
   body: string
   /** Raw comma-separated `tools:` frontmatter value, if declared. Undefined = not declared. */
   toolsSource: string | undefined
+  /** Raw comma-separated `disallowedTools:` frontmatter value, if declared. With no `tools:`, the persona inherits every Pi tool less these. */
+  disallowedToolsSource?: string | undefined
   /** The agent's source file stem (filename without `.md`), used to key into `agents.<key>` overlays for routing (distinct from the display `name`). */
   key: string
   /** The agent's category (source subdirectory name), used to key into `categories.<category>` overlays. `''` when the file has no category subdirectory -- the same no-category sentinel `config-handler.ts` and `pi-subagents-export.ts` use. */
@@ -43,7 +45,7 @@ export function buildAgentCatalog(agentsDir: string): AgentCatalogEntry[] {
     }
 
     try {
-      resolveToolAllowlist(entry.toolsSource)
+      resolveToolAllowlist(entry.toolsSource, entry.disallowedToolsSource)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       throw new Error(`Agent file "${info.file}": ${message}`)
@@ -111,26 +113,32 @@ function parseValidatedAgentEntry(
     name,
     description,
     body: prompt,
-    toolsSource: extractRawToolsSource(data, sourceFile),
+    toolsSource: extractRawToolsSource(data, 'tools', sourceFile),
+    disallowedToolsSource: extractRawToolsSource(
+      data,
+      'disallowedTools',
+      sourceFile,
+    ),
   }
 }
 
-/** Requires a non-empty string when `tools` is declared; unsupported YAML shapes (maps, arrays, numbers) fail closed with source-path context. */
+/** Requires a non-empty string when `tools` (or `disallowedTools`) is declared; unsupported YAML shapes (maps, arrays, numbers) fail closed with source-path context. */
 function extractRawToolsSource(
   data: Record<string, unknown>,
+  field: 'tools' | 'disallowedTools',
   sourceFile: string,
 ): string | undefined {
-  if (!('tools' in data)) return undefined
-  const value = data.tools
+  if (!(field in data)) return undefined
+  const value = data[field]
   if (typeof value !== 'string') {
     throw new Error(
-      `Agent file "${sourceFile}" has a "tools" frontmatter value that is not a string; expected a comma-separated list (e.g. "Read, Grep, Glob, Bash").`,
+      `Agent file "${sourceFile}" has a "${field}" frontmatter value that is not a string; expected a comma-separated list (e.g. "Read, Grep, Glob, Bash").`,
     )
   }
   const trimmed = value.trim()
   if (trimmed === '') {
     throw new Error(
-      `Agent file "${sourceFile}" declares an empty "tools" frontmatter value.`,
+      `Agent file "${sourceFile}" declares an empty "${field}" frontmatter value.`,
     )
   }
   return trimmed
@@ -203,6 +211,36 @@ const OPENCODE_TO_PI_TOOL: Record<string, string> = {
   [SEARCH_TOOL_NAME]: SEARCH_TOOL_NAME,
 }
 
+/**
+ * Every tool a Pi delegate can hold: the built-ins the personas map to, `ls`,
+ * and `systematic_search`. A persona with no `tools:` line and a `disallowedTools`
+ * line inherits all of these less the ones the line names. Never the delegate
+ * tool: no persona may start another.
+ */
+export const ALL_PI_TOOLS = [
+  'read',
+  'grep',
+  'find',
+  'ls',
+  'bash',
+  'edit',
+  'write',
+  SEARCH_TOOL_NAME,
+] as const
+
+/**
+ * Tools Pi has no counterpart for, named in a persona's `disallowedTools`: dispatch (`Task`, now `Agent`),
+ * the notebook editor and the two web tools. Naming one in `disallowedTools`
+ * removes nothing from a Pi persona, so it is accepted. Any other unknown name
+ * fails closed, so a typo cannot silently leave a tool allowed.
+ */
+const CLAUDE_ONLY_DENIED_TOOLS: readonly string[] = [
+  'Task',
+  'NotebookEdit',
+  'WebFetch',
+  'WebSearch',
+]
+
 export interface ResolvedToolAllowlist {
   tools: string[]
 }
@@ -217,14 +255,51 @@ function unknownDeclaredToolError(toolName: string): Error {
   return error
 }
 
-/** Undeclared tools use the read-only default; unknown or `Task` declarations fail closed. */
+/**
+ * Undeclared tools use the read-only default; unknown or `Task` declarations
+ * fail closed. With no `tools:` and a `disallowedTools:` line the persona
+ * inherits every Pi tool less the ones that line names. With a `tools:` line,
+ * `disallowedTools:` is ignored, as it always was.
+ */
 export function resolveToolAllowlist(
   toolsSource: string | undefined,
+  disallowedToolsSource?: string,
 ): ResolvedToolAllowlist {
-  if (toolsSource === undefined) {
+  if (toolsSource !== undefined) {
+    // A declared list is the allowlist as written. `disallowedTools` beside it
+    // is a second layer for other hosts and Pi has always ignored it there.
+    return { tools: resolveDeclaredTools(toolsSource) }
+  }
+  if (disallowedToolsSource === undefined) {
     return { tools: [...DEFAULT_READONLY_TOOLS] }
   }
+  const denied = resolveDisallowedTools(disallowedToolsSource)
+  return { tools: ALL_PI_TOOLS.filter((tool) => !denied.has(tool)) }
+}
 
+/** The Pi tools a `disallowedTools:` line removes. Unknown names fail closed, like a typo in `tools:`. */
+function resolveDisallowedTools(source: string | undefined): Set<string> {
+  const denied = new Set<string>()
+  const names = (source ?? '')
+    .split(',')
+    .map((t) => t.trim())
+    .filter((t) => t !== '')
+  // A line of only separators names nothing, and would otherwise inherit every tool.
+  if (names.length === 0) {
+    throw new Error(
+      'The disallowedTools line names no tool names; refusing to inherit every Pi tool (fail-closed).',
+    )
+  }
+  for (const name of names) {
+    if (CLAUDE_ONLY_DENIED_TOOLS.includes(name)) continue
+    const piName = OPENCODE_TO_PI_TOOL[name]
+    if (!piName) throw unknownDeclaredToolError(name)
+    denied.add(piName)
+  }
+  return denied
+}
+
+function resolveDeclaredTools(toolsSource: string): string[] {
   const declared = toolsSource
     .split(',')
     .map((t) => t.trim())
@@ -242,5 +317,5 @@ export function resolveToolAllowlist(
     mapped.push(piName)
   }
 
-  return { tools: mapped }
+  return mapped
 }

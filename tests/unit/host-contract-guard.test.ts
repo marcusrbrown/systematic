@@ -188,7 +188,7 @@ describe('PROFILE_SUITE_FILES', () => {
     )
   })
 
-  test('the two v1 profiles run the same smoke set, and the current pin adds only the eval runner, the researcher isolation proof and the orchestration probe and child-control files', () => {
+  test('the two v1 profiles run the same smoke set, and the current pin adds only the eval runner, the researcher isolation proof and the orchestration probe, child-control and tool-scope files', () => {
     const floor = PROFILE_SUITE_FILES['v1-floor']
     const current = PROFILE_SUITE_FILES['v1-current']
 
@@ -197,6 +197,7 @@ describe('PROFILE_SUITE_FILES', () => {
       'tests/integration/opencode-v1-isolation.test.ts',
       'tests/integration/orchestration-child-control.test.ts',
       'tests/integration/orchestration-probe.test.ts',
+      'tests/integration/orchestration-tool-scope.test.ts',
     ])
     expect(floor.every((file) => current.includes(file))).toBe(true)
   })

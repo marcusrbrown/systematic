@@ -17,6 +17,7 @@ import {
   toTitleCase,
 } from '../../src/lib/config-handler.js'
 import { formatFrontmatter } from '../../src/lib/frontmatter.js'
+import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
 import {
   FIXTURE_WORKFLOW_AGENT,
   ORCHESTRATION_AGENT_NAMES,
@@ -45,6 +46,26 @@ function emittedRules(
     entries[name] = settings
   }
   return flattenV1Permission(entries)
+}
+
+/**
+ * What every emitted agent but the orchestrator ends its permission on: a deny
+ * for each child-control tool. Tests of other permission behavior read the
+ * emitted map without them; the describe that names them checks they are there.
+ */
+const CHILD_CONTROL_DENIES: Record<string, 'deny'> = Object.fromEntries(
+  CHILD_CONTROL_TOOL_NAMES.map((tool) => [tool, 'deny' as const]),
+)
+
+function withoutChildControlKeys<T>(
+  permission: Record<string, T> | undefined,
+): Record<string, T> | undefined {
+  if (permission === undefined) return undefined
+  return Object.fromEntries(
+    Object.entries(permission).filter(
+      ([tool]) => !Object.hasOwn(CHILD_CONTROL_DENIES, tool),
+    ),
+  )
 }
 
 describe('config-handler', () => {
@@ -969,7 +990,10 @@ Skill content for ce:plan.`,
       expect(agent?.color).toBe('#ff0000')
       expect(agent?.mode).toBe('subagent')
       expect(agent?.tools).toEqual({ bash: true, read: false })
-      expect(agent?.permission).toEqual({ edit: 'ask' })
+      expect(agent?.permission).toEqual({
+        edit: 'ask',
+        ...CHILD_CONTROL_DENIES,
+      })
     })
 
     test('includes agent field in command config', async () => {
@@ -1435,8 +1459,8 @@ model: gpt-4
         })
         const config: Config = {}
         await handler(config)
-        return readEmittedAgentPermission(
-          config.agent?.['correctness-reviewer'],
+        return withoutChildControlKeys(
+          readEmittedAgentPermission(config.agent?.['correctness-reviewer']),
         )
       }
 
@@ -3345,6 +3369,8 @@ Discovered body for hidden.`,
       websearch: 'deny',
       task: 'deny',
     }
+    // The plan adds the child-control denies to every agent but the orchestrator.
+    const RESEARCHER_EMITTED = { ...RESEARCHER_DENIES, ...CHILD_CONTROL_DENIES }
     const FIXTURE_PROMPT =
       '# connections-researcher\n\nAgent prompt for connections-researcher.'
 
@@ -3395,7 +3421,7 @@ Discovered body for hidden.`,
           'Reads allowed projects (Connections-Researcher - Systematic)',
         )
         expect(agent?.mode).toBe('subagent')
-        expect<unknown>(agent?.permission).toEqual(RESEARCHER_DENIES)
+        expect<unknown>(agent?.permission).toEqual(RESEARCHER_EMITTED)
         expect(agent?.tools).toEqual({
           read: true,
           grep: true,
@@ -3431,7 +3457,7 @@ Discovered body for hidden.`,
 
         const agent = config.agent?.[RESEARCHER]
         // Replaced, not merged: a key only the other entry set must not survive.
-        expect<unknown>(agent?.permission).toEqual(RESEARCHER_DENIES)
+        expect<unknown>(agent?.permission).toEqual(RESEARCHER_EMITTED)
         expect(agent?.tools).toEqual({
           read: true,
           grep: true,
@@ -3679,7 +3705,7 @@ Discovered body for hidden.`,
             bash: false,
             edit: false,
           },
-          permission: RESEARCHER_DENIES,
+          permission: RESEARCHER_EMITTED,
         }
         expect<unknown>(alone.agent?.[RESEARCHER]).toEqual(expected)
         expect(JSON.stringify(withNeighbour.agent?.[RESEARCHER])).toBe(
@@ -3738,7 +3764,7 @@ Discovered body for hidden.`,
         prompt: frontmatter.prompt,
         mode: frontmatter.mode,
         temperature: frontmatter.temperature,
-        permission: frontmatter.permission,
+        permission: { ...frontmatter.permission, ...CHILD_CONTROL_DENIES },
       })
       expect(frontmatter.permission).toBeDefined()
       expect(agent.model).toBeUndefined()
@@ -3749,6 +3775,55 @@ Discovered body for hidden.`,
       expect(agent.color).toBeUndefined()
       expect(agent.steps).toBeUndefined()
       expect(agent.hidden).toBeUndefined()
+    })
+  })
+
+  describe('child-control denies on the real bundle', () => {
+    async function emitReal(): Promise<Config> {
+      const handler = createConfigHandler({
+        directory: projectDir,
+        bundledSkillsDir: path.resolve(
+          path.dirname(fileURLToPath(import.meta.url)),
+          '../../skills',
+        ),
+        bundledAgentsDir: path.resolve(
+          path.dirname(fileURLToPath(import.meta.url)),
+          '../../agents',
+        ),
+        bundledCommandsDir: path.join(bundledDir, 'commands'),
+      })
+      const config: Config = {}
+      await handler(config)
+      return config
+    }
+
+    /** A v1 entry hides a tool when its `*` setting is a deny: bare `deny` or `{ '*': 'deny' }`. */
+    function hidesTool(
+      agent: NonNullable<Config['agent']>[string],
+      tool: string,
+    ): boolean {
+      const entry = readEmittedAgentPermission(agent)?.[tool] as unknown
+      if (entry === 'deny') return true
+      return (
+        typeof entry === 'object' &&
+        entry !== null &&
+        (entry as Record<string, unknown>)['*'] === 'deny'
+      )
+    }
+
+    test('every emitted agent hides the three tools except the orchestrator, which keeps them', async () => {
+      const config = await emitReal()
+      const names = Object.keys(config.agent ?? {})
+      expect(names).toContain('orchestrator')
+      for (const name of names) {
+        const agent = config.agent?.[name]
+        if (agent === undefined) continue
+        for (const tool of CHILD_CONTROL_TOOL_NAMES) {
+          expect(hidesTool(agent, tool), `${name} ${tool}`).toBe(
+            name !== 'orchestrator',
+          )
+        }
+      }
     })
   })
 
@@ -3961,7 +4036,15 @@ Discovered body for hidden.`,
         const canonical: NonNullable<Config['agent']> = {}
         for (const key of Object.keys(agent ?? {}).sort()) {
           const value = agent?.[key]
-          if (value !== undefined) canonical[key] = value
+          if (value === undefined) continue
+          // The child-control denies sit last in `permission` for every agent;
+          // this test pins routing field order, so it reads past them.
+          const { permission, ...rest } = value
+          const own = withoutChildControlKeys(permission)
+          canonical[key] =
+            own === undefined || Object.keys(own).length === 0
+              ? rest
+              : { ...rest, permission: own }
         }
         return JSON.stringify(canonical)
       }
@@ -4416,8 +4499,10 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
   const REAL_AGENTS_DIR = fileURLToPath(
     new URL('../../agents', import.meta.url),
   )
-  const READ_ONLY: string[] = ['explorer', 'oracle', 'councillor']
+  const READ_ONLY: string[] = ['councillor']
+  const SCOUTS: string[] = ['explorer', 'oracle']
   const WRITERS: string[] = ['designer', 'fixer']
+  const ALL_ROLES: string[] = [...READ_ONLY, ...SCOUTS, ...WRITERS]
 
   let testDir: string
   let customDir: string
@@ -4524,20 +4609,18 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
     const config = await run()
     expect(config.agent).not.toHaveProperty('orchestrator')
     expect(config).not.toHaveProperty('default_agent')
-    for (const name of [...READ_ONLY, ...WRITERS]) {
+    for (const name of ALL_ROLES) {
       expect(config.agent).toHaveProperty(name)
     }
   })
 
-  test.each([...READ_ONLY, ...WRITERS])(
+  test.each(ALL_ROLES)(
     'with %s disabled only that role is missing',
     async (name) => {
       writeUserConfig({ disabled_agents: [name] })
       const config = await run()
       expect(config.agent).not.toHaveProperty(name)
-      for (const other of [...READ_ONLY, ...WRITERS].filter(
-        (n) => n !== name,
-      )) {
+      for (const other of ALL_ROLES.filter((n) => n !== name)) {
         expect(config.agent).toHaveProperty(other)
       }
       expect(config.agent).toHaveProperty('orchestrator')
@@ -4548,7 +4631,7 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
   test('by default all five are emitted as subagents with no model', async () => {
     writeUserConfig({})
     const config = await run()
-    for (const name of [...READ_ONLY, ...WRITERS]) {
+    for (const name of ALL_ROLES) {
       expect(config.agent?.[name]?.mode).toBe('subagent')
       expect(config.agent?.[name]).not.toHaveProperty('model')
     }
@@ -4562,14 +4645,80 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
       const permission = config.agent?.[name]?.permission as
         | Record<string, unknown>
         | undefined
-      // The shell deny of oracle and councillor is appended by the read-only
-      // policy, so it can come out as a rule map rather than a bare setting.
+      // The shell deny of the councillor is appended by the read-only policy,
+      // so it can come out as a rule map rather than a bare setting.
       for (const tool of ['edit', 'bash', 'task']) {
         expect(hidden(config, name, tool)).toBe(true)
       }
       expect(permission).not.toHaveProperty('*')
       // Web fetch stays available.
       expect(permission?.webfetch).not.toBe('deny')
+    },
+  )
+
+  test('explorer may run commands, write and use the web, and is denied dispatch only', async () => {
+    writeUserConfig({})
+    const config = await run()
+    expect(hidden(config, 'explorer', 'task')).toBe(true)
+    for (const tool of [
+      'bash',
+      'edit',
+      'write',
+      'webfetch',
+      'websearch',
+      'skill',
+      'systematic_skill',
+      'systematic_search',
+      'github_search',
+    ]) {
+      expect(hidden(config, 'explorer', tool), tool).toBe(false)
+    }
+    expect(
+      readEmittedAgentPermission(config.agent?.explorer),
+    ).not.toHaveProperty('*')
+  })
+
+  test('oracle may run commands and use the web and skills, and is denied file edits and dispatch only', async () => {
+    writeUserConfig({})
+    const config = await run()
+    // The host applies the one `edit` rule to write and patch too; the
+    // integration test shows that on each host.
+    for (const tool of ['edit', 'task']) {
+      expect(hidden(config, 'oracle', tool), tool).toBe(true)
+    }
+    for (const tool of [
+      'bash',
+      'read',
+      'webfetch',
+      'websearch',
+      'skill',
+      'systematic_skill',
+      'systematic_search',
+      'github_search',
+    ]) {
+      expect(hidden(config, 'oracle', tool), tool).toBe(false)
+    }
+    expect(readEmittedAgentPermission(config.agent?.oracle)).not.toHaveProperty(
+      '*',
+    )
+  })
+
+  test.each(SCOUTS)(
+    '%s is not given the read-only policy denies: an overlay can allow what its file denies, except the child-control tools',
+    async (name) => {
+      writeUserConfig({
+        agents: { [name]: { permission: { edit: 'allow', task: 'allow' } } },
+      })
+      const config = await run()
+      expect(hidden(config, name, 'edit')).toBe(false)
+      expect(hidden(config, name, 'task')).toBe(false)
+      for (const tool of [
+        'systematic_task_message',
+        'systematic_task_status',
+        'systematic_task_cancel',
+      ]) {
+        expect(hidden(config, name, tool), tool).toBe(true)
+      }
     },
   )
 
@@ -4609,11 +4758,11 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
 
   test('an overlay can still give a read-only role an MCP grant', async () => {
     writeUserConfig({
-      agents: { oracle: { permission: { github_search: 'allow' } } },
+      agents: { councillor: { permission: { github_search: 'allow' } } },
     })
     const config = await run()
-    expect(hidden(config, 'oracle', 'github_search')).toBe(false)
-    expect(hidden(config, 'oracle', 'bash')).toBe(true)
+    expect(hidden(config, 'councillor', 'github_search')).toBe(false)
+    expect(hidden(config, 'councillor', 'bash')).toBe(true)
   })
 
   test('an overlay can give oracle a non-bundled skill through a permission rule', async () => {
@@ -4626,6 +4775,42 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
     const rules = emittedRules(readEmittedAgentPermission(config.agent?.oracle))
     expect(evaluate(rules, 'skill', 'my-own-skill')).toBe('allow')
     expect(hidden(config, 'oracle', 'edit')).toBe(true)
+  })
+
+  // Regression (todo 048): the three exact child-control denies sat beside a
+  // `systematic_*` rule, which made v1 lowering fall back to grouping by name
+  // and lose a read the agent's own `'*': deny` then `read: allow` granted.
+  test('a category `systematic_*` rule does not make the child-control denies cost an agent its read', async () => {
+    writeUserConfig({
+      categories: {
+        research: { permission: { read: 'ask', 'systematic_*': 'allow' } },
+      },
+      agents: {
+        'repo-research-analyst': {
+          permission: { '*': 'deny', read: 'allow' },
+        },
+      },
+    })
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const config = await run()
+
+      expect(decision(config, 'repo-research-analyst', 'read')).toBe('allow')
+      for (const tool of [
+        'systematic_task_message',
+        'systematic_task_status',
+        'systematic_task_cancel',
+      ]) {
+        expect(hidden(config, 'repo-research-analyst', tool), tool).toBe(true)
+      }
+      expect(
+        warn.mock.calls.filter((call) =>
+          String(call[0]).includes('cannot hold'),
+        ),
+      ).toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   test('the researcher is the same whether or not the orchestrator is disabled', async () => {

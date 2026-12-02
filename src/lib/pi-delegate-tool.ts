@@ -525,7 +525,10 @@ function validateDelegateRequest(
 
   let allowedToolNames: string[]
   try {
-    allowedToolNames = resolveToolAllowlist(persona.toolsSource).tools
+    allowedToolNames = resolveToolAllowlist(
+      persona.toolsSource,
+      persona.disallowedToolsSource,
+    ).tools
   } catch (error) {
     throw new Error(
       `Delegation to "${agentName}" cannot start because its tool allowlist is invalid: ${normalizeError(error).message}`,

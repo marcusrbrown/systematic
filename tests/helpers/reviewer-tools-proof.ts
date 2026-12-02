@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
 import {
   buildIsolatedOpencodeEnv,
   buildOpencodeRunArgv,
@@ -799,8 +800,9 @@ export function skillCallFailures(run: ReviewerOfferRun): string[] {
 
 /**
  * Reasons a control agent with no permission block is not offered the same
- * tools as the parent, apart from those the host takes from every child, or
- * an empty list when it is.
+ * tools as the parent, apart from those the host takes from every child and
+ * the child-control tools, which only the orchestrator is offered, or an empty
+ * list when it is.
  */
 export function controlOfferFailures(
   host: ReviewerHost,
@@ -808,9 +810,12 @@ export function controlOfferFailures(
 ): string[] {
   const failures = runFailures(run)
   if (failures.length > 0) return failures
-  const hostWithheld: readonly string[] = HOST_SUBAGENT_WITHHELD[host]
+  const withheld: readonly string[] = [
+    ...HOST_SUBAGENT_WITHHELD[host],
+    ...CHILD_CONTROL_TOOL_NAMES,
+  ]
   const missing = run.parentOffered.filter(
-    (name) => !hostWithheld.includes(name) && !run.childOffered.includes(name),
+    (name) => !withheld.includes(name) && !run.childOffered.includes(name),
   )
   const extra = run.childOffered.filter(
     (name) => !run.parentOffered.includes(name),

@@ -43,7 +43,7 @@ OpenCode and Pi parse that identical line into opposite outcomes. OpenCode disca
 - `src/lib/agent-resolver.ts:151-158` maps `Read`, `Grep`, `Glob`, and `Bash` to Pi's `read`, `grep`, `find`, and `bash`.
 - `resolveToolAllowlist` fails closed on anything unrecognized (`src/lib/agent-resolver.ts:203-228`).
 
-Every persona under `agents/review/` declares the string form. When this was written, all of them were unrestricted on OpenCode and write-incapable on Pi. The string still does nothing on OpenCode. Since 2026-11-27 each of those files also carries a `permission:` block that denies the tools a reviewer should not have (the write tools, dispatch, the skill tools and a few others), and that block is what narrows the tools OpenCode offers them.
+Every persona under `agents/review/` except `oracle` declares the string form (`oracle` is an advisor with no `tools:` line; it blocks file edits and dispatch with `disallowedTools`). When this was written, all of them were unrestricted on OpenCode and write-incapable on Pi. The string still does nothing on OpenCode. Since 2026-11-27 each of those files also carries a `permission:` block that denies the tools a reviewer should not have (the write tools, dispatch, the skill tools and a few others), and that block is what narrows the tools OpenCode offers them. `oracle` carries `edit: deny` and `task: deny` only.
 
 ## What Didn't Work
 

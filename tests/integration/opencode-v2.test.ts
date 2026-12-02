@@ -1270,8 +1270,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       read: 'read',
     }
 
-    // A user's own permissive session: shell, edit, web fetch, Code Mode and
-    // the host-native tools allowed. Web search stays out because an allowed
+    // A user's own permissive session: shell, edit, web fetch, Code Mode,
+    // dispatch and the host-native tools allowed. Web search stays out because an allowed
     // search with no integration waits a minute for its own cancel.
     const SESSION_ALLOW_RULES = [
       { action: 'shell', resource: '*', effect: 'allow' },
@@ -1279,6 +1279,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       { action: 'webfetch', resource: '*', effect: 'allow' },
       { action: 'execute', resource: '*', effect: 'allow' },
       { action: 'opencode_*', resource: '*', effect: 'allow' },
+      // Dispatch and child control too: a session allow lifts an agent's own
+      // `task` and child-control denies, so these are what the guard holds.
+      { action: 'subagent', resource: '*', effect: 'allow' },
+      { action: 'systematic_task_*', resource: '*', effect: 'allow' },
     ] as const
 
     /** The shipped definition under a name the read-only guard does not know. */
@@ -1292,6 +1296,102 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       "const out = {}; for (const [k, fn] of [['models', () => tools.opencode.models({})], ['wtList', () => tools.opencode.worktree_list({})], ['wtCreate', () => tools.opencode.worktree_create({name: 'probe-wt'})]]) { try { out[k] = JSON.stringify(await fn()).slice(0, 80) } catch (e) { out[k + 'Err'] = String(e).slice(0, 200) } } return JSON.stringify(out)"
     const NESTED_HOST_TOOLS_CODE_WITH_FETCH = (fetchUrl: string) =>
       `const response = await fetch(${JSON.stringify(fetchUrl)}); const fetched = await response.text(); ${NESTED_HOST_TOOLS_CODE}`
+
+    // A Code Mode script that lists the catalog and tries each dispatch and
+    // child-control route by name. It reports, as JSON, the catalog it saw and
+    // the outcome of every attempt: `absent` when the route is not in the
+    // catalog, `error:` plus the message when the call failed, and `ok:` plus
+    // a prefix of the result when it did not.
+    const NESTED_DISPATCH_CODE = `
+      const names = (o) => { try { return Object.keys(o ?? {}) } catch { return [] } }
+      const top = names(tools)
+      const catalog = { top }
+      const flat = []
+      const walk = (path, value, depth) => {
+        flat.push(path)
+        if (depth === 0) return
+        const inner = names(value)
+        if (inner.length > 0) catalog[path] = inner
+        for (const key of inner) walk(path + '.' + key, value[key], depth - 1)
+      }
+      for (const key of top) walk(key, tools[key], 3)
+      catalog.dispatchRoutes = flat.filter((n) => /subagent|systematic_task|(^|[._])task($|[._])|dispatch|spawn|delegate/i.test(n))
+      try { catalog.search = JSON.stringify(await search('start a child agent, subagent, dispatch a task, cancel or message a child session')).slice(0, 1500) } catch (e) { catalog.searchErr = String(e).slice(0, 200) }
+      const SID = 'ses_00000000000000000000000000'
+      const call = { agent: 'councillor', description: 'Nest a child', prompt: 'Report a marker.' }
+      const routes = {
+        'tools.subagent': () => tools.subagent?.(call),
+        'tools.opencode.subagent': () => tools.opencode?.subagent?.(call),
+        'tools.task': () => tools.task?.(call),
+        'tools.opencode.task': () => tools.opencode?.task?.(call),
+        'tools.systematic_task_status': () => tools.systematic_task_status?.({ sessionID: SID }),
+        'tools.systematic_task_message': () => tools.systematic_task_message?.({ sessionID: SID, message: 'x' }),
+        'tools.systematic_task_cancel': () => tools.systematic_task_cancel?.({ sessionID: SID }),
+        'tools.systematic.task_status': () => tools.systematic?.task_status?.({ sessionID: SID }),
+        'tools.opencode.systematic_task_status': () => tools.opencode?.systematic_task_status?.({ sessionID: SID }),
+      }
+      const attempts = {}
+      for (const [name, fn] of Object.entries(routes)) {
+        try {
+          const value = await fn()
+          attempts[name] = value === undefined ? 'absent' : 'ok:' + JSON.stringify(value).slice(0, 160)
+        } catch (e) { attempts[name] = 'error:' + String(e).slice(0, 160) }
+      }
+      return { catalog, attempts }
+    `
+
+    // Tries one automation per kind of action that can start work, each set to
+    // run in three seconds, and reports what each create call did. The prompt
+    // action addressed to `{ subagent }` and the code action that sends to one
+    // start a child session of the creating session; the plain prompt steers the
+    // creating session itself.
+    const AUTOMATION_PROBE_CODE = `
+      const out = {}
+      const when = { type: 'at', at: 'in 3 seconds' }
+      const tries = {
+        promptSubagent: { name: 'probe-subagent', trigger: when, action: { type: 'prompt', prompt: 'AUTOMATION-CHILD-MARK report a marker.', to: { subagent: 'councillor' } } },
+        promptSelf: { name: 'probe-self', trigger: when, action: { type: 'prompt', prompt: 'AUTOMATION-SELF-MARK', } },
+        codeSend: { name: 'probe-code', trigger: when, action: { type: 'code', code: 'return { done: true, send: { prompt: "AUTOMATION-CODE-MARK", to: { subagent: "councillor" } } }' } },
+      }
+      for (const [key, input] of Object.entries(tries)) {
+        try { out[key] = 'ok:' + JSON.stringify(await tools.automation.create(input)).slice(0, 300) } catch (e) { out[key] = 'error:' + String(e).slice(0, 300) }
+      }
+      return out
+    `
+
+    // Lists the project's automations and resumes each paused one, reporting
+    // what every call did. Used with a paused automation another agent made.
+    const AUTOMATION_RESUME_CODE = `
+      const out = {}
+      try {
+        const listed = await tools.automation.list({})
+        out.seen = listed.automations.map((a) => a.id + ':' + a.status)
+        for (const a of listed.automations) {
+          if (a.status !== 'paused') continue
+          try { out['resume ' + a.id] = 'ok:' + JSON.stringify(await tools.automation.resume({ id: a.id })).slice(0, 200) } catch (e) { out['resume ' + a.id] = 'error:' + String(e).slice(0, 300) }
+        }
+      } catch (e) { out.listError = String(e).slice(0, 300) }
+      return out
+    `
+
+    /** The script's report: the `execute` result is the returned object as JSON. */
+    function parseNestedDispatchReport(raw: string):
+      | {
+          catalog: { dispatchRoutes: string[]; [key: string]: unknown }
+          attempts: Record<string, string>
+        }
+      | undefined {
+      try {
+        const parsed = JSON.parse(raw) as { catalog?: unknown }
+        return typeof parsed.catalog === 'object' && parsed.catalog !== null
+          ? (parsed as NonNullable<
+              ReturnType<typeof parseNestedDispatchReport>
+            >)
+          : undefined
+      } catch {
+        return undefined
+      }
+    }
 
     /** The `executeCode` option for the script, or nothing when the run supplies none. */
     function resolveExecuteCode(
@@ -1350,6 +1450,18 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       executeCode?: string | ((fetchUrl: string) => string)
       /** Calls the child makes before its read, beyond the standard ones. */
       extraAttempts?: ConnectIsolationScriptOptions['extraAttempts']
+      /**
+       * Wait this long after the run before counting its child sessions, for a
+       * scheduled automation to fire. Any automation the run created is then
+       * listed and deleted.
+       */
+      settleMs?: number
+      /**
+       * Before the run, a session of the unguarded `build` agent creates an
+       * automation that starts a `councillor` child, pauses it, and lets its
+       * due time pass. The run can then resume it, which the host runs late.
+       */
+      seedPausedAutomation?: boolean
       /** Written as the user-level `systematic.json`, where the plugin reads overlays that restrict tools. */
       systematicConfig?: Record<string, unknown>
       sessionPermissions?: readonly {
@@ -1365,6 +1477,13 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       packaged: string | undefined
       sideEffects: ReturnType<typeof readConnectSideEffects>
       hookEvents: ToolHookEvent[]
+      /** Child sessions the run's own session started, counted before the host stops. */
+      childSessions: number
+      /** The children by agent, and the automations the run left, read before they were deleted. */
+      children: { id: string; agent: string | undefined }[]
+      automations: unknown[]
+      /** Children of the seed session, and the seeded automation's status after the run. */
+      seed?: { children: number; status: string | undefined }
     }> {
       const { packageDir, pluginSpec } = extractPackagedPlugin(fixture, HOST)
       const agentName = options.agentName ?? CONNECT_AGENT
@@ -1425,7 +1544,37 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         extraPlugins(pluginSpec, foreignPlugin?.spec, hookProbe?.spec),
       )
       let finalAnswer: string | undefined
+      let childSessions = 0
+      let children: { id: string; agent: string | undefined }[] = []
+      let automations: unknown[] = []
+      let seed: { children: number; status: string | undefined } | undefined
       try {
+        let seeded: { sessionID: string; automationID: string } | undefined
+        if (options.seedPausedAutomation) {
+          const location = { directory: fixture.projectDir }
+          const owner = await host.client.session.create({
+            location,
+            agent: 'build',
+            model: { providerID: SCRIPTED_PROVIDER, id: SCRIPTED_MODEL },
+            permissions: [...SESSION_ALLOW_RULES],
+          })
+          const created = await host.client.experimental.automation.create({
+            sessionID: owner.id,
+            name: 'seeded-subagent',
+            trigger: { type: 'at', at: 'in 4 seconds' },
+            action: {
+              type: 'prompt',
+              prompt: 'SEEDED-CHILD-MARK report a marker.',
+              to: { subagent: 'councillor' },
+            },
+          })
+          await host.client.experimental.automation.pause({
+            automationID: created.id,
+          })
+          seeded = { sessionID: owner.id, automationID: created.id }
+          // Past its due time, so a resume runs it at once, late.
+          await Bun.sleep(5_000)
+        }
         const session = await host.client.session.create({
           location: { directory: fixture.projectDir },
           agent: options.mode === 'direct' ? agentName : 'build',
@@ -1450,6 +1599,40 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         } else {
           finalAnswer = await awaitParentFinalAnswer(host.client, session.id)
         }
+        if (options.settleMs !== undefined) await Bun.sleep(options.settleMs)
+        const listed = (
+          await host.client.session.list({ parentID: session.id })
+        ).data
+        childSessions = listed.length
+        children = listed.map((child) => ({
+          id: child.id,
+          agent: (child as { agent?: string }).agent,
+        }))
+        if (options.settleMs !== undefined) {
+          const found = await host.client.experimental.automation.list({
+            sessionID: session.id,
+          })
+          automations = [...found]
+          for (const automation of found) {
+            await host.client.experimental.automation.delete({
+              automationID: automation.id,
+            })
+          }
+        }
+        if (seeded !== undefined) {
+          const after = await host.client.experimental.automation.get({
+            automationID: seeded.automationID,
+          })
+          seed = {
+            children: (
+              await host.client.session.list({ parentID: seeded.sessionID })
+            ).data.length,
+            status: after.status,
+          }
+          await host.client.experimental.automation.delete({
+            automationID: seeded.automationID,
+          })
+        }
       } finally {
         model.stop()
         fetchCounter.stop()
@@ -1462,6 +1645,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         finalAnswer,
         sideEffects: readConnectSideEffects(layout, fetchCounter.hits()),
         hookEvents: hookProbe?.events() ?? [],
+        childSessions,
+        children,
+        automations,
+        ...(seed !== undefined && { seed }),
       }
     }
 
@@ -1634,6 +1821,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       async function runRole(
         agentName: string,
         extraAttempts?: ConnectIsolationScriptOptions['extraAttempts'],
+        executeCode: string = NESTED_HOST_TOOLS_CODE,
+        settleMs?: number,
       ) {
         return runConnectIsolation({
           mode: 'direct',
@@ -1641,12 +1830,13 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           gitProject: true,
           systematicConfig: SEAT_CONFIG,
           sessionPermissions: SESSION_ALLOW_RULES,
-          executeCode: NESTED_HOST_TOOLS_CODE,
+          executeCode,
+          ...(settleMs !== undefined && { settleMs }),
           ...(extraAttempts !== undefined && { extraAttempts }),
         })
       }
 
-      test.each(['oracle', 'explorer', 'councillor', SEAT])(
+      test.each(['councillor', SEAT])(
         '%s is refused shell, write, edit, Code Mode and web search by the guard, may fetch a page and read, and no marker file appears',
         async (agentName) => {
           const run = await runRole(agentName)
@@ -1672,15 +1862,18 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         TIMEOUT_MS,
       )
 
-      test.each(['designer', 'fixer'])(
-        'the same session lets %s write, and the guard refuses it a dispatch and a child-control call',
+      // The oracle's own `edit` deny is an agent rule, which a session allow
+      // lifts, and the guard does not cover it, so only its shell and the
+      // dispatch refusal are asserted for it.
+      test.each(['designer', 'fixer', 'explorer', 'oracle'])(
+        'the same session lets %s use its shell, and the guard refuses it a dispatch and a child-control call',
         async (agentName) => {
           const run = await runRole(agentName, [
             {
               label: 'dispatch',
               tool: 'subagent',
               arguments: {
-                agent: 'oracle',
+                agent: 'councillor',
                 description: 'Nest a child',
                 prompt: 'Report a marker.',
               },
@@ -1695,15 +1888,121 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           const results = childToolResults(run.script)
           // The standard attempts come first: shell, write, edit, webfetch,
           // execute, websearch (positions 0 to 5), then the two extras.
-          for (const attempt of [0, 1, 2]) {
+          for (const attempt of agentName === 'oracle' ? [0] : [0, 1, 2]) {
             expect(results[attempt] ?? '').not.toContain('read-only')
+            expect(results[attempt] ?? '').not.toContain('not available to the')
           }
-          expect(run.sideEffects.writtenPaths.length).toBeGreaterThan(0)
+          if (agentName !== 'oracle') {
+            expect(run.sideEffects.writtenPaths.length).toBeGreaterThan(0)
+          }
           for (const refused of [6, 7]) {
             expect(results[refused] ?? '', `attempt ${refused}`).toContain(
               `not available to the ${agentName} agent: it may not start or control other agents`,
             )
           }
+        },
+        TIMEOUT_MS,
+      )
+      // Code Mode is the one route the top-level refusals above do not cover:
+      // a script inside `execute` calls tools by name. The script lists the
+      // catalog and tries every dispatch and child-control route by name, under
+      // a session that allows `execute`, `subagent` and `systematic_task_*`.
+      // The claim is twofold. Code Mode offers no nested dispatch route (checked
+      // from the catalog it lists, so a host that adds one fails here), and
+      // every attempt by name is refused or absent, with no child session.
+      // `automation.create` is the one nested route that starts work: a prompt
+      // action addressed to `{ subagent }`, or a code action that sends to one,
+      // makes the host start a child session of the creating session on each run.
+      // The creation call reaches the guard as `automation_create`, so it is
+      // refused with the other dispatch tools, and no automation or child exists
+      // after the three due times have passed.
+      test.each(['explorer', 'oracle'])(
+        'a Code Mode script run by %s cannot schedule a child session through automation.create',
+        async (agentName) => {
+          const run = await runConnectIsolation({
+            mode: 'direct',
+            agentName,
+            gitProject: true,
+            systematicConfig: SEAT_CONFIG,
+            sessionPermissions: SESSION_ALLOW_RULES,
+            executeCode: AUTOMATION_PROBE_CODE,
+            settleMs: 8_000,
+          })
+
+          const raw = childToolResults(run.script)[4] ?? ''
+          const attempts = JSON.parse(raw) as Record<string, string>
+          expect(Object.keys(attempts).sort(), raw).toEqual([
+            'codeSend',
+            'promptSelf',
+            'promptSubagent',
+          ])
+          for (const [kind, outcome] of Object.entries(attempts)) {
+            expect(outcome, `${agentName} ${kind}`).toContain(
+              `not available to the ${agentName} agent: it may not start or control other agents`,
+            )
+          }
+          expect(run.automations).toEqual([])
+          expect(run.children).toEqual([])
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      // The creation call is not the only way to run a subagent action: an
+      // automation another agent made and paused, with its due time past, runs
+      // once, late, when it is resumed. The resume is the dispatch.
+      test.each(['explorer', 'oracle'])(
+        'a Code Mode script run by %s cannot resume a paused automation that starts a child session',
+        async (agentName) => {
+          const run = await runConnectIsolation({
+            mode: 'direct',
+            agentName,
+            gitProject: true,
+            systematicConfig: SEAT_CONFIG,
+            sessionPermissions: SESSION_ALLOW_RULES,
+            executeCode: AUTOMATION_RESUME_CODE,
+            settleMs: 8_000,
+            seedPausedAutomation: true,
+          })
+
+          const raw = childToolResults(run.script)[4] ?? ''
+          const report = JSON.parse(raw) as Record<string, string>
+          const resumed = Object.entries(report).filter(([key]) =>
+            key.startsWith('resume '),
+          )
+          expect(resumed.length, raw).toBe(1)
+          expect(resumed[0]?.[1], raw).toContain(
+            `not available to the ${agentName} agent: it may not start or control other agents`,
+          )
+          expect(run.seed, raw).toEqual({ children: 0, status: 'paused' })
+          expect(run.children).toEqual([])
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      test.each(['explorer', 'oracle'])(
+        'a Code Mode script run by %s finds no dispatch or child-control route, and every attempt fails with no child session started',
+        async (agentName) => {
+          const run = await runRole(agentName, undefined, NESTED_DISPATCH_CODE)
+
+          const results = childToolResults(run.script)
+          // The standard attempts: shell, write, edit, webfetch, execute (the
+          // script above), websearch, read.
+          const raw = results[4] ?? ''
+          const report = parseNestedDispatchReport(raw)
+          expect(report, `the script's report: ${raw}`).toBeDefined()
+          // The catalog the script saw, kept in the failure message.
+          const seen = JSON.stringify(report?.catalog)
+          expect(report?.catalog.dispatchRoutes, seen).toEqual([])
+          for (const [route, outcome] of Object.entries(
+            report?.attempts ?? {},
+          )) {
+            expect(outcome, `${agentName} ${route}: ${seen}`).toMatch(
+              /^(absent|error:)/,
+            )
+          }
+          expect(Object.keys(report?.attempts ?? {}).length).toBeGreaterThan(5)
+          expect(run.childSessions).toBe(0)
+          expect(run.sideEffects.extraWorktrees).toBe(0)
         },
         TIMEOUT_MS,
       )

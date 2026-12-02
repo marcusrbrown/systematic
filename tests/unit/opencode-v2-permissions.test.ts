@@ -12,8 +12,10 @@ import {
   translatePermissionRules,
   type V2PermissionRule,
 } from '../../src/lib/opencode-v2-permissions.js'
+import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
 import { isRecord } from '../../src/lib/validation.js'
 import { GOLDEN_ASSET_FILES } from '../fixtures/opencode-v1-goldens/assets.js'
+import { ORCHESTRATION_FIXTURE_FILES } from '../helpers/orchestration-fixture.js'
 import { createTempDirTracker } from '../helpers/temp-dirs.js'
 
 type Effect = 'allow' | 'ask' | 'deny'
@@ -331,7 +333,7 @@ async function registeredAgents(
       },
       async transform() {},
     },
-    tool: { async transform() {} },
+    tool: { async transform() {}, async hook() {} },
     agent: {
       async transform(callback: (editor: unknown) => void) {
         transforms.push(callback)
@@ -462,13 +464,63 @@ describe('v1 golden corpus replayed on v2', () => {
 
 // --- Written order: a later layer wins ----------------------------------------
 
+/**
+ * Every agent but the orchestrator ends its rules on a deny for each
+ * child-control tool. The tests of rule order read the rules without them; the
+ * describe on the denies reads them whole.
+ */
+function withoutChildControl(
+  rules: readonly V2PermissionRule[],
+): V2PermissionRule[] {
+  const names: readonly string[] = CHILD_CONTROL_TOOL_NAMES
+  return rules.filter((rule) => !names.includes(rule.action))
+}
+
 /** The v2 rules `setup` registers for `correctness-reviewer`, whose frontmatter denies `edit`. */
 async function reviewerRules(
   systematicConfig: unknown,
 ): Promise<V2PermissionRule[]> {
   const agents = await registeredAgents(systematicConfig)
-  return agents['correctness-reviewer']?.permissions ?? []
+  return withoutChildControl(agents['correctness-reviewer']?.permissions ?? [])
 }
+
+describe('v2 child-control denies', () => {
+  const DENIES: V2PermissionRule[] = CHILD_CONTROL_TOOL_NAMES.map((action) => ({
+    action,
+    resource: '*',
+    effect: 'deny',
+  }))
+
+  test('a role, a seat and a workflow agent end their rules on a deny for each tool; the orchestrator has none', async () => {
+    const agents = await registeredAgents(
+      {
+        council_seats: { 'seat-a': { model: 'openai/gpt-6-astra' } },
+        agents: { explorer: { permission: { '*': 'allow' } } },
+      },
+      ORCHESTRATION_FIXTURE_FILES,
+    )
+
+    for (const name of [
+      'explorer',
+      'oracle',
+      'seat-a',
+      'correctness-reviewer',
+    ]) {
+      const rules = agents[name]?.permissions ?? []
+      expect(rules.slice(-3), name).toEqual(DENIES)
+      for (const tool of CHILD_CONTROL_TOOL_NAMES) {
+        expect(evaluateV2(rules, tool, '*'), `${name} ${tool}`).toBe('deny')
+      }
+    }
+    const orchestrator = agents.orchestrator?.permissions ?? []
+    expect(orchestrator.map((rule) => rule.action)).not.toContain(
+      CHILD_CONTROL_TOOL_NAMES[0],
+    )
+    for (const tool of CHILD_CONTROL_TOOL_NAMES) {
+      expect(evaluateV2(orchestrator, tool, '*')).not.toBe('deny')
+    }
+  })
+})
 
 describe('v2 emits the written list, so a later layer wins', () => {
   test('category * allow then agent edit deny: edit is denied', async () => {
@@ -667,7 +719,8 @@ Fixture prompt.
     systematicConfig: unknown,
   ): Promise<V2PermissionRule[] | undefined> {
     const agents = await registeredAgents(systematicConfig, AGENT_FILES)
-    return agents['correctness-reviewer']?.permissions
+    const rules = agents['correctness-reviewer']?.permissions
+    return rules === undefined ? undefined : withoutChildControl(rules)
   }
 
   test("no overlay: the agent gets the '*' deny first, then each allow in order, with bash as shell", async () => {

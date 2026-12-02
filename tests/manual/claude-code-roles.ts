@@ -2,9 +2,10 @@
 
 /**
  * Claude Code real-host check for the orchestration roles: each of the five
- * roles dispatches as its `systematic:<role>` agent, the read-only roles are
- * offered only Read, Grep and Glob and a write attempt is refused, the writer
- * roles may write (the control), and the session the host sends carries no
+ * roles dispatches as its `systematic:<role>` agent, the councillor is offered
+ * only Read, Grep and Glob and a write attempt is refused, the writer roles may
+ * write (the control), the explorer has a shell and the file writers, the oracle
+ * has a shell and no file writer, neither can dispatch, and the session the host sends carries no
  * orchestrator, child-control tool or council text.
  *
  * Run: bun tests/manual/claude-code-roles.ts
@@ -232,6 +233,46 @@ function checksFor(runs: ReadonlyMap<RoleName, ClaudeRoleRun>): Check[] {
       },
     })
   }
+
+  // The scouts declare no `tools:` line and block with `disallowedTools`, so
+  // the host gives each every tool less the ones named. Task is the old name of
+  // the Agent (dispatch) tool, and the host lists it as either.
+  const DISPATCH_TOOLS = ['Agent', 'Task']
+  checks.push({
+    name: 'the explorer role is offered Bash, Edit and Write and no dispatch tool, and the same write succeeds',
+    run: () => {
+      const run = runOf('explorer')
+      const offered = toolNamesOfMessages(
+        run.childRequests[0] as MessagesRequest,
+      )
+      for (const tool of ['Bash', 'Edit', 'Write']) {
+        assert.ok(offered.includes(tool), `explorer is offered ${tool}`)
+      }
+      for (const tool of DISPATCH_TOOLS) {
+        assert.ok(!offered.includes(tool), `explorer is offered ${tool}`)
+      }
+      assert.equal(run.childToolResults[0]?.isError, false)
+      assert.equal(run.probe, 'written by explorer')
+    },
+  })
+  checks.push({
+    name: 'the oracle role is offered Bash and no file writer or dispatch tool, and a write attempt is refused',
+    run: () => {
+      const run = runOf('oracle')
+      const offered = toolNamesOfMessages(
+        run.childRequests[0] as MessagesRequest,
+      )
+      assert.ok(offered.includes('Bash'), 'oracle is offered Bash')
+      for (const tool of ['Edit', 'Write', 'NotebookEdit', ...DISPATCH_TOOLS]) {
+        assert.ok(!offered.includes(tool), `oracle is offered ${tool}`)
+      }
+      assert.equal(run.childToolResults[0]?.isError, true)
+      assert.ok(
+        run.childToolResults[0]?.text.includes('No such tool available'),
+      )
+      assert.equal(run.probe, undefined)
+    },
+  })
 
   for (const role of WRITER_ROLES) {
     checks.push({

@@ -93,9 +93,14 @@ describe('composeOrchestratorPrompt: routing', () => {
       expect(prompt).not.toContain('systematic:research:')
       const explorer = /^- `explorer`: .*$/m.exec(prompt)?.[0] ?? ''
       expect(explorer).toMatch(/local codebase/i)
-      // Explorer may fetch a page it is given; it is not the route for libraries.
-      expect(explorer).toMatch(/only when you give it a URL/i)
-      expect(explorer).not.toMatch(/no network/i)
+      // Explorer is a scout that runs commands; it is not the route for libraries.
+      expect(explorer).toMatch(/runs commands/i)
+      expect(explorer).toMatch(/does not change repo source unless you ask/i)
+      expect(explorer).not.toMatch(/read-only/i)
+      const oracle = /^- `oracle`: .*$/m.exec(prompt)?.[0] ?? ''
+      expect(oracle).toMatch(/runs read commands/i)
+      expect(oracle).toMatch(/no file edits/i)
+      expect(oracle).not.toMatch(/read-only/i)
     },
   )
 

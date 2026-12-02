@@ -28,9 +28,11 @@ import {
 const AGENTS_DIR = fileURLToPath(new URL('../../agents', import.meta.url))
 const PROJECT_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
-const READ_ONLY_ROLES: string[] = ['explorer', 'oracle', 'councillor']
+const READ_ONLY_ROLES: string[] = ['councillor']
+/** The roles that may run commands but never dispatch: a scout that may write, an advisor that may not edit. */
+const SCOUT_ROLES: string[] = ['explorer', 'oracle']
 const WRITING_ROLES: string[] = ['designer', 'fixer']
-const ROLES = [...READ_ONLY_ROLES, ...WRITING_ROLES]
+const ROLES = [...READ_ONLY_ROLES, ...SCOUT_ROLES, ...WRITING_ROLES]
 
 /** Each role ships in the category of its kind, beside the agents it resembles. */
 const ROLE_FILES: Readonly<Record<string, string>> = {
@@ -43,7 +45,7 @@ const ROLE_FILES: Readonly<Record<string, string>> = {
 }
 
 /** The roles whose frontmatter carries the review deny block plus a written `bash: deny`. */
-const REVIEW_BLOCK_ROLES: string[] = ['oracle', 'councillor']
+const REVIEW_BLOCK_ROLES: string[] = ['councillor']
 
 /** Longest prompt body a role may carry. These are role cards, not manuals. */
 const MAX_PROMPT_CHARS = 3500
@@ -105,6 +107,7 @@ describe('the orchestration role files', () => {
     const inventory = buildSourceInventory(PROJECT_ROOT)
     expect(inventory.agentStems.has('orchestrator')).toBe(false)
     expect(inventory.agentStems.has('oracle')).toBe(true)
+    expect(inventory.agentStems.has('explorer')).toBe(true)
   })
 
   test('the Claude Code hook facts count the roles and not the orchestrator', () => {
@@ -181,8 +184,15 @@ describe('the orchestration role files', () => {
 
     test('declares tools that Pi accepts', () => {
       const { data } = readRole(name)
-      expect(typeof data.tools).toBe('string')
-      expect(() => resolveToolAllowlist(data.tools as string)).not.toThrow()
+      const scout = SCOUT_ROLES.includes(name)
+      // The scouts declare no tools line and inherit by disallowedTools.
+      expect(typeof data.tools).toBe(scout ? 'undefined' : 'string')
+      expect(() =>
+        resolveToolAllowlist(
+          data.tools as string | undefined,
+          data.disallowedTools as string | undefined,
+        ),
+      ).not.toThrow()
     })
   })
 
@@ -237,6 +247,53 @@ describe('the orchestration role files', () => {
       for (const forbidden of ['Bash', 'Edit', 'Write', 'Task']) {
         expect(tools).not.toContain(forbidden)
       }
+    })
+  })
+
+  describe('explorer', () => {
+    test('declares no tools line, so Pi and Claude Code inherit every tool, and blocks dispatch with disallowedTools', () => {
+      const { data } = readRole('explorer')
+      expect(data).not.toHaveProperty('tools')
+      expect(data.disallowedTools).toBe('Task')
+      expect(permissionOf(data)).toEqual({ task: 'deny' })
+    })
+
+    test('is not in the read-only policy', () => {
+      expect(readOnlyPolicyOf('explorer', {})).toBeUndefined()
+    })
+
+    test('describes a scout that may run commands, not a read-only one', () => {
+      const { data, body } = readRole('explorer')
+      const description = String(data.description)
+      expect(description).not.toMatch(/read-only|never edits/i)
+      expect(description).toMatch(/may run commands/i)
+      expect(description).toMatch(/scratch/i)
+      expect(body).not.toMatch(/read-only|no shell|no tool that writes/i)
+    })
+  })
+
+  describe('oracle', () => {
+    test('declares no tools line and blocks file edits and dispatch with disallowedTools, and denies edit and task for OpenCode', () => {
+      const { data } = readRole('oracle')
+      expect(data).not.toHaveProperty('tools')
+      expect(
+        String(data.disallowedTools)
+          .split(',')
+          .map((tool) => tool.trim())
+          .sort(),
+      ).toEqual(['Edit', 'NotebookEdit', 'Task', 'Write'])
+      expect(permissionOf(data)).toEqual({ edit: 'deny', task: 'deny' })
+    })
+
+    test('is not in the read-only policy', () => {
+      expect(readOnlyPolicyOf('oracle', {})).toBeUndefined()
+    })
+
+    test('describes an advisor that makes no file edits, not a read-only one', () => {
+      const { data, body } = readRole('oracle')
+      expect(String(data.description)).not.toMatch(/read-only|never edits/i)
+      expect(String(data.description)).toMatch(/no file edits/i)
+      expect(body).not.toMatch(/read-only|no shell/i)
     })
   })
 

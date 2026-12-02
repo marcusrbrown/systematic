@@ -1,8 +1,10 @@
 /**
  * Contract tests for the tool deny list the review agents ship.
  *
- * Each file under `agents/review/` carries the same ordered `permission:`
- * block: thirteen tool names, each `deny`. It names no `'*'` key and sets
+ * Each reviewer under `agents/review/` carries the same ordered `permission:`
+ * block: thirteen tool names, each `deny`. Two files there are not reviewers:
+ * `councillor` adds `bash: deny`, and the `oracle` advisor carries `edit` and
+ * `task` denies only. It names no `'*'` key and sets
  * nothing for `read`, `bash` or `external_directory`, so a user's own rules
  * for those still apply. These tests parse the shipped YAML through the real
  * frontmatter parsers, so a misspelt setting, a reordered key or an allow
@@ -57,10 +59,30 @@ const REVIEW_TOOLS_LINE = 'Read, Grep, Glob, Bash'
 const READ_ONLY_TOOLS_LINE = 'Read, Grep, Glob'
 
 /**
- * The review agents the read-only policy covers (`oracle`, `councillor`). They
- * have no shell, so their `tools:` line is the plain read-only one. The set is
- * taken from the policy's own agent list, so the two cannot drift. A council
- * seat is a copy of `councillor` and has no source file here.
+ * `oracle` lives in `agents/review/` but is an advisor, not a reviewer. It may
+ * run commands, read the web and load skills, and denies only file edits and
+ * dispatch, so the reviewers' thirteen-tool block does not apply to it. Exempt
+ * by name, not by moving the file: `agents/review/` is where the other roles
+ * that review live.
+ */
+const ADVISOR_STEMS: readonly string[] = ['oracle']
+const ADVISOR_PERMISSION: [string, string][] = [
+  ['edit', 'deny'],
+  ['task', 'deny'],
+]
+/**
+ * The advisor declares no `tools:` line. Pi and Claude Code give it every tool
+ * less `disallowedTools`, which blocks file edits and dispatch.
+ */
+const ADVISOR_DISALLOWED = ['Edit', 'NotebookEdit', 'Task', 'Write']
+const isAdvisor = (file: string): boolean =>
+  ADVISOR_STEMS.includes(path.basename(file, '.md'))
+
+/**
+ * The review agents the read-only policy covers (`councillor`). They have no
+ * shell, so their `tools:` line is the plain read-only one. The set is taken
+ * from the policy's own agent list, so the two cannot drift. A council seat is
+ * a copy of `councillor` and has no source file here.
  */
 const READ_ONLY_REVIEW_STEMS = new Set(readOnlyAgentNames({}))
 const isReadOnlyReview = (file: string): boolean =>
@@ -72,9 +94,18 @@ const isReadOnlyReview = (file: string): boolean =>
  * plugin does not load (a file-only install) still gets no shell that way.
  */
 const expectedKeys = (file: string): string[] =>
-  isReadOnlyReview(file) ? [...DENIED_TOOLS, 'bash'] : [...DENIED_TOOLS]
-const toolsLineFor = (file: string): string =>
-  isReadOnlyReview(file) ? READ_ONLY_TOOLS_LINE : REVIEW_TOOLS_LINE
+  isAdvisor(file)
+    ? ADVISOR_PERMISSION.map(([key]) => key)
+    : isReadOnlyReview(file)
+      ? [...DENIED_TOOLS, 'bash']
+      : [...DENIED_TOOLS]
+/** The `tools:` line a file ships, or `undefined` for the advisor, which declares none. */
+const toolsLineFor = (file: string): string | undefined =>
+  isAdvisor(file)
+    ? undefined
+    : isReadOnlyReview(file)
+      ? READ_ONLY_TOOLS_LINE
+      : REVIEW_TOOLS_LINE
 
 interface ShippedAgent {
   file: string
@@ -123,7 +154,7 @@ describe('review agent tool deny list', () => {
         ).toBe(false)
       })
 
-      test('carries exactly the thirteen denied tools, in order, and a read-only role adds bash last', () => {
+      test('carries exactly the thirteen denied tools, in order, a read-only role adds bash last, and the advisor carries edit and task', () => {
         expect(
           agent.permission?.map(([key]) => key),
           `${agent.file}: permission keys differ from the decided list`,
@@ -148,10 +179,11 @@ describe('review agent tool deny list', () => {
         expect(values, `${agent.file}: carries an ask`).not.toContain('ask')
       })
 
-      test('keeps the tools line for Pi and Claude Code, directly before permission', () => {
+      test('keeps the tools line for Pi and Claude Code, directly before permission (the advisor declares none)', () => {
         expect(agent.rawTools, `${agent.file}: tools line`).toBe(
           toolsLineFor(agent.file),
         )
+        if (isAdvisor(agent.file)) return
         expect(
           agent.rawKeys.indexOf('permission'),
           `${agent.file}: permission position`,
@@ -160,11 +192,21 @@ describe('review agent tool deny list', () => {
     })
   }
 
-  test('all 18 reviewer blocks are equal, and the two read-only roles carry that block plus bash: deny', () => {
-    const plain = reviewers.filter((agent) => !isReadOnlyReview(agent.file))
+  test('all 18 reviewer blocks are equal, the councillor carries that block plus bash: deny, and the advisor carries its own block', () => {
+    const advisors = reviewers.filter((agent) => isAdvisor(agent.file))
+    const plain = reviewers.filter(
+      (agent) => !isReadOnlyReview(agent.file) && !isAdvisor(agent.file),
+    )
     const readOnly = reviewers.filter((agent) => isReadOnlyReview(agent.file))
     expect(plain).toHaveLength(18)
-    expect(readOnly).toHaveLength(2)
+    expect(readOnly).toHaveLength(1)
+    expect(advisors).toHaveLength(1)
+    for (const agent of advisors) {
+      expect(
+        agent.permission,
+        `${agent.file}: is not the advisor block`,
+      ).toEqual(ADVISOR_PERMISSION)
+    }
     const [first, ...rest] = plain
     expect(first?.permission).toBeDefined()
     for (const agent of rest) {
@@ -183,22 +225,27 @@ describe('review agent tool deny list', () => {
 })
 
 /**
- * `oracle` and `councillor` live in `agents/review/` and carry the reviewers'
- * block, but they are read-only with no shell. The block cannot name `bash`
- * (the user's own shell rules decide that for a reviewer), so their `tools:`
- * line is the plain `Read, Grep, Glob`, and the read-only policy
- * (`read-only-policy.ts`) appends the `bash` deny after every overlay on
- * OpenCode. This pins the exemption set to the policy's list: exactly the
- * review agents the policy covers lose `Bash` from the line, and no other
- * reviewer does.
+ * `councillor` lives in `agents/review/` and carries the reviewers' block, but
+ * it is read-only with no shell. The block cannot name `bash` (the user's own
+ * shell rules decide that for a reviewer), so its `tools:` line is the plain
+ * `Read, Grep, Glob`, and the read-only policy (`read-only-policy.ts`) appends
+ * the `bash` deny after every overlay on OpenCode. This pins the exemption set
+ * to the policy's list: exactly the review agents the policy covers lose
+ * `Bash` from the line, and no other reviewer does. `oracle` is exempt from
+ * the block by name (see `ADVISOR_STEMS`).
  */
 describe('the read-only roles in agents/review', () => {
-  test('the policy covers oracle and councillor in agents/review, and nothing else there', () => {
+  test('the policy covers councillor in agents/review, and nothing else there; oracle is the named advisor exemption', () => {
     const covered = reviewers
       .map((agent) => path.basename(agent.file, '.md'))
       .filter((stem) => READ_ONLY_REVIEW_STEMS.has(stem))
       .sort()
-    expect(covered).toEqual(['councillor', 'oracle'])
+    expect(covered).toEqual(['councillor'])
+    expect(
+      reviewers
+        .map((agent) => path.basename(agent.file, '.md'))
+        .filter((stem) => ADVISOR_STEMS.includes(stem)),
+    ).toEqual(['oracle'])
   })
 
   for (const agent of reviewers) {
@@ -206,9 +253,23 @@ describe('the read-only roles in agents/review', () => {
     const { data } = parseFrontmatter(
       fs.readFileSync(path.join(REVIEW_DIR, name), 'utf8'),
     )
-    test(`${agent.file} declares no disallowedTools`, () => {
-      expect(data.disallowedTools).toBeUndefined()
-    })
+    test(
+      isAdvisor(agent.file)
+        ? `${agent.file} blocks file edits and dispatch with disallowedTools`
+        : `${agent.file} declares no disallowedTools`,
+      () => {
+        if (!isAdvisor(agent.file)) {
+          expect(data.disallowedTools).toBeUndefined()
+          return
+        }
+        expect(
+          String(data.disallowedTools)
+            .split(',')
+            .map((tool) => tool.trim())
+            .sort(),
+        ).toEqual(ADVISOR_DISALLOWED)
+      },
+    )
   }
 })
 

@@ -130,7 +130,7 @@
     {
       "name": "agent-explorer",
       "type": "agent",
-      "description": "Read-only codebase scout. Finds where something lives, how a feature is wired, and which files a change would touch, then reports paths and line numbers. Use for fast, parallel discovery before planning or editing. Never edits files or runs commands.",
+      "description": "Codebase scout. Finds where something lives, how a feature is wired, and which files a change would touch, then reports paths and line numbers. May run commands and write scratch files and briefs to get the answer, but does not change repo source unless asked. Use for fast, parallel discovery before planning or editing.",
       "files": ["agents/research/explorer.md"]
     },
     {
@@ -212,7 +212,7 @@
     {
       "name": "agent-oracle",
       "type": "agent",
-      "description": "Read-only senior reviewer for hard problems. Reasons about architecture, root causes, tradeoffs and the risk of a change, and returns a recommendation with its evidence. Use when a decision is costly to reverse or a bug has resisted attempts. Never edits files or runs commands.",
+      "description": "Senior advisor for hard problems. Reasons about architecture, root causes, tradeoffs and the risk of a change, and returns a recommendation with its evidence. Can run commands that only read to check its claims, and makes no file edits. Use when a decision is costly to reverse or a bug has resisted attempts.",
       "files": ["agents/review/oracle.md"]
     },
     {
