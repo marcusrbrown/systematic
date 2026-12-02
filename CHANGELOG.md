@@ -4,12 +4,23 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
-## [3.39.1](https://github.com/marcusrbrown/systematic/compare/v3.39.0...v3.39.1) (2026-12-01)
+## [3.40.0](https://github.com/marcusrbrown/systematic/compare/v3.39.0...v3.40.0) (2026-12-02)
+
+### Features
+
+* ship a native orchestrator and its specialist roles on OpenCode ([#1595](https://github.com/marcusrbrown/systematic/issues/1595)) ([c10b564](https://github.com/marcusrbrown/systematic/commit/c10b564b31c83630672afbccb0014563c95da499))
 
 ### Bug Fixes
 
+* **agents:** give each review and document-review persona the closed values its findings must use ([#1602](https://github.com/marcusrbrown/systematic/issues/1602)) ([a1a7e4c](https://github.com/marcusrbrown/systematic/commit/a1a7e4cdf8b66a1fcb3ce3a00d4244eb7eeec237))
 * let an agent's skills list win over an earlier skill rule on OpenCode v1, as it does on v2 ([#1592](https://github.com/marcusrbrown/systematic/issues/1592)) ([2e99644](https://github.com/marcusrbrown/systematic/commit/2e996448c68a7b4f4b9d1780ad6f5361446c799a))
 * **pi:** give a pi-subagents child no Systematic bootstrap ([#1586](https://github.com/marcusrbrown/systematic/issues/1586)) ([2ea3abe](https://github.com/marcusrbrown/systematic/commit/2ea3abe16d7cf0db221271d8daa8a1e362a973cb))
+* **security:** override cross-spawn to 7.1.x to remediate GHSA-ghv9-86vm-4v8m ([#1604](https://github.com/marcusrbrown/systematic/issues/1604)) ([e27f98e](https://github.com/marcusrbrown/systematic/commit/e27f98e53698f71dc5d319062bbe9770f9ea2912))
+
+### Tests
+
+* name the v2 host at every v2 suite fixture, and seed the eval's project .opencode ([#1601](https://github.com/marcusrbrown/systematic/issues/1601)) ([cbb24ae](https://github.com/marcusrbrown/systematic/commit/cbb24ae90d9bfb41fa20d6dac6b3c44fb38934d8))
+* seed v1 host fixtures so the host never cold-installs its plugin package ([#1599](https://github.com/marcusrbrown/systematic/issues/1599)) ([8b8a72b](https://github.com/marcusrbrown/systematic/commit/8b8a72b7f634c7c22693399bf64adcd47ca30cc1))
 
 ### Miscellaneous Chores
 
@@ -18,6 +29,7 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 * **deps:** update fro-bot/agent to v0.158.0 ([#1591](https://github.com/marcusrbrown/systematic/issues/1591)) ([4e120a7](https://github.com/marcusrbrown/systematic/commit/4e120a788c4e3480130bd9bbeb4974c7ffa430f5))
 * **deps:** update fro-bot/agent to v0.158.1 ([#1593](https://github.com/marcusrbrown/systematic/issues/1593)) ([1ba33d8](https://github.com/marcusrbrown/systematic/commit/1ba33d87f004379a98f222cd734611d04fb9ec4a))
 * **dev:** update dependency @types/node to v24.19.4 ([#1560](https://github.com/marcusrbrown/systematic/issues/1560)) ([f19e2d6](https://github.com/marcusrbrown/systematic/commit/f19e2d64619b11bcc064ee46d1e7e2119233acdc))
+* **release:** v3.39.1 ([12d1885](https://github.com/marcusrbrown/systematic/commit/12d188508becaee5d4c23ff4c1292c9e794b83b6))
 
 ## [3.39.0](https://github.com/marcusrbrown/systematic/compare/v3.38.8...v3.39.0) (2026-11-30)
 
