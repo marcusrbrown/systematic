@@ -61,3 +61,13 @@ Return your findings as JSON matching the findings schema. No prose outside the 
   "testing_gaps": []
 }
 ```
+
+## Closed values
+
+Use these exactly. Any other value fails validation and the whole return is rejected.
+
+- `severity`: exactly one of `P0`, `P1`, `P2`, `P3`. Never a word such as `high` or `medium`.
+- `autofix_class`: exactly one of `safe_auto`, `gated_auto`, `manual`, `advisory`. Never `safe`.
+- `owner`: the default next actor for the finding, exactly one of `review-fixer`, `downstream-resolver`, `human`, `release`. Never a role such as `pr_author`, `docs`, `testing`, or `author`.
+- Routing pairings of `autofix_class` with `owner` (the parent routes by them; validation does not check them): `safe_auto` with `review-fixer`; `gated_auto` or `manual` with `downstream-resolver` or `human`; `advisory` with `human` or `release`.
+- `evidence`: a JSON array of 1 to 5 entries. Each entry is a string of at most 500 characters, or `{ "overflow": true, "excerpt": "..." }` with an excerpt of at most 500 characters when the evidence does not fit. A string or an excerpt must not be blank and must not start with an absolute path (`/...`, `\...`, or `C:\...`). Never one bare string in place of the array.

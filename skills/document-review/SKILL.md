@@ -141,6 +141,8 @@ Closed values. Use these exactly. A finding with any other value fails validatio
 - `evidence`: a JSON array of at least 1 string, each a direct quote from the document. Never one bare string.
 ```
 
+The bundled persona agent files also carry these closed values in their own "Closed values" section. Keep copying the block: a reviewer that is not a bundled persona has no other source for it.
+
 **Error handling:** An agent has returned only when its final report arrives (see the active harness profile's *Dispatch results and continuation* section), and waiting for a report is not a failure: do not dispatch the same persona again while its report is owed. If an agent's final report says it failed or was cancelled, or it times out, proceed with findings from agents that completed. Note the failed agent in the Coverage section. Do not block the entire review on a single agent failure.
 
 **Dispatch limit:** Even at maximum (7 agents), use parallel dispatch. These are document reviewers with bounded scope reading a single document -- parallel is safe and fast.

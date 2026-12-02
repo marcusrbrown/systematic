@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-13T19:50:06.568Z",
+  "generatedAt": "2026-12-02T01:41:37.110Z",
   "entries": [
     {
       "filename": "systematic-best-practices-researcher.md",
@@ -35,13 +35,13 @@
       "filename": "systematic-adversarial-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/adversarial-reviewer.md",
-      "hash": "5e67b9f3c401bb9c05a9021f2b55bdf2ec552d8634278f40d024b7719be68216"
+      "hash": "f783caa3d51c290f7317bc2c51019fb76aa365b60148690615df3b8b0048290c"
     },
     {
       "filename": "systematic-api-contract-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/api-contract-reviewer.md",
-      "hash": "422de229d91e42fcc12d8497b8ec57598e96ef6dba36c3c793e6c777d67da60b"
+      "hash": "f253661cbeac9cb8022fb4026a2bc2164905f4c748236bf041e8c67ea4b155ed"
     },
     {
       "filename": "systematic-architecture-strategist.md",
@@ -53,7 +53,7 @@
       "filename": "systematic-cli-readiness-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/cli-readiness-reviewer.md",
-      "hash": "be98563cd6dd4eca24d2e719af32649bd26bd5455404c7288c14d2ee2fed697f"
+      "hash": "4beaef55ab8b9ed751f4fdf7258ee4f784bbbb467e7ae4d89e484076e3ccb8b4"
     },
     {
       "filename": "systematic-code-simplicity-reviewer.md",
@@ -65,13 +65,13 @@
       "filename": "systematic-correctness-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/correctness-reviewer.md",
-      "hash": "ea62ca052a0dedfff8f2985be43d6ae68c40290d76b1667a188ee701fc20c1fe"
+      "hash": "92c118581156276db07b2e42b5b98eed4c352b5cdd49be597eedadd49983dab1"
     },
     {
       "filename": "systematic-data-migrations-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/data-migrations-reviewer.md",
-      "hash": "72cc92a7832ed3074ed6975e7a67a391a7152e1518cf7bcde329f1f6e9a52162"
+      "hash": "47bd7857e6531c0d0f0a92fcd88055b65ac1309ed96ecc4e01a13a3c13d6bd95"
     },
     {
       "filename": "systematic-deployment-verification-agent.md",
@@ -83,7 +83,7 @@
       "filename": "systematic-maintainability-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/maintainability-reviewer.md",
-      "hash": "eb1b35a808190955009895be01ce7bef63ae4f9bbeff4cb13b43d1e5fe1c0c42"
+      "hash": "7886844cecb43e31b3a6ecdca8e6b73d794f0eac4e5ed54b81e48b881c0db5ef"
     },
     {
       "filename": "systematic-pattern-recognition-specialist.md",
@@ -95,73 +95,73 @@
       "filename": "systematic-performance-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/performance-reviewer.md",
-      "hash": "fa8181a83c86ecc1d361f457b9b4dea8eef43ab13619a0a1de77e9ca5441a1cf"
+      "hash": "8cb8455e4ffd66ece9ddb06b3bff5dfc425a05c6b7e60900ab5d5928c757cbff"
     },
     {
       "filename": "systematic-previous-comments-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/previous-comments-reviewer.md",
-      "hash": "e233bc14086af76e871c0890c33cbf36e1de1c379e55c7c367484579776afd8d"
+      "hash": "ea4e48b93882fb76a5a48f745ee8be8d7bc72b3e251f2328881f504c44f76f84"
     },
     {
       "filename": "systematic-reliability-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/reliability-reviewer.md",
-      "hash": "b9073df6a87d20cb5a78ba1c0fccd8fe8a5d5533be76ee7b1325d197abe78f06"
+      "hash": "b076b413fe39f240685fb1e90409c4095c5d02a0ac2ba9e2adc14e4fac824173"
     },
     {
       "filename": "systematic-security-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/security-reviewer.md",
-      "hash": "776307f7b4733f71e1911d47e1c0b35e596269e168656e7c297ec2574cd9cb62"
+      "hash": "b8025142462d4f3c923337ab5c915b6c7afa8a5d9ccc030c85299683bc1389ec"
     },
     {
       "filename": "systematic-testing-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/testing-reviewer.md",
-      "hash": "8dd69a0080bced8ba4a3ff97a4f1d25f500ef974e8f5975c9479a54164d47cf0"
+      "hash": "60d13d84f26c07cc652f479a11e6be2b393c348580b64822a25832da78440448"
     },
     {
       "filename": "systematic-adversarial-document-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/adversarial-document-reviewer.md",
-      "hash": "297335375ed79f746fd11ab384ce1fa7f8978602c33d814e6570b08c64df5123"
+      "hash": "a95b44d0deac11d135c7969f79582c4c23b6faf49060291c9e6e9a6ce84b7f4d"
     },
     {
       "filename": "systematic-coherence-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/coherence-reviewer.md",
-      "hash": "354f5337583a9c324d23a51eb9593648b3f5206c05fe93024f09c31d924adaca"
+      "hash": "6ab8a3f35ec7a368c7537bca7300c60630d3e644ce88f968cca16ad9fcb81c75"
     },
     {
       "filename": "systematic-design-lens-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/design-lens-reviewer.md",
-      "hash": "191356dcfea9b85348aa2942e4b79620e107e9acb33b506d90281a14ef111f2b"
+      "hash": "7ce2afec9dbfe82723cd3a76a14145dd0a79ae5bbacb169e2c3d0d651e2a242e"
     },
     {
       "filename": "systematic-feasibility-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/feasibility-reviewer.md",
-      "hash": "cd58e5e500d8dffbd8a7b1d384d8866f496ef464fa7a8742e1bd175eda07c328"
+      "hash": "15f0d7933f32edc64e1ff3b4081f3bddc63a33a825bc807695283c8595da3200"
     },
     {
       "filename": "systematic-product-lens-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/product-lens-reviewer.md",
-      "hash": "e8998764ba18d06b347666a75c04a6eab4448a90f2522549b463790e3a07058a"
+      "hash": "53b90dc4516a29b4762dede3f0667b57bda20adc0a27ac4935444f7f7e549090"
     },
     {
       "filename": "systematic-scope-guardian-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/scope-guardian-reviewer.md",
-      "hash": "7a1c324f237a6c310bbff1b41dd2030489e3260425c6f3efdcb453a4976d8b04"
+      "hash": "0944f01b8c0fcf336466df682e971cecefa91df93fe2a036a441813445b5b25e"
     },
     {
       "filename": "systematic-security-lens-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/security-lens-reviewer.md",
-      "hash": "4bd8ba4cd600ac9618868c9c1021182ffd8c627527d02192c08bb5178c03ed4c"
+      "hash": "c4eabd69991c750bcc28c488631543fcb119a3d24b754cee8b4a773f5c3bb5ed"
     },
     {
       "filename": "systematic-spec-flow-analyzer.md",

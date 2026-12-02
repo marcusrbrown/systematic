@@ -38,3 +38,13 @@ Skip areas not relevant to the document's scope.
 - Performance (unless it creates a DoS vector)
 - Style/formatting, scope (product-lens), design (design-lens)
 - Internal consistency (coherence-reviewer)
+
+## Closed values
+
+Use these exactly. A finding with any other value fails validation and is dropped.
+
+- `severity`: exactly one of `P0`, `P1`, `P2`, `P3`. Never a word such as `high` or `medium`.
+- `autofix_class`: exactly one of `safe_auto`, `gated_auto`, `manual`. There is no `advisory`.
+- `finding_type`: exactly one of `error`, `omission`.
+- `confidence`: an integer, exactly one of `0`, `25`, `50`, `75`, `100`. Never a fraction such as `0.8`.
+- `evidence`: a JSON array of at least 1 string, each a direct quote from the document. Never one bare string.
