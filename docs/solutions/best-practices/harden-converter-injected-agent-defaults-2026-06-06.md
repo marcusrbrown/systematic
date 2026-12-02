@@ -14,7 +14,6 @@ tags:
   - converter-removal
   - agent-overlays
   - content-integrity
-  - fill-if-absent
   - explicit-frontmatter
 ---
 
@@ -22,29 +21,29 @@ tags:
 
 ## Context
 
-Systematic's v3.0.0 plan removes a CLI converter that the **runtime** config hook still secretly depends on. The converter — and a parallel runtime function — inject defaults into bundled agents at load time. `temperature` was computed for every agent from a name/description regex (`inferBuiltInTemperature`) and the config hook (`applyAgentOverlays`) **unconditionally overwrote** any explicit `temperature:` in agent frontmatter with that inferred value.
+Current state: there is no runtime temperature inference. Every bundled agent declares an explicit frontmatter `temperature`, and `applyAgentOverlays` (`src/lib/asset-plan.ts`) applies only an effective overlay `temperature` (user and project config). The content-integrity temperature check (`checkAgentTemperature` in `scripts/content-integrity.ts`) requires a finite-number `temperature` in every bundled agent's frontmatter.
 
-Removing the converter (or the inference) without first making the resolved value explicit and source-visible would silently change agent behavior. The same shape applied earlier to agent `mode` (shipped v2.27.0); `temperature` is the second instance (v2.29.0). Both are v3.0.0 converter-removal prerequisites.
+History: before v2.29.0, `temperature` was computed for every agent from a name/description regex (`inferBuiltInTemperature`, since removed) and the config hook unconditionally overwrote any explicit `temperature:` in agent frontmatter with that inferred value. The v3.0.0 plan removed a CLI converter the runtime depended on, so the resolved value was first made explicit and source-visible. The same shape applied earlier to agent `mode` (v2.27.0); `temperature` was the second instance (v2.29.0).
 
 ## Guidance
 
-Harden each converter-injected default with the same four-step shape:
+Harden each converter-injected default with the same shape:
 
 1. **Derive the resolved value mechanically** from the *actual* runtime function — not by hand, not from the converter's copy. Import the real function, compute the value per agent, and diff against what's on disk.
 2. **Write the value explicitly** into each agent's frontmatter.
-3. **Change the runtime override to fill-if-absent** — respect an explicit value, fall back to inference only when absent.
+3. **Stop the runtime from overriding or inferring it.** The only runtime writer left is the effective overlay layer (user and project config).
 4. **Add a content-integrity gate** that requires the explicit value to be present *and usable*.
 
 Two details that are easy to get wrong:
 
-- **Precedence must be preserved:** `user overlay > explicit frontmatter > inferred fallback`. The fill-if-absent change only touches the *seed*; the overlay layer that lets user config override must stay untouched.
-- **Use `??`, not `||`.** A legitimate falsy value (e.g. `0`) must survive. `||` would clobber it; `??` only fills `null`/`undefined`.
+- **Precedence is `effective overlay (user and project config) > frontmatter`.** No inferred fallback exists. `temperature` is not a protected overlay field, so a project value replaces a user value (`tests/unit/config.test.ts`). The overlay layer that lets config override frontmatter must stay untouched.
+- **A legitimate falsy value (e.g. `0`) must survive.** Check `typeof === 'number'` and finiteness, not truthiness; `||` would clobber `0`.
 
 ## Why This Matters
 
 **Zero-behavior-change must be proven mechanically, not assumed.** The safe proof: import the real inference function, derive the expected value for every shipped agent, diff on-disk frontmatter against the derived values, and assert zero mismatches. For temperature this confirmed all 51 agents resolved identically before and after.
 
-**A presence-only gate is a false lock.** A gate that checks only that a field *exists* lets present-but-invalid values through (`temperature: null`, `temperature: "0.3"`, empty `temperature:`). The runtime treats those as absent (its number extractor returns `undefined`) and falls back to inference anyway — so the gate reports "explicit" while the runtime is still inferring. The gate must verify the field is a *usable value* (a finite number), mirroring how the runtime actually consumes it. This exact gap was caught in review for temperature and is the same lesson as mirroring runtime drop rules in the gate.
+**A presence-only gate is a false lock.** A gate that checks only that a field *exists* lets present-but-invalid values through (`temperature: null`, `temperature: "0.3"`, empty `temperature:`). The runtime treats those as absent (its number extractor returns `undefined`), so the agent runs with no tuned value while the gate reports "explicit". The gate must verify the field is a *usable value* (a finite number), mirroring how the runtime actually consumes it. This exact gap was caught in review for temperature and is the same lesson as mirroring runtime drop rules in the gate.
 
 ## When to Apply
 
@@ -54,25 +53,23 @@ Two details that are easy to get wrong:
 
 ## Examples
 
-### Runtime override: unconditional overwrite → fill-if-absent
+### Runtime: effective overlay only
 
-`src/lib/config-handler.ts` (`applyAgentOverlays`):
+`applyAgentOverlays` (`src/lib/asset-plan.ts`) copies the agent's frontmatter config, then applies category and exact overlays through `applyOverlayObjectFields`:
 
 ```ts
-// before — clobbers explicit frontmatter every load
-result.temperature = inferBuiltInTemperature(agentInfo.name, result.description)
-
-// after — respect explicit frontmatter, infer only when absent
-result.temperature =
-  result.temperature ??
-  inferBuiltInTemperature(agentInfo.name, result.description)
+if (typeof overlay.temperature === 'number') {
+  target.temperature = overlay.temperature
+}
 ```
 
-The overlay layer that follows (user category/exact overlays) is left untouched, so a user setting `temperature` in their own config still overrides — preserving `user overlay > explicit frontmatter > inferred fallback`.
+A `temperature` set in user or project config overrides the frontmatter value; nothing else writes it.
+
+Historical (v2.29.0): the runtime first moved from an unconditional `result.temperature = inferBuiltInTemperature(...)` overwrite to fill-if-absent (`result.temperature ?? inferBuiltInTemperature(...)`) while the frontmatter values were made explicit. The inference was removed afterwards.
 
 ### Gate evolution: presence-only → finite-number
 
-`scripts/content-integrity.ts` (`checkAgentTemperature`):
+`checkAgentTemperature` in `scripts/content-integrity.ts`:
 
 ```ts
 if (
@@ -89,7 +86,7 @@ Presence-only (`Object.hasOwn` alone) would pass `temperature: null`; the finite
 
 ### Mechanical derivation
 
-Import the real runtime function (`inferBuiltInTemperature` in `src/lib/agent-overlays.ts`), compute each agent's value, and assert the on-disk explicit value matches — proving the hardening is value-preserving before it ships.
+When hardening a future injected default, import the real runtime function that computes it, compute each agent's value, and assert the on-disk explicit value matches — proving the hardening is value-preserving before it ships. (`inferBuiltInTemperature` was that function for temperature; it no longer exists.)
 
 ## Related
 

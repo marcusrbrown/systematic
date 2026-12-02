@@ -56,9 +56,11 @@ addCurrentSystematicEntriesUnlessNativeConfigExists(merged, emitted)
 ```
 
 The shipped fix applies that shape in `src/lib/config-handler.ts` for emitted
-agents and commands. Command cleanup treats `systematic:` and `ce:` as
-Systematic-owned command namespaces, and `skills.paths` cleanup removes known
-Systematic-managed roots while preserving unrelated user paths.
+agents and commands. Command cleanup treats a command as Systematic-owned only
+when its description starts with the literal prefix `(Systematic)` plus a space
+(`isSystematicCommandConfig`).
+A namespace prefix is not an ownership signal. `skills.paths` cleanup removes
+known Systematic-managed roots while preserving unrelated user paths.
 
 Tests should prove both sides of the boundary:
 
