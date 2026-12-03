@@ -47,13 +47,13 @@ The fix added a required freshness record supporting either path:
 
 ```json
 "freshness": {
-  "vcs_reference": { "kind": "git", "head": "<revision>" }
+  "vcs_reference": "<revision>"
 }
 ```
 
 ```json
 "freshness": {
-  "scope_baseline": { "digest": "<hash of the surveyed scope>" }
+  "scope_baseline": "<hash of the surveyed scope>"
 }
 ```
 
