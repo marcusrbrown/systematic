@@ -285,6 +285,14 @@ Body`
         expect(result.data).toEqual({})
         expect(result.body).toBe('Body')
       })
+
+      test('reports parseError for malformed YAML closing at end of file', () => {
+        const result = parseFrontmatter('---\n[invalid yaml\n---')
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(true)
+        expect(result.data).toEqual({})
+        expect(result.body).toBe('')
+      })
     })
 
     describe('generic type support', () => {

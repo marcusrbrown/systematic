@@ -170,8 +170,17 @@ The body mentions hidden: true for documentation.
     const result = stripHiddenFromFrontmatter(
       '---\nname: test\nhidden: true\n---',
     )
-    expect(result).not.toContain('hidden: true')
-    expect(result).toContain('name: test')
+    expect(result).toBe('---\nname: test\n---\n')
+  })
+
+  test('returns EOF-closed input unchanged when there is no hidden: true line', () => {
+    const input = '---\nname: test\n---'
+    expect(stripHiddenFromFrontmatter(input)).toBe(input)
+  })
+
+  test('returns CRLF input unchanged when there is no hidden: true line', () => {
+    const input = '---\r\nname: test\r\n---\r\nBody\r\n'
+    expect(stripHiddenFromFrontmatter(input)).toBe(input)
   })
 })
 

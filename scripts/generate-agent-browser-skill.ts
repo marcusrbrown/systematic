@@ -145,6 +145,9 @@ export function stripHiddenFromFrontmatter(content: string): string {
     .filter((line) => !/^hidden:\s+true\s*$/.test(line))
     .join('\n')
 
+  // Nothing removed: round-trip the input byte-for-byte.
+  if (cleanedFrontmatter === frontmatter) return content
+
   return `---\n${cleanedFrontmatter}---\n${rest}`
 }
 
