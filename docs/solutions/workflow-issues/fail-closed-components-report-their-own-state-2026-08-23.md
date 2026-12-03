@@ -133,9 +133,10 @@ Apply when a dependency bump produces failures disproportionate to its diff, whe
 or loader reports a fallback state, when peer ranges suggest an incompatibility nobody has
 observed, or when a package publishes multiple module formats or changes a major version.
 
-This is not an argument against grouping. `web-tree-sitter` and `tree-sitter-bash` are now
-grouped in Renovate — not for the ABI reason originally assumed, but because a runtime bump
-can require call-site changes that cannot pass as a lone half.
+This is not an argument against grouping. `web-tree-sitter` and `tree-sitter-bash` were
+grouped in Renovate because a runtime bump can require call-site changes that cannot pass as
+a lone half; both were later removed with the workflow guard
+(`docs/solutions/best-practices/workflow-guard-removed-2026-10-19.md`).
 
 ## Examples
 
