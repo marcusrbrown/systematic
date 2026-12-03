@@ -70,7 +70,7 @@ OpenCode continues using `applyBootstrapContent`; the adapters intentionally use
 
 ### Inject harness-specific usage text
 
-`BootstrapDeps` accepts an optional `usageTemplate`. OpenCode omits it and retains the existing bytes; Pi supplies instructions matching Pi's native skill workflow:
+`BootstrapDeps` accepts an optional `usageTemplate`. The OpenCode v1 adapter (`src/lib/opencode-v1.ts`) omits it and retains the existing bytes; the OpenCode v2 adapter (`src/lib/opencode-v2.ts`, `OPENCODE_V2_USAGE_TEMPLATE`) and Pi each supply one. Pi's instructions match Pi's native skill workflow:
 
 ```typescript
 const PI_BOOTSTRAP_USAGE_TEMPLATE = `**Skills usage:**
@@ -110,7 +110,7 @@ A sentinel pattern identifies syntax, not authorship; foreign content can legiti
 - Assert idempotency at the composition-helper level, and add a real registered-handler double-run test if handler-level chaining semantics change.
 - Assert Pi output contains Pi-native skill instructions and excludes OpenCode-only tool language.
 - Force bootstrap loading to throw; assert one stderr diagnostic and successful extension registration.
-- Keep OpenCode bootstrap output pinned so Pi dependency injection cannot drift its default text.
+- Keep the OpenCode v1 bootstrap output pinned so Pi dependency injection cannot drift its default text.
 
 ## Pattern extension (2026-07-17): capability-profile inlining via BootstrapDeps
 
