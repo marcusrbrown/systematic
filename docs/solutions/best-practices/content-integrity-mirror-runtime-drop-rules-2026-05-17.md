@@ -68,7 +68,7 @@ The cost of mirroring runtime drop rules at the gate is small: a handful of line
 
 ## Current instance
 
-The `unknown-field` rule in `scripts/content-integrity.ts` builds its allow-list from `SKILL_FRONTMATTER_FIELDS`, imported from `src/lib/skills.ts`, instead of keeping a copy, so the accepted key names cannot drift from the runtime's. This covers key names only: the rule does not validate values, so `model: 42` passes it while the parser drops the value. Mirroring value drop rules still takes its own gate check.
+The `unknown-field` rule in `scripts/content-integrity.ts` builds its allow-list from `SKILL_FRONTMATTER_FIELDS`, imported from `src/lib/skills.ts`, instead of keeping a second copy of the allow-list in the gate. That does not make the gate and the parser agree: the parser reads each key directly rather than consulting the list, and the rule checks key names only, so `model: 42` passes it while the parser drops the value. Mirroring value drop rules still takes its own gate check.
 
 ## Related
 
