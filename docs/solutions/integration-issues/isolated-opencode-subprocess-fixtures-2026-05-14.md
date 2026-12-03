@@ -120,7 +120,7 @@ expect(result.exitCode).toBe(0)
 
 Run Pi through Node 24, not Bun, because Pi 0.80.6 declares Node `>=22.19`. Isolate `HOME`, all four XDG roots, the project directory, and npm cache/prefix before invoking its CLI. Pin Pi exactly as a dev dependency so the gate runs offline against the lockfile; keep it an optional peer dependency so OpenCode-only consumers retain the package's Node `>=18` floor. Pin Node 24 in the CI job that runs this test instead of relying on the runner's ambient Node version.
 
-Systematic's initial Pi entry is intentionally a no-op, so it has no public behavior that can act as a load marker. Keep production code clean and add a second test-only package whose extension registers a unique command. Install both packages through Pi's managed installer, invoke Pi's RPC `get_commands`, and require the control command to report `source: 'extension'`:
+Systematic's Pi entry (`systematicPiExtension` in `src/pi.ts`) registers tools (`pi.registerTool`) and a `before_agent_start` hook, and registers no command a test can use as a load marker. Production extensions should stay free of test-only hooks, so add a second test-only package whose extension registers a unique command. Install both packages through Pi's managed installer, invoke Pi's RPC `get_commands`, and require the control command to report `source: 'extension'`:
 
 ```ts
 const rpc = runPiCommand(
@@ -137,12 +137,12 @@ expect(commands?.commands).toContainEqual(
 
 The assertions work together:
 
-1. The actual Systematic tarball's manifest paths and exported no-op factory are checked directly.
+1. The actual Systematic tarball's manifest paths and exported extension factory are checked directly.
 2. Installing that tarball through `npm:@fro.bot/systematic@file:<tgz>` proves Pi accepts the real package spec without aborting startup.
 3. The control package's unique command proves Pi executed a manifest-discovered extension in the same isolated process.
 4. A raw-tarball negative control preserves the observed `Failed to load extension` failure, so future Pi loader changes cannot silently invalidate the premise.
 
-The control package does not prove that the no-op Systematic factory produced behavior; it proves the real installer/loader path executes package-manifest extensions while the separately checked Systematic entry remains load-safe. This avoids adding a test hook or command to production code.
+The control package does not prove that the Systematic factory's tools and hook behave correctly; it proves the real installer/loader path executes package-manifest extensions while the separately checked Systematic entry remains load-safe. This avoids adding a test hook or command to production code.
 
 Keep mixed installed-version checks explicit and gated:
 
@@ -199,7 +199,7 @@ Pi splits install from load. A raw tarball can install successfully while persis
 - Use a fresh OpenCode process when validating a rebuilt plugin.
 - Drive third-party package tests through the tool's real installer and loader; direct imports prove only module validity.
 - For local Pi tarballs, use `npm:<package-name>@file:<absolute-tarball>` rather than a bare `.tgz` path.
-- Keep no-op production extensions behavior-free; use a disposable control package for observable loader evidence.
+- Keep test-only hooks and commands out of production extensions; use a disposable control package for observable loader evidence.
 - Run Pi gates under its supported Node floor with isolated HOME/XDG/npm state and an exact dev-dependency pin.
 - Retain the rejected raw-tarball case as a negative control so upstream loader changes fail loudly.
 

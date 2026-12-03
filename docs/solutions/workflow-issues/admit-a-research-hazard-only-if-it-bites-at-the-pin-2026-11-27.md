@@ -40,7 +40,7 @@ The scope concern was also put this way:
 
 ### The skill gap
 
-None of the skills asks whether a hazard bites at the current pin given the existing backstops:
+The admission test (admit a hazard only if it bites at the current pin and no existing backstop covers it) lives in `skills/deepen-plan/SKILL.md`, `skills/ce-plan/references/deepening-workflow.md` and `skills/document-review/references/synthesis-and-presentation.md`. These other rules do not ask that question:
 
 - `skills/ce-plan/SKILL.md:41` (`4. Right-size the artifact`) sizes the artifact, not the set of hazards in it.
 - `skills/ce-plan/SKILL.md:474` (`3.7 Anti-Expansion`) defers known but tangential work. A hazard inside the feature's own scope is not tangential.

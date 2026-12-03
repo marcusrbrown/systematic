@@ -51,7 +51,7 @@ The expression relied on precedence that does not hold:
 DRY_RUN: ${{ github.event_name == 'pull_request' || github.event.inputs.dry-run && 'true' || 'false' }}
 ```
 
-`&&` binds tighter than `||`, and a `workflow_dispatch` input arrives as a **string**. With `dry-run=false` this evaluates as:
+`&&` binds tighter than `||`, and a `workflow_dispatch` input read through `github.event.inputs` arrives as a **string**. With `dry-run=false` this evaluates as:
 
 ```text
 false || ('false' && 'true') || 'false'   →   'true'
@@ -91,7 +91,7 @@ The deeper point is about evidence. Three separate signals all indicated success
 ## Prevention
 
 - **Verify the artifact, not the job.** After a release run, query the registry or release API for the version and channel. A workflow conclusion describes the workflow, not its effect.
-- **Never rely on truthiness for a dispatch input.** Inputs arrive as strings, so `'false'` is truthy. Compare explicitly: `inputs.x == 'true'`.
+- **Never rely on truthiness for a dispatch input.** `github.event.inputs.x` is a string, so `'false'` is truthy: compare `== 'true'`. The `inputs.x` context keeps a `type: boolean` input as a boolean: compare `== true`.
 - **Parenthesize any expression mixing `&&` and `||`.** The ternary idiom `cond && 'a' || 'b'` is only safe when `cond` is a single parenthesized expression.
 - **Suspect a masking override when a bug is branch-dependent.** Behavior that differs by branch for a branch-independent input means something downstream is rewriting the value.
 - **Treat a computed-but-unread variable as a defect signal.** `INPUT_DRY_RUN` existed and was never referenced, which is what allowed two contradictory sources of truth to coexist unnoticed.

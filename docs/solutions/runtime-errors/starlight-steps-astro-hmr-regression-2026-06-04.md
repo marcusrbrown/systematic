@@ -83,7 +83,7 @@ Upgrading Astro removes the dev/HMR slot-render regression that made `<Steps>` s
 
 ## Prevention
 
-- Pin Astro to `>= 6.1.3` (this repo uses a `^6.4.2` floor).
+- Pin Astro to `>= 6.1.3`.
 - When forced to iterate on a broken Astro/HMR, drive design/CSS review off the **static preview** (`astro build` + preview server) — no HMR, no re-transform, no crash — instead of the HMR dev server.
 - Verify docs-page health by reading the **rendered DOM/page content**, never by HTTP status alone (the dev server returns 200-with-overlay on crash). A browser DOM eval asserting the error string is absent, or `curl -s <url> | grep -c 'expects its content'` returning `0`, is the real check.
 - When a "restart fixed it" claim is about a dev server, suspect on-disk caches (`.vite`, `.astro`): a process restart reuses them; clear them explicitly.

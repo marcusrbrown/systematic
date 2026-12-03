@@ -127,7 +127,7 @@ Prefer an explicit check when:
 
 Note the asymmetry this leaves behind. `resolveOverlayEntryValue` field-merges for
 the `profile-bundle` pseudo-source, for `project` trust (via `preserveSecurityFields`),
-and — new here — for `user`. `custom` is the one tier that still whole-replaces, so
+and — new here — for `user`. `user.local`, `custom` and `custom.local` still whole-replace, so
 the same trap case reproduces with a custom overlay against a project bundle. That
 is pre-existing behavior for user-defined profiles, and it is pinned as a known
 asymmetry rather than silently tolerated

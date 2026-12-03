@@ -28,7 +28,7 @@ tags:
 
 ## Context
 
-`bun run lint` is `biome check .` (`package.json:43`), with Biome pinned at `2.5.8`.
+`bun run lint` is `biome check .`. The counts below were measured with Biome 2.5.8.
 
 That command walks the filesystem, not the git index. `claude-code/` is gitignored build staging (`.gitignore:65`) produced by `scripts/build-claude-code-plugin.ts`, and it contains JavaScript that Biome happily lints.
 
