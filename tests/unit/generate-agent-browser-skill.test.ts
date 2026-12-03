@@ -165,6 +165,14 @@ The body mentions hidden: true for documentation.
     // Body mention survives
     expect(result).toContain('hidden: true for documentation')
   })
+
+  test('strips hidden: true when the closing delimiter ends the input', () => {
+    const result = stripHiddenFromFrontmatter(
+      '---\nname: test\nhidden: true\n---',
+    )
+    expect(result).not.toContain('hidden: true')
+    expect(result).toContain('name: test')
+  })
 })
 
 // ---------------------------------------------------------------------------

@@ -131,7 +131,8 @@ function generateSkillContent(): string {
  * `hidden: true` is not present.
  */
 export function stripHiddenFromFrontmatter(content: string): string {
-  const FRONTMATTER_REGEX = /^---\n([\s\S]*?\n)---\n/
+  // Same close rule as `parseFrontmatter`: whole-line `---`, which may end the input.
+  const FRONTMATTER_REGEX = /^---\r?\n([\s\S]*?\r?\n)?---(?:\r?\n|$)/
 
   const match = content.match(FRONTMATTER_REGEX)
   if (match === null) return content

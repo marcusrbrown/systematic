@@ -15,7 +15,8 @@ export interface FrontmatterResult<T = Record<string, unknown>> {
  * returned verbatim as part of the block — callers that scan individual lines
  * (e.g. parse-safety checks) must skip indented lines themselves.
  *
- * The closing `---` must be a whole line, matching {@link parseFrontmatter}: a
+ * The closing `---` must be a whole line, matching {@link parseFrontmatter}, which
+ * shares this close rule (including end of input): a
  * value that merely contains or ends in `---` (`title: a---b`) cannot close the
  * block. Handles LF and CRLF line endings. The closing `---` does not need a
  * trailing newline (handles files that end immediately after the delimiter).
@@ -44,8 +45,10 @@ export function parseFrontmatter<T = Record<string, unknown>>(
 ): FrontmatterResult<T> {
   // The closing `---` must be a whole line. Group 1 is empty or ends in the
   // line break before it, so a value line that merely ends in `---` cannot
-  // close the block, and empty frontmatter (`---\n---\n`) still matches.
-  const frontmatterRegex = /^---\r?\n((?:[\s\S]*?\r?\n)?)---\r?\n([\s\S]*)$/
+  // close the block, and empty frontmatter (`---\n---\n`) still matches. Like
+  // {@link extractFrontmatterBlock}, the closing `---` may end the input.
+  const frontmatterRegex =
+    /^---\r?\n((?:[\s\S]*?\r?\n)?)---(?:\r?\n|$)([\s\S]*)$/
   const match = content.match(frontmatterRegex)
 
   if (!match) {

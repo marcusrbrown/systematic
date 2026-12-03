@@ -210,6 +210,56 @@ Body`
         expect(result.data).toEqual({})
         expect(result.body).toBe('')
       })
+
+      // extractFrontmatterBlock accepts a closing `---` at end of input; the two
+      // readers must agree.
+      test('accepts a closing delimiter at end of file with no trailing newline', () => {
+        const result = parseFrontmatter('---\nname: x\n---')
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(false)
+        expect(result.data).toEqual({ name: 'x' })
+        expect(result.body).toBe('')
+      })
+
+      test('accepts a closing delimiter at end of file with CRLF line endings', () => {
+        const result = parseFrontmatter('---\r\nname: x\r\n---')
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(false)
+        expect(result.data).toEqual({ name: 'x' })
+        expect(result.body).toBe('')
+      })
+
+      test('accepts empty frontmatter closing at end of file', () => {
+        const result = parseFrontmatter('---\n---')
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(false)
+        expect(result.data).toEqual({})
+        expect(result.body).toBe('')
+      })
+
+      test('does not close the block on a value ending in --- at end of file', () => {
+        const content = '---\ntitle: a---'
+        const result = parseFrontmatter(content)
+        expect(result.hadFrontmatter).toBe(false)
+        expect(result.body).toBe(content)
+      })
+
+      test('agrees with extractFrontmatterBlock on whether frontmatter exists', () => {
+        const inputs = [
+          '---\nname: x\n---',
+          '---\r\nname: x\r\n---',
+          '---\n---',
+          '---\nname: x\n---\nBody',
+          '---\nname: x\n',
+          '---\ntitle: a---',
+          'no frontmatter',
+        ]
+        for (const input of inputs) {
+          expect(parseFrontmatter(input).hadFrontmatter).toBe(
+            extractFrontmatterBlock(input) !== null,
+          )
+        }
+      })
     })
 
     describe('error handling', () => {
