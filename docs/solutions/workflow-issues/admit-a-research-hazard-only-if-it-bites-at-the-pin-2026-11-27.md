@@ -40,14 +40,14 @@ The scope concern was also put this way:
 
 ### The skill gap
 
-The admission test (admit a hazard only if it bites at the current pin and no existing backstop covers it) lives in `skills/deepen-plan/SKILL.md`, `skills/ce-plan/references/deepening-workflow.md` and `skills/document-review/references/synthesis-and-presentation.md`. These other rules do not ask that question:
+The admission test (admit a hazard only if it bites at the current pin and no existing backstop covers it) lives in `skills/ce-plan/SKILL.md`, `skills/deepen-plan/SKILL.md`, `skills/ce-plan/references/deepening-workflow.md` and `skills/document-review/references/synthesis-and-presentation.md`. These other rules do not ask that question:
 
 - `skills/ce-plan/SKILL.md:41` (`4. Right-size the artifact`) sizes the artifact, not the set of hazards in it.
 - `skills/ce-plan/SKILL.md:474` (`3.7 Anti-Expansion`) defers known but tangential work. A hazard inside the feature's own scope is not tangential.
-- `skills/document-review/references/synthesis-and-presentation.md:108-111` defaults a finding with an executable `suggested_fix` to Apply when the personas are silent on action.
+- `skills/document-review/references/synthesis-and-presentation.md:108-111` defaults a finding with an executable `suggested_fix` to Apply when the personas are silent on action. Historical: the admission test in that file now sets `recommended_action: Skip` for a mitigation that fails admission before this default applies.
 - `skills/deepen-plan/SKILL.md:349-354` lists allowed changes, including "Expand system-wide impact, risks, or rollout treatment where justified" (`:354`). The text does not say what justifies it.
 
-Each rule is reasonable alone. Together, lanes add and the synthesis step has no reason to subtract.
+Each rule is reasonable alone. Before the admission test, lanes added and the synthesis step had no reason to subtract.
 
 ## Why This Matters
 

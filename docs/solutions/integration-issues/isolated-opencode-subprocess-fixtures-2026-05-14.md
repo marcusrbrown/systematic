@@ -137,7 +137,7 @@ expect(commands?.commands).toContainEqual(
 
 The assertions work together:
 
-1. The actual Systematic tarball's manifest paths and exported extension factory are checked directly.
+1. The checkout's built `dist/pi.js` is imported directly and must export only a default function, and `package.json` must declare `pi.extensions` as `./dist/pi.js`. The tarball path check only lists archive contents for `package/dist/pi.js`; it does not import the archived factory.
 2. Installing that tarball through `npm:@fro.bot/systematic@file:<tgz>` proves Pi accepts the real package spec without aborting startup.
 3. The control package's unique command proves Pi executed a manifest-discovered extension in the same isolated process.
 4. A raw-tarball negative control preserves the observed `Failed to load extension` failure, so future Pi loader changes cannot silently invalidate the premise.
