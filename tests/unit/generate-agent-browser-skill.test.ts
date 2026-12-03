@@ -182,6 +182,26 @@ The body mentions hidden: true for documentation.
     const input = '---\r\nname: test\r\n---\r\nBody\r\n'
     expect(stripHiddenFromFrontmatter(input)).toBe(input)
   })
+
+  test('never strips a hidden: true line from the body after empty frontmatter', () => {
+    for (const input of [
+      '---\n---\nhidden: true\n---',
+      '---\n---\nhidden: true\n---\n',
+      '---\r\n---\r\nhidden: true\r\n---\r\n',
+    ]) {
+      expect(stripHiddenFromFrontmatter(input)).toBe(input)
+    }
+  })
+
+  // Pins the current output: delimiters are rewritten with LF while the
+  // remaining CRLF content is kept. The generator is dev-only and the upstream
+  // input is LF, so CRLF preservation is deliberately not implemented.
+  test('removes hidden: true from CRLF frontmatter (delimiters become LF)', () => {
+    const input = '---\r\nname: test\r\nhidden: true\r\n---\r\nBody\r\n'
+    expect(stripHiddenFromFrontmatter(input)).toBe(
+      '---\nname: test\r\n---\nBody\r\n',
+    )
+  })
 })
 
 // ---------------------------------------------------------------------------

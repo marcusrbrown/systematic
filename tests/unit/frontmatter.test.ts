@@ -286,6 +286,35 @@ Body`
         expect(result.body).toBe('Body')
       })
 
+      // The first valid closing delimiter wins, including one right after the
+      // opener: a later standalone `---` in the body must not close the block.
+      describe('empty frontmatter followed by a standalone --- in the body', () => {
+        const cases = [
+          ['LF, no trailing newline', '---\n---\n# H\n---', '# H\n---'],
+          ['LF, trailing newline', '---\n---\n# H\n---\n', '# H\n---\n'],
+          [
+            'CRLF, no trailing newline',
+            '---\r\n---\r\n# H\r\n---',
+            '# H\r\n---',
+          ],
+          [
+            'CRLF, trailing newline',
+            '---\r\n---\r\n# H\r\n---\r\n',
+            '# H\r\n---\r\n',
+          ],
+        ] as const
+
+        for (const [name, input, expectedBody] of cases) {
+          test(`keeps the full body (${name})`, () => {
+            const result = parseFrontmatter(input)
+            expect(result.hadFrontmatter).toBe(true)
+            expect(result.parseError).toBe(false)
+            expect(result.data).toEqual({})
+            expect(result.body).toBe(expectedBody)
+          })
+        }
+      })
+
       test('reports parseError for malformed YAML closing at end of file', () => {
         const result = parseFrontmatter('---\n[invalid yaml\n---')
         expect(result.hadFrontmatter).toBe(true)
@@ -395,6 +424,17 @@ describe('extractFrontmatterBlock', () => {
     const content = '---\nmeta:\n  note: cache miss # under load\n---\nbody'
     const block = extractFrontmatterBlock(content)
     expect(block).toBe('meta:\n  note: cache miss # under load')
+  })
+
+  describe('empty frontmatter followed by a standalone --- in the body', () => {
+    test.each([
+      ['LF, no trailing newline', '---\n---\n# H\n---'],
+      ['LF, trailing newline', '---\n---\n# H\n---\n'],
+      ['CRLF, no trailing newline', '---\r\n---\r\n# H\r\n---'],
+      ['CRLF, trailing newline', '---\r\n---\r\n# H\r\n---\r\n'],
+    ])('returns an empty block (%s)', (_name, input) => {
+      expect(extractFrontmatterBlock(input)).toBe('')
+    })
   })
 
   // The closing `---` must be a whole line. Pinning it as the tail of a value
