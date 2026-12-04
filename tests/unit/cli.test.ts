@@ -14,7 +14,6 @@ import type { ConfigObservationMetadata } from '../../src/lib/capability-snapsho
 import { MANIFEST_FILENAME } from '../../src/lib/pi-subagents-export.js'
 import { runSearchCli } from '../../src/lib/search-cli.js'
 import { runSearch } from '../../src/lib/search-core.js'
-import { buildScreenReturn } from './review-run-fixtures.js'
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..')
 const CLI_PATH = path.join(ROOT_DIR, 'src/cli.ts')
@@ -4796,76 +4795,6 @@ describe('loadSearchSettingsForCli', () => {
       expect(loaded.warnings.join('\n')).toContain('search.enabled')
     } finally {
       fs.rmSync(box.root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('cli validate-review', () => {
-  const SHIM = path.join(
-    ROOT_DIR,
-    'skills/ce-review/scripts/validate-review.mjs',
-  )
-
-  // The bin is a fallback for a skill directory that does not resolve, so it
-  // must behave exactly like the shim it stands in for.
-  function runBoth(args: string[], input: string) {
-    const options = { encoding: 'utf8', input, timeout: 30_000 } as const
-    const bin = spawnSync(
-      'bun',
-      [CLI_PATH, 'validate-review', ...args],
-      options,
-    )
-    const shim = spawnSync('node', [SHIM, ...args], options)
-    return {
-      bin: { status: bin.status, stdout: bin.stdout, stderr: bin.stderr },
-      shim: { status: shim.status, stdout: shim.stdout, stderr: shim.stderr },
-    }
-  }
-
-  it('help documents the subcommand', () => {
-    const { stdout, exitCode } = runCli(['--help'], mkTempCwd())
-    expect(exitCode).toBe(0)
-    expect(stdout).toContain('validate-review <phase>')
-  })
-
-  it('screen admits a valid return with the shim output and exit status', () => {
-    const input = JSON.stringify(
-      buildScreenReturn({
-        reviewer: 'correctness',
-        findings: [{ file: 'src/a.ts' }],
-      }),
-    )
-    const { bin, shim } = runBoth(
-      ['screen', '--reviewer', 'correctness', '--harness', 'opencode'],
-      input,
-    )
-    expect(shim.status).toBe(0)
-    expect(bin).toEqual(shim)
-  })
-
-  it('screen rejects a malformed return with the shim output and exit 1', () => {
-    const { bin, shim } = runBoth(
-      ['screen', '--reviewer', 'correctness', '--harness', 'opencode'],
-      '{not json',
-    )
-    expect(shim.status).toBe(1)
-    expect(bin).toEqual(shim)
-  })
-
-  it.each(['prepare', 'merge', 'finalize'])(
-    '%s rejects an empty envelope with the shim stderr and exit 1',
-    (phase) => {
-      const { bin, shim } = runBoth([phase], '{}')
-      expect(shim.status).toBe(1)
-      expect(bin).toEqual(shim)
-    },
-  )
-
-  it('exits 2 with the usage line for a missing or unknown phase', () => {
-    for (const args of [[], ['bogus']]) {
-      const { bin, shim } = runBoth(args, '')
-      expect(shim.status).toBe(2)
-      expect(bin).toEqual(shim)
     }
   })
 })

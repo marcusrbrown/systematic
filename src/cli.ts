@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -110,51 +109,6 @@ function readPackageMetadata(packageRoot: string): PackageMetadata {
 const PACKAGE_ROOT = path.resolve(import.meta.dirname, '..')
 const VERSION = readPackageMetadata(PACKAGE_ROOT).version ?? 'unknown'
 
-const CE_REVIEW_VALIDATOR_SCRIPT = path.join(
-  PACKAGE_ROOT,
-  'skills/ce-review/scripts/validate-review.mjs',
-)
-
-function isReadableFile(file: string): boolean {
-  try {
-    fs.accessSync(file, fs.constants.R_OK)
-    return fs.statSync(file).isFile()
-  } catch {
-    return false
-  }
-}
-
-/**
- * `validate-review <phase>` runs the skill-local shim from this package's own
- * install, so a mistyped skill directory cannot break it. It is a child process
- * because the shim guards its own entry with a realpath check that would fire
- * if it were bundled into this file.
- *
- * Exit 1 means the shim ran and rejected its input. A shim that is missing or
- * unreadable would make node itself exit 1 with no rejection report, so that
- * case is checked first and exits 2, like any other launch failure.
- */
-function runValidateReview(args: string[]): number {
-  if (!isReadableFile(CE_REVIEW_VALIDATOR_SCRIPT)) {
-    console.error(
-      `validate-review: the validator helper is missing or unreadable: ${CE_REVIEW_VALIDATOR_SCRIPT}`,
-    )
-    return 2
-  }
-  const result = spawnSync(
-    process.execPath,
-    [CE_REVIEW_VALIDATOR_SCRIPT, ...args],
-    {
-      stdio: 'inherit',
-    },
-  )
-  if (result.error) {
-    console.error('validate-review: could not start the validator helper')
-    return 2
-  }
-  return result.status ?? 2
-}
-
 const HELP = `
 systematic - OpenCode plugin for systematic engineering workflows
 
@@ -192,9 +146,6 @@ Commands:
                                arguments or output flags.
                                Exit statuses: 0 valid return, 1 malformed/empty/oversized/schema-invalid,
                                2 operational failure (usage, TTY, stdin read)
-  validate-review <phase>      Run a ce:review validator phase: screen, prepare, merge or finalize
-                               Runs the skill's scripts/validate-review.mjs from this install, with the same
-                               arguments, stdin and exit statuses. Use it when that script's path does not resolve.
   config [subcommand]          Configuration management
     show [--json]              Show configuration (--json for a machine-readable resolved view)
     path                       Print config file locations
@@ -215,7 +166,6 @@ Examples:
   systematic validate-review-artifact .context/systematic/ce-review/review-summary.json
   systematic validate-review-artifact --allow-outside-artifact-root /path/to/external-artifact.json
   systematic validate-review-return < reviewer-return.json
-  systematic validate-review screen --reviewer <persona> --harness opencode < raw-return.txt
   systematic search "tests fail only on retry"
   systematic search flaky retry --limit 5
   systematic list agents
@@ -1604,11 +1554,6 @@ function runLegacyCli(args: string[]): void {
         process.exitCode = status
       })
       break
-    case 'validate-review': {
-      const status = runValidateReview(args.slice(1))
-      if (status !== 0) process.exit(status)
-      break
-    }
     case 'validate-review-return': {
       const status = runValidateReviewReturnCli({
         argv: ['systematic', ...args],

@@ -51,8 +51,7 @@ subdirectory of core modules.
 - `src/pi.ts` — Pi extension factory (`systematicPiExtension`), registers `before_agent_start` for
   bootstrap injection plus the `systematic_skill` and `systematic_delegate` tools.
 - `src/cli.ts` — CLI commands: `list`, `capabilities`, `validate-review-artifact <path>`,
-  `validate-review-return` (raw persona return from stdin), `validate-review <phase>` (runs the
-  skill-local shim as a child process), `config show/path`,
+  `validate-review-return` (raw persona return from stdin), `config show/path`,
   `search <query...>`, `setup --harness opencode|pi`, `pi-subagents <subcommand>` (Claude Code has no
   CLI setup step — it installs as a prebuilt plugin via marketplace, see `scripts/`)
 - `src/claude-code-validator.ts` — review-artifact validation for the Claude Code bundle; `src/claude-code-validator-bin.ts` is the bin's entry
@@ -275,7 +274,7 @@ branch ref. Users install via `claude plugin marketplace add marcusrbrown/system
 |------|------|
 | `src/index.ts` | OpenCode plugin entry — default-export object with `id`, `setup` and `server` |
 | `src/pi.ts` | Pi extension entry — `systematicPiExtension` default export |
-| `src/cli.ts` | CLI entry — `list`, `capabilities`, `validate-review-artifact`, `validate-review-return`, `validate-review`, `search`, `config`, `setup --harness`, `pi-subagents` commands |
+| `src/cli.ts` | CLI entry — `list`, `capabilities`, `validate-review-artifact`, `validate-review-return`, `search`, `config`, `setup --harness`, `pi-subagents` commands |
 | `src/claude-code-validator.ts` | Claude Code bundled validator logic — review-artifact validation with isolated dependencies |
 | `src/claude-code-validator-bin.ts` | Entry of the validator bin; holds the entry guard so the logic module stays safe to bundle elsewhere |
 | `src/claude-code-search.ts` | Entry of the `systematic-search` bin — durable-output search over the user-level config, plus the project's proposed external `sources` |

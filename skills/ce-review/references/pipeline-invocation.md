@@ -37,13 +37,8 @@ message only:
    `file://` URL, set `SKILL_DIR` from it and run the block again once. This is
    a path correction, not the byte-identical retry in
    [Never-bypass](#never-bypass), and never a re-ask.
-2. If it fails again and `command -v systematic` finds the bin, run the same
-   phase through it with the same arguments and stdin:
-   `systematic validate-review <phase> ...`. It runs this package's own copy of
-   the helper and has the same exit statuses. OpenCode does not put the bin on
-   `PATH`, so when `command -v` finds nothing, go straight to step 3.
-3. If neither runs, the phase is a launch failure: follow the exit 2 handling
-   for that phase.
+2. If it fails again, validation is unavailable for that phase: follow the
+   exit 2 (launch failure) handling for it.
 
 ## Never-bypass
 
@@ -141,7 +136,13 @@ Read the exit status:
   both `harness` and `dispatch_outcome` from this result to the persisted
   per-agent dispatch record. `dispatch_outcome: "empty"` means zero
   findings; `"findings"` means one or more admitted findings.
-- **exit 1** -- the whole return is `dispatch_outcome: "malformed"`, covering
+- **exit 1** -- a reviewer rejection only when stdout is the
+  [rejection envelope](#rejection-output-on-exit-1): one JSON object with a
+  `screen` object (`dispatch_outcome: "malformed"`) and a `rejection` object
+  (a fixed `code`). An exit 1 without that envelope, such as a Node
+  `MODULE_NOT_FOUND` or other crash text with empty stdout, is validation
+  unavailable: handle it as exit 2, never as evidence against the reviewer and
+  never as a re-ask. With the envelope, the whole return is `dispatch_outcome: "malformed"`, covering
   malformed JSON, a schema violation, a `reviewer`-field identity mismatch,
   and input over the size limit or not valid UTF-8 alike. stdout holds the
   [rejection output](#rejection-output-on-exit-1) below. Retain only that

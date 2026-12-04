@@ -160,7 +160,10 @@ describe('ce:review validator shim invocation', () => {
 
   test('the pipeline reference says how to recover from a bad SKILL_DIR', () => {
     const text = PIPELINE.replace(/\s+/g, ' ')
-    const section = text.slice(text.indexOf('## Locating the helper'))
+    const section = text.slice(
+      text.indexOf('## Locating the helper'),
+      text.indexOf('## Never-bypass'),
+    )
     expect(section).toContain('`Base directory for this skill:`')
     expect(section).toContain('ERROR: SKILL_DIR is not the skill directory')
     expect(section).toMatch(/absolute filesystem path/)
@@ -168,15 +171,17 @@ describe('ce:review validator shim invocation', () => {
     expect(section).toMatch(/`file:\/\/` URL/)
     expect(section).toMatch(/run the block again once/)
     expect(section).toMatch(/not the byte-identical retry/)
-    expect(section).toMatch(/`command -v systematic` finds the bin/)
-    expect(section).toContain('`systematic validate-review <phase> ...`')
-    expect(section).toMatch(/OpenCode does not put the bin on `PATH`/)
+    expect(section).toMatch(/validation is unavailable for that phase/)
+    expect(section).toMatch(/exit 2 \(launch failure\) handling/)
+    expect(section).not.toMatch(
+      /systematic validate-review|bundled bin|command -v/,
+    )
   })
 
   // The `systematic_skill` tool prints `Base directory for this skill:` as a
   // percent-encoded file URL, and the skill loader prints a plain path. These
-  // run the prose's own check and conversion in a real shell, with no
-  // `systematic` bin on PATH and a decoy helper in the working directory.
+  // run the prose's own check and conversion in a real shell, with a
+  // decoy helper in the working directory.
   describe('SKILL_DIR recovery in a shell', () => {
     const SHIM = path.resolve(
       import.meta.dirname,
@@ -228,7 +233,6 @@ describe('ce:review validator shim invocation', () => {
       try {
         const url = `${pathToFileURL(skillDir).href}/`
         expect(url).toContain('%20')
-        expect(sh('command -v systematic', checkout, env).status).toBe(1)
 
         const convert = (CONVERT ?? '').replace('<the file:// value>', url)
         const converted = sh(convert, checkout, env)

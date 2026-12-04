@@ -489,6 +489,67 @@ describe('reviewer prompts name no skill file', () => {
   })
 })
 
+// A Node crash such as MODULE_NOT_FOUND also exits 1, with no stdout. It must
+// not be read as a reviewer rejection, which would trigger a re-ask.
+describe('screen exit 1 needs the rejection envelope', () => {
+  const PIPELINE = read('skills/ce-review/references/pipeline-invocation.md')
+  const sections = [
+    [
+      'SKILL.md',
+      sectionByHeading(SKILL, '#### Screen each return (all modes)'),
+    ],
+    [
+      'pipeline-invocation.md',
+      // Sliced by text: a `# comment` line in the block's bash fence reads as a heading.
+      PIPELINE.slice(
+        PIPELINE.indexOf('\n## screen'),
+        PIPELINE.indexOf('### Rejection output on exit 1'),
+      ),
+    ],
+  ] as const
+
+  test.each(sections)(
+    '%s maps exit 1 to a rejection only with the envelope',
+    (_name, section) => {
+      const text = normalize(section)
+      expect(text).toMatch(/reviewer rejection only when stdout is /)
+      expect(text).toContain(
+        'with a `screen` object (`dispatch_outcome: "malformed"`) and a `rejection` object (a fixed `code`)',
+      )
+      expect(text).toContain('An exit 1 without that envelope')
+      expect(text).toContain(
+        'is validation unavailable: handle it as exit 2, never as evidence against the reviewer and never as a re-ask',
+      )
+    },
+  )
+
+  test('the envelope the prose names is what the helper prints on a rejection', () => {
+    const result = spawnSync(
+      'node',
+      [VALIDATOR, 'screen', '--reviewer', REVIEWER, '--harness', 'opencode'],
+      { input: '{not json', encoding: 'utf8', timeout: 30_000 },
+    )
+    expect(result.status).toBe(1)
+    const out = asRecord(JSON.parse(result.stdout))
+    expect(asRecord(out.screen).dispatch_outcome).toBe('malformed')
+    expect(typeof asRecord(out.rejection).code).toBe('string')
+  })
+
+  test('a missing helper also exits 1, with no envelope on stdout', () => {
+    const result = spawnSync(
+      'node',
+      [
+        path.join(REPO_ROOT, 'skills/ce-review/scripts/does-not-exist.mjs'),
+        'screen',
+      ],
+      { encoding: 'utf8', timeout: 30_000 },
+    )
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('MODULE_NOT_FOUND')
+  })
+})
+
 function sectionByHeading(text: string, heading: string): string {
   const lines = text.split('\n')
   const index = lines.findIndex((line) => line.trim() === heading)
