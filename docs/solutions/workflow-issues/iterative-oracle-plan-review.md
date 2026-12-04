@@ -30,11 +30,12 @@ Write plan → Oracle review → YELLOW? → Fix issues → Re-review (task_id) 
 
 ### Step 1: Write the plan
 
-Use `ce:plan` to create a plan under `docs/plans/`. Include:
-- Exact file paths and function names for each modification
-- Complete code blocks (not "add validation" — show the code)
-- Verification steps with expected output
-- Commit messages per task
+Use `ce:plan` to create a plan under `docs/plans/`. It asks the plan to contain:
+- Repo-relative file paths and class, component or pattern references for each modification, not line numbers
+- Implementation decisions: approach, boundaries, dependencies and risks, precise enough for a reviewer to check ("add validation" is too vague)
+- Verification scenarios per feature-bearing unit: specific inputs, actions and expected outcomes
+
+It excludes implementation code (imports, exact signatures), git commands, per-task commit messages and exact test command recipes. Pseudo-code is allowed only as a design sketch labeled directional guidance.
 
 ### Step 2: Send to Oracle with structured review prompt
 
@@ -77,6 +78,8 @@ If YELLOW or RED:
 
 ### Step 4: Re-submit to the same session
 
+OpenCode v1 (`task` with `task_id`):
+
 ```typescript
 task({
   task_id: "<id from the Step 2 result>",
@@ -96,9 +99,11 @@ task({
 })
 ```
 
+OpenCode v2 equivalent: `subagent({ agent: "oracle", sessionID: "<id from the Step 2 result>", description, prompt })` (see `skills/using-systematic/references/opencode-v2-profile.md`).
+
 Session continuity preserves the Oracle's full context — it knows what it reviewed, what issues it raised, and can verify fixes without re-reading everything. Saves ~70% tokens on re-reviews.
 
-Continuation is a host capability, not a guarantee. A host that restores a previous run refuses to continue its children (see [a ce:review re-review must dispatch fresh reviewers](../integration-issues/ce-review-re-review-must-dispatch-fresh-reviewers-2026-12-04.md)). When the continuation is refused, dispatch a fresh Oracle with the plan, the previous findings and their dispositions.
+Continuation is a host capability, not a guarantee. A host that restores a previous run refuses to continue its children (see [a ce:review re-review must dispatch fresh reviewers](../integration-issues/ce-review-re-review-must-dispatch-fresh-reviewers-2026-12-04.md)). When the continuation is refused, dispatch a fresh Oracle with the plan, the previous findings and their dispositions. Record the fresh Oracle's handle (`task_id` or `sessionID`) and use it for the next round.
 
 ### Step 5: Repeat until GREEN
 
@@ -164,7 +169,7 @@ Before submitting to Oracle, self-check:
 - [ ] No dependencies on library internals — use public APIs or self-style
 - [ ] Wording is precise (no "type badge in header" when it's sidebar)
 - [ ] UI changes have a visual verification step
-- [ ] Code blocks are complete and compilable, not pseudocode
+- [ ] The plan states decisions and verification scenarios, not implementation code; any sketch is labeled directional guidance
 
 ## Anti-Patterns
 

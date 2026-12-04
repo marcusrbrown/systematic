@@ -180,7 +180,7 @@ Some tests build the config hook in the test process (`createConfigHandler`), no
 loadConfigWithSources(directory, { homeDir, userConfigDir: opencodeConfigDir })
 ```
 
-`tests/unit/config-handler.test.ts` (`user config from the injected home`) mocks `os.homedir()` to one directory, injects another, writes a distinguishable config in each, and asserts only the injected one applies.
+`tests/unit/config-handler.test.ts` (`user config from the injected home`) mocks `os.homedir()` to the process home and injects a different home. Three tests: one applies the config under the injected home; one shows a config under the process home is not read; one shows an explicit `opencodeConfigDir` wins over the injected home's default.
 
 ## Why This Works
 

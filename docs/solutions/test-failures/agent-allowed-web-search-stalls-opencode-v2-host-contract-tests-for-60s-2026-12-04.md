@@ -19,7 +19,7 @@ tags: [opencode-v2, host-contract, websearch, session-permissions, scripted-mode
 
 ## Problem
 
-The permissive orchestration-role tests in `tests/integration/opencode-v2.test.ts` each spent a silent minute on a `websearch` call that no test asserts. The host asked a headless run to choose a search provider and gave up only at its own timeout, so one shard took about 14 minutes.
+The permissive orchestration-role tests in `tests/integration/opencode-v2.test.ts` each spent a silent minute on a `websearch` call. The slow cases (designer, fixer, explorer, oracle) never assert its result; the councillor and generated-seat cases assert only that the guard refuses it, and they never reached the provider form. The host asked a headless run to choose a search provider and gave up only at its own timeout, so one shard took about 14 minutes.
 
 ## Symptoms
 
@@ -32,7 +32,7 @@ The permissive orchestration-role tests in `tests/integration/opencode-v2.test.t
 - **Denying `websearch` in the shared `SESSION_ALLOW_RULES`.** The guard-only test also uses those rules and asserts that the host offers `websearch` so the plugin guard is what refuses it. The deny hid the tool and that test failed in CI with `child is offered websearch`. The same failure had appeared locally and was dismissed as one of several environmental failures; its assertion text named the cause.
 - **Rebalancing shards.** `bun test --shard` balances whole files. One ~811 s file sets the floor for its shard no matter how the others are spread.
 - **Summing JUnit testcase times for the timings file.** Testcase times exclude fixture setup and teardown, so a fixture-heavy file recorded 0 ms.
-- **Extending the deny to the councillor and generated-seat cases.** `agents/review/councillor.md` already denies `websearch`, so the host never offers it to them and the session deny changes nothing there.
+- **Extending the deny to the councillor and generated-seat cases as a fix.** `agents/review/councillor.md` already denies `websearch`, so the host never offers it to them and the session deny changes nothing for them. They run under the same rules, and their test asserts the guard's refusal of the scripted attempt (`not available to the read-only <agent> agent`).
 
 ## Solution
 
