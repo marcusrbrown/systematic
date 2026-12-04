@@ -794,8 +794,12 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
 
   return async (config: Config): Promise<ConfigHandlerResult> => {
     // An invalid user-level config throws here, before any plan is built (not fail-open).
-    const { config: systematicConfig, overlays } =
-      loadConfigWithSources(directory)
+    // The same home and user config dir feed the asset plan below, so config and
+    // plan resolve one user directory.
+    const { config: systematicConfig, overlays } = loadConfigWithSources(
+      directory,
+      { homeDir, userConfigDir: opencodeConfigDir },
+    )
     const existingAgents = { ...(config.agent ?? {}) }
     const existingCommands = { ...(config.command ?? {}) }
     // The researcher is never a native replacement: its own definition is

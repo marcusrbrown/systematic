@@ -178,6 +178,70 @@ Command template for ${name}.`,
     )
   }
 
+  describe('user config from the injected home', () => {
+    // `os.homedir()` is mocked to `<testDir>/home` for the whole suite, so the
+    // injected home is a different directory: a handler that loaded config
+    // through `os.homedir()` would read the wrong user config.
+    const PROBE = 'adversarial-reviewer'
+
+    function writeUserConfigIn(dir: string, value: Record<string, unknown>) {
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'systematic.json'), JSON.stringify(value))
+    }
+
+    async function run(overrides: {
+      homeDir?: string
+      opencodeConfigDir?: string
+    }): Promise<Config> {
+      createAgent(path.join(bundledDir, 'agents'), PROBE, 'Probe agent')
+      const config: Config = {}
+      await createConfigHandler({
+        directory: projectDir,
+        bundledSkillsDir: path.join(bundledDir, 'skills'),
+        bundledAgentsDir: path.join(bundledDir, 'agents'),
+        bundledCommandsDir: path.join(bundledDir, 'commands'),
+        ...overrides,
+      })(config)
+      return config
+    }
+
+    const injectedHome = () => path.join(testDir, 'injected-home')
+    const processHome = () => path.join(testDir, 'home')
+
+    test('applies the config under the injected home, not the one os.homedir() names', async () => {
+      writeUserConfigIn(path.join(injectedHome(), '.config/opencode'), {
+        disabled_agents: [PROBE],
+      })
+
+      const config = await run({ homeDir: injectedHome() })
+
+      expect(config.agent).not.toHaveProperty(PROBE)
+    })
+
+    test('does not read a config under the home os.homedir() names', async () => {
+      writeUserConfigIn(path.join(processHome(), '.config/opencode'), {
+        disabled_agents: [PROBE],
+      })
+
+      const config = await run({ homeDir: injectedHome() })
+
+      expect(config.agent).toHaveProperty(PROBE)
+    })
+
+    test('an injected opencodeConfigDir wins over the home it would default to', async () => {
+      const explicit = path.join(testDir, 'explicit-config')
+      writeUserConfigIn(explicit, { disabled_agents: [PROBE] })
+      writeUserConfigIn(path.join(injectedHome(), '.config/opencode'), {})
+
+      const config = await run({
+        homeDir: injectedHome(),
+        opencodeConfigDir: explicit,
+      })
+
+      expect(config.agent).not.toHaveProperty(PROBE)
+    })
+  })
+
   describe('toTitleCase', () => {
     test('converts kebab-case to Title-Case', () => {
       expect(toTitleCase('architecture-strategist')).toBe(
