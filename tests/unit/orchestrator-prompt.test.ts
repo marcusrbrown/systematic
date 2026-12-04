@@ -295,12 +295,11 @@ describe('the host section (child-control tools)', () => {
     expect(v1).toMatch(/without it/i)
     expect(v1).toMatch(/foreground/i)
     expect(v1).toMatch(/repeat the dispatch in the foreground/i)
-    // The foreground guidance lives here: a foreground call returns the
-    // report, so dependent work uses it and independent work goes to the
-    // background.
-    expect(v1).toMatch(/work you need before your next step.*foreground/i)
+    // The dispatch rule lives here: background is the default, and the
+    // foreground is for a report that is the direct input to the next step.
+    expect(v1).toMatch(/background is the default/i)
     expect(v1).toMatch(
-      /work you do not need before your next step.*background/i,
+      /foreground only when the child's report is the direct input to your next step/i,
     )
     const v2 = renderHostSection('opencode-v2')
     expect(v2).not.toContain('OPENCODE_')

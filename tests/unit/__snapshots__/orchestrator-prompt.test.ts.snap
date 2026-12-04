@@ -56,7 +56,7 @@ Every other seat runs in parallel with them.
 
 ## This host
 
-Dispatch a child with \`task\`. To continue a finished child, call \`task\` again with its \`task_id\`. Background dispatch needs \`OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true\` in the environment this host started from. Without it a \`task\` call blocks until the child finishes and \`background: true\` fails; if a background dispatch fails that way, repeat the dispatch in the foreground. The work you need before your next step goes in the foreground: the call returns the child's report. The work you do not need before your next step goes in the background: the call returns at once and the report reaches you as a completion notice. For children you dispatched, you also have:
+Dispatch a child with \`task\`. To continue a finished child, call \`task\` again with its \`task_id\`. Background is the default: set \`background: true\`, the call returns at once and the report reaches you as a completion notice. Use the foreground only when the child's report is the direct input to your next step: the call blocks and returns the report. Background dispatch needs \`OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true\` in the environment this host started from. Without it a \`task\` call blocks until the child finishes and \`background: true\` fails; if a background dispatch fails that way, repeat the dispatch in the foreground. For children you dispatched, you also have:
 
 - \`systematic_task_message\`: send a note to a running child. The result says the note is stored and that its consumption is unconfirmed. An uncertain outcome is never resent.
 - \`systematic_task_status\`: read a child's state (busy, retry, idle or gone).
@@ -186,7 +186,7 @@ Every other seat runs in parallel with them.
 
 ## This host
 
-Dispatch a child with \`task\`. To continue a finished child, call \`task\` again with its \`task_id\`. Background dispatch needs \`OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true\` in the environment this host started from. Without it a \`task\` call blocks until the child finishes and \`background: true\` fails; if a background dispatch fails that way, repeat the dispatch in the foreground. The work you need before your next step goes in the foreground: the call returns the child's report. The work you do not need before your next step goes in the background: the call returns at once and the report reaches you as a completion notice. For children you dispatched, you also have:
+Dispatch a child with \`task\`. To continue a finished child, call \`task\` again with its \`task_id\`. Background is the default: set \`background: true\`, the call returns at once and the report reaches you as a completion notice. Use the foreground only when the child's report is the direct input to your next step: the call blocks and returns the report. Background dispatch needs \`OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true\` in the environment this host started from. Without it a \`task\` call blocks until the child finishes and \`background: true\` fails; if a background dispatch fails that way, repeat the dispatch in the foreground. For children you dispatched, you also have:
 
 - \`systematic_task_message\`: send a note to a running child. The result says the note is stored and that its consumption is unconfirmed. An uncertain outcome is never resent.
 - \`systematic_task_status\`: read a child's state (busy, retry, idle or gone).
@@ -317,7 +317,7 @@ This is the only seat; run it alone.
 
 ## This host
 
-Dispatch a child with \`task\`. To continue a finished child, call \`task\` again with its \`task_id\`. Background dispatch needs \`OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true\` in the environment this host started from. Without it a \`task\` call blocks until the child finishes and \`background: true\` fails; if a background dispatch fails that way, repeat the dispatch in the foreground. The work you need before your next step goes in the foreground: the call returns the child's report. The work you do not need before your next step goes in the background: the call returns at once and the report reaches you as a completion notice. For children you dispatched, you also have:
+Dispatch a child with \`task\`. To continue a finished child, call \`task\` again with its \`task_id\`. Background is the default: set \`background: true\`, the call returns at once and the report reaches you as a completion notice. Use the foreground only when the child's report is the direct input to your next step: the call blocks and returns the report. Background dispatch needs \`OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true\` in the environment this host started from. Without it a \`task\` call blocks until the child finishes and \`background: true\` fails; if a background dispatch fails that way, repeat the dispatch in the foreground. For children you dispatched, you also have:
 
 - \`systematic_task_message\`: send a note to a running child. The result says the note is stored and that its consumption is unconfirmed. An uncertain outcome is never resent.
 - \`systematic_task_status\`: read a child's state (busy, retry, idle or gone).
