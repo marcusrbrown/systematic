@@ -37,8 +37,10 @@ message only:
    `file://` URL, set `SKILL_DIR` from it and run the block again once. This is
    a path correction, not the byte-identical retry in
    [Never-bypass](#never-bypass), and never a re-ask.
-2. If it fails again, validation is unavailable for that phase: follow the
-   exit 2 (launch failure) handling for it.
+2. If it fails again, validation is unavailable for that phase. This is
+   terminal: do not send it through the byte-identical exit 2 retry, because
+   the path check has had its one retry. Record the phase's exit 2 outcome
+   (withhold, report, `validation_unavailable`, `degraded`).
 
 ## Never-bypass
 
@@ -53,8 +55,11 @@ envelope exactly once -- fixing a genuine encoding mistake, never reshaping
 the envelope to force acceptance -- and retry; a second exit 1 stops the run
 visibly with degraded or abnormal status. That correction covers aggregate
 envelopes only. It never licenses editing a reviewer's payload or dispatching
-a reviewer again; an exit 1 from `screen` follows the
-[re-ask policy](#re-ask-after-a-screen-rejection) instead. An exit 1 whose message says the
+a reviewer again; an exit 1 from `screen` with the rejection envelope follows the
+[re-ask policy](#re-ask-after-a-screen-rejection) instead, and one without it
+is validation unavailable, handled as exit 2. An exit 1 from `prepare`, `merge`
+or `finalize` is a rejection only when stderr carries one of the
+[four shapes](#rejection-output) below; any other exit 1 is handled as exit 2. An exit 1 whose message says the
 input exceeds the aggregate byte cap is not an encoding mistake: do not retry
 the same bytes, and do not shrink the payload to fit. Stop visibly and report
 the cap the message names. Never fall back to writing a
@@ -170,7 +175,8 @@ assessment during adjudication.
 
 ### Rejection output on exit 1
 
-Every exit 1 prints one JSON object on stdout and one summary line on stderr.
+Every exit 1 that rejects a return prints one JSON object on stdout and one
+summary line on stderr.
 The object is the only supported source of a rejected return's `prepare`
 entry and of its rejected-summary row, so capture it rather than rebuilding it:
 
@@ -232,8 +238,8 @@ missing row is not an error and is never a reason to build one.
 
 ### Re-ask after a screen rejection
 
-A persona gets at most 2 returns and 2 screens. After the first exit 1, the
-parent may resume the same reviewer session once, through the continuation
+A persona gets at most 2 returns and 2 screens. After the first exit 1 with the
+rejection envelope, the parent may resume the same reviewer session once, through the continuation
 call named by the active harness profile (its *Dispatch results and
 continuation* section) with the id recorded at dispatch. It sends the
 `rejection` report exactly as printed, the return contract, and a request for
@@ -243,7 +249,10 @@ never a file name or a `references/…` path. Where
 dispatch returns a handle, the corrected return arrives later as a report; the
 parent screens that report like the first return, with a fresh heredoc and a
 fresh delimiter. A report that is not final is not a return, so wait for the
-final one. A second exit 1 is final. Only a persona this pass dispatched is
+final one. A second exit 1 is final; in this section, exit 1 means an exit 1 with the envelope. A `screen` of the
+corrected return that exits 1 without the envelope is validation unavailable,
+handled as exit 2, never a second rejection. An exit 1 without the envelope on
+the first `screen` starts no re-ask at all. Only a persona this pass dispatched is
 re-asked; an id from an earlier review pass is never a continuation target.
 The id recorded at this pass's dispatch stays valid when the return arrives in
 a later turn.

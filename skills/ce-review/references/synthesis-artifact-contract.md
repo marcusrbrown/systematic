@@ -214,9 +214,13 @@ structural validity, and evidence assessment separate:
   JSON without logging the raw text. Zero findings is `empty`; one or more
   findings is `findings`. Admission is structural only: it never asserts that
   a finding's claims or cited evidence are true.
-- **exit 1** — `malformed`. Record bounded validator diagnostics only; do not
-  parse or persist payload fields or values. This covers malformed JSON, a
-  schema violation, and a dispatch identity mismatch alike.
+- **exit 1** with the rejection envelope (one JSON object with `screen` and
+  `rejection` on stdout) — `malformed`. Record bounded validator diagnostics
+  only; do not parse or persist payload fields or values. This covers malformed
+  JSON, a schema violation, and a dispatch identity mismatch alike. An exit 1
+  without that envelope is validation unavailable, handled as exit 2 below, on
+  a first return and on the screen of a corrected return; never `malformed`
+  and never a re-ask.
 - **exit 2**, a missing or unreadable helper, or a launch failure — validation
   unavailable. Withhold the return and report the exact unavailability and what
   was withheld. Update that selected persona's preinitialized dispatch entry

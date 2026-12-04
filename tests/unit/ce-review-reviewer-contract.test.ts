@@ -523,6 +523,70 @@ describe('screen exit 1 needs the rejection envelope', () => {
     },
   )
 
+  // Every place that allows a continuation or records `malformed` must key on
+  // the envelope, on the first screen and on the corrected return's screen.
+  describe('continuation and the malformed record', () => {
+    const reaskSkill = normalize(
+      sectionByHeading(SKILL, '#### Re-ask a rejected return'),
+    )
+    const reaskPipeline = normalize(
+      sectionByHeading(PIPELINE, '### Re-ask after a screen rejection'),
+    )
+    const contractSection = sectionByHeading(
+      read('skills/ce-review/references/synthesis-artifact-contract.md'),
+      '## Raw-return admission and validation availability',
+    )
+    const contract = normalize(contractSection)
+
+    test.each([
+      ['SKILL.md', reaskSkill],
+      ['pipeline-invocation.md', reaskPipeline],
+    ])(
+      'the %s re-ask starts only after an exit 1 with the envelope',
+      (_name, text) => {
+        expect(text).toMatch(
+          /first `screen` exits 1 with the rejection envelope|first exit 1 with the rejection envelope/,
+        )
+        expect(text).toContain(
+          'A second exit 1 is final; in this section, exit 1 means an exit 1 with the envelope',
+        )
+        expect(text).toContain(
+          'exits 1 without the envelope is validation unavailable, handled as exit 2, never a second rejection',
+        )
+        expect(text).toContain(
+          'An exit 1 without the envelope on the first `screen` starts no re-ask at all',
+        )
+      },
+    )
+
+    test('the SKILL.md result table records validation_unavailable, not malformed, for an exit 1 without the envelope', () => {
+      const table = normalize(SKILL)
+      expect(table).toContain(
+        '| Rejected, then exit 1 without the envelope or exit 2 on the corrected return | `validation_unavailable` |',
+      )
+      expect(table).toContain(
+        '| Exit 1 without the envelope on the first return | `validation_unavailable` |',
+      )
+    })
+
+    test('the synthesis contract maps malformed only to an exit 1 with the envelope', () => {
+      expect(contractSection).not.toBe('')
+      expect(contract).toContain(
+        '**exit 1** with the rejection envelope (one JSON object with `screen` and `rejection` on stdout) — `malformed`',
+      )
+      expect(contract).toContain(
+        'An exit 1 without that envelope is validation unavailable, handled as exit 2 below, on a first return and on the screen of a corrected return; never `malformed` and never a re-ask',
+      )
+    })
+
+    test('Never-bypass sends an envelope-less screen exit 1 to exit 2 handling', () => {
+      const text = normalize(sectionByHeading(PIPELINE, '## Never-bypass'))
+      expect(text).toContain(
+        'an exit 1 from `screen` with the rejection envelope follows the [re-ask policy](#re-ask-after-a-screen-rejection) instead, and one without it is validation unavailable, handled as exit 2',
+      )
+    })
+  })
+
   test('the envelope the prose names is what the helper prints on a rejection', () => {
     const result = spawnSync(
       'node',

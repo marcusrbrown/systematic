@@ -172,7 +172,10 @@ describe('ce:review validator shim invocation', () => {
     expect(section).toMatch(/run the block again once/)
     expect(section).toMatch(/not the byte-identical retry/)
     expect(section).toMatch(/validation is unavailable for that phase/)
-    expect(section).toMatch(/exit 2 \(launch failure\) handling/)
+    expect(section).toMatch(
+      /This is terminal: do not send it through the byte-identical exit 2 retry/,
+    )
+    expect(section).toMatch(/Record the phase's exit 2 outcome/)
     expect(section).not.toMatch(
       /systematic validate-review|bundled bin|command -v/,
     )
@@ -282,6 +285,27 @@ describe('ce:review validator shim invocation', () => {
           env,
         )
         expect(run.status).toBe(2)
+        expect(run.stdout).not.toContain('reached-helper')
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+      }
+    })
+
+    test('an absolute directory with no helper in it fails the file check with exit 2', () => {
+      const { root, checkout, env } = setup()
+      try {
+        const empty = path.join(root, 'empty skill dir')
+        fs.mkdirSync(empty)
+        expect(path.isAbsolute(empty)).toBe(true)
+        const run = sh(
+          `SKILL_DIR="${empty}";\n${PROSE_GUARD}\necho reached-helper`,
+          checkout,
+          env,
+        )
+        expect(run.status).toBe(2)
+        expect(run.stderr).toContain(
+          'ERROR: SKILL_DIR is not the skill directory',
+        )
         expect(run.stdout).not.toContain('reached-helper')
       } finally {
         fs.rmSync(root, { recursive: true, force: true })
