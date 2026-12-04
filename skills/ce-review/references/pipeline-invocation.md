@@ -208,7 +208,10 @@ request for a complete corrected payload under the same reviewer name. Where
 dispatch returns a handle, the corrected return arrives later as a report; the
 parent screens that report like the first return, with a fresh heredoc and a
 fresh delimiter. A report that is not final is not a return, so wait for the
-final one. A second exit 1 is final.
+final one. A second exit 1 is final. Only a persona this pass dispatched is
+re-asked; an id from an earlier review pass is never a continuation target.
+The id recorded at this pass's dispatch stays valid when the return arrives in
+a later turn.
 
 - The parent never edits, trims or re-serializes a rejected payload, never
   dispatches a correction, repair or replacement agent, and never reads the
