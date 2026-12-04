@@ -1,7 +1,7 @@
 ---
 title: Iterative Oracle Plan Review Loop
 date: 2026-02-12
-last_updated: 2026-11-27
+last_updated: 2026-12-04
 module: workflow-system
 problem_type: workflow_issue
 category: workflow-issues
@@ -19,18 +19,18 @@ Implementation plans executed literally by agents need quality-gating before exe
 
 ## Solution
 
-Submit the plan to an Oracle subagent with a structured 6-dimension review framework. Address feedback, resubmit using session continuity, and repeat until the Oracle certifies GREEN.
+Submit the plan to an Oracle subagent with a structured 6-dimension review framework. Address feedback, resubmit to the same Oracle session where the host allows it, and repeat until the Oracle certifies GREEN.
 
 ### The Loop
 
 ```
-Write plan → Oracle review → YELLOW? → Fix issues → Re-review (session_id) → GREEN? → Execute
+Write plan → Oracle review → YELLOW? → Fix issues → Re-review (task_id) → GREEN? → Execute
                               RED?   → Fix issues ↗                          No  → Loop ↗
 ```
 
 ### Step 1: Write the plan
 
-Use the `writing-plans` skill to create a plan at `docs/plans/YYYY-MM-DD-<name>.md`. Include:
+Use `ce:plan` to create a plan under `docs/plans/`. Include:
 - Exact file paths and function names for each modification
 - Complete code blocks (not "add validation" — show the code)
 - Verification steps with expected output
@@ -39,12 +39,10 @@ Use the `writing-plans` skill to create a plan at `docs/plans/YYYY-MM-DD-<name>.
 ### Step 2: Send to Oracle with structured review prompt
 
 ```typescript
-task(
-  subagent_type="oracle",
-  run_in_background=false,
-  load_skills=[],
-  description="Review implementation plan",
-  prompt=`
+task({
+  subagent_type: "oracle",
+  description: "Review implementation plan",
+  prompt: `
     Review the implementation plan at docs/plans/YYYY-MM-DD-<name>.md.
 
     ## Context
@@ -66,8 +64,8 @@ task(
     - Rating per dimension with specific issues and locations
     - Overall verdict: RED (blocking), YELLOW (fix first), GREEN (execute)
     - This plan will be executed literally by an agent — ambiguity cascades
-  `
-)
+  `,
+})
 ```
 
 ### Step 3: Address feedback
@@ -77,15 +75,14 @@ If YELLOW or RED:
 2. Fix each issue that [passes the hazard-admission check](./admit-a-research-hazard-only-if-it-bites-at-the-pin-2026-11-27.md); decline the rest and name the backstop where there is one.
 3. Mark each todo complete once its fix lands or its decline reason is recorded
 
-### Step 4: Re-submit using session_id
+### Step 4: Re-submit to the same session
 
 ```typescript
-task(
-  session_id="<session_id from Step 2 response>",
-  subagent_type="oracle",
-  load_skills=[],
-  description="Re-review plan after fixes",
-  prompt=`
+task({
+  task_id: "<id from the Step 2 result>",
+  subagent_type: "oracle",
+  description: "Re-review plan after fixes",
+  prompt: `
     Re-reviewing the updated plan after addressing your feedback.
 
     Previous issues and fixes:
@@ -95,11 +92,13 @@ task(
 
     Re-evaluate against the same 6 dimensions.
     Certify GREEN if ready to implement.
-  `
-)
+  `,
+})
 ```
 
 Session continuity preserves the Oracle's full context — it knows what it reviewed, what issues it raised, and can verify fixes without re-reading everything. Saves ~70% tokens on re-reviews.
+
+Continuation is a host capability, not a guarantee. A host that restores a previous run refuses to continue its children (see [a ce:review re-review must dispatch fresh reviewers](../integration-issues/ce-review-re-review-must-dispatch-fresh-reviewers-2026-12-04.md)). When the continuation is refused, dispatch a fresh Oracle with the plan, the previous findings and their dispositions.
 
 ### Step 5: Repeat until GREEN
 
@@ -175,13 +174,13 @@ Before submitting to Oracle, self-check:
 | Include speculative features in plans | Stick to immediate scope (YAGNI) |
 | Iterate more than 3 rounds | If still RED after 3, rethink the approach |
 | Use vague prompts ("review this plan") | Specify dimensions, source files, and context |
-| Start fresh sessions for re-review | Use `session_id` for continuity |
+| Start fresh sessions for re-review when continuation works | Continue the same session with `task_id` |
 | Defend flawed plans | Treat feedback as data, fix and resubmit |
 
 ## Related
 
-- `commands/workflows/plan.md` — Plan creation workflow
-- `commands/workflows/review.md` — Multi-agent code review (post-implementation)
+- `skills/ce-plan/` — Plan creation workflow
+- `skills/ce-review/` — Multi-agent code review (post-implementation)
 - `skills/document-review/` — Lighter-weight document refinement (no Oracle)
-- `agents/review/` — 12 specialized review agents for different domains
+- `agents/review/` — specialized review agents for different domains
 - `docs/plans/2026-02-12-reference-section-refresh.md` — The plan that was reviewed in this example
