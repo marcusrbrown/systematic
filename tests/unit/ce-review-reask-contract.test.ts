@@ -179,10 +179,32 @@ describe('re-ask policy text', () => {
 
   test('Spawning records each persona child id from the launch result', () => {
     expect(SKILL_SPAWNING).toMatch(
-      /Record each persona's child session or task id from the launch result/,
+      /Record each persona's child session or task id from this pass's launch result/,
     )
     expect(SKILL_SPAWNING).toMatch(/re-ask needs it/)
   })
+
+  test('Spawning dispatches fresh personas on every pass, re-review included', () => {
+    expect(SKILL_SPAWNING).toMatch(
+      /Every review pass dispatches fresh persona sessions, including a re-review of new commits/,
+    )
+    expect(SKILL_SPAWNING).toMatch(
+      /Never pass a task id or `sessionID` from an earlier review pass or an earlier conversation turn/,
+    )
+  })
+
+  test.each([
+    ['SKILL.md', SKILL_REASK],
+    ['pipeline-invocation.md', PIPELINE_REASK],
+  ])(
+    '%s continues only a persona this pass dispatched, never an earlier pass id',
+    (_name, text) => {
+      expect(text).toMatch(/Only a persona this pass dispatched is re-asked/)
+      expect(text).toMatch(
+        /id from an earlier review pass is never a continuation target/,
+      )
+    },
+  )
 
   test.each([
     ['SKILL.md', SKILL_REASK],
