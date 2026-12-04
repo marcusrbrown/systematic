@@ -1271,13 +1271,15 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     }
 
     // A user's own permissive session: shell, edit, web fetch, Code Mode,
-    // dispatch and the host-native tools allowed. Web search stays out because an allowed
-    // search with no integration waits a minute for its own cancel.
+    // dispatch and the host-native tools allowed. The session denies web search: the agent's
+    // own definition allows it and no search provider is configured, so the host asks for one
+    // and waits a minute for its own cancel. No test asserts the search result.
     const SESSION_ALLOW_RULES = [
       { action: 'shell', resource: '*', effect: 'allow' },
       { action: 'edit', resource: '*', effect: 'allow' },
       { action: 'webfetch', resource: '*', effect: 'allow' },
       { action: 'execute', resource: '*', effect: 'allow' },
+      { action: 'websearch', resource: '*', effect: 'deny' },
       { action: 'opencode_*', resource: '*', effect: 'allow' },
       // Dispatch and child control too: a session allow lifts an agent's own
       // `task` and child-control denies, so these are what the guard holds.
