@@ -296,16 +296,45 @@ describe('the host section (child-control tools)', () => {
     expect(v1).toMatch(/foreground/i)
     expect(v1).toMatch(/repeat the dispatch in the foreground/i)
     // The dispatch rule lives here: background is the default, and the
-    // foreground is for a report that is the direct input to the next step.
+    // foreground is for a report that is the direct input to the next step
+    // or for a host known to have the flag off.
     expect(v1).toMatch(/background is the default/i)
     expect(v1).toMatch(
-      /foreground only when the child's report is the direct input to your next step/i,
+      /foreground when the child's report is the direct input to your next step, or when you know the flag is off/i,
     )
     const v2 = renderHostSection('opencode-v2')
     expect(v2).not.toContain('OPENCODE_')
     expect(v2).not.toMatch(/foreground/i)
     expect(v2).toMatch(/returns a handle/i)
     expect(v2).toMatch(/waits for that report/i)
+  })
+
+  test('the v1 host text and the v1 profile give the same rule when the flag state is unknown: try background, fall back only on rejection', () => {
+    const v1 = renderHostSection('opencode-v1')
+    const profile = fs
+      .readFileSync(
+        fileURLToPath(
+          new URL(
+            '../../skills/using-systematic/references/opencode-profile.md',
+            import.meta.url,
+          ),
+        ),
+        'utf8',
+      )
+      .replace(/\s+/g, ' ')
+    for (const text of [v1, profile]) {
+      expect(text).toMatch(/background[^.]*default/i)
+      expect(text).toMatch(
+        /direct input to your next step, or when you know the flag is off/i,
+      )
+      expect(text).toMatch(
+        /host rejects[^.]*(repeat|dispatch)[^.]*in the foreground/i,
+      )
+      expect(text).not.toMatch(/(off or unknown|unknown[^.]*foreground)/i)
+    }
+    expect(profile).toMatch(
+      /do not know the flag state, try `background: true`/i,
+    )
   })
 
   test('the composed v2 prompt never names the v1 resume field', () => {
