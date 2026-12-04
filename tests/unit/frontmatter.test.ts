@@ -210,6 +210,56 @@ Body`
         expect(result.data).toEqual({})
         expect(result.body).toBe('')
       })
+
+      // extractFrontmatterBlock accepts a closing `---` at end of input; the two
+      // readers must agree.
+      test('accepts a closing delimiter at end of file with no trailing newline', () => {
+        const result = parseFrontmatter('---\nname: x\n---')
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(false)
+        expect(result.data).toEqual({ name: 'x' })
+        expect(result.body).toBe('')
+      })
+
+      test('accepts a closing delimiter at end of file with CRLF line endings', () => {
+        const result = parseFrontmatter('---\r\nname: x\r\n---')
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(false)
+        expect(result.data).toEqual({ name: 'x' })
+        expect(result.body).toBe('')
+      })
+
+      test('accepts empty frontmatter closing at end of file', () => {
+        const result = parseFrontmatter('---\n---')
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(false)
+        expect(result.data).toEqual({})
+        expect(result.body).toBe('')
+      })
+
+      test('does not close the block on a value ending in --- at end of file', () => {
+        const content = '---\ntitle: a---'
+        const result = parseFrontmatter(content)
+        expect(result.hadFrontmatter).toBe(false)
+        expect(result.body).toBe(content)
+      })
+
+      test('agrees with extractFrontmatterBlock on whether frontmatter exists', () => {
+        const inputs = [
+          '---\nname: x\n---',
+          '---\r\nname: x\r\n---',
+          '---\n---',
+          '---\nname: x\n---\nBody',
+          '---\nname: x\n',
+          '---\ntitle: a---',
+          'no frontmatter',
+        ]
+        for (const input of inputs) {
+          expect(parseFrontmatter(input).hadFrontmatter).toBe(
+            extractFrontmatterBlock(input) !== null,
+          )
+        }
+      })
     })
 
     describe('error handling', () => {
@@ -234,6 +284,43 @@ Body`
         expect(result.parseError).toBe(true)
         expect(result.data).toEqual({})
         expect(result.body).toBe('Body')
+      })
+
+      // The first valid closing delimiter wins, including one right after the
+      // opener: a later standalone `---` in the body must not close the block.
+      describe('empty frontmatter followed by a standalone --- in the body', () => {
+        const cases = [
+          ['LF, no trailing newline', '---\n---\n# H\n---', '# H\n---'],
+          ['LF, trailing newline', '---\n---\n# H\n---\n', '# H\n---\n'],
+          [
+            'CRLF, no trailing newline',
+            '---\r\n---\r\n# H\r\n---',
+            '# H\r\n---',
+          ],
+          [
+            'CRLF, trailing newline',
+            '---\r\n---\r\n# H\r\n---\r\n',
+            '# H\r\n---\r\n',
+          ],
+        ] as const
+
+        for (const [name, input, expectedBody] of cases) {
+          test(`keeps the full body (${name})`, () => {
+            const result = parseFrontmatter(input)
+            expect(result.hadFrontmatter).toBe(true)
+            expect(result.parseError).toBe(false)
+            expect(result.data).toEqual({})
+            expect(result.body).toBe(expectedBody)
+          })
+        }
+      })
+
+      test('reports parseError for malformed YAML closing at end of file', () => {
+        const result = parseFrontmatter('---\n[invalid yaml\n---')
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(true)
+        expect(result.data).toEqual({})
+        expect(result.body).toBe('')
       })
     })
 
@@ -337,6 +424,17 @@ describe('extractFrontmatterBlock', () => {
     const content = '---\nmeta:\n  note: cache miss # under load\n---\nbody'
     const block = extractFrontmatterBlock(content)
     expect(block).toBe('meta:\n  note: cache miss # under load')
+  })
+
+  describe('empty frontmatter followed by a standalone --- in the body', () => {
+    test.each([
+      ['LF, no trailing newline', '---\n---\n# H\n---'],
+      ['LF, trailing newline', '---\n---\n# H\n---\n'],
+      ['CRLF, no trailing newline', '---\r\n---\r\n# H\r\n---'],
+      ['CRLF, trailing newline', '---\r\n---\r\n# H\r\n---\r\n'],
+    ])('returns an empty block (%s)', (_name, input) => {
+      expect(extractFrontmatterBlock(input)).toBe('')
+    })
   })
 
   // The closing `---` must be a whole line. Pinning it as the tail of a value
