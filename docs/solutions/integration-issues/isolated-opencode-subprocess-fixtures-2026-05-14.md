@@ -1,7 +1,7 @@
 ---
 title: Isolate harness subprocess and packaged-runtime fixtures
 date: 2026-05-14
-last_updated: 2026-10-28
+last_updated: 2026-12-04
 category: integration-issues
 module: harness integration tests
 problem_type: integration_issue
@@ -13,6 +13,7 @@ symptoms:
   - Packaged-runtime tests can exercise stale `dist` output when `npm pack` runs without an explicit build
   - OpenCode can catch a plugin initialization failure and exit successfully, making exit code alone a false success signal
   - Rebuilding the plugin and restarting OpenCode can still reproduce a persisted `guard-unavailable` transition when the same conversation is resumed
+  - "A test fails only on a developer machine with `orchestrator_routing_file \"~/.config/opencode/orchestrator-routing.md\" does not exist` while CI passes"
 root_cause: test_isolation
 resolution_type: test_fix
 severity: medium
@@ -46,6 +47,9 @@ Live harness tests need to verify the current checkout, not whatever Systematic 
 - Restarting OpenCode alone is not a clean validation step: it reloads plugin code in a fresh process, but resuming the same conversation replays persisted message and tool metadata, including a pre-fix `guard-unavailable` transition.
 - For Pi 0.80.6, `pi install <raw-tarball.tgz> -l --approve` exits successfully but records the tarball as an extension path. The next Pi process then fails with `Failed to load extension` because a bare `.tgz` is not a managed package spec.
 - Checking `pi.extensions` paths or directly importing `dist/pi.js` proves package shape and module validity, but bypasses Pi's package installer and manifest-driven extension loader.
+- Isolating the child does not isolate config the test process reads itself. See [In-process config reads](#in-process-config-reads).
+- Under Bun, assigning `process.env.HOME` at runtime does not move `os.homedir()`, which keeps the HOME the process started with.
+- A preload that stubs `os.homedir` for every suite hides a production bug instead of fixing it; a stub assigned to the default `os` export also leaves `import * as os` callers unchanged.
 
 ## Solution
 
@@ -168,6 +172,16 @@ Finally, protect the real repo by snapshotting `.opencode` recursively with cont
 
 The same fixture module (`tests/integration/fixtures/opencode-host.ts`) drives both hosts, chosen by `SYSTEMATIC_OPENCODE_HOST`. The v2 isolation recipe is in HARNESSES.md: OC2-HOST for the config channel, `TMPDIR` and `run --standalone`, and OC2-LOADER for how the packed plugin loads.
 
+### In-process config reads
+
+Some tests build the config hook in the test process (`createConfigHandler`), not in the child. Those reads follow whatever home the code resolves, so the fix belongs in the code: a function that accepts an injected home or config dir must pass it to every config read. `createConfigHandler` in `src/lib/config-handler.ts` used its injected `homeDir` and `opencodeConfigDir` for the asset plan but loaded config with a bare `loadConfigWithSources(directory)`, which resolves the user layer through `os.homedir()`. A developer's `systematic.jsonc` with a `~`-relative `orchestrator_routing_file` was then read and expanded against the test's temp home. The call now passes the same dirs, as `src/lib/opencode-v2.ts` already did:
+
+```ts
+loadConfigWithSources(directory, { homeDir, userConfigDir: opencodeConfigDir })
+```
+
+`tests/unit/config-handler.test.ts` (`user config from the injected home`) mocks `os.homedir()` to one directory, injects another, writes a distinguishable config in each, and asserts only the injected one applies.
+
 ## Why This Works
 
 OpenCode subprocesses inherit their filesystem and plugin identity from environment variables. Isolating only one config variable leaves fallback paths open through `HOME`, XDG directories, cache directories, or project `.opencode` state. A complete fixture makes the subprocess operate inside a disposable sandbox while still allowing authentication variables required by the selected test model.
@@ -184,6 +198,8 @@ Pi splits install from load. A raw tarball can install successfully while persis
 
 - Treat live CLI integration tests as subprocess sandbox tests, not just command-output assertions.
 - Override `HOME`, all XDG roots, `OPENCODE_CONFIG_DIR`, and `OPENCODE_CONFIG_CONTENT` together.
+- Thread an injected home or config dir into every config read in the same function. If a test fails only with local user config, check whether an in-process config read bypassed the injected dirs.
+- Inject dirs through the API rather than setting `process.env.HOME` in a Bun test.
 - Use an env allowlist; never forward parent `npm_config_*`, OpenCode config, or token-bearing values by default.
 - Redact token-like env values from failure diagnostics and test the redaction path directly.
 - Make mixed installed-version probes opt-in and fixture-scoped.
@@ -214,4 +230,5 @@ Pi splits install from load. A raw tarball can install successfully while persis
 - `docs/solutions/integration-issues/opencode-plugin-named-exports-break-loader-2026-05-11.md`
 - `tests/unit/package-exports.test.ts`
 - [PR #617: Validate the packaged v3 runtime](https://github.com/marcusrbrown/systematic/pull/617)
+- [PR #1629: Load config from the injected home and config dir in createConfigHandler](https://github.com/marcusrbrown/systematic/pull/1629)
 - [Test packaged harness extensions against the real Pi runtime](../best-practices/pi-real-runtime-integration-harness-2026-07-16.md) — the Pi sibling of this recipe (RPC/JSONL spawn with a mocked model instead of the OpenCode server+SDK spawn)

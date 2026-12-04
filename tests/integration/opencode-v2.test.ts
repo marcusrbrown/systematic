@@ -1271,8 +1271,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     }
 
     // A user's own permissive session: shell, edit, web fetch, Code Mode,
-    // dispatch and the host-native tools allowed. Web search stays out because an allowed
-    // search with no integration waits a minute for its own cancel.
+    // dispatch and the host-native tools allowed. Web search is not on this list; an agent
+    // that allows it still reaches the host's provider prompt (see PERMISSIVE_ROLE_SESSION_RULES).
     const SESSION_ALLOW_RULES = [
       { action: 'shell', resource: '*', effect: 'allow' },
       { action: 'edit', resource: '*', effect: 'allow' },
