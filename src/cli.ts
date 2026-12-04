@@ -115,13 +115,32 @@ const CE_REVIEW_VALIDATOR_SCRIPT = path.join(
   'skills/ce-review/scripts/validate-review.mjs',
 )
 
+function isReadableFile(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.R_OK)
+    return fs.statSync(file).isFile()
+  } catch {
+    return false
+  }
+}
+
 /**
  * `validate-review <phase>` runs the skill-local shim from this package's own
  * install, so a mistyped skill directory cannot break it. It is a child process
  * because the shim guards its own entry with a realpath check that would fire
  * if it were bundled into this file.
+ *
+ * Exit 1 means the shim ran and rejected its input. A shim that is missing or
+ * unreadable would make node itself exit 1 with no rejection report, so that
+ * case is checked first and exits 2, like any other launch failure.
  */
 function runValidateReview(args: string[]): number {
+  if (!isReadableFile(CE_REVIEW_VALIDATOR_SCRIPT)) {
+    console.error(
+      `validate-review: the validator helper is missing or unreadable: ${CE_REVIEW_VALIDATOR_SCRIPT}`,
+    )
+    return 2
+  }
   const result = spawnSync(
     process.execPath,
     [CE_REVIEW_VALIDATOR_SCRIPT, ...args],

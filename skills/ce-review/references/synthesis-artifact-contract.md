@@ -296,7 +296,7 @@ describes before moving to a fallback.
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
 ARTIFACT_PATH="<review-summary.json path>";
-[ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
+[ "${SKILL_DIR#/}" != "$SKILL_DIR" ] && [ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" artifact "$ARTIFACT_PATH"
 ```
 The parent runs the first command it resolves and reads its result; it does not

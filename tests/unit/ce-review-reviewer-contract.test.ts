@@ -30,6 +30,9 @@ const SKILL = fs.readFileSync(
   path.join(REPO_ROOT, 'skills/ce-review/SKILL.md'),
   'utf8',
 )
+function read(relativePath: string): string {
+  return fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8')
+}
 const VIEW_PATH = path.join(REPO_ROOT, REVIEWER_RETURN_SCHEMA_RELATIVE_PATH)
 
 const REVIEWER = 'correctness'
@@ -435,30 +438,54 @@ describe('reviewer prompts name no skill file', () => {
     expect(names.filter((name) => body.includes(name))).toEqual([])
   })
 
-  test('Spawning says a persona prompt carries contents and never file names', () => {
+  test('Spawning bans telling a reviewer to read a skill file, not file names as text', () => {
     const spawning = normalize(sectionByHeading(SKILL, '#### Spawning'))
     expect(spawning).toMatch(/persona prompt is self-contained/)
     expect(spawning).toMatch(
-      /never one of their file names, a `references\/…` path/,
+      /never tells a reviewer to fetch, read or locate a skill file by name or relative path/,
     )
-    expect(spawning).toMatch(/absolute path, built from the `Base directory/)
+    expect(spawning).toMatch(
+      /Text that merely contains such a name, such as a path in the pinned manifest, stays verbatim/,
+    )
+    expect(spawning).toMatch(
+      /absolute filesystem path, built from the `Base directory/,
+    )
+    expect(spawning).toMatch(/converted from a `file:\/\/` URL/)
   })
 
-  test('the re-ask names the pasted <output-contract> block, not a file', () => {
+  test.each([
+    ['SKILL.md', sectionByHeading(SKILL, '#### Re-ask a rejected return')],
+    [
+      'pipeline-invocation.md',
+      sectionByHeading(
+        read('skills/ce-review/references/pipeline-invocation.md'),
+        '### Re-ask after a screen rejection',
+      ),
+    ],
+  ])(
+    'the %s re-ask names the pasted <output-contract> block, not a file',
+    (_name, section) => {
+      const reask = normalize(section)
+      expect(reask).toMatch(
+        /return contract is the `<output-contract>` block of that persona's prompt, pasted as text/,
+      )
+      expect(reask).not.toContain('existing return contract')
+    },
+  )
+
+  test('the SKILL.md re-ask says the message never tells the reviewer to read a file', () => {
     const reask = normalize(
       sectionByHeading(SKILL, '#### Re-ask a rejected return'),
     )
     expect(reask).toMatch(
-      /return contract is the `<output-contract>` block of that persona's prompt, pasted as text/,
+      /never tells the reviewer to read `reviewer-return-schema\.json`/,
     )
-    expect(reask).toMatch(/never names `reviewer-return-schema\.json`/)
-    expect(reask).not.toContain('existing return contract')
   })
 
   test('the reference file list is for the parent only', () => {
     const list = normalize(sectionByHeading(SKILL, '## Reference Files'))
     expect(list).toMatch(/Only the parent reads them/)
-    expect(list).toMatch(/carries a file's contents, never its name/)
+    expect(list).toMatch(/never tells the reviewer to read one by name/)
   })
 })
 
