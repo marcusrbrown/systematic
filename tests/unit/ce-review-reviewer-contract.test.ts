@@ -30,6 +30,9 @@ const SKILL = fs.readFileSync(
   path.join(REPO_ROOT, 'skills/ce-review/SKILL.md'),
   'utf8',
 )
+function read(relativePath: string): string {
+  return fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8')
+}
 const VIEW_PATH = path.join(REPO_ROOT, REVIEWER_RETURN_SCHEMA_RELATIVE_PATH)
 
 const REVIEWER = 'correctness'
@@ -401,3 +404,227 @@ describe('closed values block', () => {
     }
   })
 })
+
+// A reviewer's sandbox may allow only the skill's exact directory, so a reviewer
+// that is told a bare file name globs from $HOME and is refused. The prompt must
+// carry file contents, and a name must never reach it.
+describe('reviewer prompts name no skill file', () => {
+  const REFERENCES_DIR = path.join(REPO_ROOT, 'skills/ce-review/references')
+
+  function templateBody(): string {
+    const lines = TEMPLATE.split('\n')
+    const start = lines.indexOf('## Template')
+    const open = lines.findIndex((line, i) => i > start && line === '```')
+    const close = lines.findIndex((line, i) => i > open && line === '```')
+    if (start < 0 || open < 0 || close < 0) {
+      throw new Error('template has no fenced body under "## Template"')
+    }
+    return lines.slice(open + 1, close).join('\n')
+  }
+
+  test('the template body is the whole prompt, not an empty match', () => {
+    const body = templateBody()
+    expect(body).toContain('{diff_scope_rules}')
+    expect(body).toContain('{schema}')
+    expect(body).toContain('<output-contract>')
+  })
+
+  test('the template body has no references/ path and no reference file name', () => {
+    const body = templateBody()
+    const names = fs.readdirSync(REFERENCES_DIR)
+    expect(names).toContain('diff-scope.md')
+    expect(names).toContain('reviewer-return-schema.json')
+    expect(body).not.toContain('references/')
+    expect(names.filter((name) => body.includes(name))).toEqual([])
+  })
+
+  test('Spawning bans telling a reviewer to read a skill file, not file names as text', () => {
+    const spawning = normalize(sectionByHeading(SKILL, '#### Spawning'))
+    expect(spawning).toMatch(/persona prompt is self-contained/)
+    expect(spawning).toMatch(
+      /never tells a reviewer to fetch, read or locate a skill file by name or relative path/,
+    )
+    expect(spawning).toMatch(
+      /Text that merely contains such a name, such as a path in the pinned manifest, stays verbatim/,
+    )
+    expect(spawning).toMatch(
+      /absolute filesystem path, built from the `Base directory/,
+    )
+    expect(spawning).toMatch(/converted from a `file:\/\/` URL/)
+  })
+
+  test.each([
+    ['SKILL.md', sectionByHeading(SKILL, '#### Re-ask a rejected return')],
+    [
+      'pipeline-invocation.md',
+      sectionByHeading(
+        read('skills/ce-review/references/pipeline-invocation.md'),
+        '### Re-ask after a screen rejection',
+      ),
+    ],
+  ])(
+    'the %s re-ask names the pasted <output-contract> block, not a file',
+    (_name, section) => {
+      const reask = normalize(section)
+      expect(reask).toMatch(
+        /return contract is the `<output-contract>` block of that persona's prompt, pasted as text/,
+      )
+      expect(reask).not.toContain('existing return contract')
+    },
+  )
+
+  test('the SKILL.md re-ask says the message never tells the reviewer to read a file', () => {
+    const reask = normalize(
+      sectionByHeading(SKILL, '#### Re-ask a rejected return'),
+    )
+    expect(reask).toMatch(
+      /never tells the reviewer to read `reviewer-return-schema\.json`/,
+    )
+  })
+
+  test('the reference file list is for the parent only', () => {
+    const list = normalize(sectionByHeading(SKILL, '## Reference Files'))
+    expect(list).toMatch(/Only the parent reads them/)
+    expect(list).toMatch(/never tells the reviewer to read one by name/)
+  })
+})
+
+// A Node crash such as MODULE_NOT_FOUND also exits 1, with no stdout. It must
+// not be read as a reviewer rejection, which would trigger a re-ask.
+describe('screen exit 1 needs the rejection envelope', () => {
+  const PIPELINE = read('skills/ce-review/references/pipeline-invocation.md')
+  const sections = [
+    [
+      'SKILL.md',
+      sectionByHeading(SKILL, '#### Screen each return (all modes)'),
+    ],
+    [
+      'pipeline-invocation.md',
+      // Sliced by text: a `# comment` line in the block's bash fence reads as a heading.
+      PIPELINE.slice(
+        PIPELINE.indexOf('\n## screen'),
+        PIPELINE.indexOf('### Rejection output on exit 1'),
+      ),
+    ],
+  ] as const
+
+  test.each(sections)(
+    '%s maps exit 1 to a rejection only with the envelope',
+    (_name, section) => {
+      const text = normalize(section)
+      expect(text).toMatch(/reviewer rejection only when stdout is /)
+      expect(text).toContain(
+        'with a `screen` object (`dispatch_outcome: "malformed"`) and a `rejection` object (a fixed `code`)',
+      )
+      expect(text).toContain('An exit 1 without that envelope')
+      expect(text).toContain(
+        'is validation unavailable: handle it as exit 2, never as evidence against the reviewer and never as a re-ask',
+      )
+    },
+  )
+
+  // Every place that allows a continuation or records `malformed` must key on
+  // the envelope, on the first screen and on the corrected return's screen.
+  describe('continuation and the malformed record', () => {
+    const reaskSkill = normalize(
+      sectionByHeading(SKILL, '#### Re-ask a rejected return'),
+    )
+    const reaskPipeline = normalize(
+      sectionByHeading(PIPELINE, '### Re-ask after a screen rejection'),
+    )
+    const contractSection = sectionByHeading(
+      read('skills/ce-review/references/synthesis-artifact-contract.md'),
+      '## Raw-return admission and validation availability',
+    )
+    const contract = normalize(contractSection)
+
+    test.each([
+      ['SKILL.md', reaskSkill],
+      ['pipeline-invocation.md', reaskPipeline],
+    ])(
+      'the %s re-ask starts only after an exit 1 with the envelope',
+      (_name, text) => {
+        expect(text).toMatch(
+          /first `screen` exits 1 with the rejection envelope|first exit 1 with the rejection envelope/,
+        )
+        expect(text).toContain(
+          'A second exit 1 is final; in this section, exit 1 means an exit 1 with the envelope',
+        )
+        expect(text).toContain(
+          'exits 1 without the envelope is validation unavailable, handled as exit 2, never a second rejection',
+        )
+        expect(text).toContain(
+          'An exit 1 without the envelope on the first `screen` starts no re-ask at all',
+        )
+      },
+    )
+
+    test('the SKILL.md result table records validation_unavailable, not malformed, for an exit 1 without the envelope', () => {
+      const table = normalize(SKILL)
+      expect(table).toContain(
+        '| Rejected, then exit 1 without the envelope or exit 2 on the corrected return | `validation_unavailable` |',
+      )
+      expect(table).toContain(
+        '| Exit 1 without the envelope on the first return | `validation_unavailable` |',
+      )
+    })
+
+    test('the synthesis contract maps malformed only to an exit 1 with the envelope', () => {
+      expect(contractSection).not.toBe('')
+      expect(contract).toContain(
+        '**exit 1** with the rejection envelope (one JSON object with `screen` and `rejection` on stdout) — `malformed`',
+      )
+      expect(contract).toContain(
+        'An exit 1 without that envelope is validation unavailable, handled as exit 2 below, on a first return and on the screen of a corrected return; never `malformed` and never a re-ask',
+      )
+    })
+
+    test('Never-bypass sends an envelope-less screen exit 1 to exit 2 handling', () => {
+      const text = normalize(sectionByHeading(PIPELINE, '## Never-bypass'))
+      expect(text).toContain(
+        'an exit 1 from `screen` with the rejection envelope follows the [re-ask policy](#re-ask-after-a-screen-rejection) instead, and one without it is validation unavailable, handled as exit 2',
+      )
+    })
+  })
+
+  test('the envelope the prose names is what the helper prints on a rejection', () => {
+    const result = spawnSync(
+      'node',
+      [VALIDATOR, 'screen', '--reviewer', REVIEWER, '--harness', 'opencode'],
+      { input: '{not json', encoding: 'utf8', timeout: 30_000 },
+    )
+    expect(result.status).toBe(1)
+    const out = asRecord(JSON.parse(result.stdout))
+    expect(asRecord(out.screen).dispatch_outcome).toBe('malformed')
+    expect(typeof asRecord(out.rejection).code).toBe('string')
+  })
+
+  test('a missing helper also exits 1, with no envelope on stdout', () => {
+    const result = spawnSync(
+      'node',
+      [
+        path.join(REPO_ROOT, 'skills/ce-review/scripts/does-not-exist.mjs'),
+        'screen',
+      ],
+      { encoding: 'utf8', timeout: 30_000 },
+    )
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('MODULE_NOT_FOUND')
+  })
+})
+
+function sectionByHeading(text: string, heading: string): string {
+  const lines = text.split('\n')
+  const index = lines.findIndex((line) => line.trim() === heading)
+  if (index < 0) return ''
+  const level = (heading.match(/^#+/) ?? [''])[0]?.length ?? 0
+  const out: string[] = []
+  for (let i = index + 1; i < lines.length; i += 1) {
+    const line = lines[i] ?? ''
+    const next = line.match(/^(#+)\s/)
+    if (next && (next[1]?.length ?? 0) <= level) break
+    out.push(line)
+  }
+  return out.join('\n')
+}

@@ -144,6 +144,8 @@ Manifest (path, status, rename source, added lines, deleted lines):
 
 ## Variable Reference
 
+Every slot is filled with text. The filled prompt never tells the reviewer to read a skill file; the parent reads the files and pastes their contents.
+
 | Variable | Source | Description |
 |----------|--------|-------------|
 | `{persona_file}` | Agent markdown file content | The full persona definition (identity, failure modes, calibration, suppress conditions) |

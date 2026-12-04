@@ -214,9 +214,13 @@ structural validity, and evidence assessment separate:
   JSON without logging the raw text. Zero findings is `empty`; one or more
   findings is `findings`. Admission is structural only: it never asserts that
   a finding's claims or cited evidence are true.
-- **exit 1** — `malformed`. Record bounded validator diagnostics only; do not
-  parse or persist payload fields or values. This covers malformed JSON, a
-  schema violation, and a dispatch identity mismatch alike.
+- **exit 1** with the rejection envelope (one JSON object with `screen` and
+  `rejection` on stdout) — `malformed`. Record bounded validator diagnostics
+  only; do not parse or persist payload fields or values. This covers malformed
+  JSON, a schema violation, and a dispatch identity mismatch alike. An exit 1
+  without that envelope is validation unavailable, handled as exit 2 below, on
+  a first return and on the screen of a corrected return; never `malformed`
+  and never a re-ask.
 - **exit 2**, a missing or unreadable helper, or a launch failure — validation
   unavailable. Withhold the return and report the exact unavailability and what
   was withheld. Update that selected persona's preinitialized dispatch entry
@@ -288,11 +292,15 @@ in this order: the skill-local helper first, then the bundled
 `systematic validate-review-artifact <path>` command. All can be present at
 once. The skill-local helper ships beside the prose being executed, so it is
 the one whose behavior matches the contract; the other two remain fallbacks.
+If its check exits 2 with `ERROR: SKILL_DIR is not the skill directory`,
+correct the path once as [Locating the helper](./pipeline-invocation.md#locating-the-helper)
+describes before moving to a fallback.
 
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
 ARTIFACT_PATH="<review-summary.json path>";
+[ "${SKILL_DIR#/}" != "$SKILL_DIR" ] && [ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" artifact "$ARTIFACT_PATH"
 ```
 The parent runs the first command it resolves and reads its result; it does not

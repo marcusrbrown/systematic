@@ -10,9 +10,37 @@ their existing call sites (Stage 4 raw-return history and the
 [synthesis artifact contract](./synthesis-artifact-contract.md)).
 
 Every block below reassigns `SKILL_DIR` in the same fenced block, terminated
-with `;`, and invokes `node "$SKILL_DIR/scripts/validate-review.mjs" <phase>`
+with `;`, checks that the helper exists there, and invokes
+`node "$SKILL_DIR/scripts/validate-review.mjs" <phase>`
 -- never a bare relative path, and never a Claude-only path substitution
 (off-Claude harnesses would silently expand it to nothing).
+
+## Locating the helper
+
+`SKILL_DIR` is an absolute filesystem path to this skill's directory, taken from
+the loader's `Base directory for this skill:` line. Never retype it from memory,
+alter a separator, or use a relative value: a relative path resolves against the
+checkout under review, not the skill. The skill loader prints a plain path, but
+the `systematic_skill` tool and OpenCode's own skill tool print a `file://` URL
+with percent-encoding (`%20` for a space). A URL is not a path, so convert it
+and use the printed path:
+
+```bash
+node -e 'process.stdout.write(require("url").fileURLToPath(process.argv[1]))' "<the file:// value>"
+```
+
+Each block's check exits 2 with `ERROR: SKILL_DIR is not the skill directory`
+when `SKILL_DIR` is not an absolute path or the helper is not there. On that
+message only:
+
+1. Re-read the `Base directory for this skill:` line, convert it if it is a
+   `file://` URL, set `SKILL_DIR` from it and run the block again once. This is
+   a path correction, not the byte-identical retry in
+   [Never-bypass](#never-bypass), and never a re-ask.
+2. If it fails again, validation is unavailable for that phase. This is
+   terminal: do not send it through the byte-identical exit 2 retry, because
+   the path check has had its one retry. Record the phase's exit 2 outcome
+   (withhold, report, `validation_unavailable`, `degraded`).
 
 ## Never-bypass
 
@@ -27,8 +55,11 @@ envelope exactly once -- fixing a genuine encoding mistake, never reshaping
 the envelope to force acceptance -- and retry; a second exit 1 stops the run
 visibly with degraded or abnormal status. That correction covers aggregate
 envelopes only. It never licenses editing a reviewer's payload or dispatching
-a reviewer again; an exit 1 from `screen` follows the
-[re-ask policy](#re-ask-after-a-screen-rejection) instead. An exit 1 whose message says the
+a reviewer again; an exit 1 from `screen` with the rejection envelope follows the
+[re-ask policy](#re-ask-after-a-screen-rejection) instead, and one without it
+is validation unavailable, handled as exit 2. An exit 1 from `prepare`, `merge`
+or `finalize` is a rejection only when stderr carries one of the
+[four shapes](#rejection-output) below; any other exit 1 is handled as exit 2. An exit 1 whose message says the
 input exceeds the aggregate byte cap is not an encoding mistake: do not retry
 the same bytes, and do not shrink the payload to fit. Stop visibly and report
 the cap the message names. Never fall back to writing a
@@ -97,6 +128,7 @@ that delimiter.
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
+[ "${SKILL_DIR#/}" != "$SKILL_DIR" ] && [ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" screen --reviewer <persona> --harness <opencode|pi|claude-code> <<'SCREEN_INPUT_A1B2C3D4'
 <the persona's returned JSON payload, copied verbatim>
 SCREEN_INPUT_A1B2C3D4
@@ -109,7 +141,13 @@ Read the exit status:
   both `harness` and `dispatch_outcome` from this result to the persisted
   per-agent dispatch record. `dispatch_outcome: "empty"` means zero
   findings; `"findings"` means one or more admitted findings.
-- **exit 1** -- the whole return is `dispatch_outcome: "malformed"`, covering
+- **exit 1** -- a reviewer rejection only when stdout is the
+  [rejection envelope](#rejection-output-on-exit-1): one JSON object with a
+  `screen` object (`dispatch_outcome: "malformed"`) and a `rejection` object
+  (a fixed `code`). An exit 1 without that envelope, such as a Node
+  `MODULE_NOT_FOUND` or other crash text with empty stdout, is validation
+  unavailable: handle it as exit 2, never as evidence against the reviewer and
+  never as a re-ask. With the envelope, the whole return is `dispatch_outcome: "malformed"`, covering
   malformed JSON, a schema violation, a `reviewer`-field identity mismatch,
   and input over the size limit or not valid UTF-8 alike. stdout holds the
   [rejection output](#rejection-output-on-exit-1) below. Retain only that
@@ -137,7 +175,8 @@ assessment during adjudication.
 
 ### Rejection output on exit 1
 
-Every exit 1 prints one JSON object on stdout and one summary line on stderr.
+Every exit 1 that rejects a return prints one JSON object on stdout and one
+summary line on stderr.
 The object is the only supported source of a rejected return's `prepare`
 entry and of its rejected-summary row, so capture it rather than rebuilding it:
 
@@ -199,16 +238,21 @@ missing row is not an error and is never a reason to build one.
 
 ### Re-ask after a screen rejection
 
-A persona gets at most 2 returns and 2 screens. After the first exit 1, the
-parent may resume the same reviewer session once, through the continuation
+A persona gets at most 2 returns and 2 screens. After the first exit 1 with the
+rejection envelope, the parent may resume the same reviewer session once, through the continuation
 call named by the active harness profile (its *Dispatch results and
 continuation* section) with the id recorded at dispatch. It sends the
-`rejection` report exactly as printed, the existing return contract, and a
-request for a complete corrected payload under the same reviewer name. Where
+`rejection` report exactly as printed, the return contract, and a request for
+a complete corrected payload under the same reviewer name. The return contract
+is the `<output-contract>` block of that persona's prompt, pasted as text; it is
+never a file name or a `references/…` path. Where
 dispatch returns a handle, the corrected return arrives later as a report; the
 parent screens that report like the first return, with a fresh heredoc and a
 fresh delimiter. A report that is not final is not a return, so wait for the
-final one. A second exit 1 is final. Only a persona this pass dispatched is
+final one. A second exit 1 is final; in this section, exit 1 means an exit 1 with the envelope. A `screen` of the
+corrected return that exits 1 without the envelope is validation unavailable,
+handled as exit 2, never a second rejection. An exit 1 without the envelope on
+the first `screen` starts no re-ask at all. Only a persona this pass dispatched is
 re-asked; an id from an earlier review pass is never a continuation target.
 The id recorded at this pass's dispatch stays valid when the return arrives in
 a later turn.
@@ -292,6 +336,7 @@ recomputation.
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
+[ "${SKILL_DIR#/}" != "$SKILL_DIR" ] && [ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" prepare <<'PREPARE_INPUT_A1B2C3D4'
 { "screen_results": [...], "selected_dispatches": [...] }
 PREPARE_INPUT_A1B2C3D4
@@ -432,6 +477,7 @@ fields from `merged_findings` by `finding_id`.
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
+[ "${SKILL_DIR#/}" != "$SKILL_DIR" ] && [ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" merge <<'MERGE_INPUT_A1B2C3D4'
 { "prepared": { ... }, "adjudication": { "decisions": [...] } }
 MERGE_INPUT_A1B2C3D4
@@ -566,6 +612,7 @@ this projection rather than recomputing any of it. In writing modes,
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
+[ "${SKILL_DIR#/}" != "$SKILL_DIR" ] && [ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" finalize <<'FINALIZE_INPUT_A1B2C3D4'
 { "merge": { ... }, "prepared": { ... }, "screen_results": [...], "dispatch_records": [...], "validator_lifecycle_results": [...], "plan_assessment": { ... }, "parent_run_metadata": { ... } }
 FINALIZE_INPUT_A1B2C3D4
