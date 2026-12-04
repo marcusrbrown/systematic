@@ -1818,6 +1818,16 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         },
       }
 
+      // These roles allow web search themselves and no search provider is
+      // configured, so an allowed search makes the host ask for a provider and
+      // wait a minute for its own cancel. No test here asserts the search
+      // result, so this session denies it. The guard-only test below keeps web
+      // search offered, because it asserts the plugin guard refuses it.
+      const PERMISSIVE_ROLE_SESSION_RULES = [
+        ...SESSION_ALLOW_RULES,
+        { action: 'websearch', resource: '*', effect: 'deny' },
+      ] as const
+
       async function runRole(
         agentName: string,
         extraAttempts?: ConnectIsolationScriptOptions['extraAttempts'],
@@ -1829,7 +1839,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           agentName,
           gitProject: true,
           systematicConfig: SEAT_CONFIG,
-          sessionPermissions: SESSION_ALLOW_RULES,
+          sessionPermissions: PERMISSIVE_ROLE_SESSION_RULES,
           executeCode,
           ...(settleMs !== undefined && { settleMs }),
           ...(extraAttempts !== undefined && { extraAttempts }),
@@ -1924,7 +1934,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             agentName,
             gitProject: true,
             systematicConfig: SEAT_CONFIG,
-            sessionPermissions: SESSION_ALLOW_RULES,
+            sessionPermissions: PERMISSIVE_ROLE_SESSION_RULES,
             executeCode: AUTOMATION_PROBE_CODE,
             settleMs: 8_000,
           })
@@ -1958,7 +1968,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             agentName,
             gitProject: true,
             systematicConfig: SEAT_CONFIG,
-            sessionPermissions: SESSION_ALLOW_RULES,
+            sessionPermissions: PERMISSIVE_ROLE_SESSION_RULES,
             executeCode: AUTOMATION_RESUME_CODE,
             settleMs: 8_000,
             seedPausedAutomation: true,

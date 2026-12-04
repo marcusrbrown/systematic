@@ -1,16 +1,16 @@
 {
   "version": 1,
   "files": {
-    "tests/integration/orchestration-child-control.test.ts": 83100,
-    "tests/integration/opencode-v2.test.ts": 59616,
-    "tests/integration/orchestration-probe.test.ts": 54780,
-    "tests/integration/orchestration-tool-scope.test.ts": 15000,
-    "tests/integration/eval-artifact.test.ts": 44445,
-    "tests/integration/pi.test.ts": 20933,
-    "tests/integration/release-notes-ci.test.ts": 8015,
-    "tests/integration/opencode.test.ts": 7459,
-    "tests/integration/claude-code.test.ts": 189,
-    "tests/integration/eval-fixture.test.ts": 179,
-    "tests/integration/validate-release-target.test.ts": 82
+    "tests/integration/orchestration-child-control.test.ts": 18037,
+    "tests/integration/opencode-v2.test.ts": 181011,
+    "tests/integration/orchestration-probe.test.ts": 11575,
+    "tests/integration/orchestration-tool-scope.test.ts": 5630,
+    "tests/integration/eval-artifact.test.ts": 46634,
+    "tests/integration/pi.test.ts": 35712,
+    "tests/integration/release-notes-ci.test.ts": 8374,
+    "tests/integration/opencode.test.ts": 8747,
+    "tests/integration/claude-code.test.ts": 308,
+    "tests/integration/eval-fixture.test.ts": 127,
+    "tests/integration/validate-release-target.test.ts": 83
   }
 }
