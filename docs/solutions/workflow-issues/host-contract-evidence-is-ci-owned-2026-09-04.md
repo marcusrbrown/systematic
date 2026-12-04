@@ -233,9 +233,10 @@ definition that pins the exact environment.
   `scripts/host-contract-guard.ts` (every file under `tests/integration/` must
   be on at least one list, which `tests/unit/host-contract-guard.test.ts`
   checks). A file on the v2 list also belongs in the timings file; only the v2
-  shards use it. Take its per-file times from CI: sum the test-case times per
-  file in the JUnit reports of the final green run, which each shard uploads
-  as the `host-contract-v2-shard-N` artifact (`.github/workflows/main.yaml:303-311`).
+  shards use it. Take its per-file times from CI: use each file's top-level suite time
+  from the JUnit reports of the final green run, which each shard uploads
+  as the `host-contract-v2-shard-N` artifact (`.github/workflows/main.yaml:303-311`);
+  test-case sums omit fixture setup and teardown and can record 0.
   Local times are a fallback for a file that has no CI run yet, and a CI value
   replaces them once one exists. A loaded local run skewed the times and
   reordered the files, which the shard split uses; an idle local run was not
