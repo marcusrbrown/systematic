@@ -1,4 +1,7 @@
-import { beforeEach } from 'bun:test'
+import { afterAll, beforeEach } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { resetSkippedProjectConfigNotices } from '../src/lib/config.js'
 
 // Bun test preload (see bunfig.toml `[test].preload`). Runs once before any
@@ -18,6 +21,16 @@ delete process.env.SYSTEMATIC_PROFILE
 // the whole suite. A test that wants it set uses `withXdgConfigHome`
 // (tests/helpers/xdg-env.ts) or sets and restores it itself.
 delete process.env.XDG_CONFIG_HOME
+
+// Point os.homedir at an empty temp dir so no suite reads the developer's user
+// config; tests that swap os.homedir restore this value.
+const isolatedHome = fs.mkdtempSync(
+  path.join(fs.realpathSync(os.tmpdir()), 'systematic-test-home-'),
+)
+os.homedir = () => isolatedHome
+afterAll(() => {
+  fs.rmSync(isolatedHome, { recursive: true, force: true })
+})
 
 // A skipped project config warns once per file for the process, so a warning
 // asserted in one test would otherwise be swallowed by an earlier test that

@@ -19,7 +19,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
-import os from 'node:os'
+import os, * as osNamespace from 'node:os'
 import * as path from 'node:path'
 import {
   type CleanupResult,
@@ -53,6 +53,16 @@ function mkTmp(prefix = 'pi-export-test-'): string {
 afterAll(() => {
   for (const r of TEMP_ROOTS) fs.rmSync(r, { recursive: true, force: true })
 })
+
+/**
+ * The process's real home, the one `src/lib/pi-subagents-export.ts` reads.
+ * That module imports `node:os` as a namespace, which the `os.homedir` swap in
+ * `tests/setup.ts` does not reach (it only patches the default export), so a
+ * test that asserts the module's fallback path compares against this instead.
+ */
+function realHomedir(): string {
+  return osNamespace.homedir()
+}
 
 function writeFile(base: string, rel: string, content: string): string {
   const full = path.join(base, rel)
@@ -106,7 +116,7 @@ describe('resolveAgentsRoot', () => {
     try {
       delete process.env.PI_CODING_AGENT_DIR
       const root = resolveAgentsRoot('global', process.cwd())
-      expect(root).toBe(path.join(os.homedir(), '.pi', 'agent', 'agents'))
+      expect(root).toBe(path.join(realHomedir(), '.pi', 'agent', 'agents'))
     } finally {
       if (origEnv !== undefined) process.env.PI_CODING_AGENT_DIR = origEnv
     }
@@ -127,7 +137,7 @@ describe('resolveAnchor', () => {
     const origEnv = process.env.PI_CODING_AGENT_DIR
     try {
       delete process.env.PI_CODING_AGENT_DIR
-      expect(resolveAnchor('global', process.cwd())).toBe(os.homedir())
+      expect(resolveAnchor('global', process.cwd())).toBe(realHomedir())
     } finally {
       if (origEnv !== undefined) process.env.PI_CODING_AGENT_DIR = origEnv
     }
