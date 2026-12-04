@@ -288,11 +288,15 @@ in this order: the skill-local helper first, then the bundled
 `systematic validate-review-artifact <path>` command. All can be present at
 once. The skill-local helper ships beside the prose being executed, so it is
 the one whose behavior matches the contract; the other two remain fallbacks.
+If its check exits 2 with `ERROR: SKILL_DIR is not the skill directory`,
+correct the path once as [Locating the helper](./pipeline-invocation.md#locating-the-helper)
+describes before moving to a fallback.
 
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
 ARTIFACT_PATH="<review-summary.json path>";
+[ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" artifact "$ARTIFACT_PATH"
 ```
 The parent runs the first command it resolves and reads its result; it does not

@@ -10,9 +10,26 @@ their existing call sites (Stage 4 raw-return history and the
 [synthesis artifact contract](./synthesis-artifact-contract.md)).
 
 Every block below reassigns `SKILL_DIR` in the same fenced block, terminated
-with `;`, and invokes `node "$SKILL_DIR/scripts/validate-review.mjs" <phase>`
+with `;`, checks that the helper exists there, and invokes
+`node "$SKILL_DIR/scripts/validate-review.mjs" <phase>`
 -- never a bare relative path, and never a Claude-only path substitution
 (off-Claude harnesses would silently expand it to nothing).
+
+## Locating the helper
+
+`SKILL_DIR` is the path on the loader's `Base directory for this skill:` line,
+copied exactly. Never retype it from memory or alter a separator. When the
+helper is not at that path, the block's check exits 2 with `ERROR: SKILL_DIR is not the skill directory`. On that message only:
+
+1. Re-read the `Base directory for this skill:` line, set `SKILL_DIR` from it
+   and run the block again once. This is a path correction, not the
+   byte-identical retry in [Never-bypass](#never-bypass), and never a re-ask.
+2. If it fails again, run the same phase through the bundled bin with the same
+   arguments and stdin: `systematic validate-review <phase> ...`. It runs this
+   package's own copy of the helper and has the same exit statuses. It is a
+   fallback: OpenCode does not put the bin on `PATH`.
+3. If neither runs, the phase is a launch failure: follow the exit 2 handling
+   for that phase.
 
 ## Never-bypass
 
@@ -97,6 +114,7 @@ that delimiter.
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
+[ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" screen --reviewer <persona> --harness <opencode|pi|claude-code> <<'SCREEN_INPUT_A1B2C3D4'
 <the persona's returned JSON payload, copied verbatim>
 SCREEN_INPUT_A1B2C3D4
@@ -292,6 +310,7 @@ recomputation.
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
+[ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" prepare <<'PREPARE_INPUT_A1B2C3D4'
 { "screen_results": [...], "selected_dispatches": [...] }
 PREPARE_INPUT_A1B2C3D4
@@ -432,6 +451,7 @@ fields from `merged_findings` by `finding_id`.
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
+[ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" merge <<'MERGE_INPUT_A1B2C3D4'
 { "prepared": { ... }, "adjudication": { "decisions": [...] } }
 MERGE_INPUT_A1B2C3D4
@@ -566,6 +586,7 @@ this projection rather than recomputing any of it. In writing modes,
 ```bash
 # Resolve the validator relative to the skill's own directory.
 SKILL_DIR="<skill directory stated when this skill loads>";
+[ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };
 node "$SKILL_DIR/scripts/validate-review.mjs" finalize <<'FINALIZE_INPUT_A1B2C3D4'
 { "merge": { ... }, "prepared": { ... }, "screen_results": [...], "dispatch_records": [...], "validator_lifecycle_results": [...], "plan_assessment": { ... }, "parent_run_metadata": { ... } }
 FINALIZE_INPUT_A1B2C3D4

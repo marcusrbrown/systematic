@@ -107,15 +107,60 @@ describe('bundled skill script invocation', () => {
 })
 
 describe('ce:review validator shim invocation', () => {
+  const NODE_CALL = 'node "$SKILL_DIR/scripts/validate-review.mjs"'
+  // A mistyped SKILL_DIR makes node exit 1 with MODULE_NOT_FOUND, which reads as
+  // a reviewer failure. The check turns it into an unambiguous exit 2.
+  const GUARD =
+    '[ -f "$SKILL_DIR/scripts/validate-review.mjs" ] || { echo "ERROR: SKILL_DIR is not the skill directory: $SKILL_DIR" >&2; exit 2; };'
+
+  const callBlocks = () =>
+    collectSkillMarkdown()
+      .flatMap(blocksIn)
+      .filter((b) => b.body.includes(NODE_CALL))
+
   // The generated helper is Node-target and must be invoked through an explicit
-  // runtime plus a model-filled SKILL_DIR anchor. This guard is vacuous until
-  // the ce:review prose that calls it lands; it then pins the invocation shape.
+  // runtime plus a model-filled SKILL_DIR anchor. The existence check is the one
+  // other line allowed to name the helper.
   test('any validate-review.mjs reference uses node through a SKILL_DIR anchor', () => {
     const offenders = linesMatching(/validate-review\.mjs/).filter(
-      (hit) => !hit.includes('node "$SKILL_DIR/scripts/validate-review.mjs"'),
+      (hit) => !hit.includes(NODE_CALL) && !hit.includes(GUARD),
     )
 
     expect(offenders).toEqual([])
+  })
+
+  test('every block that calls the helper checks it exists first', () => {
+    const blocks = callBlocks()
+    expect(blocks.length).toBeGreaterThanOrEqual(5)
+
+    const offenders = blocks
+      .filter((b) => {
+        const guardAt = b.body.indexOf(GUARD)
+        const anchorAt = b.body.indexOf('SKILL_DIR="')
+        return !(
+          anchorAt >= 0 &&
+          guardAt > anchorAt &&
+          guardAt < b.body.indexOf(NODE_CALL)
+        )
+      })
+      .map((b) => `${b.file}:${b.startLine}`)
+    expect(offenders).toEqual([])
+  })
+
+  test('the pipeline reference says how to recover from a bad SKILL_DIR', () => {
+    const text = fs
+      .readFileSync(
+        path.join(SKILLS_DIR, 'ce-review/references/pipeline-invocation.md'),
+        'utf8',
+      )
+      .replace(/\s+/g, ' ')
+    const section = text.slice(text.indexOf('## Locating the helper'))
+    expect(section).toContain('`Base directory for this skill:`')
+    expect(section).toContain('ERROR: SKILL_DIR is not the skill directory')
+    expect(section).toMatch(/run the block again once/)
+    expect(section).toMatch(/not the byte-identical retry/)
+    expect(section).toContain('`systematic validate-review <phase> ...`')
+    expect(section).toMatch(/OpenCode does not put the bin on `PATH`/)
   })
 })
 

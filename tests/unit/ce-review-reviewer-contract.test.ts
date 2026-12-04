@@ -401,3 +401,78 @@ describe('closed values block', () => {
     }
   })
 })
+
+// A reviewer's sandbox may allow only the skill's exact directory, so a reviewer
+// that is told a bare file name globs from $HOME and is refused. The prompt must
+// carry file contents, and a name must never reach it.
+describe('reviewer prompts name no skill file', () => {
+  const REFERENCES_DIR = path.join(REPO_ROOT, 'skills/ce-review/references')
+
+  function templateBody(): string {
+    const lines = TEMPLATE.split('\n')
+    const start = lines.indexOf('## Template')
+    const open = lines.findIndex((line, i) => i > start && line === '```')
+    const close = lines.findIndex((line, i) => i > open && line === '```')
+    if (start < 0 || open < 0 || close < 0) {
+      throw new Error('template has no fenced body under "## Template"')
+    }
+    return lines.slice(open + 1, close).join('\n')
+  }
+
+  test('the template body is the whole prompt, not an empty match', () => {
+    const body = templateBody()
+    expect(body).toContain('{diff_scope_rules}')
+    expect(body).toContain('{schema}')
+    expect(body).toContain('<output-contract>')
+  })
+
+  test('the template body has no references/ path and no reference file name', () => {
+    const body = templateBody()
+    const names = fs.readdirSync(REFERENCES_DIR)
+    expect(names).toContain('diff-scope.md')
+    expect(names).toContain('reviewer-return-schema.json')
+    expect(body).not.toContain('references/')
+    expect(names.filter((name) => body.includes(name))).toEqual([])
+  })
+
+  test('Spawning says a persona prompt carries contents and never file names', () => {
+    const spawning = normalize(sectionByHeading(SKILL, '#### Spawning'))
+    expect(spawning).toMatch(/persona prompt is self-contained/)
+    expect(spawning).toMatch(
+      /never one of their file names, a `references\/…` path/,
+    )
+    expect(spawning).toMatch(/absolute path, built from the `Base directory/)
+  })
+
+  test('the re-ask names the pasted <output-contract> block, not a file', () => {
+    const reask = normalize(
+      sectionByHeading(SKILL, '#### Re-ask a rejected return'),
+    )
+    expect(reask).toMatch(
+      /return contract is the `<output-contract>` block of that persona's prompt, pasted as text/,
+    )
+    expect(reask).toMatch(/never names `reviewer-return-schema\.json`/)
+    expect(reask).not.toContain('existing return contract')
+  })
+
+  test('the reference file list is for the parent only', () => {
+    const list = normalize(sectionByHeading(SKILL, '## Reference Files'))
+    expect(list).toMatch(/Only the parent reads them/)
+    expect(list).toMatch(/carries a file's contents, never its name/)
+  })
+})
+
+function sectionByHeading(text: string, heading: string): string {
+  const lines = text.split('\n')
+  const index = lines.findIndex((line) => line.trim() === heading)
+  if (index < 0) return ''
+  const level = (heading.match(/^#+/) ?? [''])[0]?.length ?? 0
+  const out: string[] = []
+  for (let i = index + 1; i < lines.length; i += 1) {
+    const line = lines[i] ?? ''
+    const next = line.match(/^(#+)\s/)
+    if (next && (next[1]?.length ?? 0) <= level) break
+    out.push(line)
+  }
+  return out.join('\n')
+}
