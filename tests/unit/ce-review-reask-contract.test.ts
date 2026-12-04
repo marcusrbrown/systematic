@@ -189,8 +189,12 @@ describe('re-ask policy text', () => {
       /Every review pass dispatches fresh persona sessions, including a re-review of new commits/,
     )
     expect(SKILL_SPAWNING).toMatch(
-      /Never pass a task id or `sessionID` from an earlier review pass or an earlier conversation turn/,
+      /Launching a pass never passes a task id or `sessionID` from an earlier review pass/,
     )
+  })
+
+  test('Spawning keys the ban to the review pass, not the conversation turn', () => {
+    expect(SKILL_SPAWNING).not.toMatch(/conversation turn/)
   })
 
   test.each([
@@ -202,6 +206,10 @@ describe('re-ask policy text', () => {
       expect(text).toMatch(/Only a persona this pass dispatched is re-asked/)
       expect(text).toMatch(
         /id from an earlier review pass is never a continuation target/,
+      )
+      expect(text).not.toMatch(/earlier conversation turn/)
+      expect(text).toMatch(
+        /id recorded at this pass's dispatch stays valid when the return arrives in a later turn/,
       )
     },
   )
