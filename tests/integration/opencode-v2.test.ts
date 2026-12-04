@@ -1271,15 +1271,13 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     }
 
     // A user's own permissive session: shell, edit, web fetch, Code Mode,
-    // dispatch and the host-native tools allowed. The session denies web search: the agent's
-    // own definition allows it and no search provider is configured, so the host asks for one
-    // and waits a minute for its own cancel. No test asserts the search result.
+    // dispatch and the host-native tools allowed. Web search stays out because an allowed
+    // search with no integration waits a minute for its own cancel.
     const SESSION_ALLOW_RULES = [
       { action: 'shell', resource: '*', effect: 'allow' },
       { action: 'edit', resource: '*', effect: 'allow' },
       { action: 'webfetch', resource: '*', effect: 'allow' },
       { action: 'execute', resource: '*', effect: 'allow' },
-      { action: 'websearch', resource: '*', effect: 'deny' },
       { action: 'opencode_*', resource: '*', effect: 'allow' },
       // Dispatch and child control too: a session allow lifts an agent's own
       // `task` and child-control denies, so these are what the guard holds.
@@ -1820,6 +1818,16 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         },
       }
 
+      // These roles allow web search themselves and no search provider is
+      // configured, so an allowed search makes the host ask for a provider and
+      // wait a minute for its own cancel. No test here asserts the search
+      // result, so this session denies it. The guard-only test below keeps web
+      // search offered, because it asserts the plugin guard refuses it.
+      const PERMISSIVE_ROLE_SESSION_RULES = [
+        ...SESSION_ALLOW_RULES,
+        { action: 'websearch', resource: '*', effect: 'deny' },
+      ] as const
+
       async function runRole(
         agentName: string,
         extraAttempts?: ConnectIsolationScriptOptions['extraAttempts'],
@@ -1831,7 +1839,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           agentName,
           gitProject: true,
           systematicConfig: SEAT_CONFIG,
-          sessionPermissions: SESSION_ALLOW_RULES,
+          sessionPermissions: PERMISSIVE_ROLE_SESSION_RULES,
           executeCode,
           ...(settleMs !== undefined && { settleMs }),
           ...(extraAttempts !== undefined && { extraAttempts }),
@@ -1926,7 +1934,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             agentName,
             gitProject: true,
             systematicConfig: SEAT_CONFIG,
-            sessionPermissions: SESSION_ALLOW_RULES,
+            sessionPermissions: PERMISSIVE_ROLE_SESSION_RULES,
             executeCode: AUTOMATION_PROBE_CODE,
             settleMs: 8_000,
           })
@@ -1960,7 +1968,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             agentName,
             gitProject: true,
             systematicConfig: SEAT_CONFIG,
-            sessionPermissions: SESSION_ALLOW_RULES,
+            sessionPermissions: PERMISSIVE_ROLE_SESSION_RULES,
             executeCode: AUTOMATION_RESUME_CODE,
             settleMs: 8_000,
             seedPausedAutomation: true,
