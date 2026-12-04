@@ -4,6 +4,31 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.40.2](https://github.com/marcusrbrown/systematic/compare/v3.40.1...v3.40.2) (2026-12-04)
+
+### Bug Fixes
+
+* **frontmatter:** accept a closing delimiter at end of file in parseFrontmatter ([#1618](https://github.com/marcusrbrown/systematic/issues/1618)) ([5311920](https://github.com/marcusrbrown/systematic/commit/53119202c94634eb3aa4d106b762bcfcca5b27da))
+* **skills:** dispatch fresh reviewers on a ce:review re-review ([#1621](https://github.com/marcusrbrown/systematic/issues/1621)) ([7d0369f](https://github.com/marcusrbrown/systematic/commit/7d0369f74ef41c66de7f9c0b8c74b2ae2231d0b7))
+
+### Build System
+
+* **deps:** update Pi to v1.7.0 ([#1594](https://github.com/marcusrbrown/systematic/issues/1594)) ([c02d8a8](https://github.com/marcusrbrown/systematic/commit/c02d8a863ad7d006f214d4fe701c23a5d02f5f63))
+
+### Documentation
+
+* **architecture:** describe Connect's failed-reply upload, visibility recheck and trace input ([#1615](https://github.com/marcusrbrown/systematic/issues/1615)) ([765b2e6](https://github.com/marcusrbrown/systematic/commit/765b2e6cdaccf0dbaa37052b516f0d61e63ece96))
+* refresh learnings that no longer match the code ([#1610](https://github.com/marcusrbrown/systematic/issues/1610)) ([e61ffe1](https://github.com/marcusrbrown/systematic/commit/e61ffe1104b68c83e6065fcf223213b57000a3bb))
+* refresh learnings that no longer match the code (ce:connect [#1613](https://github.com/marcusrbrown/systematic/issues/1613)) ([#1614](https://github.com/marcusrbrown/systematic/issues/1614)) ([8849be7](https://github.com/marcusrbrown/systematic/commit/8849be7b2f7a87eca6f001d6e4a9aa7871b13488))
+* refresh learnings that no longer match the code (ce:connect fro-bot/agent[#2505](https://github.com/marcusrbrown/systematic/issues/2505)) ([#1617](https://github.com/marcusrbrown/systematic/issues/1617)) ([ebff372](https://github.com/marcusrbrown/systematic/commit/ebff372ec6ad5a82d200741cfe424cfd764cd6b2))
+
+### Miscellaneous Chores
+
+* **deps:** update actions/setup-node action to v7.2.0 ([#1603](https://github.com/marcusrbrown/systematic/issues/1603)) ([16d576a](https://github.com/marcusrbrown/systematic/commit/16d576aff14ad37337f58390152c7b96268750a6))
+* **deps:** update dependency vite to ~8.4.0 ([#1574](https://github.com/marcusrbrown/systematic/issues/1574)) ([e1643cd](https://github.com/marcusrbrown/systematic/commit/e1643cd452ce0a94732d47f02a4744fb4fa5fa49))
+* **deps:** update fro-bot/agent to v0.159.0 ([#1611](https://github.com/marcusrbrown/systematic/issues/1611)) ([245e9df](https://github.com/marcusrbrown/systematic/commit/245e9df25be889ad6213aae2ba3aabb858a6fae5))
+* **deps:** update fro-bot/agent to v0.160.0 ([#1619](https://github.com/marcusrbrown/systematic/issues/1619)) ([7c7a4fd](https://github.com/marcusrbrown/systematic/commit/7c7a4fde533b5fbd39eff14267b367b2d75fe25a))
+
 ## [3.40.1](https://github.com/marcusrbrown/systematic/compare/v3.40.0...v3.40.1) (2026-12-02)
 
 ### Bug Fixes
