@@ -458,9 +458,10 @@ describe('harness profiles carry the dispatch and continuation facts', () => {
     expect(text).toMatch(/foreground dispatch blocks until the child answers/)
   })
 
-  test('OpenCode v1 blocks by default and wakes the parent only for the flagged background mode', () => {
+  test('OpenCode v1 dispatches in the background by default, blocks in the foreground, and wakes the parent only for the flagged background mode', () => {
     const text = profileSection('opencode-profile.md')
-    expect(text).toMatch(/foreground `task` \(the default\) blocks until/)
+    expect(text).toMatch(/background by default/)
+    expect(text).toMatch(/foreground `task` blocks until/)
     expect(text).toMatch(/experimental background-subagents flag/)
     expect(text).toMatch(/starts a new parent turn/)
     expect(text).toMatch(/dispatch in the foreground/)

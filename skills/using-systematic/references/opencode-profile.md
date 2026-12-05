@@ -4,7 +4,7 @@ Evidence registry: see [`HARNESSES.md`](../../../HARNESSES.md).
 
 | Capability | Mechanism | Status | Fallback |
 |---|---|---|---|
-| Subagent delegation | `task()` tool; `subagent_type` selects a specialist, `task_id` continues a running or finished child session | supported; parallel and background dispatch may be available | Dispatch in the foreground, serially or in small batches |
+| Subagent delegation | `task()` tool; `subagent_type` selects a specialist, `task_id` continues a running or finished child session | supported; background dispatch is the default where the host flag is on | If the host rejects background dispatch or the flag is known off, dispatch in the foreground, serially or in small batches |
 | Blocking user interaction | `question` tool | supported | Present numbered options in chat and wait |
 | Task tracking | `todowrite` | supported | Maintain a visible task list in responses |
 | Skill loading | `systematic_skill` for bundled skills; `skill` tool for non-Systematic skills | supported | Read the skill instructions listed by the active harness |
@@ -15,6 +15,7 @@ Evidence registry: see [`HARNESSES.md`](../../../HARNESSES.md).
 ### Subagent delegation
 
 ```typescript
+// Foreground dispatch (blocks until the child answers; use it when the answer is the direct input to your next step):
 task({
   subagent_type: "systematic-implementer",
   description: "Implement auth module",
@@ -29,7 +30,7 @@ task({
   background: true,
 })
 
-// Continue a prior specialist session (see Dispatch results and continuation):
+// Continue a prior specialist session; foreground, so it blocks (see Dispatch results and continuation):
 task({ subagent_type: "systematic-implementer", task_id: "<prior-session-id>", description: "Resume the implementation task", prompt: "…" })
 ```
 
@@ -47,7 +48,7 @@ runtime but must not appear in bundled examples.
 
 A foreground `task` returns the child's answer in the call result, inside a `<task id="…" state="…">` block; the block's body is the child's answer. Record that `id` at dispatch, against the task it was given. To continue the same child, call `task` again with it as `task_id`, plus `subagent_type`, `description` and `prompt` (the follow-up only; the child keeps its context). A `background: true` dispatch returns the same block with `state="running"`, which is not final.
 
-**Wait path.** A foreground `task` (the default) blocks until the child answers, so there is nothing to wait for. `background: true` works only with the host's experimental background-subagents flag, and the call fails without it; where it is on, the final result arrives as a synthetic `<task>` message that starts a new parent turn, so the parent may end its turn. Where the flag is off or unknown, dispatch in the foreground.
+**Wait path.** Dispatch in the background by default (`background: true`): it works only with the host's experimental background-subagents flag, and the call fails without it. Where the flag is on, the final result arrives as a synthetic `<task>` message that starts a new parent turn, so the parent may end its turn. A foreground `task` blocks until the child answers, so there is nothing to wait for; use it when the child's answer is the direct input to your next step, or when you know the flag is off. If you do not know the flag state, try `background: true`; if the host rejects it, repeat the dispatch in the foreground.
 
 ### Blocking user interaction
 
