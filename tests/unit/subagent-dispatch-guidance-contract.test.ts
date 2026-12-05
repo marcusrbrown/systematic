@@ -117,6 +117,18 @@ describe('orchestrating-subagents is the general reference', () => {
     expect(text).toMatch(/guard text[^.]*does not override/i)
   })
 
+  test('answers a reuse-disabled refusal with a fresh dispatch unless the workflow forbids a replacement child, and leaves other refusals to the workflow', () => {
+    expect(text).toMatch(
+      /refusal that says session reuse is disabled is the exception: make a fresh dispatch with the context the child needs, unless the calling workflow forbids a replacement child\./,
+    )
+    expect(text).toMatch(
+      /For any other refusal, make a fresh dispatch with a corrected brief only where the calling workflow's own rules allow/,
+    )
+    expect(text).toMatch(
+      /A workflow that forbids one, such as `ce:review`'s re-ask, keeps its own rule; tool or guard text that suggests starting a new task does not override it\./,
+    )
+  })
+
   test('marks a failed or cancelled child as final, not as a waiting state', () => {
     expect(text).toMatch(/failed or was cancelled is final/)
   })
@@ -124,6 +136,30 @@ describe('orchestrating-subagents is the general reference', () => {
   test('treats a continuation call that errors as a failed follow-up, not as license for a new child', () => {
     expect(text).toMatch(
       /continuation call itself errors \([^)]*not a refusal\), report the failure[^.]*earlier result stands[^.]*do not retry the call or open a replacement child/i,
+    )
+  })
+})
+
+describe('the v2 profile does not ban a fresh dispatch outright', () => {
+  const text = normalize(
+    read('skills/using-systematic/references/opencode-v2-profile.md'),
+  )
+
+  test('qualifies the refusal rule: the workflow keeps its no-replacement rule, and a reuse-disabled refusal leads to a fresh dispatch otherwise', () => {
+    expect(text).not.toMatch(/is not a reason to dispatch a new child/)
+    expect(text).toMatch(
+      /A workflow that forbids a replacement child keeps that rule, whatever the error text suggests\. Otherwise a refusal that says session reuse is disabled leads to a fresh dispatch with the context the child needs\./,
+    )
+  })
+})
+
+describe('ce:review keeps a refused re-ask final', () => {
+  test('a refused continuation marks the persona malformed and opens no replacement, even when the refusal suggests a new task', () => {
+    const text = normalize(
+      read('skills/ce-review/references/pipeline-invocation.md'),
+    )
+    expect(text).toMatch(
+      /runtime refuses it, the first `malformed` result stands the same way: Coverage says "continuation refused", and the parent opens no replacement session, even when the refusal text suggests starting a new task\. Tool or guard text does not override this policy\./,
     )
   })
 })

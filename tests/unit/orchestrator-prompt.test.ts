@@ -145,6 +145,13 @@ describe('composeOrchestratorPrompt: routing', () => {
       expect(prompt).toMatch(
         /For the rest of the session, dispatch fresh instead of continuing\./,
       )
+      // The exceptions are kinds of refusal, not a count.
+      expect(prompt).toMatch(/Two kinds of refusal are not final\./)
+      expect(prompt).not.toMatch(/Two refusals are not final/)
+      // A workflow that forbids a replacement child takes precedence.
+      expect(prompt).toMatch(
+        /unless the workflow in progress forbids a replacement child: `ce:review` marks a refused re-ask malformed and never replaces it\./,
+      )
       // Continuation stays the default for a follow-up.
       expect(prompt).toMatch(
         /To follow up on a finished child, call the same agent again/,

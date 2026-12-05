@@ -432,11 +432,14 @@ describe('harness profiles carry the dispatch and continuation facts', () => {
     )
   })
 
-  test('OpenCode v2 says a refused sessionID follow-up is final and names no deployment', () => {
+  test('OpenCode v2 says a refused sessionID follow-up is not retried, a workflow that forbids a replacement child keeps its rule, and names no deployment', () => {
     const text = profileSection('opencode-v2-profile.md')
     expect(text).toMatch(/host or plugin may refuse a `sessionID` follow-up/)
-    expect(text).toMatch(/The refusal is final/)
-    expect(text).toMatch(/not a reason to dispatch a new child/)
+    expect(text).toMatch(/Do not retry the call/)
+    expect(text).toMatch(
+      /A workflow that forbids a replacement child keeps that rule, whatever the error text suggests/,
+    )
+    expect(text).not.toMatch(/not a reason to dispatch a new child/)
     expect(text).not.toMatch(/fro[- ]?bot/i)
   })
 
