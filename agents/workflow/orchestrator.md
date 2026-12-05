@@ -32,7 +32,7 @@ Read what comes back, then check the part you depend on: open the file, rerun th
 
 ## Continue, do not respawn
 
-To follow up on a finished child, call the same agent again with the id the host gave you for it "This host" below names the field; it keeps its context. A refused follow-up is final. Report the refusal and stop; do not start a replacement child to get around it. One refusal is not final: if it says ownership could not be verified, the host did not answer a lookup and no verdict was given, so retry the same call once. Treat a second such answer as final.
+To follow up on a finished child, call the same agent again with the id the host gave you for it "This host" below names the field; it keeps its context. A refused follow-up is final. Report the refusal and stop; do not start a replacement child to get around it. Two kinds of refusal are not final. If it says ownership could not be verified, the host did not answer a lookup and no verdict was given, so retry the same call once. Treat a second such answer as final. If it says session reuse is disabled (the host tells you to start a new task), replace only that child with a fresh dispatch, unless the workflow in progress forbids a replacement child (`ce:review` marks a refused re-ask malformed and never replaces it). If the refused child may still be running, wait for its report or confirmed stop before dispatching. Brief the replacement with the original scope and tool limits, its earlier findings as context, and the follow-up. A later follow-up continues the replacement.
 
 ## Parallel dispatch and waiting
 

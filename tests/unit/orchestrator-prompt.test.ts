@@ -135,6 +135,50 @@ describe('composeOrchestratorPrompt: routing', () => {
     expect(BASE).toMatch(/do not start a replacement child/i)
   })
 
+  test.each(HOSTS)(
+    '%s: a refusal that says session reuse is disabled replaces only the refused child, after it stops, unless the workflow forbids a replacement',
+    (host) => {
+      const prompt = compose(host).replace(/\s+/g, ' ')
+      // The exceptions are kinds of refusal, not a count.
+      expect(prompt).toMatch(/Two kinds of refusal are not final\./)
+      expect(prompt).not.toMatch(/Two refusals are not final/)
+      // The workflow veto sits in the same sentence as the replacement dispatch.
+      expect(prompt).toMatch(
+        /says session reuse is disabled \([^)]*start a new task[^)]*\), replace only that child with a fresh dispatch, unless the workflow in progress forbids a replacement child \(`ce:review` marks a refused re-ask malformed and never replaces it\)\./i,
+      )
+      // The fallback is per child, not per session.
+      expect(prompt).not.toMatch(/rest of the session/i)
+      expect(prompt).not.toMatch(/dispatch fresh instead of continuing/i)
+      expect(prompt).toMatch(/A later follow-up continues the replacement\./)
+      // A child that may still be running stops before it is replaced.
+      expect(prompt).toMatch(
+        /If the refused child may still be running, wait for its report or confirmed stop before dispatching\./,
+      )
+      // The replacement keeps the original limits and carries findings as context.
+      expect(prompt).toMatch(
+        /Brief the replacement with the original scope and tool limits, its earlier findings as context, and the follow-up\./,
+      )
+      // Continuation stays the default for a follow-up.
+      expect(prompt).toMatch(
+        /To follow up on a finished child, call the same agent again/,
+      )
+    },
+  )
+
+  test.each(HOSTS)(
+    '%s: an ownership or other refusal is still final, and the reuse rule has one source in the base text',
+    (host) => {
+      const prompt = compose(host).replace(/\s+/g, ' ')
+      expect(prompt).toMatch(/refused follow-up is final/i)
+      expect(prompt).toMatch(/do not start a replacement child/i)
+      expect(prompt).toMatch(/second such answer as final/i)
+      // The fresh dispatch is tied to the reuse refusal, not to any refusal.
+      expect(prompt).not.toMatch(/ownership[^.]*dispatch a fresh child/i)
+      expect(prompt.match(/session reuse is disabled/gi)).toHaveLength(1)
+      expect(renderHostSection(host)).not.toMatch(/session reuse/i)
+    },
+  )
+
   test('the base text is host-neutral on dispatch mode: dependent work waits for the report, and it never says foreground', () => {
     expect(BASE).toMatch(
       /depends on a child's result waits for the child's report/i,
