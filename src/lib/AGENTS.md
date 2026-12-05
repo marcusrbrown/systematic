@@ -149,7 +149,7 @@ No `src/lib` modules are intentionally excluded from these tables.
 - `findSkillsInDir` is the highest-centrality discovery function across the loading layer
 - `SKILL_PREFIX` = `'systematic:'` — prefixed onto a skill name with no namespace; a name that already has one (`ce:plan`) is registered as is (`formatSkillCommandName`)
 - `parseFrontmatter` is regex-based (not a YAML library for delimiter detection)
-- `formatFrontmatter` uses `js-yaml` dump with `noRefs` and core schema
+- `formatFrontmatter` uses `js-yaml` dump with `noRefs` and the default dump schema (YAML 1.1-safe quoting); `parseFrontmatter` loads with `CORE_SCHEMA` and reads an empty block as `{}`
 - `src/index.ts` exports one default object (`id`, `setup`, `server`). `server` is the v1 entry (`opencode-v1.ts`); `setup` is the v2 entry (`opencode-v2.ts`) and returns at once when `ctx.location` or `ctx.session` is missing, which is the reduced context a v1 host passes
 - `setup.ts` writes only the OpenCode v1 `plugin` key and fails closed on a `plugins` (v2) key with a message saying how to add the package by hand
 - `asset-plan.ts` contains internal `loadAgentAsConfig`/`loadCommandAsConfig`/`loadSkillAsCommand` — the glue between discovery and the host-neutral plan; `config-handler.ts` is the v1 half that writes the plan into OpenCode config

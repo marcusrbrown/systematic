@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import { buildGatedReleaseConfig } from '../../scripts/release/gated-config.ts'
 import { dryRunRelease } from '../../scripts/release/preview.ts'
 

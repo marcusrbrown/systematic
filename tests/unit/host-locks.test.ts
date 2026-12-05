@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import { GENERATED_SURFACES } from '../../scripts/lib/generated-surfaces.ts'
 import {
   OPENCODE_CLI_PACKAGES,
@@ -296,13 +296,13 @@ interface WorkflowStep {
 }
 
 function workflowRunSteps(): WorkflowStep[] {
-  const { JSON_SCHEMA } = yaml
+  const { CORE_SCHEMA } = yaml
   const steps: WorkflowStep[] = []
   for (const file of fs.readdirSync(WORKFLOWS_DIR)) {
     if (!/\.ya?ml$/.test(file)) continue
     const workflow = yaml.load(
       fs.readFileSync(path.join(WORKFLOWS_DIR, file), 'utf8'),
-      { schema: JSON_SCHEMA },
+      { schema: CORE_SCHEMA },
     ) as { jobs?: Record<string, { steps?: unknown[] }> }
     for (const job of Object.values(workflow.jobs ?? {})) {
       for (const step of job.steps ?? []) {
@@ -369,10 +369,10 @@ describe('the runner platform package', () => {
   test.each(LOCKS)(
     'every host-contract job runs on ubuntu-latest, and the install step maps it to a package that $dir locks',
     (lock) => {
-      const { JSON_SCHEMA } = yaml
+      const { CORE_SCHEMA } = yaml
       const workflow = yaml.load(
         fs.readFileSync(path.join(WORKFLOWS_DIR, 'main.yaml'), 'utf8'),
-        { schema: JSON_SCHEMA },
+        { schema: CORE_SCHEMA },
       ) as { jobs: Record<string, { 'runs-on'?: string; steps?: unknown[] }> }
       const hostJobs = Object.entries(workflow.jobs).filter(([id]) =>
         id.startsWith('host-contract'),

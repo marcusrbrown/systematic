@@ -1,4 +1,4 @@
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 
 export interface FrontmatterResult<T = Record<string, unknown>> {
   data: T
@@ -35,7 +35,7 @@ export function extractFrontmatterBlock(content: string): string | null {
 /**
  * Parses YAML frontmatter from Markdown content.
  *
- * Uses js-yaml with JSON_SCHEMA for security (prevents code execution via YAML tags).
+ * Uses js-yaml with CORE_SCHEMA (YAML 1.2 core tags only; no code-execution tags).
  * Supports all standard YAML keys including hyphenated ones (e.g., 'argument-hint').
  *
  * @param content - Markdown content with optional frontmatter
@@ -65,8 +65,12 @@ export function parseFrontmatter<T = Record<string, unknown>>(
   const [, yamlContent = '', body = ''] = match
 
   try {
-    const parsed = yaml.load(yamlContent, { schema: yaml.JSON_SCHEMA })
-    const data = (parsed ?? {}) as T
+    // `load` throws on an empty or comment-only stream; `loadAll` returns no
+    // documents there, which keeps empty frontmatter valid. A stream with more
+    // than one document is still a parse error, as it was with `load`.
+    const documents = yaml.loadAll(yamlContent, { schema: yaml.CORE_SCHEMA })
+    if (documents.length > 1) throw new Error('expected a single document')
+    const data = (documents[0] ?? {}) as T
     return { data, body, hadFrontmatter: true, parseError: false }
   } catch {
     return { data: {} as T, body, hadFrontmatter: true, parseError: true }
@@ -80,7 +84,6 @@ export function formatFrontmatter(data: Record<string, unknown>): string {
 
   const yamlContent = yaml
     .dump(data, {
-      schema: yaml.JSON_SCHEMA,
       lineWidth: -1,
       noRefs: true,
     })

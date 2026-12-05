@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 
 /**
  * Locks the repository settings in .github/settings.yml that the gated release
@@ -133,7 +133,7 @@ describe('settings: main ruleset', () => {
           path.resolve(process.cwd(), '.github/workflows/main.yaml'),
           'utf8',
         ),
-        { schema: yaml.JSON_SCHEMA },
+        { schema: yaml.CORE_SCHEMA },
       ),
       'main.yaml',
     )

@@ -15,7 +15,7 @@
 import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import {
   GENERATED_SURFACES,
   type GeneratedSurface,
@@ -51,8 +51,8 @@ function asString(value: unknown, label: string): string {
 }
 
 function parseWorkflow(source: string): RecordValue {
-  const { JSON_SCHEMA } = yaml
-  return asRecord(yaml.load(source, { schema: JSON_SCHEMA }), 'workflow')
+  const { CORE_SCHEMA } = yaml
+  return asRecord(yaml.load(source, { schema: CORE_SCHEMA }), 'workflow')
 }
 
 function readWorkflowSource(file: string): string {

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 
 const ROOT = process.cwd()
 const WRAPPER_PATH = path.join(ROOT, '.github/workflows/connect-scheduled.yaml')
@@ -27,11 +27,11 @@ function asArray(value: unknown, label: string): readonly unknown[] {
 
 function load(file: string): { source: string; workflow: RecordValue } {
   const source = fs.readFileSync(file, 'utf8')
-  // JSON_SCHEMA keeps the `on` key a string instead of a YAML 1.1 boolean.
+  // CORE_SCHEMA keeps the `on` key a string instead of a YAML 1.1 boolean.
   return {
     source,
     workflow: asRecord(
-      yaml.load(source, { schema: yaml.JSON_SCHEMA }),
+      yaml.load(source, { schema: yaml.CORE_SCHEMA }),
       path.basename(file),
     ),
   }

@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import {
   fetchReleases,
   type GithubRelease,
