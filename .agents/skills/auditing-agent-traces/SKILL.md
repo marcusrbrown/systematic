@@ -43,6 +43,9 @@ If your session lacks the `traces-grafana` and `traces-langfuse` tools, stop and
 Short on calls? Keep this order: L0, T1, L1, the token recipe, L4 on the largest surprises. Add T5 when the
 question turns on which agents are subagents.
 
+A question about how routing, models, cost or reliability changed between two windows follows the Routing Scorecard
+in [references/queries.md](references/queries.md#routing-scorecard), not the short order above.
+
 **Coverage must say:**
 
 - The window, and each day as *has data*, *empty* or *not checked*, for each store. A total covers only the days
