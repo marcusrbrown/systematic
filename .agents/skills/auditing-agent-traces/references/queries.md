@@ -319,13 +319,15 @@ query is *not checked*, not empty.
 3. T1 and T2: tool calls and recorded errors by agent, error types.
 4. L1: totals must equal T1. The L8 counts must add up to T3.
 5. T5: child and root runs, with the count of runs that have no role.
-6. L2 per agent, for the busiest agents. For tokens per call, divide L2's input total by the calls that report usage
-   (T4's `span.gen_ai.usage.input_tokens >= 0` count) for the same agent and window, and give the unknown share
-   (T3 minus that count) beside the figure. L2 sums reported usage only; T3 counts every call.
+6. L2 per agent, for the busiest agents. For tokens per call, take input tokens as `input` + `input_cached_tokens` +
+   `input_cache_creation` (L2/L9; the `input` row excludes cached tokens) and divide by the calls that report usage
+   (T4's `span.gen_ai.usage.input_tokens >= 0` count) for the same agent and window. Mark the figure incomplete if a
+   component is unknown. Give the unknown share (T3 minus that count) beside it. L2 sums reported usage only; T3
+   counts every call.
 7. L8 and L9.
-8. GitHub, with `--repo <owner/repo>` on every call:
+8. GitHub: `gh run list` takes `--repo <owner/repo>`; the `gh api` calls name the repository in the endpoint path.
    - Reviews: fetch once for both windows. List pull requests (`gh api --paginate "repos/<owner/repo>/pulls?state=all&sort=updated&direction=desc&per_page=100"`), keep those updated on or after the earlier window's start, then `gh api --paginate repos/<owner/repo>/pulls/<n>/reviews`. Keep reviews by `fro-bot`, bucket by `submitted_at`, count by `state`. If a page fails or pagination stops early, report the review counts as incomplete.
-   - Runs, per window: `gh run list --repo <owner/repo> -w fro-bot.yaml --created <from>..<to> --limit 1000 --json conclusion,status,createdAt,startedAt,updatedAt` (`--created` takes a date or a `from..to` range; check `gh run list --help`). A result of exactly `--limit` rows is incomplete: report it, and do not read missing runs as zero. Drop `skipped`. Take duration as `updatedAt` minus `startedAt` for completed runs only, and only when both timestamps are valid and `updatedAt` is not before `startedAt`.
+   - Runs, per window: `gh run list --repo <owner/repo> -w fro-bot.yaml --created <from>..<to> --limit 1000 --json conclusion,status,createdAt,startedAt,updatedAt` (`--created` takes a date or a `from..to` range; check `gh run list --help`). The range is inclusive by date, so use the last included UTC date as `<to>` (the window's exclusive end date minus one day), then keep only runs with `start <= createdAt < end` before counting or timing. A result of exactly `--limit` rows is incomplete: report it, and do not read missing runs as zero. Drop `skipped`. Take duration as `updatedAt` minus `startedAt` for completed runs only, and only when both timestamps are valid and `updatedAt` is not before `startedAt`.
 
 Comparison rules:
 
