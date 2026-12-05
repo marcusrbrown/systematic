@@ -4,6 +4,20 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.41.1](https://github.com/marcusrbrown/systematic/compare/v3.41.0...v3.41.1) (2026-12-05)
+
+### Bug Fixes
+
+* **orchestration:** dispatch a fresh child when the host disables session reuse ([#1636](https://github.com/marcusrbrown/systematic/issues/1636)) ([a25b0ce](https://github.com/marcusrbrown/systematic/commit/a25b0ce408ec18c2d8694378ba73416203853ebf))
+
+### Documentation
+
+* add a routing scorecard to the trace audit skill ([#1641](https://github.com/marcusrbrown/systematic/issues/1641)) ([108c664](https://github.com/marcusrbrown/systematic/commit/108c6646e8d0501a329de6f90204c1e3300dba24))
+
+### Continuous Integration
+
+* **fro-bot:** route agents through a Systematic profile from FRO_BOT_SYSTEMATIC_CONFIG ([#1637](https://github.com/marcusrbrown/systematic/issues/1637)) ([85f49aa](https://github.com/marcusrbrown/systematic/commit/85f49aab974a70935c4b0a60ee60ca7629697adc))
+
 ## [3.41.0](https://github.com/marcusrbrown/systematic/compare/v3.40.2...v3.41.0) (2026-12-05)
 
 ### Features
