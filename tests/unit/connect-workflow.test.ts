@@ -493,6 +493,7 @@ const SHARED_OPTIONAL_DEFAULTS: Readonly<Record<string, string>> = {
   'output-mode': '',
   'repo-skills': 'true',
   'response-mode': 'github',
+  'systematic-config': '',
   'systematic-version': '',
   'trace-endpoint': '',
   'trace-headers': '',
@@ -677,6 +678,10 @@ describe('the shared fro-bot agent action', () => {
       'trace-headers':
         "${{ inputs.trace-endpoint != '' && format('Authorization: Bearer {0}', secrets.FRO_BOT_TRACE_TOKEN) || '' }}",
     })
+    // No `systematic-config`: this workflow writes its own systematic.jsonc,
+    // and Systematic reads the .jsonc and ignores the .json the action would
+    // write, so a profile passed here would never apply.
+    expect(given).not.toHaveProperty('systematic-config')
     expect(connectStep()).not.toHaveProperty('env')
   })
 
