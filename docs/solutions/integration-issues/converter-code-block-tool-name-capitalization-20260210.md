@@ -25,7 +25,7 @@ related: []
 
 # Converter Skips Code Blocks: 47 Broken Tool Name Examples in orchestrating-swarms
 
-**Note (2026-11-05):** The converter (`src/lib/converter.ts`) and the `convert` CLI command were removed in v3.0.0 (commit `a8dd8763`), and the `convert-cc-defs` skill was deleted earlier. The converter sections below are history. The lesson still applies to any import: a mechanical transform that skips fenced code blocks needs a separate code-block audit. Imports now follow `.agents/skills/importing-upstream-content/SKILL.md`, and `bun scripts/content-integrity.ts` is the backstop.
+**Note (2026-11-05):** The converter (`src/lib/converter.ts`) and the `convert` CLI command were removed in v3.0.0 (commit `a8dd8763`), and the `convert-cc-defs` skill was deleted earlier. The converter sections below are history. The lesson still applies to any import: a mechanical transform that skips fenced code blocks needs a separate code-block audit. Imports now follow `.agents/skills/importing-upstream-content/SKILL.md`, and `bun scripts/content-integrity.ts` backstops the Claude Code heritage patterns in its `BANNED_PATTERNS` list. That list has no capitalized `Task(` entry, so the audit grep below stays a manual step.
 
 ## Problem
 
@@ -87,7 +87,7 @@ Verified: 0 `Task({` remaining, 47 `task({` present.
 
 ### Manifest tracking
 
-Manifest tracking was previously used during the CEP sync era; that infrastructure no longer exists. Today, the content-integrity gate at `scripts/content-integrity.ts` catches `Task(` (capitalized) inside fenced code blocks as a CC heritage pattern.
+Manifest tracking was previously used during the CEP sync era; that infrastructure no longer exists. Today, the content-integrity gate at `scripts/content-integrity.ts` scans for the Claude Code heritage patterns in `BANNED_PATTERNS` (`Claude Code`, `TaskCreate`, `AskUserQuestion`, `.claude/`, and others). It does not match a capitalized `Task(`, in a code block or elsewhere; use the grep above for that.
 
 ### Skill improvement (applied)
 
@@ -99,7 +99,7 @@ Added a high-risk pattern note to the convert-cc-defs skill's Code Block Audit s
 
 ### 1. Post-conversion validation command
 
-`scripts/content-integrity.ts` already runs banned-pattern detection (including `Task(` in code blocks) on every CI run. For any import or hand adaptation, run it locally with `bun scripts/content-integrity.ts` before committing.
+`scripts/content-integrity.ts` runs banned-pattern detection on every CI run, but `Task(` is not in `BANNED_PATTERNS`. For any import or hand adaptation, run it locally with `bun scripts/content-integrity.ts` before committing, and run `grep -rn "Task(" skills/ --include="*.md"` for the capitalized tool name.
 
 ### 2. Workflow guardrails
 
@@ -131,7 +131,7 @@ bun run build && bun run typecheck && bun run lint && bun test
 
 - **PR:** [#63](https://github.com/marcusrbrown/systematic/pull/63) — feat: sync all CEP skills from upstream
 - **Converter source (removed in v3.0.0, `a8dd8763`):** `src/lib/converter.ts` — `CODE_BLOCK_PATTERN` and `transformBody()`
-- **Content-integrity gate:** `scripts/content-integrity.ts` — CI enforcement for CC heritage patterns
+- **Content-integrity gate:** `scripts/content-integrity.ts` — CI enforcement for the CC heritage patterns in `BANNED_PATTERNS` (not capitalized `Task(`)
 
 ## Key Takeaway
 
