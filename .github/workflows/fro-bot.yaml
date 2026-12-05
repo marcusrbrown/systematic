@@ -242,7 +242,7 @@ env:
       copy under markdownlint-cli is dev-only lint. The fixes are glob 14.x and
       minimatch 11.x, majors that these parents' ranges block.
     - GHSA-r3ph-w7gj-g6xm (js-yaml 5.2.2): only the copy under markdownlint-cli,
-      pinned `~5.2.1`; dev-only lint. The shipped js-yaml is 4.3.2, outside the
+      pinned `~5.2.1`; dev-only lint. The shipped js-yaml is 5.5.0, outside the
       range.
     - GHSA-238p-pmpm-9mq7 (katex 0.16.47): docs build and dev only; the fix
       0.18.x is a 0.x minor that mermaid's `^0.16.45` and
