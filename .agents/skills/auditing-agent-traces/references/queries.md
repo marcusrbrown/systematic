@@ -1,6 +1,6 @@
 # Trace Queries
 
-Every recipe here was run against the stores on 2026-11-27. Replace the bracketed parts. Times are UTC.
+Every recipe here was run against the stores on 2026-11-27, except L8 and L9 (2026-12-05). Replace the bracketed parts. Times are UTC.
 
 ## Attribute Names
 
@@ -246,6 +246,49 @@ The offered set varies with the model and the sender version, so measure one cal
 includes cached tokens, so give the cache-read share from `usageDetails` next to any cost claim. That share is for the
 whole call: it does not say which definitions were cached or what removing one tool would save.
 
+**L8. Cost and latency by model**
+
+Calls, cost and latency (ms) per model for one repository. Langfuse cannot group GENERATIONs by agent (`traceName`
+is null on them), so agent × model comes from T3. A model with no price in Langfuse shows cost 0: that is not zero
+spend. Run 2026-12-05 for 2026-11-28 to 2026-12-05 and `marcusrbrown/systematic`: three rows, 5,491 calls.
+
+```json
+{
+  "dimensions": [{"field": "providedModelName"}],
+  "metrics": [
+    {"measure": "count", "aggregation": "count"},
+    {"measure": "totalCost", "aggregation": "sum"},
+    {"measure": "latency", "aggregation": "p50"},
+    {"measure": "latency", "aggregation": "p95"}
+  ],
+  "filters": [
+    {"column": "type", "operator": "=", "value": "GENERATION", "type": "string"},
+    {"column": "environment", "operator": "=", "value": "default", "type": "string"},
+    {"column": "metadata", "key": "repository", "operator": "=", "value": "[owner/repo]", "type": "stringObject"}
+  ],
+  "orderBy": [{"field": "count_count", "direction": "desc"}]
+}
+```
+
+**L9. Cache-read share**
+
+L2's usage rows for one repository. Cache-read share = `input_cached_tokens` ÷ (`input_cached_tokens` + `input` +
+`input_cache_creation`). `input` excludes cached tokens; `total` and the output rows stay out of the formula. It is a
+whole-call share, not per tool definition. `input_cache_creation` is unknown, not zero, before the deploy that added
+it. Run 2026-12-05 for the same window and repository: six rows, share 91.5%.
+
+```json
+{
+  "dimensions": [{"field": "usageType"}],
+  "metrics": [{"measure": "usageByType", "aggregation": "sum"}],
+  "filters": [
+    {"column": "type", "operator": "=", "value": "GENERATION", "type": "string"},
+    {"column": "environment", "operator": "=", "value": "default", "type": "string"},
+    {"column": "metadata", "key": "repository", "operator": "=", "value": "[owner/repo]", "type": "stringObject"}
+  ]
+}
+```
+
 ## Standard Sweep Set
 
 Run L0 first. For each day that holds data: T1, T2, T3, T5. Run once for the window: L1 per day, L2 for the
@@ -263,3 +306,39 @@ Look for:
 - An agent that makes most of its calls through one tool.
 - Which skills load, how often, and for which agent (L5).
 - Dispatch attempts that did not become runs (T1 `subagent` rows against T5).
+
+## Routing Scorecard
+
+Compares two windows for one repository, before and after a model-routing change. Run the recipes once per window,
+in this order, with the repository filter in both stores. The Tempo recipes (T1, T2, T3, T4, T5) cap at 24 h, so run
+each per UTC day and add the days within a window before comparing. L0 reads Langfuse only: a Tempo day you did not
+query is *not checked*, not empty.
+
+1. L0: days with data, per store.
+2. T3 with `span.gen_ai.request.model` added: model calls by agent × model.
+3. T1 and T2: tool calls and recorded errors by agent, error types.
+4. L1: totals must equal T1. The L8 counts must add up to T3.
+5. T5: child and root runs, with the count of runs that have no role.
+6. L2 per agent, for the busiest agents. For tokens per call, take input tokens as `input` + `input_cached_tokens` +
+   `input_cache_creation` (L2/L9; the `input` row excludes cached tokens) and divide by the calls that report usage
+   (T4's `span.gen_ai.usage.input_tokens >= 0` count) for the same agent and window. Mark the figure incomplete if a
+   component is unknown. Give the unknown share (T3 minus that count) beside it. L2 sums reported usage only; T3
+   counts every call.
+7. L8 and L9.
+8. GitHub: `gh run list` takes `--repo <owner/repo>`; the `gh api` calls name the repository in the endpoint path.
+   - Reviews: fetch once for both windows. List pull requests (`gh api --paginate "repos/<owner/repo>/pulls?state=all&sort=updated&direction=desc&per_page=100"`), keep those updated on or after the earlier window's start, then `gh api --paginate repos/<owner/repo>/pulls/<n>/reviews`. Keep reviews by `fro-bot`, bucket by `submitted_at`, count by `state`. If a page fails or pagination stops early, report the review counts as incomplete.
+   - Runs, per window: `gh run list --repo <owner/repo> -w fro-bot.yaml --created <from>..<to> --limit 1000 --json conclusion,status,createdAt,startedAt,updatedAt` (`--created` takes a date or a `from..to` range; check `gh run list --help`). The range is inclusive by date, so use the last included UTC date as `<to>` (the window's exclusive end date minus one day), then keep only runs with `start <= createdAt < end` before counting or timing. A result of exactly `--limit` rows is incomplete: report it, and do not read missing runs as zero. Drop `skipped`. Take duration as `updatedAt` minus `startedAt` for completed runs only, and only when both timestamps are valid and `updatedAt` is not before `startedAt`.
+
+Comparison rules:
+
+- Use whole UTC days and a 7-day window on each side, so every weekday appears once. A shorter window is a
+  snapshot, not a comparison.
+- Report a rate for a cell only when both windows hold at least 200 calls in it (model calls, or tool calls for
+  error rates). Below that, give counts only. The 200 is a judgment, not a published rule.
+- Normalize per call (errors ÷ tool calls, tokens ÷ calls that report usage, cache-read share) and per non-skipped run
+  (duration). Runs per day vary several-fold, so never compare raw counts or per-day figures.
+- Give a 95% Wilson interval on every error rate.
+- Report Tempo against Langfuse for each window: T1 against L1, T3 against the L8 counts. A disagreement is a finding.
+- Never divide Langfuse `subagent` tool calls by T5 runs: attempts are not runs.
+- Mark a cache-write or session-id cell unknown when its window starts before the deploy that added the attribute.
+- Tempo keeps 30 days. Save the earlier window's figures before it expires.
