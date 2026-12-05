@@ -117,10 +117,18 @@ describe('orchestrating-subagents is the general reference', () => {
     expect(text).toMatch(/guard text[^.]*does not override/i)
   })
 
-  test('answers a reuse-disabled refusal with a fresh dispatch unless the workflow forbids a replacement child, and leaves other refusals to the workflow', () => {
+  test('replaces only the refused child after a reuse-disabled refusal, after it stops, unless the workflow forbids a replacement; other refusals stay with the workflow', () => {
+    // The workflow veto sits in the same sentence as the replacement dispatch.
     expect(text).toMatch(
-      /refusal that says session reuse is disabled is the exception: make a fresh dispatch with the context the child needs, unless the calling workflow forbids a replacement child\./,
+      /refusal that says session reuse is disabled is the exception: replace only that child with a fresh dispatch, unless the calling workflow forbids a replacement child\./,
     )
+    expect(text).toMatch(
+      /If the refused child may still be running, wait for its report or confirmed stop first\./,
+    )
+    expect(text).toMatch(
+      /Brief the replacement with the original scope and tool limits and the child's earlier findings as context; a later follow-up continues the replacement\./,
+    )
+    expect(text).not.toMatch(/rest of the session/i)
     expect(text).toMatch(
       /For any other refusal, make a fresh dispatch with a corrected brief only where the calling workflow's own rules allow/,
     )
@@ -145,11 +153,17 @@ describe('the v2 profile does not ban a fresh dispatch outright', () => {
     read('skills/using-systematic/references/opencode-v2-profile.md'),
   )
 
-  test('qualifies the refusal rule: the workflow keeps its no-replacement rule, and a reuse-disabled refusal leads to a fresh dispatch otherwise', () => {
+  test('replaces only the refused child, after it stops, unless the workflow forbids a replacement', () => {
     expect(text).not.toMatch(/is not a reason to dispatch a new child/)
+    // The workflow veto sits in the same sentence as the replacement dispatch.
     expect(text).toMatch(
-      /A workflow that forbids a replacement child keeps that rule, whatever the error text suggests\. Otherwise a refusal that says session reuse is disabled leads to a fresh dispatch with the context the child needs\./,
+      /A refusal that says session reuse is disabled leads to a fresh dispatch replacing only that child, unless the workflow forbids a replacement child, whatever the error text suggests\./,
     )
+    expect(text).toMatch(
+      /Wait for its report or confirmed stop first, and brief the replacement with the child's scope, tool limits and earlier findings\./,
+    )
+    expect(text).toMatch(/A later follow-up continues the replacement\./)
+    expect(text).not.toMatch(/rest of the session/i)
   })
 })
 

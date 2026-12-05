@@ -437,7 +437,7 @@ describe('harness profiles carry the dispatch and continuation facts', () => {
     expect(text).toMatch(/host or plugin may refuse a `sessionID` follow-up/)
     expect(text).toMatch(/Do not retry the call/)
     expect(text).toMatch(
-      /A workflow that forbids a replacement child keeps that rule, whatever the error text suggests/,
+      /unless the workflow forbids a replacement child, whatever the error text suggests/,
     )
     expect(text).not.toMatch(/not a reason to dispatch a new child/)
     expect(text).not.toMatch(/fro[- ]?bot/i)
