@@ -135,6 +135,37 @@ describe('composeOrchestratorPrompt: routing', () => {
     expect(BASE).toMatch(/do not start a replacement child/i)
   })
 
+  test.each(HOSTS)(
+    '%s: a refusal that says session reuse is disabled leads to a fresh child with its context, for the rest of the session',
+    (host) => {
+      const prompt = compose(host).replace(/\s+/g, ' ')
+      expect(prompt).toMatch(
+        /says session reuse is disabled \([^)]*start a new task[^)]*\), dispatch a fresh child with the context it needs: its earlier findings and the follow-up\./i,
+      )
+      expect(prompt).toMatch(
+        /For the rest of the session, dispatch fresh instead of continuing\./,
+      )
+      // Continuation stays the default for a follow-up.
+      expect(prompt).toMatch(
+        /To follow up on a finished child, call the same agent again/,
+      )
+    },
+  )
+
+  test.each(HOSTS)(
+    '%s: an ownership or other refusal is still final, and the reuse rule has one source in the base text',
+    (host) => {
+      const prompt = compose(host).replace(/\s+/g, ' ')
+      expect(prompt).toMatch(/refused follow-up is final/i)
+      expect(prompt).toMatch(/do not start a replacement child/i)
+      expect(prompt).toMatch(/second such answer as final/i)
+      // The fresh dispatch is tied to the reuse refusal, not to any refusal.
+      expect(prompt).not.toMatch(/ownership[^.]*dispatch a fresh child/i)
+      expect(prompt.match(/session reuse is disabled/gi)).toHaveLength(1)
+      expect(renderHostSection(host)).not.toMatch(/session reuse/i)
+    },
+  )
+
   test('the base text is host-neutral on dispatch mode: dependent work waits for the report, and it never says foreground', () => {
     expect(BASE).toMatch(
       /depends on a child's result waits for the child's report/i,

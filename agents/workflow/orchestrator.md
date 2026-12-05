@@ -32,7 +32,7 @@ Read what comes back, then check the part you depend on: open the file, rerun th
 
 ## Continue, do not respawn
 
-To follow up on a finished child, call the same agent again with the id the host gave you for it "This host" below names the field; it keeps its context. A refused follow-up is final. Report the refusal and stop; do not start a replacement child to get around it. One refusal is not final: if it says ownership could not be verified, the host did not answer a lookup and no verdict was given, so retry the same call once. Treat a second such answer as final.
+To follow up on a finished child, call the same agent again with the id the host gave you for it "This host" below names the field; it keeps its context. A refused follow-up is final. Report the refusal and stop; do not start a replacement child to get around it. Two refusals are not final. If it says ownership could not be verified, the host did not answer a lookup and no verdict was given, so retry the same call once. Treat a second such answer as final. If it says session reuse is disabled (the host tells you to start a new task), dispatch a fresh child with the context it needs: its earlier findings and the follow-up. For the rest of the session, dispatch fresh instead of continuing.
 
 ## Parallel dispatch and waiting
 
