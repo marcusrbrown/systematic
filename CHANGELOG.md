@@ -4,6 +4,33 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.41.0](https://github.com/marcusrbrown/systematic/compare/v3.40.2...v3.41.0) (2026-12-05)
+
+### Features
+
+* **orchestration:** dispatch children in the background by default ([#1635](https://github.com/marcusrbrown/systematic/issues/1635)) ([a1341d8](https://github.com/marcusrbrown/systematic/commit/a1341d857eedf43f36c8f6ad7369e8f7dd5a95e9))
+
+### Bug Fixes
+
+* **ce-review:** stop path errors from reaching validator and reviewer calls ([#1631](https://github.com/marcusrbrown/systematic/issues/1631)) ([f9a76e7](https://github.com/marcusrbrown/systematic/commit/f9a76e713705bd1a94e94a12fbe760050872bc11))
+* **config:** load config from the injected home and config dir in createConfigHandler ([#1629](https://github.com/marcusrbrown/systematic/issues/1629)) ([4f68e83](https://github.com/marcusrbrown/systematic/commit/4f68e8371aa8a4d6ca1193762e18e1b9f973f093))
+
+### Documentation
+
+* **solutions:** record the web search stall, injected-home config reads and fresh re-review reviewers ([#1632](https://github.com/marcusrbrown/systematic/issues/1632)) ([2e857c6](https://github.com/marcusrbrown/systematic/commit/2e857c6a540947e93b94f5b8e26e77bbab733a2e))
+
+### Tests
+
+* **integration:** deny web search in the permissive orchestration-role session ([#1624](https://github.com/marcusrbrown/systematic/issues/1624)) ([8c46f0a](https://github.com/marcusrbrown/systematic/commit/8c46f0a9c2e73f17b2e3076465e8eb77f3215019))
+
+### Miscellaneous Chores
+
+* **deps:** update bfra-me/.github to v4.45.0 ([#1620](https://github.com/marcusrbrown/systematic/issues/1620)) ([3d9080b](https://github.com/marcusrbrown/systematic/commit/3d9080bff79d9fd7ead45ec5893cd04268dccd56))
+* **deps:** update bfra-me/.github to v4.46.0 ([#1626](https://github.com/marcusrbrown/systematic/issues/1626)) ([cc32b49](https://github.com/marcusrbrown/systematic/commit/cc32b4960f4df61815f8166294a21c7bf568ba5b))
+* **deps:** update fro-bot/agent to v0.161.0 ([#1627](https://github.com/marcusrbrown/systematic/issues/1627)) ([c5e6aeb](https://github.com/marcusrbrown/systematic/commit/c5e6aeb65cf4acc55aef5fa46b831c724a89a447))
+* **deps:** update fro-bot/agent to v0.161.1 ([#1633](https://github.com/marcusrbrown/systematic/issues/1633)) ([de93f67](https://github.com/marcusrbrown/systematic/commit/de93f67d5552365cd6377207a3c224066d379bf7))
+* **dev:** update dependency playwright to v1.65.2 ([#1634](https://github.com/marcusrbrown/systematic/issues/1634)) ([722eedc](https://github.com/marcusrbrown/systematic/commit/722eedcd41267f08a730a18c598759e2242ba612))
+
 ## [3.40.2](https://github.com/marcusrbrown/systematic/compare/v3.40.1...v3.40.2) (2026-12-04)
 
 ### Bug Fixes
