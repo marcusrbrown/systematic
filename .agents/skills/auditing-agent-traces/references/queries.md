@@ -310,18 +310,22 @@ Look for:
 ## Routing Scorecard
 
 Compares two windows for one repository, before and after a model-routing change. Run the recipes once per window,
-in this order, with the repository filter in both stores:
+in this order, with the repository filter in both stores. The Tempo recipes (T1, T2, T3, T4, T5) cap at 24 h, so run
+each per UTC day and add the days within a window before comparing. L0 reads Langfuse only: a Tempo day you did not
+query is *not checked*, not empty.
 
 1. L0: days with data, per store.
 2. T3 with `span.gen_ai.request.model` added: model calls by agent × model.
 3. T1 and T2: tool calls and recorded errors by agent, error types.
 4. L1: totals must equal T1. The L8 counts must add up to T3.
 5. T5: child and root runs, with the count of runs that have no role.
-6. L2 per agent, for the busiest agents.
+6. L2 per agent, for the busiest agents. For tokens per call, divide L2's input total by the calls that report usage
+   (T4's `span.gen_ai.usage.input_tokens >= 0` count) for the same agent and window, and give the unknown share
+   (T3 minus that count) beside the figure. L2 sums reported usage only; T3 counts every call.
 7. L8 and L9.
-8. GitHub, per window:
-   - Reviews: list the repository's pull requests (`gh api --paginate "repos/<repo>/pulls?state=all&sort=updated&direction=desc&per_page=100"`), then `gh api --paginate repos/<repo>/pulls/<n>/reviews`. Keep reviews by `fro-bot`, bucket by `submitted_at`, count by `state`.
-   - Runs: `gh run list -w fro-bot.yaml --limit 1000 --json conclusion,createdAt,startedAt,updatedAt`. Bucket by `createdAt`, drop `skipped`, take duration as `updatedAt` minus `startedAt`.
+8. GitHub, with `--repo <owner/repo>` on every call:
+   - Reviews: fetch once for both windows. List pull requests (`gh api --paginate "repos/<owner/repo>/pulls?state=all&sort=updated&direction=desc&per_page=100"`), keep those updated on or after the earlier window's start, then `gh api --paginate repos/<owner/repo>/pulls/<n>/reviews`. Keep reviews by `fro-bot`, bucket by `submitted_at`, count by `state`. If a page fails or pagination stops early, report the review counts as incomplete.
+   - Runs, per window: `gh run list --repo <owner/repo> -w fro-bot.yaml --created <from>..<to> --limit 1000 --json conclusion,status,createdAt,startedAt,updatedAt` (`--created` takes a date or a `from..to` range; check `gh run list --help`). A result of exactly `--limit` rows is incomplete: report it, and do not read missing runs as zero. Drop `skipped`. Take duration as `updatedAt` minus `startedAt` for completed runs only, and only when both timestamps are valid and `updatedAt` is not before `startedAt`.
 
 Comparison rules:
 
@@ -329,7 +333,7 @@ Comparison rules:
   snapshot, not a comparison.
 - Report a rate for a cell only when both windows hold at least 200 calls in it (model calls, or tool calls for
   error rates). Below that, give counts only. The 200 is a judgment, not a published rule.
-- Normalize per call (errors ÷ tool calls, tokens ÷ model calls, cache-read share) and per non-skipped run
+- Normalize per call (errors ÷ tool calls, tokens ÷ calls that report usage, cache-read share) and per non-skipped run
   (duration). Runs per day vary several-fold, so never compare raw counts or per-day figures.
 - Give a 95% Wilson interval on every error rate.
 - Report Tempo against Langfuse for each window: T1 against L1, T3 against the L8 counts. A disagreement is a finding.
