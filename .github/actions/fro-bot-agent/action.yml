@@ -56,6 +56,10 @@ inputs:
     description: Load the repository's .agents/skills from the default branch on trusted runs, true or false.
     required: false
     default: "true"
+  systematic-config:
+    description: Systematic plugin configuration as a JSON object, deep-merged into the runner's user-level systematic.json. Carries routing only, never credentials. Empty writes nothing.
+    required: false
+    default: ""
   trace-endpoint:
     description: Full https URL of the run-tracing collector's traces route. Empty leaves tracing off.
     required: false
@@ -82,6 +86,7 @@ runs:
         response-mode: ${{ inputs.response-mode }}
         dedup-window: ${{ inputs.dedup-window }}
         systematic-version: ${{ inputs.systematic-version }}
+        systematic-config: ${{ inputs.systematic-config }}
         trusted-head-sha: ${{ inputs.trusted-head-sha }}
         brokered-push-extra-paths: ${{ inputs.brokered-push-extra-paths }}
         isolate-agent: ${{ inputs.isolate-agent }}

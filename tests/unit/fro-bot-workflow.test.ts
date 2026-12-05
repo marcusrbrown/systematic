@@ -377,6 +377,10 @@ describe('Fro Bot workflow contracts', () => {
       prompt: `${EXPRESSION_PREFIX}{{ env.PROMPT }}`,
       'trace-endpoint': 'https://traces.fro.bot/marcusrbrown/v1/traces',
       'trace-headers': `Authorization: Bearer ${EXPRESSION_PREFIX}{{ secrets.FRO_BOT_TRACE_TOKEN }}`,
+      // Routing only: a variable, never a secret. The root model stays on the
+      // `model` input, which OpenCode applies to the session ahead of any
+      // agent model a profile sets.
+      'systematic-config': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}`,
     })
     expect(asRecord(step.with, 'with')).not.toHaveProperty('timeout')
     expect(asRecord(step.env, 'env')).not.toHaveProperty(

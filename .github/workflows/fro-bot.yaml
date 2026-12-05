@@ -1025,6 +1025,8 @@ jobs:
               || ''
             }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
+          # Routes subagents through a Systematic profile; the root session keeps `model`.
+          systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           # Release narration edits the published release directly and keeps
           # comment-only delivery; all other dispatches can deliver file changes.
           # The action consults output-mode only for schedule and dispatch runs.
