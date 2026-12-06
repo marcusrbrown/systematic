@@ -46,7 +46,10 @@
  *      the body matches)
  *   1  `validate`, `apply` or `narrated` refused or failed; the message names
  *      the rule (`candidate-invalid: <rule>`, `edit-failed`, `verify-failed`,
- *      `verify-mismatch`, `narrated-check-failed`)
+ *      `verify-mismatch`, `narrated-check-failed`) or, when `gh` was refused
+ *      for authentication or permission (HTTP 401 or 403, bad credentials), the
+ *      fixed code `auth-failed`, which the dispatcher treats as a security-class
+ *      failure
  *   2  bad usage
  */
 import { spawnSync } from 'node:child_process'
@@ -210,6 +213,7 @@ export type ValidateRule =
   | 'raw-html'
   | 'mention'
   | 'empty-heading'
+  | 'unknown-heading'
   | 'no-bucket'
   | 'compare-missing'
 
@@ -256,6 +260,53 @@ const MENTION_PATTERN =
   /(?<![\w/@])@[A-Za-z0-9][A-Za-z0-9-]{0,38}(?:\/[A-Za-z0-9_.-]+)?/
 
 const HEADING_PATTERN = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/
+
+const COMPARE_HEADING = 'Compare'
+
+/**
+ * The bucket headings of the release-notes-narrative skill's Bucket Map
+ * (mirrored from `.releaserc.yaml`). A body needs at least one of them, or the
+ * dependency-only section, unless it is the zero-commit shape. If the preset
+ * config or the skill's map changes, change this list in the same PR.
+ */
+const BUCKET_HEADINGS: ReadonlySet<string> = new Set([
+  'Features',
+  'Bug Fixes',
+  'Build System',
+  'Documentation',
+  'Tests',
+  'Continuous Integration',
+  'Styles',
+  'Code Refactoring',
+  'Performance Improvements',
+  'Reverts',
+  'Miscellaneous Chores',
+])
+
+/**
+ * Step 8's tail section. A release made only of dependency-update commits
+ * (a Renovate-only `fix(deps)` patch) renders as this section plus Compare, so
+ * it counts in place of a bucket.
+ */
+const DEPENDENCY_ONLY_HEADING = 'Also in this release'
+
+/**
+ * The other level-three headings the skill defines: Step 7's breaking-change
+ * section, Step 8's tail section and Step 9's Compare link. All are allowed.
+ * Only the tail section can stand in for a bucket; `Breaking Changes` and
+ * `Compare` never do.
+ */
+const SPECIAL_HEADINGS: ReadonlySet<string> = new Set([
+  'Breaking Changes',
+  DEPENDENCY_ONLY_HEADING,
+  COMPARE_HEADING,
+])
+
+/**
+ * Step 8's zero-commit note: "a note that no commits were found in the range".
+ * The skill gives no exact wording, so the check is the sentence's core.
+ */
+const ZERO_COMMIT_NOTE_PATTERN = /\bno commits (?:were )?found\b/i
 
 function escapeRegExp(value: string): string {
   return value.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
@@ -347,6 +398,19 @@ export function stripCodeSpans(text: string, fill = ' '): string {
     }
 
     const character = text[index]
+    // GFM: a backslash before a backtick or another backslash makes that
+    // character literal. An escaped backtick neither opens nor closes a span,
+    // and an escaped backslash leaves the backtick after it live. Both
+    // characters stay visible. Inside a span the closing search below reads the
+    // raw text instead, as in GFM, where escapes do not apply in code.
+    if (
+      character === '\\' &&
+      (text[index + 1] === '`' || text[index + 1] === '\\')
+    ) {
+      output.push(character, text[index + 1] ?? '')
+      index += 2
+      continue
+    }
     if (character === '`') {
       let length = 1
       while (text[index + length] === '`') length += 1
@@ -486,18 +550,34 @@ function checkStructure(text: string, options: ValidateOptions): TextCheck {
     }
   }
 
-  const hasBucket = headings.some(
-    (heading) => heading.level === 3 && heading.text !== 'Compare',
-  )
-  if (!hasBucket) {
-    // The skill's zero-commit shape: a note under the marker, then Compare.
-    const first = headings.find((heading) => heading.line > 0)
-    const intro = lines.slice(1, first ? first.line : lines.length)
-    if (!intro.some((content) => content.trim() !== '')) return 'no-bucket'
+  // Level-three headings come from the skill and nothing else: a bucket from
+  // its map or one of its special sections.
+  const sections = headings.filter((heading) => heading.level === 3)
+  if (
+    sections.some(
+      (heading) =>
+        !BUCKET_HEADINGS.has(heading.text) &&
+        !SPECIAL_HEADINGS.has(heading.text),
+    )
+  ) {
+    return 'unknown-heading'
   }
 
-  const linked = headings
-    .filter((heading) => heading.level === 3 && heading.text === 'Compare')
+  const hasBucket = sections.some(
+    (heading) =>
+      BUCKET_HEADINGS.has(heading.text) ||
+      heading.text === DEPENDENCY_ONLY_HEADING,
+  )
+  if (!hasBucket) {
+    // The skill's zero-commit shape: the note under the marker, then Compare.
+    // Any other intro is not a substitute for a bucket.
+    const first = headings.find((heading) => heading.line > 0)
+    const intro = lines.slice(1, first ? first.line : lines.length).join('\n')
+    if (!ZERO_COMMIT_NOTE_PATTERN.test(intro)) return 'no-bucket'
+  }
+
+  const linked = sections
+    .filter((heading) => heading.text === COMPARE_HEADING)
     .map((heading) => sectionLines(lines, headings, heading).join('\n'))
     .some((section) => compareLinkPresent(section, options))
   return linked ? 'ok' : 'compare-missing'
@@ -569,12 +649,15 @@ export type Env = Readonly<Record<string, string | undefined>>
 export interface GhResult {
   readonly status: number
   readonly stdout: string
+  /** Read only to classify a failure; never logged or echoed. */
+  readonly stderr?: string | undefined
 }
 
 /**
  * Runs `gh` with the given arguments and environment. Injected so tests never
- * start a process; the default runs `GH_BIN` (or `gh`). Standard error is
- * dropped: it is never needed in the log and may carry text we did not write.
+ * start a process; the default runs `GH_BIN` (or `gh`). Standard error comes
+ * back for classification only: it may carry text we did not write, so it never
+ * reaches the log.
  */
 export type GhRunner = (args: readonly string[], env: Env) => GhResult
 
@@ -590,10 +673,26 @@ const runGh: GhRunner = (args, env) => {
   const result = spawnSync(env.GH_BIN || 'gh', [...args], {
     env: childEnv,
     encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
+    stdio: ['ignore', 'pipe', 'pipe'],
     maxBuffer: 8 * 1024 * 1024,
   })
-  return { status: result.status ?? 127, stdout: result.stdout ?? '' }
+  return {
+    status: result.status ?? 127,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+  }
+}
+
+/**
+ * What `gh` prints for a rejected credential or a missing permission: HTTP 401
+ * or 403, a bad token, or a token that cannot reach the resource. Matched on
+ * standard error, which is read here and nowhere else.
+ */
+const AUTH_FAILURE_PATTERN =
+  /HTTP 40[13]\b|Bad credentials|Resource not accessible/i
+
+function isAuthFailure(result: GhResult): boolean {
+  return AUTH_FAILURE_PATTERN.test(result.stderr ?? '')
 }
 
 /**
@@ -610,18 +709,31 @@ function normalizeBody(text: string): string {
     .replace(/\n+$/, '')
 }
 
+type BodyRead =
+  | { readonly ok: true; readonly body: string }
+  | { readonly ok: false; readonly authFailed: boolean }
+
 function readReleaseBody(
   gh: GhRunner,
   env: Env,
   tag: string,
   repo: string,
-): string | undefined {
+): BodyRead {
   const result = gh(
     ['release', 'view', tag, '-R', repo, '--json', 'body', '-q', '.body'],
     env,
   )
-  return result.status === 0 ? result.stdout : undefined
+  return result.status === 0
+    ? { ok: true, body: result.stdout }
+    : { ok: false, authFailed: isAuthFailure(result) }
 }
+
+/**
+ * The code for a failed `gh` call: `auth-failed` when `gh` was refused, else
+ * the phase's own code. Fixed strings only, so nothing `gh` printed reaches a
+ * workflow command, and the dispatcher keys its exit-1 class on `auth-failed`.
+ */
+const AUTH_FAILED = 'auth-failed'
 
 function failure(message: string): CliResult {
   return { exitCode: 1, stdout: `::error::${message}\n`, stderr: '' }
@@ -754,10 +866,12 @@ function runNarrated(
   const problem = checkReleaseFlags(tag, repo)
   if (problem) return usageError(problem)
 
-  const body = readReleaseBody(gh, env, tag, repo)
-  if (body === undefined) return failure('narrated-check-failed')
+  const read = readReleaseBody(gh, env, tag, repo)
+  if (!read.ok) {
+    return failure(read.authFailed ? AUTH_FAILED : 'narrated-check-failed')
+  }
 
-  const narrated = body.startsWith(NARRATIVE_MARKER)
+  const narrated = read.body.startsWith(NARRATIVE_MARKER)
   appendGithubOutput(env, [`narrated=${narrated}`])
   return {
     exitCode: 0,
@@ -810,11 +924,15 @@ function runApply(args: readonly string[], env: Env, gh: GhRunner): CliResult {
     ['release', 'edit', tag, '-R', repo, '--notes-file', candidate],
     env,
   )
-  if (edit.status !== 0) return failure('edit-failed')
+  if (edit.status !== 0) {
+    return failure(isAuthFailure(edit) ? AUTH_FAILED : 'edit-failed')
+  }
 
   const published = readReleaseBody(gh, env, tag, repo)
-  if (published === undefined) return failure('verify-failed')
-  if (normalizeBody(published) !== normalizeBody(read.text)) {
+  if (!published.ok) {
+    return failure(published.authFailed ? AUTH_FAILED : 'verify-failed')
+  }
+  if (normalizeBody(published.body) !== normalizeBody(read.text)) {
     return failure(
       'verify-mismatch: the edit landed but the release body differs from the candidate. Reset the body to the committed CHANGELOG entry, then dispatch Release Notes for the tag.',
     )

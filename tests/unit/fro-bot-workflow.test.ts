@@ -2398,6 +2398,70 @@ describe('Fro Bot apply-release-notes job', () => {
     expect(job.outputs).toBeUndefined()
   })
 
+  describe('the dispatcher watch budget', () => {
+    // The dispatcher watches the whole fro-bot.yaml run: the agent job, then
+    // this apply job, each with its own timeout and its own queue time.
+    const DISPATCHER_POLL_BUDGET_SECS = 180
+    const QUEUE_MARGIN_SECS = 5 * 60
+    // GitHub's default when a job sets no `timeout-minutes`.
+    const DEFAULT_JOB_TIMEOUT_MINUTES = 360
+
+    function dispatcherWatchDefaultSecs(): number {
+      const script = fs.readFileSync(
+        path.resolve(process.cwd(), 'scripts/dispatch-release-notes.sh'),
+        'utf8',
+      )
+      const match =
+        /WATCH_TIMEOUT_SECS="\$\{RELEASE_NOTES_TEST_WATCH_TIMEOUT_SECS:-(\d+)\}"/.exec(
+          script,
+        )
+      if (!match?.[1]) throw new Error('watch timeout default not found')
+      return Number(match[1])
+    }
+
+    function jobTimeoutSecs(workflowFile: string, jobId: string): number {
+      const parsed = yaml.load(
+        fs.readFileSync(
+          path.resolve(process.cwd(), '.github/workflows', workflowFile),
+          'utf8',
+        ),
+        { schema: yaml.CORE_SCHEMA },
+      )
+      const job = asRecord(
+        asRecord(asRecord(parsed, workflowFile).jobs, 'jobs')[jobId],
+        jobId,
+      )
+      const minutes = job['timeout-minutes']
+      return (
+        (typeof minutes === 'number' ? minutes : DEFAULT_JOB_TIMEOUT_MINUTES) *
+        60
+      )
+    }
+
+    it('covers both jobs timeouts plus a queue margin', () => {
+      const froBot = asRecord(
+        asRecord(readWorkflow().workflow.jobs, 'jobs')['fro-bot'],
+        'fro-bot job',
+      )
+      const bounds =
+        (Number(froBot['timeout-minutes']) +
+          Number(applyJob()['timeout-minutes'])) *
+        60
+
+      expect(dispatcherWatchDefaultSecs()).toBeGreaterThanOrEqual(
+        bounds + QUEUE_MARGIN_SECS,
+      )
+    })
+
+    it('stays inside the timeout of the job that runs the dispatcher', () => {
+      const callerSecs = jobTimeoutSecs('release-notes.yaml', 'narrate')
+
+      expect(callerSecs).toBeGreaterThan(
+        dispatcherWatchDefaultSecs() + DISPATCHER_POLL_BUDGET_SECS + 300,
+      )
+    })
+  })
+
   it('holds FRO_BOT_PAT in exactly one step: the apply step', () => {
     const holders = applySteps().filter((step) =>
       JSON.stringify(step).includes('secrets.'),

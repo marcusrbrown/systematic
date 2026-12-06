@@ -201,10 +201,12 @@ if [ -z "$RUN_ID" ]; then
   narrative_not_applied "Dispatch was sent but its run could not be confirmed within ${POLL_BUDGET_SECS}s (correlation=$CORRELATION_ID, dispatched_at_epoch=$DISPATCH_EPOCH). The narration may still run asynchronously, but the release body was not verified."
 fi
 
-# Wait for the run to complete, hard-bounded at 15 minutes: the 10-minute agent budget
-# this watch always had, plus 5 for the apply job that follows it in the same run
-# (queue, checkout, download, validate, edit, verify; its own cap is 10). The fro-bot
-# job's 30-minute cap stays the outer bound; a run past this watch exits 2 here.
+# Wait for the run to complete, hard-bounded at 50 minutes: the fro-bot job's
+# 30-minute cap plus the apply job's 10-minute cap (both in fro-bot.yaml) plus a
+# 10-minute margin for queueing before each job. The calling job in
+# release-notes.yaml must outlast this plus the poll budget above, and a test pins
+# that. A run past this watch exits 2 here and the child run continues.
+# Auth-class failures in either job are classified from the run log below.
 # Test escape hatch: RELEASE_NOTES_TEST_WATCH_TIMEOUT_SECS shortens the wait.
 # Disable errexit around `timeout` so a non-zero exit (e.g., 124 for timeout)
 # is captured into WATCH_EXIT rather than killing the script.
@@ -212,7 +214,7 @@ fi
 # would be misread below as an unexpected watch error (security class). Without it,
 # WATCH_EXIT is 0 once the run completes, 124 on timeout, or a real gh/runner error;
 # the outcome is classified from the run conclusion instead.
-WATCH_TIMEOUT_SECS="${RELEASE_NOTES_TEST_WATCH_TIMEOUT_SECS:-900}"
+WATCH_TIMEOUT_SECS="${RELEASE_NOTES_TEST_WATCH_TIMEOUT_SECS:-3000}"
 set +e
 timeout "$WATCH_TIMEOUT_SECS" gh run watch "$RUN_ID"
 WATCH_EXIT=$?
@@ -228,9 +230,12 @@ if ! RAW_LOG="$(gh run view "$RUN_ID" --log 2>/dev/null)"; then
 fi
 LOG="$(printf '%s\n' "$RAW_LOG" | sed 's/\x1b\[[0-9;]*m//g')"
 
-# Check for auth/permission failure keywords in the log.
+# Check for auth/permission failure keywords in the log. `auth-failed` is the fixed
+# code scripts/release-notes-candidate.ts emits when gh was refused for
+# authentication; it is only matched as the message of an error command (the log
+# shows `::error::` as `##[error]`), never as free text.
 AUTH_FAIL=0
-if echo "$LOG" | grep -qE 'HTTP 401|HTTP 403|Bad credentials|Resource not accessible|requires authentication|permission denied'; then
+if echo "$LOG" | grep -qE 'HTTP 401|HTTP 403|Bad credentials|Resource not accessible|requires authentication|permission denied|(::error::|##\[error\])auth-failed'; then
   AUTH_FAIL=1
 fi
 

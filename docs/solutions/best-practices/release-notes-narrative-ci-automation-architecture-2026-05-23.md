@@ -67,7 +67,7 @@ The narrative runs in its own workflow, triggered by the `release: published` ev
       │   │     -f correlation-id=$CORRELATION_ID
       │   ├─ poll up to 180s: gh run list --event=workflow_dispatch \
       │   │     | jq 'createdAt > $DISPATCH_EPOCH' | newest wins
-      │   ├─ timeout 900 gh run watch $RUN_ID   ← no --exit-status; the outcome comes from the run conclusion
+      │   ├─ timeout 3000 gh run watch $RUN_ID   ← no --exit-status; the outcome comes from the run conclusion
       │   ├─ fetch conclusion + log (ANSI-stripped); security checks
       │   └─ re-read release body: exit 0 only if it starts with ## What's new
       └─ gh workflow run docs.yaml --ref main -f tag="$TAG"   ← only if the script exited 0
@@ -184,10 +184,10 @@ The script classifies all observable outcomes from `gh run watch` + `gh run view
 | `success` + body now starts with `## What's new` | 0 | none | Happy path |
 | `neutral` + body starts with `## What's new` | 0 | none | Idempotent short-circuit |
 | `success`/`neutral` + body unchanged or lacking the marker | 2 | `::error::narrative-not-applied` | Narrative not applied (the v3.21.7 case) |
-| `failure` + auth keyword in log | 1 | `::error::` | Auth failure |
+| `failure` + auth keyword in log (including the apply job's fixed `auth-failed` code) | 1 | `::error::` | Auth failure |
 | `failure` + no security signals | 2 | `::error::narrative-not-applied` | Generic narrative failure, including an apply-job rejection (`candidate-missing`, `candidate-invalid`, `verify-mismatch`) |
 | `cancelled` | 2 | `::error::narrative-not-applied` | Narrative failure (transient) |
-| `timeout` (WATCH_EXIT=124, 900s) | 2 | `::error::narrative-not-applied` | Narrative failure (slow Fro Bot); the watch covers both jobs |
+| `timeout` (WATCH_EXIT=124, 3000s) | 2 | `::error::narrative-not-applied` | Narrative failure (slow Fro Bot); the watch covers both jobs |
 | Unexpected `gh run watch` exit | 1 | `::error::` | Runner crash / gh bug / signal |
 | `action_required` | 1 | `::error::` | Policy gate |
 | `skipped` | 1 | `::error::` | Branch protection block |

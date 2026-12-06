@@ -369,6 +369,19 @@ describe('validateCandidateText: accepted shapes', () => {
     expect(ruleOf(VALID, undefined)).toBe('ok')
   })
 
+  it('accepts the zero-commit shape: a note, then Compare', () => {
+    expect(
+      ruleOf(
+        body(
+          "## What's new",
+          'No commits were found in this range.',
+          '### Compare',
+          COMPARE_LINK,
+        ),
+      ),
+    ).toBe('ok')
+  })
+
   it('accepts the dependency-only shape: the tail section plus Compare', () => {
     expect(
       ruleOf(
@@ -383,26 +396,45 @@ describe('validateCandidateText: accepted shapes', () => {
     ).toBe('ok')
   })
 
-  it('accepts the zero-commit shape: a note, then Compare', () => {
-    expect(
-      ruleOf(
-        body(
-          "## What's new",
-          'No commits were found in this range.',
-          '### Compare',
-          COMPARE_LINK,
+  it('accepts every heading in the skill bucket map', () => {
+    for (const heading of [
+      'Features',
+      'Bug Fixes',
+      'Build System',
+      'Documentation',
+      'Tests',
+      'Continuous Integration',
+      'Styles',
+      'Code Refactoring',
+      'Performance Improvements',
+      'Reverts',
+      'Miscellaneous Chores',
+    ]) {
+      expect(
+        ruleOf(
+          body(
+            "## What's new",
+            `### ${heading}`,
+            'Something changed.',
+            '### Compare',
+            COMPARE_LINK,
+          ),
         ),
-      ),
-    ).toBe('ok')
+      ).toBe('ok')
+    }
   })
 
-  it('accepts a bucket that is not in the bucket map', () => {
+  it('accepts the skill special sections next to a bucket', () => {
     expect(
       ruleOf(
         body(
           "## What's new",
           '### Breaking Changes',
           'Something changed.',
+          '### Features',
+          'Added.',
+          '### Also in this release',
+          '- **deps:** bump.',
           '### Compare',
           COMPARE_LINK,
         ),
@@ -443,7 +475,7 @@ describe('validateCandidateText: accepted shapes', () => {
       ruleOf(
         body(
           "## What's new",
-          '### Also in this release',
+          '### Continuous Integration',
           '- **dev:** update dependency `@types/node` to v24.19.3 and `@biomejs/biome` to 2.6.9.\n- Write to me@example.com or see [a profile](https://medium.com/@someone).',
           '### Compare',
           COMPARE_LINK,
@@ -471,6 +503,18 @@ describe('validateCandidateText: accepted shapes', () => {
     const text = VALID.replace('The config', `${filler} The config`)
     expect(text).toHaveLength(MAX_CANDIDATE_CHARS)
     expect(ruleOf(text)).toBe('ok')
+  })
+
+  it('keeps a real code span after an escaped backslash', () => {
+    // `\\` is an escaped backslash, so the backtick after it still opens a span.
+    expect(
+      ruleOf(
+        VALID.replace(
+          'The config',
+          String.raw`C:\\` + '`@types/node` The config',
+        ),
+      ),
+    ).toBe('ok')
   })
 
   it('does not count a heading, tag or mention inside code', () => {
@@ -527,6 +571,87 @@ describe('validateCandidateText: rejected shapes', () => {
         "## What's new",
         '### Compare',
         `${COMPARE_LINK}\n\n\`\`\`md\n### Bug Fixes\nx\n\`\`\``,
+      ),
+    ],
+    [
+      'no-bucket',
+      'an arbitrary intro with no bucket and no zero-commit note',
+      body(
+        "## What's new",
+        'This release is great and you should read it.',
+        '### Compare',
+        COMPARE_LINK,
+      ),
+    ],
+    [
+      'no-bucket',
+      'a Breaking Changes section without a bucket',
+      body(
+        "## What's new",
+        '### Breaking Changes',
+        'Something changed.',
+        '### Compare',
+        COMPARE_LINK,
+      ),
+    ],
+    [
+      'unknown-heading',
+      'an unrelated level-three heading instead of a bucket',
+      body(
+        "## What's new",
+        '### Random',
+        'Some text.',
+        '### Compare',
+        COMPARE_LINK,
+      ),
+    ],
+    [
+      'unknown-heading',
+      'an unrelated level-three heading next to a real bucket',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        'Fixed.',
+        '### Random',
+        'Some text.',
+        '### Compare',
+        COMPARE_LINK,
+      ),
+    ],
+    [
+      'unknown-heading',
+      'a bucket heading with different case',
+      body(
+        "## What's new",
+        '### bug fixes',
+        'Fixed.',
+        '### Compare',
+        COMPARE_LINK,
+      ),
+    ],
+    [
+      'unknown-heading',
+      'an unrelated level-three heading after Compare',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        'Fixed.',
+        '### Compare',
+        COMPARE_LINK,
+        '### Random',
+        'Some text.',
+      ),
+    ],
+    [
+      'unknown-heading',
+      'an unrelated heading beside the zero-commit note',
+      body(
+        "## What's new",
+        'No commits were found in this range.',
+        '### Random',
+        'Some text.',
+        '### Compare',
+        COMPARE_LINK,
       ),
     ],
     [
@@ -721,6 +846,21 @@ describe('validateCandidateText: rejected shapes', () => {
       ),
     ],
     [
+      'raw-html',
+      'an escaped backtick pair around a tag',
+      VALID.replace('The config', String.raw`\`<img src=x>\`` + ' The config'),
+    ],
+    [
+      'mention',
+      'an escaped backtick pair around a mention',
+      VALID.replace('The config', String.raw`\`@someone\`` + ' The config'),
+    ],
+    [
+      'mention',
+      'an escaped opening backtick before a real closing one',
+      VALID.replace('The config', String.raw`\`@someone` + '` The config'),
+    ],
+    [
       'control-characters',
       'a bell character',
       VALID.replace('The config', 'The\u0007 config'),
@@ -903,8 +1043,12 @@ interface GhCall {
  * else fails the test, so an unexpected second edit cannot go unnoticed.
  */
 function fakeGh(answers: {
-  readonly edit?: { status: number; stdout?: string }
-  readonly view?: ReadonlyArray<{ status: number; stdout?: string }>
+  readonly edit?: { status: number; stdout?: string; stderr?: string }
+  readonly view?: ReadonlyArray<{
+    status: number
+    stdout?: string
+    stderr?: string
+  }>
 }): { gh: GhRunner; calls: GhCall[] } {
   const calls: GhCall[] = []
   const views = [...(answers.view ?? [])]
@@ -914,12 +1058,17 @@ function fakeGh(answers: {
       return {
         status: answers.edit?.status ?? 0,
         stdout: answers.edit?.stdout ?? '',
+        stderr: answers.edit?.stderr ?? '',
       }
     }
     if (args[0] === 'release' && args[1] === 'view') {
       const next = views.shift()
       if (!next) throw new Error('unexpected extra gh release view')
-      return { status: next.status, stdout: next.stdout ?? '' }
+      return {
+        status: next.status,
+        stdout: next.stdout ?? '',
+        stderr: next.stderr ?? '',
+      }
     }
     throw new Error(`unexpected gh call: ${args.join(' ')}`)
   }
@@ -1020,6 +1169,80 @@ describe('runCli apply', () => {
     expect(log).toContain('edit-failed')
     expect(log).not.toContain(SECRET_BODY)
     expect(calls).toHaveLength(1)
+  })
+
+  it.each([
+    'gh: HTTP 401: Bad credentials (https://api.github.com/graphql)',
+    'HTTP 403: Resource not accessible by personal access token',
+    'HTTP 403: Forbidden',
+    'Bad credentials',
+    'Resource not accessible by integration',
+  ])(
+    'fails with auth-failed, not edit-failed, for the edit error %j',
+    async (stderr) => {
+      fs.writeFileSync(file, VALID)
+      const hostile = `${stderr}\n::set-output name=x::${SECRET_BODY}\n::error::forged`
+      const { gh, calls } = fakeGh({
+        edit: { status: 1, stdout: SECRET_BODY, stderr: hostile },
+      })
+
+      const result = await runCli(applyArgs(), env, { gh })
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stdout).toBe('::error::auth-failed\n')
+      expect(result.stderr).toBe('')
+      expect(calls).toHaveLength(1)
+    },
+  )
+
+  it('fails with auth-failed when the re-read hits an authentication failure', async () => {
+    fs.writeFileSync(file, VALID)
+    const { gh, calls } = fakeGh({
+      view: [{ status: 1, stderr: 'HTTP 401: Bad credentials' }],
+    })
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toBe('::error::auth-failed\n')
+    expect(editCalls(calls)).toHaveLength(1)
+  })
+
+  it('keeps edit-failed and verify-failed for failures that are not authentication', async () => {
+    fs.writeFileSync(file, VALID)
+    const edit = fakeGh({
+      edit: { status: 1, stderr: 'HTTP 500: Internal Server Error' },
+    })
+    const view = fakeGh({
+      view: [{ status: 1, stderr: 'HTTP 502: Bad Gateway' }],
+    })
+
+    const editResult = await runCli(applyArgs(), env, { gh: edit.gh })
+    const viewResult = await runCli(applyArgs(), env, { gh: view.gh })
+
+    expect(editResult.stdout).toBe('::error::edit-failed\n')
+    expect(viewResult.stdout).toBe('::error::verify-failed\n')
+  })
+
+  it('classifies the stderr of the real gh process without echoing it', async () => {
+    fs.writeFileSync(file, VALID)
+    const bin = path.join(root, 'fake-gh-401.sh')
+    fs.writeFileSync(
+      bin,
+      [
+        '#!/bin/sh',
+        `echo 'gh: HTTP 401: Bad credentials ${SECRET_BODY}' >&2`,
+        'exit 1',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    )
+
+    const result = await runCli(applyArgs(), { ...env, GH_BIN: bin })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toBe('::error::auth-failed\n')
+    expect(result.stderr).toBe('')
   })
 
   it('never calls gh for an invalid candidate', async () => {
@@ -1157,6 +1380,22 @@ describe('runCli narrated', () => {
 
     expect(result.exitCode).toBe(1)
     expect(result.stdout + result.stderr).toContain('narrated-check-failed')
+    expect(fs.existsSync(outputFile())).toBe(false)
+  })
+
+  it('fails with auth-failed when the read hits an authentication failure', async () => {
+    const { gh } = fakeGh({
+      view: [{ status: 1, stderr: 'HTTP 403: Resource not accessible' }],
+    })
+
+    const result = await runCli(
+      args,
+      { ...env, GITHUB_OUTPUT: outputFile() },
+      { gh },
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toBe('::error::auth-failed\n')
     expect(fs.existsSync(outputFile())).toBe(false)
   })
 

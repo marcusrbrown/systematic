@@ -38,6 +38,8 @@
  * 20.  Integration — prompt names the checkout-relative .context/release-notes scratch directory as the only writable path,
  *      the candidate file as the agent's output, and no release edit
  * 20b. Integration — the same path appears when the dispatcher's RUNNER_TEMP is unset
+ * 21.  Integration — apply hits a 401 through mock-gh: it reports auth-failed, and the dispatcher exits 1 on that log;
+ *      an edit failure that is not authentication stays narrative-not-applied (exit 2)
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
@@ -59,6 +61,12 @@ const SCENARIO_TIMEOUT_MS = 30_000
 
 // Correlation id the harness dispatches with unless a scenario overrides it.
 const DEFAULT_CORRELATION_ID = 'test-correlation-token-default'
+
+// The release-notes candidate CLI; scenario 21 runs its apply subcommand against mock-gh.
+const CANDIDATE_CLI_PATH = path.join(
+  REPO_ROOT,
+  'scripts/release-notes-candidate.ts',
+)
 
 // Release bodies served by mock-gh. RAW_BODY is deliberately longer than 200
 // chars and has no `## What's new` marker: the v3.21.7 failure left exactly
@@ -207,7 +215,7 @@ function runSuccessCmd(
     HOME: process.env.HOME ?? '/tmp',
     TMPDIR: process.env.TMPDIR ?? '/tmp',
     // Shorten polling and watch budgets so the scenarios complete quickly.
-    // Production runs use the default 180s / 5s / 900s values; tests use seconds.
+    // Production runs use the default 180s / 5s / 3000s values; tests use seconds.
     RELEASE_NOTES_TEST_POLL_BUDGET_SECS:
       env.RELEASE_NOTES_TEST_POLL_BUDGET_SECS ?? '2',
     RELEASE_NOTES_TEST_POLL_INTERVAL_SECS:
@@ -1156,4 +1164,100 @@ describe('release-notes-ci dispatch script smoke tests', () => {
     },
     SCENARIO_TIMEOUT_MS,
   )
+
+  // -------------------------------------------------------------------------
+  // 21. Integration — apply auth failure reaches the dispatcher as exit 1
+  // -------------------------------------------------------------------------
+  describe('apply authentication failure', () => {
+    const TAG = 'v2.23.0'
+    const CANDIDATE = `## What's new\n\n### Bug Fixes\n\nFixed a thing.\n\n### Compare\n\n[v2.22.0...${TAG}](https://github.com/marcusrbrown/systematic/compare/v2.22.0...${TAG})\n`
+
+    /** Runs `apply` for real, with mock-gh as its `gh` and the edit failing as given. */
+    function runApply(editStderr: string): ScenarioResult {
+      const candidateDir = path.join(testTempDir, 'candidate')
+      fs.mkdirSync(candidateDir, { recursive: true })
+      const candidate = path.join(candidateDir, 'release-notes-candidate.md')
+      fs.writeFileSync(candidate, CANDIDATE)
+
+      const result = Bun.spawnSync(
+        [
+          'bun',
+          CANDIDATE_CLI_PATH,
+          'apply',
+          '--candidate',
+          candidate,
+          '--tag',
+          TAG,
+          '--repo',
+          'marcusrbrown/systematic',
+        ],
+        {
+          env: {
+            PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
+            HOME: process.env.HOME ?? '/tmp',
+            GH_BIN: MOCK_GH_PATH,
+            GH_TOKEN: 'pat-token',
+            MOCK_GH_RELEASE_EDIT_EXIT: '1',
+            MOCK_GH_RELEASE_EDIT_STDERR: editStderr,
+          },
+          timeout: SCENARIO_TIMEOUT_MS,
+        },
+      )
+      return {
+        exitCode: result.exitCode ?? -1,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+      }
+    }
+
+    /** The line the Actions log keeps for an `::error::` command of the apply job. */
+    function actionsLogLine(applyStdout: string): string {
+      const message = applyStdout.trim().replace(/^::error::/, '')
+      return `apply-release-notes\tApply validated release notes\t2099-01-01T00:00:00.0000000Z ##[error]${message}`
+    }
+
+    it(
+      'makes apply report auth-failed, and the dispatcher exit 1 on that log',
+      () => {
+        const applied = runApply('gh: HTTP 401: Bad credentials')
+
+        expect(applied.exitCode).toBe(1)
+        expect(applied.stdout).toBe('::error::auth-failed\n')
+        expect(applied.stderr).toBe('')
+
+        const result = run({
+          RELEASE_VERSION: TAG,
+          MOCK_GH_RUN_VIEW_CONCLUSION: 'failure',
+          MOCK_GH_RUN_VIEW_LOG: actionsLogLine(applied.stdout),
+        })
+
+        expect(result.exitCode).toBe(1)
+        const combined = result.stdout + result.stderr
+        expect(combined).toContain('::error::')
+        expect(combined).toMatch(/[Aa]uth failure/i)
+        expect(combined).not.toContain('narrative-not-applied')
+      },
+      SCENARIO_TIMEOUT_MS,
+    )
+
+    it(
+      'keeps an edit failure that is not authentication at narrative-not-applied (exit 2)',
+      () => {
+        const applied = runApply('gh: HTTP 500: Internal Server Error')
+
+        expect(applied.exitCode).toBe(1)
+        expect(applied.stdout).toBe('::error::edit-failed\n')
+
+        const result = run({
+          RELEASE_VERSION: TAG,
+          MOCK_GH_RUN_VIEW_CONCLUSION: 'failure',
+          MOCK_GH_RUN_VIEW_LOG: actionsLogLine(applied.stdout),
+        })
+
+        expect(result.exitCode).toBe(NARRATIVE_NOT_APPLIED_EXIT)
+        expect(result.stdout + result.stderr).toContain('narrative-not-applied')
+      },
+      SCENARIO_TIMEOUT_MS,
+    )
+  })
 })
