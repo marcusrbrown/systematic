@@ -34,7 +34,7 @@ An exception to a scanner is exact, justified and pinned by a test.
 Name the path, the advisory id, the package and the version. Do not use a pattern or a category when a list of the real cases is short.
 
 - The CodeQL config ignores two files, not a `skills/*/scripts` glob (`.github/codeql/codeql-config.yml:13-17`, `paths-ignore`). The glob would also have hidden `skills/ce-review-cleanup/scripts/cleanup.mjs`, which is hand-written. CodeQL does analyse it: alert #60 was `js/file-system-race` on that file, and it was triaged and dismissed as a false positive. A glob would have made that triage impossible, and the same for the next alert on a hand-written script.
-- The advisory exception lists each id with the package and version it applies to, for example `GHSA-r292-9mhp-454m (tar 7.5.19)` (`.github/workflows/fro-bot.yaml:213-236`, `ACCEPTED RISKS`). An exception for "dev dependencies" would also excuse the next advisory in a dev dependency.
+- The advisory exception lists each id with the package and version it applies to, for example `GHSA-r292-9mhp-454m (tar 7.5.20)` (`.github/workflows/fro-bot.yaml:213-236`, `ACCEPTED RISKS`). An exception for "dev dependencies" would also excuse the next advisory in a dev dependency.
 
 ### Justified, next to the exception
 

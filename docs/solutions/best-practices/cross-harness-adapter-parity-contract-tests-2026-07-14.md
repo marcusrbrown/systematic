@@ -21,10 +21,13 @@ prove that two harness adapters behave the same. Both adapters can agree with th
 still wraps successful output incorrectly, translates errors, or changes harness-specific side
 effects.
 
-Systematic's `systematic_skill` tool has two boundaries:
+Systematic's `systematic_skill` tool has three boundaries:
 
-- the OpenCode adapter returns the loaded skill as a string and records permission and metadata;
+- the OpenCode v1 adapter (`src/lib/skill-tool.ts`) returns the loaded skill as a string and records permission (`context.ask`) and metadata (`context.metadata`);
+- the OpenCode v2 adapter (`src/lib/opencode-v2-skills.ts`) returns `{ content, metadata }` and records permission (`ctx.permission.assert`) and progress (`context.progress`);
 - the Pi adapter returns the same string in Pi's text-content envelope.
+
+The examples below pin the v1 adapter.
 
 The shared core owns catalog lookup, content loading, and not-found errors. Adapter tests must
 pin what remains outside that core.
@@ -65,7 +68,7 @@ proves delegation, not adapter parity.
 ### Characterize adapter-only side effects
 
 When shared logic moves, keep regression coverage on behavior intentionally left in the adapter.
-For OpenCode, a successful load must request the exact skill permission before publishing metadata:
+For OpenCode v1, a successful load must request the exact skill permission before publishing metadata:
 
 ```ts
 expect(askCalls).toEqual([
@@ -96,6 +99,8 @@ expect(askCalls).toEqual([])
 expect(metadataCalls).toEqual([])
 ```
 
+The v2 adapter keeps the same order with different calls: it asserts `permission` first, then
+reports `progress`, and a skill that is unknown or disabled fails before either call.
 ### Keep three test layers distinct
 
 | Layer | Use when | What it proves |

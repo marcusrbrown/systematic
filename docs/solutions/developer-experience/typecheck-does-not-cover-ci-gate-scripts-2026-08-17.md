@@ -9,7 +9,7 @@ severity: high
 applies_when:
   - "Treating a green `bun run typecheck` as evidence a whole change is complete"
   - "Reviewing changes to content-integrity, the registry builder, codegen, the plugin build, or the eval runner"
-  - "Refactoring or adding TypeScript anywhere outside src/ that only the tests/ backlog still covers loosely"
+  - "Refactoring or adding TypeScript in scripts/, docs/scripts/ or tests/, which `bun run typecheck` does not cover"
   - "Deciding what a verification command actually proves before quoting it"
 tags:
   - typescript
@@ -30,7 +30,7 @@ closed. Three tiers now exist:
 ```bash
 bun run typecheck          # tsconfig.json — src/**/* only. Required in CI.
 bun run typecheck:scripts  # tsconfig.scripts.json — adds scripts/, docs/scripts/. Required in CI.
-bun run typecheck:all      # tsconfig.tests.json — adds tests/. Advisory only (continue-on-error), tracked in #897.
+bun run typecheck:all      # tsconfig.tests.json — src/, scripts/, docs/scripts/ and tests/. Required in CI.
 ```
 
 `typecheck:scripts` is the one that matters for this doc's original claim:
@@ -41,13 +41,11 @@ against this state, confirms it: injecting a type error and an undefined
 function into `scripts/content-integrity.ts` now fails `bun run
 typecheck:scripts` with `TS2322` and `TS2304` — it no longer passes silently.
 
-**The gap moved, it did not close entirely.** `tests/` (343 errors across 30
-files at the time `typecheck:all` was added) is covered only by the advisory
-tier, which reports but does not block. A type error introduced in a test
-file today still produces a fully green *required* CI run — the same failure
-mode this doc documents, just narrower in scope. Read the rest of this doc
-with `tests/` substituted for `scripts/` wherever it discusses the boundary
-that isn't enforced.
+`tests/` is covered by `typecheck:all`, which is also a required CI step
+(`.github/workflows/main.yaml`, "Typecheck tests and scripts"; #897's burn-down
+cleared the error backlog, see #914 and #926). A type error in a test file
+now fails a required gate. The remaining boundary is the one on this page:
+`bun run typecheck` alone covers `src/` only.
 
 `docs/scripts/**/*` is typechecked by `typecheck:scripts` under the root
 `tsconfig.json`'s module settings, but `docs/scripts/` is also inside the
@@ -91,10 +89,9 @@ verified code in the repository. `typecheck:scripts` (tracked under #897) is the
 **A green `bun run typecheck` is scoped to `src/**/*`, and that scope is easy
 to not know.** Do not read a passing `tsc --noEmit` as "the TypeScript in my
 change is valid." Read it as "the TypeScript under `src/` is valid" — and
-separately check whether `typecheck:scripts` (required) or only
-`typecheck:all` (advisory) covered the rest of what you touched. A red
-`typecheck:all` is real signal; it just does not block merges until #897's
-`tests/` burn-down completes.
+separately check whether `typecheck:scripts` or `typecheck:all` (both
+required) covered the rest of what you touched. Only `typecheck:all` reaches
+`tests/`.
 
 Verify a boundary claim with a probe rather than by reading config. Config
 can be read wrong; a probe cannot:
@@ -119,12 +116,10 @@ is covered.
 covered `src/`, unchanged) — but `bun run typecheck:scripts` now exits 1 with
 `TS2322: Type 'string' is not assignable to type 'number'` and `TS2304:
 Cannot find name 'thisDoesNotExist'`. The same probe run against a `tests/`
-file would still exit 0 on every *required* gate, because `tests/` is only
-covered by the advisory `typecheck:all`. That is today's live instance of
-this doc's lesson.
+file exits 0 on `typecheck` and `typecheck:scripts` and exits 1 on
+`typecheck:all`, because only `typecheck:all` includes `tests/`.
 
-Until `tests/` is fully covered by a required gate, the practical substitute
-for it is the unit suite, which imports these modules and will surface a
+The unit suite is a second check: it imports these modules and surfaces a
 `ReferenceError` at runtime:
 
 ```bash
@@ -149,20 +144,19 @@ ReferenceError: isResolvableDispatchIdentifier is not defined
 An undefined function is the most basic thing a typechecker catches. Getting
 a green result on one is a strong signal the check is not looking where you
 think — which is worth more attention than the missed error itself. That
-specific incident is closed by `typecheck:scripts`; the general risk is not
-closed until every tree with production-relevant TypeScript is covered by a
-required gate.
+specific incident is closed by `typecheck:scripts`. The general risk remains
+whenever a check is read as covering more than its `include` list.
 
 ## When to Apply
 
 - Before trusting `bun run typecheck` or `bun run typecheck:scripts` on any
-  change touching `tests/` — neither is required to have seen it.
+  change touching `tests/` — neither includes it. Run `bun run typecheck:all`.
 - When a refactor deletes or renames something used by build tooling or test
-  helpers. A required gate will not find orphaned call sites outside its
-  `include`.
+  helpers. A gate will not find orphaned call sites outside its `include`.
 - When quoting verification evidence in a PR or commit. "Typecheck clean" is
   a claim about `src/`; "`typecheck:scripts` clean" adds `scripts/` and
-  `docs/scripts/`; neither says anything about `tests/`. Say which one ran.
+  `docs/scripts/`; neither says anything about `tests/`, which only
+  `typecheck:all` adds. Say which one ran.
 - Whenever a verification command is repo-wide in appearance but
   config-scoped in fact.
 
@@ -178,8 +172,8 @@ typecheck clean, so the refactor is complete
 
 ```text
 typecheck clean (src/ only) and typecheck:scripts clean (adds scripts/,
-docs/scripts/); tests/ changes verified by `bun test tests/unit`, not by a
-required typecheck
+docs/scripts/); tests/ changes verified by `typecheck:all` and
+`bun test tests/unit`
 ```
 
 **Establishing coverage for an unfamiliar repo.** The general form of the
