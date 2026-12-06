@@ -1,7 +1,7 @@
 ---
 title: "ci(fro-bot): split release-notes narration so its agent run never holds FRO_BOT_PAT"
 type: feat
-status: active
+status: completed
 date: 2026-12-06
 ---
 
@@ -123,7 +123,7 @@ Release-notes narration runs the agent with `FRO_BOT_PAT`, the release write cre
 - **Apply job steps, in order.** All steps without the PAT use `github.token`. (1) `validate-release-target.sh`. (2) Read the body; if already narrated, every later step is skipped and the job succeeds. (3) If the producer reported no artifact ID, fail with `candidate-missing`. (4) Download by ID. (5) Validate the candidate. (6) Only the edit step holds the PAT: it edits the release, re-reads it, and requires the body to equal the candidate after normalizing line endings and trailing whitespace.
 - **Outcomes.** Already narrated → success, no download. Missing or invalid candidate → fail with the reason, release untouched. Verify mismatch → fail with `verify-mismatch`; the edit landed, so recovery is manual (see Documentation / Operational Notes). Rollback is dropped. Failure messages name the rule or phase and never echo candidate or body text to the log.
 - **Seed Git identity.** The read-only agent can't look up the authenticated user, so release mode seeds `github-actions[bot]` the way `connect.yaml` does.
-- **One script, three subcommands.** `scripts/release-notes-candidate.ts` has `stage`, `validate` and `apply` subcommands that share one size cap of 20,000 characters, matching fro-bot/agent. It runs with Bun, so each subcommand gets unit tests, and it needs no dependencies beyond `gh`. The tag reaches every step through `env`, never inline in `run:`.
+- **One script.** `scripts/release-notes-candidate.ts` has `stage`, `narrated`, `validate` and `apply` subcommands that share one size cap of 20,000 characters, matching fro-bot/agent. It runs with Bun, so each subcommand gets unit tests, and it needs no dependencies beyond `gh`. The tag reaches every step through `env`, never inline in `run:`.
 
 ## Open Questions
 
@@ -164,7 +164,7 @@ sequenceDiagram
 
 ## Implementation Units
 
-- [ ] **Unit 1: Read-only routing for the release-notes dispatch**
+- [x] **Unit 1: Read-only routing for the release-notes dispatch**
 
 **Goal:** The release-notes run checks out and runs the agent with `github.token`, and every other trigger is unchanged.
 
@@ -195,7 +195,7 @@ sequenceDiagram
 **Verification:**
 - The routing table shows that the PAT is absent from every release-mode path and present on every other path.
 
-- [ ] **Unit 2: Candidate hand-off from the agent job**
+- [x] **Unit 2: Candidate hand-off from the agent job**
 
 **Goal:** One checked candidate file leaves the agent job as an artifact identified by ID.
 
@@ -226,7 +226,7 @@ sequenceDiagram
 **Verification:**
 - Only one file can be uploaded, and nothing on its path is a link.
 
-- [ ] **Unit 3: Apply job, validate and apply subcommands**
+- [x] **Unit 3: Apply job, validate and apply subcommands**
 
 **Goal:** A fresh-runner job edits the release only with a valid candidate, and the PAT appears in one step.
 
@@ -265,7 +265,7 @@ sequenceDiagram
 **Verification:**
 - With a mocked `gh`, `apply` never runs when the candidate is absent or invalid, and edits exactly once otherwise.
 
-- [ ] **Unit 4: Read-only prompt, dispatcher and skill**
+- [x] **Unit 4: Read-only prompt, dispatcher and skill**
 
 **Goal:** The agent writes the candidate and never edits, and the dispatcher's outcome reporting matches the two-job run.
 
@@ -293,7 +293,7 @@ sequenceDiagram
 **Verification:**
 - The integration suite passes against `mock-gh.sh` with the new flag captured.
 
-- [ ] **Unit 5: Documentation**
+- [x] **Unit 5: Documentation**
 
 **Goal:** The docs describe the two-job flow.
 
@@ -328,6 +328,7 @@ sequenceDiagram
 | A write collaborator dispatches `fro-bot.yaml` directly with a crafted prompt | Declined — repository write access is the trust boundary, and apply re-checks that the release App authored the release. |
 | A manual body edit during generation is overwritten | Declined — no other writer edits release bodies; an already-narrated release is a no-op. |
 | Narration queues behind autoheal in the shared `scheduled-agent` group | Declined — existing behavior, unchanged by this plan; deferred above. |
+| The agent job's `stage` step runs the script from the agent-writable checkout, so a tampered copy could upload any file | Declined — the step holds no secret, and the apply job validates from a fresh default-branch checkout. |
 | A no-write hosted canary before enabling apply | Declined — every failure before the edit leaves the committed body and is retried through Release Notes; a `verify-mismatch` after the edit has the manual recovery below. |
 
 ## Documentation / Operational Notes
