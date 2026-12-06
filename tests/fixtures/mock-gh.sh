@@ -24,6 +24,10 @@
 #   MOCK_GH_WORKFLOW_RUN_PROMPT       File path where the dispatched prompt is written
 #   MOCK_GH_WORKFLOW_RUN_CORRELATION  File path where the dispatched correlation-id is written
 #   MOCK_GH_WORKFLOW_RUN_MODE         File path where the dispatched mode is written
+#   MOCK_GH_WORKFLOW_RUN_RELEASE_TAG  File path where the dispatched release-tag is written
+#
+#   MOCK_GH_RELEASE_EDIT_EXIT      Exit code for `gh release edit` (default 0: the edit succeeds)
+#   MOCK_GH_RELEASE_EDIT_STDERR    Text `gh release edit` writes to stderr when it fails
 #
 # Subcommand dispatch: $1 = top-level subcommand (workflow, run, release)
 
@@ -53,6 +57,8 @@ case "$SUBCOMMAND" in
           printf '%s' "${arg#correlation-id=}" > "$MOCK_GH_WORKFLOW_RUN_CORRELATION"
         elif [[ -n "${MOCK_GH_WORKFLOW_RUN_MODE:-}" && "$arg" == mode=* ]]; then
           printf '%s' "${arg#mode=}" > "$MOCK_GH_WORKFLOW_RUN_MODE"
+        elif [[ -n "${MOCK_GH_WORKFLOW_RUN_RELEASE_TAG:-}" && "$arg" == release-tag=* ]]; then
+          printf '%s' "${arg#release-tag=}" > "$MOCK_GH_WORKFLOW_RUN_RELEASE_TAG"
         fi
         previous="$arg"
       done
@@ -176,6 +182,14 @@ case "$SUBCOMMAND" in
           fi
         else
           printf '%s\n' "${MOCK_GH_RELEASE_VIEW_BODY_AFTER-$BODY_BEFORE}"
+        fi
+        exit 0
+        ;;
+      edit)
+        # gh release edit $TAG -R $REPO --notes-file $FILE
+        if [[ -n "${MOCK_GH_RELEASE_EDIT_EXIT:-}" && "$MOCK_GH_RELEASE_EDIT_EXIT" != "0" ]]; then
+          printf '%s\n' "${MOCK_GH_RELEASE_EDIT_STDERR:-mock-gh: release edit failed}" >&2
+          exit "$MOCK_GH_RELEASE_EDIT_EXIT"
         fi
         exit 0
         ;;

@@ -1,7 +1,7 @@
 ---
 title: Release notes narrative CI automation architecture
 date: 2026-05-23
-last_updated: 2026-11-08
+last_updated: 2026-12-05
 category: best-practices
 module: release-pipeline
 problem_type: best_practice
@@ -67,22 +67,33 @@ The narrative runs in its own workflow, triggered by the `release: published` ev
       │   │     -f correlation-id=$CORRELATION_ID
       │   ├─ poll up to 180s: gh run list --event=workflow_dispatch \
       │   │     | jq 'createdAt > $DISPATCH_EPOCH' | newest wins
-      │   ├─ timeout 600 gh run watch $RUN_ID --exit-status
+      │   ├─ timeout 3000 gh run watch $RUN_ID   ← no --exit-status; the outcome comes from the run conclusion
       │   ├─ fetch conclusion + log (ANSI-stripped); security checks
       │   └─ re-read release body: exit 0 only if it starts with ## What's new
       └─ gh workflow run docs.yaml --ref main -f tag="$TAG"   ← only if the script exited 0
 
-fro-bot.yaml (called via workflow_dispatch from the script above)
-  └─ checkout main with FRO_BOT_PAT, fetch-depth: 0
-      └─ fro-bot/agent action (LLM execution)
-          └─ executes prompt:
-              ├─ idempotency check: if existing body starts with ## What's new, short-circuit
-              ├─ load .agents/skills/release-notes-narrative/SKILL.md
-              ├─ execute 13-step procedure against target tag
-              └─ apply via gh release edit --notes-file (using FRO_BOT_PAT)
+fro-bot.yaml (workflow_dispatch, mode=release-notes; two jobs)
+  ├─ fro-bot job (github.token, read-only; no PAT)
+  │   ├─ validate dispatch inputs (correlation-id and release-tag shape)
+  │   ├─ checkout main with github.token; seed github-actions[bot] Git identity
+  │   ├─ fro-bot/agent action (isolate-agent, response-mode: none, github-token: github.token)
+  │   │   ├─ idempotency check: if existing body starts with ## What's new, write nothing
+  │   │   ├─ load .agents/skills/release-notes-narrative/SKILL.md
+  │   │   ├─ run skill Steps 1-11 against the target tag, ending at the preflight
+  │   │   └─ write the full body to .context/release-notes/candidate.md (no release edit)
+  │   ├─ stage: bun scripts/release-notes-candidate.ts stage   ← copy to $RUNNER_TEMP
+  │   └─ upload-artifact (retention-days: 1) → job output candidate-artifact-id
+  └─ apply-release-notes job (needs: fro-bot; fresh runner; github.token except the last step)
+      ├─ checkout default branch; scripts/validate-release-target.sh (tag, published, release author)
+      ├─ narrated: body starts with ## What's new? job succeeds, nothing else runs
+      ├─ no candidate-artifact-id? fail `candidate-missing`
+      ├─ download by artifact ID into an empty directory
+      ├─ validate (no token): bun scripts/release-notes-candidate.ts validate
+      └─ apply (FRO_BOT_PAT, this step only): validate again, gh release edit --notes-file,
+         re-read the body, require it to equal the candidate (normalized)
 ```
 
-The shell logic lives in `scripts/dispatch-release-notes.sh`, invoked from `release-notes.yaml`. See "External script for shell logic" in Key Design Decisions for why the logic is not inlined. The script originally ran from `@semantic-release/exec`'s `successCmd` inside the publish job; it moved to its own workflow so that its exit status is visible and the docs rebuild can be gated on a verified narrative.
+The shell logic lives in `scripts/dispatch-release-notes.sh`, invoked from `release-notes.yaml`. See "External script for shell logic" in Key Design Decisions for why the logic is not inlined. The script originally ran from `@semantic-release/exec`'s `successCmd` inside the publish job; it moved to its own workflow so that its exit status is visible and the docs rebuild can be gated on a verified narrative. The candidate checks and the release edit live in `scripts/release-notes-candidate.ts` (subcommands `stage`, `narrated`, `validate`, `apply`), which is unit-tested and needs only Bun and `gh`.
 
 ## Key Design Decisions
 
@@ -94,21 +105,28 @@ The script exits 0 ONLY when the release body, re-read at the end, starts with `
 
 Every other non-security outcome logs `::error::narrative-not-applied: <reason>` and exits 2: dispatch failure, run not found, timeout, `cancelled`, generic `failure` conclusion without security signals, unknown future conclusion values, and a `success`/`neutral` conclusion whose body is unchanged or lacks the marker.
 
-Security-relevant failures exit 1 with `::error::`: an unexpected `gh run watch` exit, HTTP 401/403, "Bad credentials", "Resource not accessible", "permission denied", `gh release edit` touching a tag other than the target, `action_required` conclusion (policy gate), `skipped` conclusion (branch protection blocked dispatch).
+Security-relevant failures exit 1 with `::error::`: an unexpected `gh run watch` exit, HTTP 401/403, "Bad credentials", "Resource not accessible", "permission denied", `action_required` conclusion (policy gate), `skipped` conclusion (branch protection blocked dispatch).
 
 The split between 1 and 2 keeps security signals distinguishable from "the narrative just did not land". Because `release-notes.yaml` triggers the docs rebuild only after this script exits 0, both classes leave the run red and skip the docs dispatch. The release itself has already shipped to npm and GitHub, so a red run never affects publishing; re-narrate with a manual dispatch of `release-notes.yaml` for the tag.
 
-The agent is also told a single scratch directory, `.context/release-notes` at the repository root of its checkout, that it may write to. `fro-bot.yaml` runs the agent with `isolate-agent: true`. In that sandbox `$RUNNER_TEMP` is read-only, so the earlier `$RUNNER_TEMP/fro-bot-response/release-notes` path failed the narration: the agent reported "scratch directory is on a read-only filesystem" and changed nothing (run 43789455290, dispatched run 43789463447). The `fro-bot-response` directory is also created only for `file-convention` delivery, and `workflow_dispatch` uses `model-gh` delivery, so that path was not writable in either mode (read from fro-bot/agent at `637173d4`, not run live). The checkout is writable in both modes and needs no `external_directory` allowance, and `.context/` is already gitignored, so nothing dirties the tree. The agent runs on a different runner than the dispatcher, so the prompt names the path relative to the repository root and tells the agent to resolve the absolute path with `git rev-parse --show-toplevel` before using file tools, which need absolute paths. The dispatcher creates nothing; the agent runs `mkdir -p`. A scratch path outside the checkout fails the narration with "file-edit access to the required scratch directory was denied" or a read-only-filesystem error.
+The agent is told a single scratch directory, `.context/release-notes` at the repository root of its checkout, that it may write to. `fro-bot.yaml` runs the agent with `isolate-agent: true`. In that sandbox `$RUNNER_TEMP` is read-only, so the earlier `$RUNNER_TEMP/fro-bot-response/release-notes` path failed the narration: the agent reported "scratch directory is on a read-only filesystem" and changed nothing (run 43789455290, dispatched run 43789463447). The `fro-bot-response` directory is also created only for `file-convention` delivery, and `workflow_dispatch` uses `model-gh` delivery, so that path was not writable in either mode (read from fro-bot/agent at `637173d4`, not run live). The checkout is writable in both modes and needs no `external_directory` allowance, and `.context/` is already gitignored, so nothing dirties the tree. The agent runs on a different runner than the dispatcher, so the prompt names the path relative to the repository root and tells the agent to resolve the absolute path with `git rev-parse --show-toplevel` before using file tools, which need absolute paths. The dispatcher creates nothing; the agent runs `mkdir -p`. A scratch path outside the checkout fails the narration with "file-edit access to the required scratch directory was denied" or a read-only-filesystem error.
 
-### `FRO_BOT_PAT` is the write credential, not `GITHUB_TOKEN`
+### Only the apply step holds `FRO_BOT_PAT`
 
-The `fro-bot.yaml` workflow uses `secrets.FRO_BOT_PAT` (a Personal Access Token) for both its checkout step and the `github-token` input passed to the `fro-bot/agent` action. The workflow-level `permissions: contents: read` applies to the auto-generated `GITHUB_TOKEN` only — it does NOT block `gh release edit` calls that explicitly use the PAT.
+Release-notes generation holds no write credential. One predicate, `workflow_dispatch` with `inputs.mode == 'release-notes'`, selects `github.token` for both the `fro-bot` job's checkout and the `fro-bot/agent` `github-token` input, and sets `response-mode: none`. The predicate reads only `github.event_name` and the dispatch inputs, so no earlier step can flip it. The agent can read but cannot edit a release, and the prompt tells it to write the candidate and stop. Every other trigger of `fro-bot.yaml` keeps `secrets.FRO_BOT_PAT`.
 
-This matters because GitHub's reusable-workflow permission rules forbid called workflows from elevating their token scope above the workflow-level declaration. If the `gh release edit` step were using `GITHUB_TOKEN`, it would inherit `contents: read` and fail with HTTP 403. Using the PAT bypasses that rule entirely; the only constraint is that `FRO_BOT_PAT` itself must have `releases: write` (or `contents: write`) scope. v2.22.0's manual `gh release edit` already demonstrated write success under this PAT, providing existence proof of sufficient scope.
-
-The pre-merge gate for the v2 PR requires explicit evidence of PAT scope (either a screenshot of GitHub PAT settings or citation of v2.22.0's successful manual run). Going to production without verifying this gate would deploy automation that fails on every release.
+In the `apply-release-notes` job every step uses `github.token` (`contents: read`) except `apply`, whose `GH_TOKEN` is `secrets.FRO_BOT_PAT`. The job runs no agent and no code from the release or the agent job: it checks out the default branch on a fresh runner, and the candidate is untrusted data until `validate` passes. The workflow-level `permissions: contents: read` applies to the auto-generated `GITHUB_TOKEN` only; it does NOT block `gh release edit` calls that explicitly use the PAT, which is why the edit uses the PAT. `FRO_BOT_PAT` needs `releases: write` (or `contents: write`); v2.22.0's manual `gh release edit` showed write success under it.
 
 The `release-notes.yaml` workflow itself references no secrets: it uses `github.token` with `contents: read` and `actions: write` only, to dispatch `fro-bot.yaml` and `docs.yaml` and read their runs. `fro-bot.yaml`'s `workflow_dispatch` path has no actor restriction, so `GITHUB_TOKEN` can dispatch it.
+
+### Candidate hand-off between the two jobs
+
+- **The agent writes a full candidate body.** The agent keeps the skill's whole-body contract and writes `.context/release-notes/candidate.md`; it never edits the release.
+- **`stage` moves the file out of the hidden scratch tree.** `.context/` is a hidden path, and upload-artifact skips hidden files by default. `stage` checks that the candidate is a regular, non-empty file under the size cap with no symlink anywhere on its path, copies it to `$RUNNER_TEMP`, and only the copy is uploaded. A missing or rejected candidate sets `exists=false` and does not fail the agent job; the apply job decides.
+- **Hand off by artifact ID.** The upload step's artifact ID is the `fro-bot` job output `candidate-artifact-id`. The apply job downloads by that ID into an empty directory beside the checkout and requires exactly the expected file. The artifact name carries the correlation id and run attempt, and retention is one day. An apply-only re-run keeps the producer's output until the artifact expires.
+- **The dispatcher passes `release-tag`.** `dispatch-release-notes.sh` sends the tag as a dispatch input, `Validate dispatch inputs` requires a valid tag shape in release mode, and the apply job reads the tag from the input and the target check, never from the prompt. The tag reaches every script through `env`, never inline in `run:`.
+- **Step order in the apply job.** Target check (`validate-release-target.sh` with `EVENT_NAME=workflow_dispatch`, `INPUT_TAG`, `REQUIRE_LATEST=false`; an ineligible release fails the job); `narrated` (an already-narrated release is a success and every later step skips, even when no candidate exists); `candidate-missing` when the agent job produced no artifact ID; download; `validate` with no token; `apply` with the PAT.
+- **Outcomes.** Already narrated: success, no download. Missing or invalid candidate: the job fails with `candidate-missing` or `candidate-invalid: <rule>` and the release keeps its committed CHANGELOG body. Edit or re-read failure: `edit-failed` or `verify-failed`. Body differs after the edit: `verify-mismatch`. A failing apply job makes the child run conclude `failure`, which the dispatcher maps to exit 2. Failure messages name a rule or phase and never echo candidate or body text to the log.
 
 ### Timestamp-based polling with a run-name title match
 
@@ -166,10 +184,10 @@ The script classifies all observable outcomes from `gh run watch` + `gh run view
 | `success` + body now starts with `## What's new` | 0 | none | Happy path |
 | `neutral` + body starts with `## What's new` | 0 | none | Idempotent short-circuit |
 | `success`/`neutral` + body unchanged or lacking the marker | 2 | `::error::narrative-not-applied` | Narrative not applied (the v3.21.7 case) |
-| `failure` + auth keyword in log | 1 | `::error::` | Auth failure |
-| `failure` + no security signals | 2 | `::error::narrative-not-applied` | Generic narrative failure |
+| `failure` + auth keyword in log (including the apply job's fixed `auth-failed` code) | 1 | `::error::` | Auth failure |
+| `failure` + no security signals | 2 | `::error::narrative-not-applied` | Generic narrative failure, including an apply-job rejection (`candidate-missing`, `candidate-invalid`, `verify-mismatch`) |
 | `cancelled` | 2 | `::error::narrative-not-applied` | Narrative failure (transient) |
-| `timeout` (WATCH_EXIT=124) | 2 | `::error::narrative-not-applied` | Narrative failure (slow Fro Bot) |
+| `timeout` (WATCH_EXIT=124, 3000s) | 2 | `::error::narrative-not-applied` | Narrative failure (slow Fro Bot); the watch covers both jobs |
 | Unexpected `gh run watch` exit | 1 | `::error::` | Runner crash / gh bug / signal |
 | `action_required` | 1 | `::error::` | Policy gate |
 | `skipped` | 1 | `::error::` | Branch protection block |
@@ -181,12 +199,14 @@ The auth-keyword check looks for any of: `HTTP 401`, `HTTP 403`, `Bad credential
 
 ### What bounds the dispatched run
 
-Two things bound what the dispatched agent can do to releases:
+The agent job can't edit a release: its token is read-only and the agent runs isolated. What can reach a release is the `apply` step, bounded by these checks:
 
-- `FRO_BOT_PAT`, the token the dispatched run uses. Its scope is repository-wide and cannot be narrowed to one release, so it can edit any release in the repository.
-- The post-write re-read of the target release body. It confirms the target release was written. It does not detect an edit to another release, so an edit to a different release remains a residual risk.
+- **Target check.** The apply job re-runs `validate-release-target.sh` before the PAT step, so a direct dispatch of `fro-bot.yaml` can't edit a release the release App didn't author. Repository write access remains the trust boundary for who may dispatch.
+- **Candidate validation.** `validate` (no token) and `apply` (again, before the edit) enforce the skill's Step 11 preflight and render contract: the marker is the first line, at least one bucket heading or the skill's dependency-only section, a `### Compare` link into this repository, balanced fences, no empty headings. They add a 20,000-character cap (matching fro-bot/agent), a ban on control and bidi characters, and a rejection of raw HTML tags and `@mentions` outside code. Headings, tags and mentions inside code spans or fences don't count. Links are not allowlisted.
+- **One edit, then a normalized verify.** `apply` edits once and re-reads the body, which must equal the candidate after normalizing line endings and trailing whitespace. Nothing is rolled back.
+- **Write scope.** `apply` runs `gh release edit` on the one tag it was given. `FRO_BOT_PAT` itself is repository-wide and can't be narrowed to one release.
 
-The prompt tells the agent to edit only the target tag, but prompt wording is not an authorization boundary. A run log is not a record of the agent's commands: the commands the agent runs do not appear in it, so log text cannot detect what the agent did. For that reason the script does not scan the log for edits to other releases; an earlier off-target log grep only ever matched prompt or prose text and was removed.
+The prompt wording is not an authorization boundary, and a run log is not a record of the agent's commands, so the dispatcher doesn't scan the log for edits to other releases.
 
 The forward-compat default for unknown conclusions emits `::error::narrative-not-applied` and exits 2. New GitHub Actions conclusion values added in future API versions would fall into this bucket — the log message captures the actual conclusion string so the gap is visible in CI history, and a future iteration can tighten the classifier when needed.
 
@@ -194,12 +214,12 @@ The forward-compat default for unknown conclusions emits `::error::narrative-not
 
 Several alternatives were explicitly rejected during planning or document review:
 
-- **A dedicated narrative-agent workflow** instead of reusing `fro-bot.yaml` via `workflow_call`. Extraction is a meaningful surface-area cost for marginal coupling reduction. (The dispatching script does now live in its own `release-notes.yaml`; the agent run itself still reuses `fro-bot.yaml`.) The accepted coupling risk is documented: if `fro-bot/agent` changes how `inputs.prompt` is consumed, v2 may need to update the prompt format. Detection is the first release after the action upgrade.
+- **A dedicated narrative-agent workflow** instead of reusing `fro-bot.yaml` via `workflow_call`. Extraction is a meaningful surface-area cost for marginal coupling reduction. (The dispatching script now lives in its own `release-notes.yaml`; the agent run and the apply job still live in `fro-bot.yaml`.) The accepted coupling risk is documented: if `fro-bot/agent` changes how `inputs.prompt` is consumed, v2 may need to update the prompt format. Detection is the first release after the action upgrade.
 - **Auto-issue-creation on Fro Bot failure.** A red `release-notes.yaml` run plus the dispatched run's own status is the visibility surface. Auto-creating issues for every transient failure would pollute the issue tracker; release frequency is low enough that operator review of failed Actions runs is sufficient.
 - **A fallback LLM provider when Fro Bot is unavailable.** On narrative failure the release keeps its auto-generated body and the run goes red, and the operator can manually invoke the skill against an alternative provider if narrative quality matters for that specific release.
 - **Backfill of historical releases on the v2 PR.** v1 already retroactively patched v2.20.5, v2.20.6, v2.21.0, and v2.22.0. v2 fires on each NEW release going forward; older releases remain patchable via manual skill invocation if needed.
-- **An end-to-end synthetic test of the full chain** (`workflow_call` → Fro Bot agent → `gh release edit`). The chain cannot be fully exercised before a real release ships. The smoke test covers the prompt construction, polling, watch handling, classification, and annotation paths — everything the script controls. The end-to-end behavior is validated by the first real release after merge. **In practice, the first release was not enough**: four consecutive production releases (v2.23.0–v2.23.3) each surfaced a different contract violation invisible to mock-based tests. See the Production Verification section below.
-- **Cancellation of the Fro Bot run on narrate job interrupt.** If the operator cancels the `release-notes.yaml` run mid-way, the dispatched Fro Bot run continues to completion. This is acceptable because (a) the Fro Bot run is read-mostly until the final `gh release edit`, and (b) the idempotency contract handles re-runs cleanly.
+- **An end-to-end synthetic test of the full chain** (`workflow_dispatch` → agent candidate → apply job → `gh release edit`). The chain cannot be fully exercised before a real release ships. The smoke test covers the prompt construction, polling, watch handling, classification, and annotation paths — everything the script controls. The end-to-end behavior is validated by the first real release after merge. **In practice, the first release was not enough**: four consecutive production releases (v2.23.0–v2.23.3) each surfaced a different contract violation invisible to mock-based tests. See the Production Verification section below.
+- **Cancellation of the Fro Bot run on narrate job interrupt.** If the operator cancels the `release-notes.yaml` run mid-way, the dispatched Fro Bot run continues to completion. This is acceptable because (a) the release changes only in the apply job's single `gh release edit`, and (b) the narrated no-op handles re-runs cleanly.
 
 ## Production Verification
 
@@ -239,8 +259,10 @@ If this throws `ReferenceError: VAR is not defined`, the YAML has a Lodash colli
 
 ## Operational Considerations
 
-- **Retry semantics.** Re-run the failed `release-notes.yaml` run from the Actions UI, or dispatch it manually with the tag. The script first checks the release body: if it already starts with `## What's new`, it exits 0 without dispatching. The dispatched Fro Bot prompt repeats the same idempotency check; the run reports conclusion `neutral` in that case, which the script accepts only if the body carries the marker.
-- **PAT rotation.** If `FRO_BOT_PAT` is rotated while a release is in flight, the dispatched Fro Bot run may fail with HTTP 401 (using the cached token). This is detected as a security-relevant failure and turns the `release-notes.yaml` run red. The operator restores the token, re-runs the failed run, and the idempotent retry path applies. No leaked-token incident response is defined here; that belongs in a separate security runbook.
+- **Retry semantics.** Re-run the failed `release-notes.yaml` run from the Actions UI, or dispatch it manually with the tag. The script first checks the release body: if it already starts with `## What's new`, it exits 0 without dispatching. The dispatched prompt repeats the check and the apply job's `narrated` step repeats it again, so a release narrated in the meantime is a successful no-op. The script accepts `success` or `neutral` only if the re-read body carries the marker.
+- **Recovering from `verify-mismatch`.** The edit landed but the body differs from the candidate, and a retry would treat a body that starts with the marker as already narrated. Reset the body to the committed CHANGELOG entry for that version, then dispatch Release Notes for the tag.
+- **Expired candidate.** The artifact is kept one day. An apply-only re-run after expiry fails with `candidate-missing`; recovery is a fresh Release Notes dispatch.
+- **PAT rotation.** If `FRO_BOT_PAT` is rotated while a release is in flight, the `apply` step fails with `edit-failed` (`gh` stderr is not logged), the child run concludes `failure`, and the dispatcher exits 2, so the `release-notes.yaml` run goes red. The operator restores the token and dispatches Release Notes again; the release still has its committed body, so the retry applies normally. No leaked-token incident response is defined here; that belongs in a separate security runbook.
 - **Release author gate.** `release-notes.yaml` only acts on releases authored by `vars.RELEASE_AUTHOR_LOGIN` (default `systematic-release[bot]`); any other author ends the run cleanly with a notice and no dispatch. Releases are created by the dedicated release App, not a personal or shared bot account. A manual dispatch is for re-narrating an existing published tag and is validated against the tag shape and the release's draft/prerelease state.
 - **GitHub Actions conclusion taxonomy drift.** New conclusion values added by GitHub fall into the forward-compat default branch with `::error::narrative-not-applied` and exit 2. Tighten the classifier when a new value appears in production logs.
 
@@ -251,3 +273,4 @@ If this throws `ReferenceError: VAR is not defined`, the YAML has a Lodash colli
 - [`docs/solutions/developer-experience/semantic-release-body-ingestion-myth-2026-05-17.md`](../developer-experience/semantic-release-body-ingestion-myth-2026-05-17.md) — the original lesson establishing that `gh release edit` is the only mechanism for narrative release notes
 - [`docs/brainstorms/2026-05-23-release-notes-narrative-ci-automation-requirements.md`](../../brainstorms/2026-05-23-release-notes-narrative-ci-automation-requirements.md) — v2 requirements (gitignored, local-only) [if reading from a checkout]
 - [`docs/plans/2026-05-23-002-feat-release-notes-narrative-ci-automation-plan.md`](../../plans/2026-05-23-002-feat-release-notes-narrative-ci-automation-plan.md) — v2 implementation plan
+- [`docs/plans/2026-12-06-001-feat-release-notes-two-phase-narration-plan.md`](../../plans/2026-12-06-001-feat-release-notes-two-phase-narration-plan.md) — the two-job generate/apply split

@@ -28,8 +28,10 @@ on:
         description: >-
           Operation mode. Dispatches in `review` and `autoheal` modes can
           deliver file changes through a branch and pull request, including
-          `mode=review` with a prompt. `release-notes` edits the published
-          release directly and stays comment-only.
+          `mode=review` with a prompt. `release-notes` runs the agent read-only
+          and stays comment-only: it writes a candidate body, and the
+          `apply-release-notes` job validates it and edits the published
+          release.
         type: choice
         options:
           - review
@@ -51,6 +53,13 @@ on:
           this to match its dispatch against gh run list output. The value is
           informational only and does not select the delivery mode.
         required: false
+      release-tag:
+        description: >-
+          Release tag (vX.Y.Z) to narrate. Required in release-notes mode and
+          ignored in every other mode.
+        type: string
+        required: false
+        default: ""
   workflow_call:
     inputs:
       prompt:
@@ -695,7 +704,9 @@ env:
     - Category 10 (UPSTREAM MODERNIZATION WATCH) MUST NOT bump pinned versions
       (Renovate-owned) or modify upstream repositories.
     - Create at most one daily report issue per UTC date.
-    - Never modify `.releaserc.yaml` or `scripts/dispatch-release-notes.sh`.
+    - Never modify `.releaserc.yaml`, `scripts/dispatch-release-notes.sh`,
+      `scripts/release-notes-candidate.ts` or anything under
+      `.agents/skills/release-notes-narrative/`.
       These are the release-notes-narrative automation control surfaces;
       any change here can break the live v2 automation that auto-applies
       narrative release bodies. If a fix appears to require touching them,
@@ -753,6 +764,10 @@ jobs:
     # Read by the approval-backstop job, which runs on a separate runner.
     outputs:
       allowed: ${{ steps.approval-rule.outputs.allowed }}
+      # Release-notes narration only: the apply-release-notes job downloads the
+      # candidate by this artifact ID. Both are empty for every other trigger.
+      candidate-exists: ${{ steps.stage-candidate.outputs.exists }}
+      candidate-artifact-id: ${{ steps.upload-candidate.outputs.artifact-id }}
     if: >-
       (
         github.event.pull_request == null ||
@@ -857,14 +872,22 @@ jobs:
           MODE: ${{ inputs.mode }}
           PROMPT: ${{ inputs.prompt }}
           CORRELATION_ID: ${{ inputs.correlation-id }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
         run: |
           if [ -z "$PROMPT" ]; then
             echo "::error::${MODE} mode requires a custom prompt."
             exit 1
           fi
-          if [ "$MODE" = 'release-notes' ] && [ -z "$CORRELATION_ID" ]; then
-            echo "::error::release-notes mode requires a correlation-id."
-            exit 1
+          if [ "$MODE" = 'release-notes' ]; then
+            if [ -z "$CORRELATION_ID" ]; then
+              echo "::error::release-notes mode requires a correlation-id."
+              exit 1
+            fi
+            # Same tag shape scripts/validate-release-target.sh accepts.
+            if ! [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::release-notes mode requires a release-tag of the form vX.Y.Z."
+              exit 1
+            fi
           fi
 
       # R23: Fro Bot may APPROVE only marcusrbrown's PRs with no fro-bot commit.
@@ -940,7 +963,10 @@ jobs:
               || github.event.pull_request.head.sha
               || ''
             }}
-          token: ${{ secrets.FRO_BOT_PAT }}
+          # Release-notes narration runs the agent read-only on github.token; every
+          # other trigger keeps the PAT. The condition reads only event metadata and
+          # dispatch inputs, so no earlier step can flip it.
+          token: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes' && github.token) || secrets.FRO_BOT_PAT }}
           persist-credentials: false
 
       # The base checkout holds the full history of the repository's branches, but not
@@ -965,6 +991,14 @@ jobs:
       - name: Install dependencies
         if: github.event_name != 'pull_request' || github.event.pull_request.user.login != 'fro-bot'
         run: bun install --frozen-lockfile
+
+      # The read-only release-notes agent cannot look up the authenticated user
+      # with github.token, so seed the identity the way connect.yaml does.
+      - name: Seed Git identity for release-notes narration
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes'
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       # For automatic reviews of Fro Bot's own PRs, the checkout and local
       # composite come from the base and no PR lifecycle scripts run on the
@@ -1009,7 +1043,11 @@ jobs:
           trace-endpoint: https://traces.fro.bot/marcusrbrown/v1/traces
           trace-headers: "Authorization: Bearer ${{ secrets.FRO_BOT_TRACE_TOKEN }}"
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
-          github-token: ${{ secrets.FRO_BOT_PAT }}
+          # Same predicate as the checkout token: release-notes narration holds no PAT.
+          github-token: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes' && github.token) || secrets.FRO_BOT_PAT }}
+          # `none` only for release-notes; everything else keeps the composite's
+          # default (`github`), which an empty string would not.
+          response-mode: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes' && 'none') || 'github' }}
           trusted-head-sha: ${{ steps.prehead.outputs.sha }}
           # Default brokered-push paths are src/, packages/*/src/ and docs/.
           # .github, scripts, package.json and lockfiles stay denied by the action.
@@ -1027,8 +1065,9 @@ jobs:
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
           # Routes subagents through a Systematic profile; the root session keeps `model`.
           systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
-          # Release narration edits the published release directly and keeps
-          # comment-only delivery; all other dispatches can deliver file changes.
+          # Release narration writes a candidate file and keeps working-dir
+          # delivery (no branch, no PR); the apply-release-notes job edits the
+          # release. All other dispatches can deliver file changes.
           # The action consults output-mode only for schedule and dispatch runs.
           output-mode: >-
             ${{
@@ -1038,6 +1077,26 @@ jobs:
               || ''
             }}
           prompt: ${{ env.PROMPT }}
+
+      # The candidate lives under .context/, a hidden path that upload-artifact
+      # skips, so the stage step checks it and copies it to the runner temp
+      # directory; only that copy is uploaded. A missing or rejected candidate
+      # does not fail this job: it sets exists=false and the apply job decides.
+      # No secret is in scope here, so a tampered workspace gains nothing.
+      - name: Stage the release-notes candidate
+        id: stage-candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes'
+        run: bun scripts/release-notes-candidate.ts stage --workspace "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP"
+
+      - name: Upload the release-notes candidate
+        id: upload-candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes' && steps.stage-candidate.outputs.exists == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes-candidate-${{ inputs.correlation-id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-notes-candidate.md
+          retention-days: 1
+          if-no-files-found: error
 
   # Deterministic backstop for R23: whatever the agent did, a fro-bot APPROVED
   # review on a PR where approval is not allowed gets dismissed. Comment-triggered
@@ -1091,3 +1150,89 @@ jobs:
             echo "::error::A disallowed Fro Bot approval remains on PR #${PR}; dismissal failed for review ids: ${failed}"
             exit 1
           fi
+
+  # Edits the published release from the release-notes candidate. The only job
+  # that holds FRO_BOT_PAT for release notes, and it runs no agent and no code
+  # from the release or the agent job: it checks out the default branch on a
+  # fresh runner, and the candidate arrives as a downloaded artifact, which is
+  # untrusted data until `validate` passes. Plain `needs` semantics: an agent
+  # job that failed or was skipped skips this job.
+  #
+  # Every step before `apply` uses github.token, which is read-only here.
+  # Only `apply` holds the PAT. The tag and repository reach every script
+  # through env, never inline in `run:`.
+  apply-release-notes:
+    name: Apply release notes
+    needs: fro-bot
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # The trusted default branch, never the release tag or the dispatch ref.
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      # A direct dispatch must not edit a release the release App did not
+      # author. For a workflow_dispatch the script never skips: an ineligible
+      # target fails the job, as it does in release-notes.yaml, which is the
+      # same operator error surfaced where it will be seen.
+      - name: Validate release target
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.release-tag }}
+          EXPECTED_AUTHOR: ${{ vars.RELEASE_AUTHOR_LOGIN || 'systematic-release[bot]' }}
+          REQUIRE_LATEST: "false"
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/validate-release-target.sh
+
+      # An already-narrated release is a successful no-op, even when no
+      # candidate exists. Every step below skips when `narrated` is true.
+      - name: Check whether the release is already narrated
+        id: narrated
+        if: steps.target.outputs.proceed == 'true'
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-notes-candidate.ts narrated --tag "$TAG" --repo "$REPO"
+
+      - name: Fail when the agent job produced no candidate
+        if: steps.target.outputs.proceed == 'true' && steps.narrated.outputs.narrated != 'true' && needs.fro-bot.outputs.candidate-artifact-id == ''
+        run: |
+          echo "::error::candidate-missing: the release-notes run produced no candidate; the release body is unchanged. Dispatch Release Notes for the tag again."
+          exit 1
+
+      # By artifact ID into an empty directory beside, not inside, the checkout.
+      - name: Download the release-notes candidate
+        if: steps.target.outputs.proceed == 'true' && steps.narrated.outputs.narrated != 'true' && needs.fro-bot.outputs.candidate-artifact-id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.fro-bot.outputs.candidate-artifact-id }}
+          path: ${{ runner.temp }}/release-notes-candidate
+
+      # No credential: validation is a pure check of untrusted text.
+      - name: Validate the release-notes candidate
+        if: steps.target.outputs.proceed == 'true' && steps.narrated.outputs.narrated != 'true' && needs.fro-bot.outputs.candidate-artifact-id != ''
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: bun scripts/release-notes-candidate.ts validate --candidate "$RUNNER_TEMP/release-notes-candidate/release-notes-candidate.md" --repo "$REPO" --tag "$TAG"
+
+      # The one step with the PAT. It validates again, edits once, re-reads the
+      # body and requires it to equal the candidate.
+      - name: Apply validated release notes
+        if: steps.target.outputs.proceed == 'true' && steps.narrated.outputs.narrated != 'true' && needs.fro-bot.outputs.candidate-artifact-id != ''
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.FRO_BOT_PAT }}
+        run: bun scripts/release-notes-candidate.ts apply --candidate "$RUNNER_TEMP/release-notes-candidate/release-notes-candidate.md" --tag "$TAG" --repo "$REPO"
