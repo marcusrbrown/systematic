@@ -25,7 +25,8 @@
  *     HTML and no @mention outside code. Rules are listed on `ValidateRule`.
  *   apply --candidate <file> --tag <vX.Y.Z> --repo <owner/name>
  *     The only subcommand that writes. Validates again, edits the release with
- *     `gh release edit --notes-file`, re-reads the body and requires it to
+ *     `gh release edit --notes-file` on a private copy of the validated text
+ *     (never the candidate path), re-reads the body and requires it to
  *     equal the candidate after normalizing line endings and trailing
  *     whitespace. One edit, never a second; a mismatch is reported, not undone.
  *
@@ -54,6 +55,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 /**
@@ -204,15 +206,11 @@ export async function stageCandidate(
       return reject('outside-workspace')
     }
     // One descriptor from here on: every check below runs on the file that is
-    // read, so a swap after the containment check cannot change what is read.
+    // read. `O_NOFOLLOW` makes a link swapped in for the last component fail the
+    // open, and `checkPathComponents` has already ruled out a link above it.
     fd = openNoFollow(realSource)
     const opened = fs.fstatSync(fd)
     if (!opened.isFile()) return reject('not-a-regular-file')
-    // The descriptor must be the file the containment check resolved.
-    const resolved = fs.statSync(realSource)
-    if (opened.dev !== resolved.dev || opened.ino !== resolved.ino) {
-      return reject('unreadable')
-    }
     if (opened.size > MAX_CANDIDATE_BYTES) return reject('oversize')
     content = readCandidateBytes(fd)
   } catch (error) {
@@ -223,7 +221,11 @@ export async function stageCandidate(
 
   if (content.length > MAX_CANDIDATE_BYTES) return reject('oversize')
   if (content.length === 0) return reject('empty')
-  if (new TextDecoder().decode(content).length > MAX_CANDIDATE_CHARS) {
+  // `ignoreBOM` keeps a leading U+FEFF in the count; `validate` rejects it.
+  if (
+    new TextDecoder('utf-8', { ignoreBOM: true }).decode(content).length >
+    MAX_CANDIDATE_CHARS
+  ) {
     return reject('oversize')
   }
 
@@ -670,7 +672,12 @@ function readCandidate(file: string): CandidateRead {
     if (bytes.length > MAX_CANDIDATE_BYTES) return reject('oversize')
     return {
       ok: true,
-      text: new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+      // `ignoreBOM` keeps a leading U+FEFF in the text, so the control-character
+      // rule sees it; the default would strip it and let `apply` publish bytes
+      // that were never validated.
+      text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+        bytes,
+      ),
     }
   } catch (error) {
     if (isSymlinkOpenError(error)) return reject('symlink')
@@ -952,6 +959,31 @@ function runValidate(args: readonly string[]): CliResult {
   }
 }
 
+/**
+ * Run `gh release edit` with the given text as the notes. The text goes to a
+ * private temporary file (mode 0600, in a fresh directory) that is removed
+ * afterwards; the bytes are the UTF-8 encoding of the validated string.
+ */
+function editReleaseNotes(
+  gh: GhRunner,
+  env: Env,
+  tag: string,
+  repo: string,
+  text: string,
+): GhResult {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-notes-apply-'))
+  try {
+    const notesFile = path.join(dir, STAGED_FILE_NAME)
+    fs.writeFileSync(notesFile, text, { encoding: 'utf8', mode: 0o600 })
+    return gh(
+      ['release', 'edit', tag, '-R', repo, '--notes-file', notesFile],
+      env,
+    )
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 function runApply(args: readonly string[], env: Env, gh: GhRunner): CliResult {
   const values = parseFlags(args, ['--candidate', '--tag', '--repo'])
   const candidate = values?.get('--candidate')
@@ -970,10 +1002,9 @@ function runApply(args: readonly string[], env: Env, gh: GhRunner): CliResult {
   const checked = validateCandidateText(read.text, { repo, tag })
   if (!checked.ok) return invalidCandidate(checked.rule)
 
-  const edit = gh(
-    ['release', 'edit', tag, '-R', repo, '--notes-file', candidate],
-    env,
-  )
+  // Publish the text that was just validated, not the path: `gh` would read
+  // the file a second time, and the file can change between the two reads.
+  const edit = editReleaseNotes(gh, env, tag, repo, read.text)
   if (edit.status !== 0) {
     return failure(isAuthFailure(edit) ? AUTH_FAILED : 'edit-failed')
   }

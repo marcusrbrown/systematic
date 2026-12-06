@@ -14,6 +14,7 @@ import {
   type StageRule,
   stageCandidate,
   type ValidateRule,
+  validateCandidateFile,
   validateCandidateText,
 } from '../../scripts/release-notes-candidate.ts'
 
@@ -909,6 +910,35 @@ describe('validateCandidateText: rejected shapes', () => {
   })
 })
 
+const BOM = Buffer.from([0xef, 0xbb, 0xbf])
+
+describe('validateCandidateFile: byte-order mark', () => {
+  function candidateFile(content: Buffer): string {
+    const dir = path.join(root, 'bom-dir')
+    fs.mkdirSync(dir)
+    const file = path.join(dir, STAGED_FILE_NAME)
+    fs.writeFileSync(file, content)
+    return file
+  }
+
+  it('rejects a BOM-prefixed candidate instead of stripping it', () => {
+    const file = candidateFile(Buffer.concat([BOM, Buffer.from(VALID)]))
+
+    expect(validateCandidateFile(file, { repo: REPO, tag: TAG })).toEqual({
+      ok: false,
+      rule: 'control-characters',
+    })
+  })
+
+  it('accepts the same text without the BOM', () => {
+    const file = candidateFile(Buffer.from(VALID))
+
+    expect(validateCandidateFile(file, { repo: REPO, tag: TAG })).toEqual({
+      ok: true,
+    })
+  })
+})
+
 describe('readCandidateBytes', () => {
   const cap = MAX_CANDIDATE_CHARS * 4
 
@@ -1077,6 +1107,8 @@ describe('runCli validate', () => {
 interface GhCall {
   readonly args: readonly string[]
   readonly token: string | undefined
+  /** The `--notes-file` path of an edit call, and its content when `gh` ran. */
+  readonly notesFile?: { readonly path: string; readonly content: string }
 }
 
 /**
@@ -1094,7 +1126,19 @@ function fakeGh(answers: {
   const calls: GhCall[] = []
   const views = [...(answers.view ?? [])]
   const gh: GhRunner = (args, env) => {
-    calls.push({ args, token: env.GH_TOKEN })
+    const notesPath = args[args.indexOf('--notes-file') + 1]
+    calls.push({
+      args,
+      token: env.GH_TOKEN,
+      ...(args.includes('--notes-file') && notesPath !== undefined
+        ? {
+            notesFile: {
+              path: notesPath,
+              content: fs.readFileSync(notesPath, 'utf8'),
+            },
+          }
+        : {}),
+    })
     if (args[0] === 'release' && args[1] === 'edit') {
       return {
         status: answers.edit?.status ?? 0,
@@ -1134,18 +1178,57 @@ describe('runCli apply', () => {
     return ['apply', '--candidate', file, '--tag', TAG, '--repo', REPO]
   }
 
-  it('edits once with the candidate file, re-reads, and exits 0 on an exact match', async () => {
+  it('edits once with the validated text, re-reads, and exits 0 on an exact match', async () => {
     fs.writeFileSync(file, VALID)
     const { gh, calls } = fakeGh({ view: [{ status: 0, stdout: VALID }] })
 
     const result = await runCli(applyArgs(), env, { gh })
 
     expect(result.exitCode).toBe(0)
-    expect(calls.map((call) => call.args)).toEqual([
-      ['release', 'edit', TAG, '-R', REPO, '--notes-file', file],
-      ['release', 'view', TAG, '-R', REPO, '--json', 'body', '-q', '.body'],
+    const notes = calls[0]?.notesFile
+    expect(notes).toBeDefined()
+    expect(calls[0]?.args.slice(0, 6)).toEqual([
+      'release',
+      'edit',
+      TAG,
+      '-R',
+      REPO,
+      '--notes-file',
     ])
+    expect(calls[0]?.args[6]).toBe(notes?.path)
+    expect(calls.map((call) => call.args.slice(0, 2))).toEqual([
+      ['release', 'edit'],
+      ['release', 'view'],
+    ])
+    // The text that was validated is the text that was sent, byte for byte.
+    expect(notes?.content).toBe(VALID)
     expect(calls.every((call) => call.token === 'pat-token')).toBe(true)
+  })
+
+  it('sends gh a private copy of the validated text, not the candidate path, and removes it', async () => {
+    fs.writeFileSync(file, VALID)
+    const { gh, calls } = fakeGh({ view: [{ status: 0, stdout: VALID }] })
+
+    await runCli(applyArgs(), env, { gh })
+
+    const sent = calls[0]?.notesFile?.path
+    expect(sent).toBeDefined()
+    expect(sent).not.toBe(file)
+    expect(fs.existsSync(sent ?? file)).toBe(false)
+  })
+
+  it('rejects a byte-order mark before any edit, so the published bytes are the validated ones', async () => {
+    fs.writeFileSync(file, Buffer.concat([BOM, Buffer.from(VALID)]))
+    const { gh, calls } = fakeGh({})
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: control-characters',
+    )
+    expect(editCalls(calls)).toHaveLength(0)
+    expect(calls).toHaveLength(0)
   })
 
   it('passes verify when the re-read differs only in line endings and trailing whitespace', async () => {
@@ -1344,6 +1427,7 @@ describe('runCli apply', () => {
   it('runs the program named by GH_BIN when no runner is injected', async () => {
     fs.writeFileSync(file, VALID)
     const log = path.join(root, 'gh-log')
+    const sent = path.join(root, 'gh-notes-copy')
     const bin = path.join(root, 'fake-gh.sh')
     fs.writeFileSync(
       bin,
@@ -1351,6 +1435,7 @@ describe('runCli apply', () => {
         '#!/bin/sh',
         `printf '%s\\n' "$*" >> '${log}'`,
         `if [ "$2" = view ]; then cat '${file}'; fi`,
+        `if [ "$2" = edit ]; then cp "$7" '${sent}'; fi`,
         '',
       ].join('\n'),
       { mode: 0o755 },
@@ -1359,10 +1444,12 @@ describe('runCli apply', () => {
     const result = await runCli(applyArgs(), { ...env, GH_BIN: bin })
 
     expect(result.exitCode).toBe(0)
-    expect(fs.readFileSync(log, 'utf8').trim().split('\n')).toEqual([
-      `release edit ${TAG} -R ${REPO} --notes-file ${file}`,
-      `release view ${TAG} -R ${REPO} --json body -q .body`,
-    ])
+    const lines = fs.readFileSync(log, 'utf8').trim().split('\n')
+    expect(lines[0]).toStartWith(`release edit ${TAG} -R ${REPO} --notes-file `)
+    expect(lines[0]).not.toEndWith(file)
+    expect(lines[1]).toBe(`release view ${TAG} -R ${REPO} --json body -q .body`)
+    expect(lines).toHaveLength(2)
+    expect(fs.readFileSync(sent, 'utf8')).toBe(VALID)
   })
 })
 
