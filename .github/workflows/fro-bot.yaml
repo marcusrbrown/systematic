@@ -82,11 +82,34 @@ on:
 permissions:
   contents: read
 
+# A group holds one pending run, so events the job always skips get a run-unique
+# group and cannot evict a pending mention run. Each clause mirrors a skip in `if:`.
 concurrency:
   group: >-
     fro-bot-${{
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
       && 'scheduled-agent'
+      || (
+        (
+          (
+            github.event_name == 'issue_comment' ||
+            github.event_name == 'pull_request_review_comment' ||
+            github.event_name == 'discussion_comment'
+          ) && (
+            !contains(github.event.comment.body || '', '@fro-bot') ||
+            endsWith(github.event.comment.user.login || '', '[bot]') ||
+            (github.event.comment.user.login || '') == 'fro-bot'
+          )
+        ) || (
+          github.event_name == 'issues' && (
+            endsWith(github.event.issue.user.login || '', '[bot]') ||
+            (github.event.issue.user.login || '') == 'fro-bot'
+          )
+        ) || (
+          github.event_name == 'pull_request' &&
+          endsWith(github.event.pull_request.user.login || '', '[bot]')
+        )
+      ) && github.run_id
       || github.event.issue.number
       || github.event.pull_request.number
       || github.event.discussion.number

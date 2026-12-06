@@ -380,6 +380,135 @@ describe('Fro Bot workflow contracts', () => {
     expect(concurrency['cancel-in-progress']).toBe(false)
   })
 
+  describe('concurrency group routing', () => {
+    interface GroupEvent {
+      readonly name: string
+      readonly payload?: Record<string, unknown>
+    }
+
+    // Evaluates the group expression against a minimal github context. Event
+    // payload paths resolve to null when absent, as in Actions expressions.
+    function groupFor({ name, payload = {} }: GroupEvent): string {
+      const { workflow } = readWorkflow()
+      const concurrency = asRecord(workflow.concurrency, 'concurrency')
+      const body = asString(concurrency.group, 'concurrency.group')
+        .trim()
+        .replace(/^fro-bot-\$\{\{/, '')
+        .replace(/\}\}$/, '')
+        .replace(/github\.event\.([\w.]+)/g, "ev('$1')")
+        .replace(/([=!])=/g, '$1==')
+      const evaluate = new Function(
+        'github',
+        'ev',
+        'contains',
+        'endsWith',
+        `return (${body});`,
+      )
+      const lookup = (path: string): unknown =>
+        path
+          .split('.')
+          .reduce<unknown>(
+            (node, key) => (isRecord(node) ? node[key] : undefined),
+            payload,
+          ) ?? null
+      const result: unknown = evaluate(
+        { event_name: name, run_id: 987654 },
+        lookup,
+        (haystack: string, needle: string) => haystack.includes(needle),
+        (value: string, suffix: string) => value.endsWith(suffix),
+      )
+      return `fro-bot-${String(result)}`
+    }
+
+    const issue = { number: 1658 }
+    const mention = '@fro-bot please look'
+
+    test('puts a fro-bot-authored comment in a run-unique group', () => {
+      for (const login of ['fro-bot', 'fro-bot[bot]', 'renovate[bot]']) {
+        expect(
+          groupFor({
+            name: 'issue_comment',
+            payload: { issue, comment: { body: mention, user: { login } } },
+          }),
+        ).toBe('fro-bot-987654')
+      }
+    })
+
+    test('puts a comment without a mention in a run-unique group', () => {
+      expect(
+        groupFor({
+          name: 'issue_comment',
+          payload: {
+            issue,
+            comment: { body: 'thanks', user: { login: 'marcusrbrown' } },
+          },
+        }),
+      ).toBe('fro-bot-987654')
+    })
+
+    test('puts bot-authored issues and pull requests in a run-unique group', () => {
+      expect(
+        groupFor({
+          name: 'issues',
+          payload: { issue: { ...issue, user: { login: 'fro-bot' } } },
+        }),
+      ).toBe('fro-bot-987654')
+      expect(
+        groupFor({
+          name: 'pull_request',
+          payload: {
+            pull_request: { number: 7, user: { login: 'renovate[bot]' } },
+          },
+        }),
+      ).toBe('fro-bot-987654')
+    })
+
+    test('shares the issue group between a human mention and an issues event', () => {
+      expect(
+        groupFor({
+          name: 'issue_comment',
+          payload: {
+            issue,
+            comment: { body: mention, user: { login: 'marcusrbrown' } },
+          },
+        }),
+      ).toBe('fro-bot-1658')
+      expect(
+        groupFor({
+          name: 'issues',
+          payload: { issue: { ...issue, user: { login: 'marcusrbrown' } } },
+        }),
+      ).toBe('fro-bot-1658')
+    })
+
+    test('shares the pull request and discussion groups for human events', () => {
+      expect(
+        groupFor({
+          name: 'pull_request',
+          payload: {
+            pull_request: { number: 7, user: { login: 'marcusrbrown' } },
+          },
+        }),
+      ).toBe('fro-bot-7')
+      expect(
+        groupFor({
+          name: 'discussion_comment',
+          payload: {
+            discussion: { number: 12 },
+            comment: { body: mention, user: { login: 'marcusrbrown' } },
+          },
+        }),
+      ).toBe('fro-bot-12')
+    })
+
+    test('keeps scheduled and dispatch runs in the scheduled-agent group', () => {
+      expect(groupFor({ name: 'schedule' })).toBe('fro-bot-scheduled-agent')
+      expect(groupFor({ name: 'workflow_dispatch' })).toBe(
+        'fro-bot-scheduled-agent',
+      )
+    })
+  })
+
   test('pins every third-party action to a SHA with a version comment', () => {
     const { source } = readWorkflow()
     const usesLines = source
