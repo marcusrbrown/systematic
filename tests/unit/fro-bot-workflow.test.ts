@@ -83,13 +83,22 @@ interface RoutingInputs {
  *
  * `github.token` and `secrets.FRO_BOT_PAT` resolve to their own names so a
  * test can tell which credential an expression selects without a real secret.
+ *
+ * `steps.<id>.outputs.<name>` and `needs.<job>.outputs.<name>` read from the
+ * optional `context` and resolve to the empty string when absent, as in Actions.
  */
+interface OutputsContext {
+  readonly steps?: Record<string, Record<string, string>>
+  readonly needs?: Record<string, Record<string, string>>
+}
+
 function compileExpression(
   expression: string,
 ): (
   github: { event_name: string; schedule: string },
   inputs: Partial<RoutingInputs>,
   vars?: Record<string, string>,
+  context?: OutputsContext,
 ) => string {
   const body = expression
     .trim()
@@ -97,15 +106,20 @@ function compileExpression(
     .replace(/\}\}$/, '')
     .replace(/github\.event\.schedule/g, 'github.schedule')
     .replace(/inputs\.correlation-id/g, "inputs['correlation-id']")
+    .replace(
+      /\b(steps|needs)\.([\w-]+)\.outputs\.([\w-]+)/g,
+      "output('$1', '$2', '$3')",
+    )
     .replace(/([=!])=/g, '$1==')
   const evaluate = new Function(
     'github',
     'inputs',
     'vars',
     'secrets',
+    'output',
     `return (${body});`,
   )
-  return (github, inputs, vars = {}) => {
+  return (github, inputs, vars = {}, context = {}) => {
     const result: unknown = evaluate(
       { token: 'github.token', ...github },
       {
@@ -117,6 +131,8 @@ function compileExpression(
       },
       vars,
       { FRO_BOT_PAT: 'secrets.FRO_BOT_PAT' },
+      (root: 'steps' | 'needs', id: string, name: string) =>
+        context[root]?.[id]?.[name] ?? '',
     )
     return typeof result === 'string' ? result : String(result)
   }
@@ -2260,5 +2276,358 @@ describe('Fro Bot report title rule', () => {
     expect(prompt).not.toMatch(/starts? with `Daily Fro Bot Report/i)
     expect(prompt).not.toMatch(/title prefix/i)
     expect(prompt).not.toMatch(/begins? with `Daily Fro Bot Report/i)
+  })
+})
+
+describe('Fro Bot apply-release-notes job', () => {
+  const RELEASE = {
+    mode: 'release-notes',
+    prompt: 'p',
+    'correlation-id': 'abc',
+    'release-tag': 'v1.2.3',
+  } as const
+  const ROUTES = [
+    ['pull_request', {}, false],
+    ['issues', {}, false],
+    ['issue_comment', {}, false],
+    ['schedule', {}, false],
+    ['workflow_call', { prompt: 'a prompt' }, false],
+    ['workflow_dispatch', { mode: 'review', prompt: 'p' }, false],
+    ['workflow_dispatch', { mode: 'autoheal' }, false],
+    ['workflow_dispatch', RELEASE, true],
+  ] as const
+
+  const NAMES = {
+    checkout: 'Checkout default branch',
+    bun: 'Setup Bun',
+    target: 'Validate release target',
+    narrated: 'Check whether the release is already narrated',
+    missing: 'Fail when the agent job produced no candidate',
+    download: 'Download the release-notes candidate',
+    validate: 'Validate the release-notes candidate',
+    apply: 'Apply validated release notes',
+  } as const
+  const PAT = `${EXPRESSION_PREFIX}{{ secrets.FRO_BOT_PAT }}`
+  const GITHUB_TOKEN = `${EXPRESSION_PREFIX}{{ github.token }}`
+
+  function applyJob(): RecordValue {
+    const { workflow } = readWorkflow()
+    return asRecord(
+      asRecord(workflow.jobs, 'jobs')['apply-release-notes'],
+      'apply-release-notes job',
+    )
+  }
+
+  function applySteps(): readonly unknown[] {
+    return asArray(applyJob().steps, 'apply-release-notes steps')
+  }
+
+  function applyStep(name: string): RecordValue {
+    return findStep(applySteps(), name)
+  }
+
+  function stepEnv(name: string): RecordValue {
+    return asRecord(applyStep(name).env, `${name} env`)
+  }
+
+  /** Whether a step runs, given the producer's outputs and the target check. */
+  function runs(
+    name: string,
+    state: {
+      proceed?: string
+      narrated?: string
+      artifactId?: string
+    },
+  ): boolean {
+    const condition = asString(applyStep(name).if, `${name} if`)
+    return (
+      compileExpression(condition)(
+        { event_name: 'workflow_dispatch', schedule: '' },
+        RELEASE,
+        {},
+        {
+          steps: {
+            target: { proceed: state.proceed ?? 'true' },
+            narrated: { narrated: state.narrated ?? 'false' },
+          },
+          needs: {
+            'fro-bot': { 'candidate-artifact-id': state.artifactId ?? '' },
+          },
+        },
+      ) === 'true'
+    )
+  }
+
+  const GATED = [
+    'narrated',
+    'missing',
+    'download',
+    'validate',
+    'apply',
+  ] as const
+
+  it('is its own job on the agent job, with plain success semantics', () => {
+    const job = applyJob()
+    const condition = asString(job.if, 'job if')
+
+    expect(job.needs).toBe('fro-bot')
+    expect(job.name).not.toBe('Fro Bot')
+    expect(condition).not.toMatch(/\b(always|failure|cancelled|success)\(\)/)
+    expect(condition).not.toContain('steps.')
+    expect(condition).not.toContain('needs.')
+    for (const [event_name, inputs, release] of ROUTES) {
+      expect(
+        compileExpression(condition)({ event_name, schedule: '' }, inputs),
+        event_name,
+      ).toBe(String(release))
+    }
+  })
+
+  it('runs on the same runner as the agent job, with a short timeout and read-only permissions', () => {
+    const { workflow } = readWorkflow()
+    const froBot = asRecord(
+      asRecord(workflow.jobs, 'jobs')['fro-bot'],
+      'fro-bot job',
+    )
+    const job = applyJob()
+
+    expect(job['runs-on']).toBe(froBot['runs-on'])
+    expect(job['timeout-minutes']).toBe(10)
+    expect(job.permissions).toEqual({ contents: 'read' })
+    expect(job.env).toBeUndefined()
+    expect(job.outputs).toBeUndefined()
+  })
+
+  it('holds FRO_BOT_PAT in exactly one step: the apply step', () => {
+    const holders = applySteps().filter((step) =>
+      JSON.stringify(step).includes('secrets.'),
+    )
+
+    expect(holders).toHaveLength(1)
+    expect(holders[0]).toEqual(applyStep(NAMES.apply))
+    expect(stepEnv(NAMES.apply).GH_TOKEN).toBe(PAT)
+    expect(JSON.stringify(applyStep(NAMES.apply))).toContain('FRO_BOT_PAT')
+  })
+
+  it('keeps the PAT out of the agent job on the release-notes path', () => {
+    // The agent job names the PAT only as the fallback of the release-mode
+    // predicate (covered by the routing tests) and in steps the release-notes
+    // dispatch never reaches.
+    const releaseSteps = froBotSteps().filter((step) => {
+      if (!isRecord(step) || typeof step.if !== 'string') return false
+      if (!JSON.stringify(step).includes('secrets.FRO_BOT_PAT')) return false
+      return (
+        compileExpression(step.if)(
+          { event_name: 'workflow_dispatch', schedule: '' },
+          RELEASE,
+        ) === 'true'
+      )
+    })
+
+    expect(releaseSteps).toEqual([])
+  })
+
+  it('runs no agent and no PR-head code: only the three pinned actions and trusted scripts', () => {
+    const uses = applySteps()
+      .map((step) => (isRecord(step) ? step.uses : undefined))
+      .filter((value): value is string => typeof value === 'string')
+
+    expect(uses).toEqual([
+      'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6',
+      'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333',
+    ])
+    expect(JSON.stringify(applyJob())).not.toContain('fro-bot-agent')
+    expect(JSON.stringify(applyJob())).not.toContain(
+      'install --frozen-lockfile',
+    )
+  })
+
+  it('checks out the default branch without persisting credentials or overriding the token', () => {
+    const checkout = asRecord(applyStep(NAMES.checkout).with, 'checkout with')
+
+    expect(checkout['persist-credentials']).toBe(false)
+    expect(checkout.ref).toBe(
+      `${EXPRESSION_PREFIX}{{ github.event.repository.default_branch }}`,
+    )
+    expect(checkout.token).toBeUndefined()
+    expect(stepIndex(applySteps(), NAMES.checkout)).toBe(0)
+  })
+
+  it('orders the target check, narrated check, missing check, download and validate before the PAT step', () => {
+    const order = [
+      NAMES.target,
+      NAMES.narrated,
+      NAMES.missing,
+      NAMES.download,
+      NAMES.validate,
+      NAMES.apply,
+    ].map((name) => stepIndex(applySteps(), name))
+
+    expect(order.every((index) => index >= 0)).toBe(true)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(order.at(-1)).toBe(applySteps().length - 1)
+  })
+
+  it('checks the release target for a dispatch, on github.token, with the input tag from env', () => {
+    const step = applyStep(NAMES.target)
+    const env = stepEnv(NAMES.target)
+
+    expect(step.id).toBe('target')
+    expect(step.run).toBe('bash scripts/validate-release-target.sh')
+    expect(env.EVENT_NAME).toBe(`${EXPRESSION_PREFIX}{{ github.event_name }}`)
+    expect(env.INPUT_TAG).toBe(`${EXPRESSION_PREFIX}{{ inputs.release-tag }}`)
+    expect(env.REQUIRE_LATEST).toBe('false')
+    expect(env.GH_TOKEN).toBe(GITHUB_TOKEN)
+    expect(env.EXPECTED_AUTHOR).toBe(
+      `${EXPRESSION_PREFIX}{{ vars.RELEASE_AUTHOR_LOGIN || 'systematic-release[bot]' }}`,
+    )
+  })
+
+  it('gates every later step on the target check, so a skip outcome ends the job without an edit', () => {
+    for (const key of GATED) {
+      expect(asString(applyStep(NAMES[key]).if, `${key} if`), key).toContain(
+        "steps.target.outputs.proceed == 'true'",
+      )
+      expect(runs(NAMES[key], { proceed: 'false', artifactId: '7' }), key).toBe(
+        false,
+      )
+    }
+  })
+
+  it('reads the already-narrated flag with github.token and never needs a candidate for it', () => {
+    const step = applyStep(NAMES.narrated)
+
+    expect(step.id).toBe('narrated')
+    expect(stepEnv(NAMES.narrated).GH_TOKEN).toBe(GITHUB_TOKEN)
+    expect(asString(step.run, 'narrated run')).toBe(
+      'bun scripts/release-notes-candidate.ts narrated --tag "$TAG" --repo "$REPO"',
+    )
+    expect(runs(NAMES.narrated, { narrated: 'true', artifactId: '' })).toBe(
+      true,
+    )
+  })
+
+  it('succeeds without a download or an edit when the release is already narrated and no candidate exists', () => {
+    const state = { narrated: 'true', artifactId: '' }
+
+    // The target check has no condition: it always runs, and fails the job
+    // for an ineligible release, so a narrated release was a valid target.
+    expect(applyStep(NAMES.target).if).toBeUndefined()
+    expect(runs(NAMES.narrated, state)).toBe(true)
+    for (const key of ['missing', 'download', 'validate', 'apply'] as const) {
+      expect(runs(NAMES[key], state), key).toBe(false)
+    }
+  })
+
+  it('skips the download, validate and apply steps when the release is already narrated, even with a candidate', () => {
+    const state = { narrated: 'true', artifactId: '123' }
+
+    for (const key of ['missing', 'download', 'validate', 'apply'] as const) {
+      expect(runs(NAMES[key], state), key).toBe(false)
+    }
+  })
+
+  it('fails with candidate-missing when the release is not narrated and the producer reported no artifact', () => {
+    const state = { narrated: 'false', artifactId: '' }
+    const missing = applyStep(NAMES.missing)
+
+    expect(runs(NAMES.missing, state)).toBe(true)
+    expect(asString(missing.run, 'missing run')).toContain(
+      '::error::candidate-missing',
+    )
+    expect(asString(missing.run, 'missing run')).toContain('exit 1')
+    for (const key of ['download', 'validate', 'apply'] as const) {
+      expect(runs(NAMES[key], state), key).toBe(false)
+    }
+  })
+
+  it('downloads, validates and applies when the release is not narrated and a candidate was uploaded', () => {
+    const state = { narrated: 'false', artifactId: '123' }
+
+    expect(runs(NAMES.missing, state)).toBe(false)
+    for (const key of ['download', 'validate', 'apply'] as const) {
+      expect(runs(NAMES[key], state), key).toBe(true)
+    }
+  })
+
+  it('downloads the one artifact by ID, pinned, into an empty directory outside the workspace', () => {
+    const step = applyStep(NAMES.download)
+    const options = asRecord(step.with, 'download with')
+    const source = fs.readFileSync(WORKFLOW_PATH, 'utf8')
+
+    expect(source).toContain(
+      'uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
+    )
+    expect(options['artifact-ids']).toBe(
+      `${EXPRESSION_PREFIX}{{ needs.fro-bot.outputs.candidate-artifact-id }}`,
+    )
+    expect(options.path).toBe(
+      `${EXPRESSION_PREFIX}{{ runner.temp }}/release-notes-candidate`,
+    )
+    expect(options.name).toBeUndefined()
+    expect(options.pattern).toBeUndefined()
+    expect(options['merge-multiple']).toBeUndefined()
+    expect(options['github-token']).toBeUndefined()
+  })
+
+  it('validates and applies the downloaded file with the repository and the validated tag', () => {
+    const file =
+      '"$RUNNER_TEMP/release-notes-candidate/release-notes-candidate.md"'
+
+    expect(asString(applyStep(NAMES.validate).run, 'validate run')).toBe(
+      `bun scripts/release-notes-candidate.ts validate --candidate ${file} --repo "$REPO" --tag "$TAG"`,
+    )
+    expect(asString(applyStep(NAMES.apply).run, 'apply run')).toBe(
+      `bun scripts/release-notes-candidate.ts apply --candidate ${file} --tag "$TAG" --repo "$REPO"`,
+    )
+    for (const name of [NAMES.narrated, NAMES.validate, NAMES.apply]) {
+      const env = stepEnv(name)
+      expect(env.TAG).toBe(`${EXPRESSION_PREFIX}{{ steps.target.outputs.tag }}`)
+      expect(env.REPO).toBe(`${EXPRESSION_PREFIX}{{ github.repository }}`)
+    }
+  })
+
+  it('gives the validate step no credential at all', () => {
+    expect(stepEnv(NAMES.validate).GH_TOKEN).toBeUndefined()
+    expect(JSON.stringify(applyStep(NAMES.validate))).not.toContain('token')
+  })
+
+  it('never interpolates an expression inside a run script', () => {
+    for (const step of applySteps()) {
+      if (!isRecord(step) || typeof step.run !== 'string') continue
+      expect(step.run, String(step.name)).not.toContain(
+        `${EXPRESSION_PREFIX}{{`,
+      )
+    }
+  })
+
+  it('names no status function in any step condition', () => {
+    for (const step of applySteps()) {
+      if (!isRecord(step) || typeof step.if !== 'string') continue
+      expect(step.if, String(step.name)).not.toMatch(
+        /\b(always|failure|cancelled|success)\(\)/,
+      )
+    }
+  })
+
+  it('reads the candidate-artifact-id output that the agent job exposes', () => {
+    const { workflow } = readWorkflow()
+    const outputs = asRecord(
+      asRecord(asRecord(workflow.jobs, 'jobs')['fro-bot'], 'fro-bot').outputs,
+      'fro-bot outputs',
+    )
+
+    expect(outputs['candidate-artifact-id']).toBeDefined()
+    expect(JSON.stringify(applyJob())).toContain(
+      'needs.fro-bot.outputs.candidate-artifact-id',
+    )
+  })
+
+  it('no longer says narration edits the release from the agent run', () => {
+    const { source } = readWorkflow()
+
+    expect(source).not.toContain('release directly')
+    expect(source).toContain('`apply-release-notes` job validates it')
   })
 })

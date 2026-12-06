@@ -4,11 +4,15 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   CANDIDATE_RELATIVE_PATH,
+  type GhRunner,
   MAX_CANDIDATE_CHARS,
+  NARRATIVE_MARKER,
   runCli,
   STAGED_FILE_NAME,
   type StageRule,
   stageCandidate,
+  type ValidateRule,
+  validateCandidateText,
 } from '../../scripts/release-notes-candidate.ts'
 
 const SECRET_BODY = 'SECRET-CANDIDATE-BODY-MARKER'
@@ -307,5 +311,825 @@ describe('runCli stage', () => {
     expect(result.exitCode).not.toBe(0)
     expect(result.stderr).toContain('Usage:')
     expect(result.stderr).toContain('stage')
+  })
+})
+
+const REPO = 'marcusrbrown/systematic'
+const TAG = 'v1.2.3'
+const COMPARE_LINK =
+  '[v1.2.2...v1.2.3](https://github.com/marcusrbrown/systematic/compare/v1.2.2...v1.2.3)'
+
+/** The skill's render contract: a bucket, the tail section, and the Compare link. */
+function body(...parts: string[]): string {
+  return `${parts.join('\n\n')}\n`
+}
+
+const VALID = body(
+  "## What's new",
+  '### Bug Fixes',
+  'The config command now refuses a symlinked file. ([#1](https://github.com/marcusrbrown/systematic/pull/1))',
+  '### Also in this release',
+  '- **deps:** Updated `@biomejs/biome` to v2.6.9.',
+  '### Compare',
+  COMPARE_LINK,
+)
+
+function ruleOf(text: string, tag: string | undefined = TAG): string {
+  const result = validateCandidateText(text, { repo: REPO, tag })
+  return result.ok ? 'ok' : result.rule
+}
+
+describe('NARRATIVE_MARKER', () => {
+  it('matches the marker the dispatcher and the docs generator check', () => {
+    const quoted = `"${NARRATIVE_MARKER}"`
+    expect(NARRATIVE_MARKER).toBe("## What's new")
+    expect(
+      fs.readFileSync(
+        path.resolve(process.cwd(), 'scripts/dispatch-release-notes.sh'),
+        'utf8',
+      ),
+    ).toContain(`NARRATIVE_MARKER=${quoted}`)
+    expect(
+      fs.readFileSync(
+        path.resolve(process.cwd(), 'docs/scripts/generate-release-notes.ts'),
+        'utf8',
+      ),
+    ).toContain(`NARRATIVE_MARKER = ${quoted}`)
+  })
+})
+
+describe('validateCandidateText: accepted shapes', () => {
+  it('accepts the full render contract', () => {
+    expect(validateCandidateText(VALID, { repo: REPO, tag: TAG })).toEqual({
+      ok: true,
+    })
+  })
+
+  it('accepts the contract without a tag to pin the Compare link to', () => {
+    expect(ruleOf(VALID, undefined)).toBe('ok')
+  })
+
+  it('accepts the dependency-only shape: the tail section plus Compare', () => {
+    expect(
+      ruleOf(
+        body(
+          "## What's new",
+          '### Also in this release',
+          '- **deps:** Renovate bumps and minor dependency updates.',
+          '### Compare',
+          COMPARE_LINK,
+        ),
+      ),
+    ).toBe('ok')
+  })
+
+  it('accepts the zero-commit shape: a note, then Compare', () => {
+    expect(
+      ruleOf(
+        body(
+          "## What's new",
+          'No commits were found in this range.',
+          '### Compare',
+          COMPARE_LINK,
+        ),
+      ),
+    ).toBe('ok')
+  })
+
+  it('accepts a bucket that is not in the bucket map', () => {
+    expect(
+      ruleOf(
+        body(
+          "## What's new",
+          '### Breaking Changes',
+          'Something changed.',
+          '### Compare',
+          COMPARE_LINK,
+        ),
+      ),
+    ).toBe('ok')
+  })
+
+  it('accepts the tail section after Compare, as the v2.21.0 anchor has it', () => {
+    expect(
+      ruleOf(
+        body(
+          "## What's new",
+          '### Bug Fixes',
+          'Fixed.',
+          '### Compare',
+          COMPARE_LINK,
+          '---',
+          '### Also in this release',
+          '- **deps:** bump.',
+        ),
+      ),
+    ).toBe('ok')
+  })
+
+  it('accepts CRLF line endings, including around fences', () => {
+    const text = body(
+      "## What's new",
+      '### Bug Fixes',
+      'Run:\n```bash\nbun test\n```',
+      '### Compare',
+      COMPARE_LINK,
+    ).replaceAll('\n', '\r\n')
+    expect(ruleOf(text)).toBe('ok')
+  })
+
+  it('accepts scoped npm package names in prose, mail addresses and profile URLs', () => {
+    expect(
+      ruleOf(
+        body(
+          "## What's new",
+          '### Also in this release',
+          '- **dev:** update dependency @types/node to v24.19.3 and @biomejs/biome to 2.6.9.\n- Write to me@example.com or see [a profile](https://medium.com/@someone).',
+          '### Compare',
+          COMPARE_LINK,
+        ),
+      ),
+    ).toBe('ok')
+  })
+
+  it('accepts a body of exactly the cap', () => {
+    const filler = 'a'.repeat(MAX_CANDIDATE_CHARS - VALID.length - 1)
+    const text = VALID.replace('The config', `${filler} The config`)
+    expect(text).toHaveLength(MAX_CANDIDATE_CHARS)
+    expect(ruleOf(text)).toBe('ok')
+  })
+
+  it('does not count a heading, tag or mention inside code', () => {
+    expect(
+      ruleOf(
+        body(
+          "## What's new",
+          '### Bug Fixes',
+          'The validator rejects `<details>` and `@someone`, and a `### Compare` heading in code.\n\n```html\n<div>@octocat</div>\n### Empty\n```',
+          '### Compare',
+          COMPARE_LINK,
+        ),
+      ),
+    ).toBe('ok')
+  })
+})
+
+describe('validateCandidateText: rejected shapes', () => {
+  const cases: ReadonlyArray<readonly [ValidateRule, string, string]> = [
+    ['empty', 'only whitespace', '  \n\n\t\n'],
+    [
+      'oversize',
+      'one character over the cap',
+      VALID.replace(
+        'The config',
+        `${'a'.repeat(MAX_CANDIDATE_CHARS)} The config`,
+      ),
+    ],
+    [
+      'marker-not-first',
+      'a heading before the marker',
+      `# Release\n\n${VALID}`,
+    ],
+    ['marker-not-first', 'a leading blank line', `\n${VALID}`],
+    [
+      'marker-not-first',
+      'a marker that is not the whole line',
+      VALID.replace("## What's new", "## What's new!"),
+    ],
+    [
+      'marker-not-first',
+      'the marker only inside a fence',
+      `\`\`\`\n${VALID}\`\`\`\n`,
+    ],
+    [
+      'no-bucket',
+      'no heading but Compare and no note',
+      body("## What's new", '### Compare', COMPARE_LINK),
+    ],
+    [
+      'no-bucket',
+      'a bucket heading that only appears in code',
+      body(
+        "## What's new",
+        '### Compare',
+        `${COMPARE_LINK}\n\n\`\`\`md\n### Bug Fixes\nx\n\`\`\``,
+      ),
+    ],
+    [
+      'compare-missing',
+      'no Compare heading',
+      body("## What's new", '### Bug Fixes', 'Fixed.'),
+    ],
+    [
+      'compare-missing',
+      'a Compare heading without a link',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        'Fixed.',
+        '### Compare',
+        'See the diff.',
+      ),
+    ],
+    [
+      'compare-missing',
+      'a compare link to another repository',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        'Fixed.',
+        '### Compare',
+        '[v1.2.2...v1.2.3](https://github.com/someone-else/systematic/compare/v1.2.2...v1.2.3)',
+      ),
+    ],
+    [
+      'compare-missing',
+      'a link that is not a compare URL',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        'Fixed.',
+        '### Compare',
+        '[v1.2.3](https://github.com/marcusrbrown/systematic/releases/tag/v1.2.3)',
+      ),
+    ],
+    [
+      'compare-missing',
+      'a compare link for another tag',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        'Fixed.',
+        '### Compare',
+        '[v1.2.1...v1.2.2](https://github.com/marcusrbrown/systematic/compare/v1.2.1...v1.2.2)',
+      ),
+    ],
+    [
+      'compare-missing',
+      'a Compare heading that only appears in code',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        `Fixed.\n\n\`\`\`md\n### Compare\n${COMPARE_LINK}\n\`\`\``,
+      ),
+    ],
+    [
+      'compare-missing',
+      'a compare link outside the Compare section',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        `Fixed. ${COMPARE_LINK}`,
+        '### Compare',
+        'No link here.',
+      ),
+    ],
+    [
+      'unbalanced-fence',
+      'a fence that never closes',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        'Fixed.\n\n```ts\nconst a = 1',
+        '### Compare',
+        COMPARE_LINK,
+      ),
+    ],
+    [
+      'unbalanced-fence',
+      'a tilde fence that never closes',
+      body("## What's new", '### Bug Fixes', 'Fixed.\n\n~~~\ncode') +
+        `\n### Compare\n\n${COMPARE_LINK}\n`,
+    ],
+    [
+      'empty-heading',
+      'a bucket heading with nothing below it',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        '### Features',
+        'Added.',
+        '### Compare',
+        COMPARE_LINK,
+      ),
+    ],
+    [
+      'empty-heading',
+      'a bare hash heading',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        'Fixed.',
+        '###',
+        '### Compare',
+        COMPARE_LINK,
+      ),
+    ],
+    [
+      'empty-heading',
+      'a last heading with nothing below it',
+      body(
+        "## What's new",
+        '### Bug Fixes',
+        'Fixed.',
+        '### Compare',
+        COMPARE_LINK,
+        '### Tail',
+      ),
+    ],
+    [
+      'raw-html',
+      'a details block',
+      VALID.replace(
+        'The config',
+        '<details><summary>x</summary>y</details> The config',
+      ),
+    ],
+    [
+      'raw-html',
+      'a closing tag',
+      VALID.replace('The config', 'x</b> The config'),
+    ],
+    [
+      'raw-html',
+      'an HTML comment',
+      VALID.replace('The config', '<!-- hi --> The config'),
+    ],
+    [
+      'raw-html',
+      'a tag with attributes',
+      VALID.replace('The config', '<img src=x onerror=y> The config'),
+    ],
+    [
+      'mention',
+      'a user mention',
+      VALID.replace('The config', '@octocat The config'),
+    ],
+    [
+      'mention',
+      'a mention after punctuation',
+      VALID.replace('The config', 'Thanks (@octocat). The config'),
+    ],
+    [
+      'mention',
+      'a mention in link text',
+      VALID.replace('The config', '[@octocat](https://example.com) The config'),
+    ],
+    [
+      'mention',
+      'a team mention in the repository owner organization',
+      VALID.replace('The config', '@marcusrbrown/maintainers The config'),
+    ],
+    [
+      'control-characters',
+      'a bell character',
+      VALID.replace('The config', 'The\u0007 config'),
+    ],
+    [
+      'control-characters',
+      'an ANSI escape',
+      VALID.replace('The config', '\u001b[31mThe config'),
+    ],
+    [
+      'control-characters',
+      'a NUL',
+      VALID.replace('The config', 'The\u0000 config'),
+    ],
+    [
+      'control-characters',
+      'a bidi override',
+      VALID.replace('The config', '\u202eThe config'),
+    ],
+    [
+      'control-characters',
+      'a bidi isolate',
+      VALID.replace('The config', '\u2066The config'),
+    ],
+    [
+      'control-characters',
+      'a zero-width space',
+      VALID.replace('The config', 'The\u200b config'),
+    ],
+    [
+      'control-characters',
+      'a byte-order mark',
+      VALID.replace('The config', 'The\ufeff config'),
+    ],
+    [
+      'control-characters',
+      'a control character inside code',
+      VALID.replace('`@biomejs/biome`', '`@biomejs/\u0001biome`'),
+    ],
+  ]
+
+  it.each(cases)('rejects with %s: %s', (rule, _label, text) => {
+    expect(ruleOf(text)).toBe(rule)
+  })
+})
+
+describe('runCli validate', () => {
+  const env = {}
+  let file: string
+
+  beforeEach(() => {
+    const dir = path.join(root, 'candidate-dir')
+    fs.mkdirSync(dir)
+    file = path.join(dir, STAGED_FILE_NAME)
+  })
+
+  function validateArgs(extra: readonly string[] = []): string[] {
+    return ['validate', '--candidate', file, '--repo', REPO, ...extra]
+  }
+
+  it('exits 0 for a valid candidate, with or without a tag', async () => {
+    fs.writeFileSync(file, VALID)
+
+    for (const extra of [[], ['--tag', TAG]]) {
+      const result = await runCli(validateArgs(extra), env)
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout + result.stderr).not.toContain('candidate-invalid')
+    }
+  })
+
+  it('exits non-zero naming only the rule, never the content', async () => {
+    fs.writeFileSync(file, VALID.replace('The config', `@${SECRET_BODY} The`))
+
+    const result = await runCli(validateArgs(['--tag', TAG]), env)
+
+    expect(result.exitCode).toBe(1)
+    const log = result.stdout + result.stderr
+    expect(log).toContain('candidate-invalid: mention')
+    expect(log).not.toContain(SECRET_BODY)
+  })
+
+  it('pins the Compare link to the tag when one is given', async () => {
+    fs.writeFileSync(file, VALID)
+
+    const result = await runCli(validateArgs(['--tag', 'v9.9.9']), env)
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: compare-missing',
+    )
+  })
+
+  it('rejects an absent file', async () => {
+    const result = await runCli(validateArgs(), env)
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: unreadable',
+    )
+  })
+
+  it('rejects a symlinked candidate', async () => {
+    const target = path.join(root, 'elsewhere.md')
+    fs.writeFileSync(target, VALID)
+    fs.symlinkSync(target, file)
+
+    const result = await runCli(validateArgs(), env)
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: symlink',
+    )
+  })
+
+  it('rejects a candidate that is not a regular file', async () => {
+    fs.mkdirSync(file)
+
+    const result = await runCli(validateArgs(), env)
+
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: not-a-regular-file',
+    )
+  })
+
+  it('rejects a download directory that holds anything besides the candidate', async () => {
+    fs.writeFileSync(file, VALID)
+    fs.writeFileSync(path.join(path.dirname(file), 'other.txt'), 'x')
+
+    const result = await runCli(validateArgs(), env)
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: unexpected-files',
+    )
+  })
+
+  it('rejects a file too large to hold the cap without reading it', async () => {
+    fs.writeFileSync(file, 'a'.repeat(MAX_CANDIDATE_CHARS * 4 + 1))
+
+    const result = await runCli(validateArgs(), env)
+
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: oversize',
+    )
+  })
+
+  it('rejects bytes that are not UTF-8', async () => {
+    fs.writeFileSync(file, Buffer.from([0xff, 0xfe, 0xfd]))
+
+    const result = await runCli(validateArgs(), env)
+
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: invalid-utf8',
+    )
+  })
+
+  it.each([
+    [['validate']],
+    [['validate', '--repo', REPO]],
+    [['validate', '--candidate', 'x']],
+    [['validate', '--candidate', 'x', '--repo', 'not-a-repo']],
+    [['validate', '--candidate', 'x', '--repo', REPO, '--tag', '1.2.3']],
+    [['validate', '--candidate', 'x', '--repo', REPO, '--extra']],
+    [['validate', '--candidate', 'x', '--candidate', 'y', '--repo', REPO]],
+  ])('exits 2 with usage for %j', async (argv) => {
+    const result = await runCli(argv, env)
+
+    expect(result.exitCode).toBe(2)
+    expect(result.stderr).toContain('Usage:')
+  })
+})
+
+interface GhCall {
+  readonly args: readonly string[]
+  readonly token: string | undefined
+}
+
+/**
+ * A scripted `gh`: each call pops the next answer for its subcommand. Anything
+ * else fails the test, so an unexpected second edit cannot go unnoticed.
+ */
+function fakeGh(answers: {
+  readonly edit?: { status: number; stdout?: string }
+  readonly view?: ReadonlyArray<{ status: number; stdout?: string }>
+}): { gh: GhRunner; calls: GhCall[] } {
+  const calls: GhCall[] = []
+  const views = [...(answers.view ?? [])]
+  const gh: GhRunner = (args, env) => {
+    calls.push({ args, token: env.GH_TOKEN })
+    if (args[0] === 'release' && args[1] === 'edit') {
+      return {
+        status: answers.edit?.status ?? 0,
+        stdout: answers.edit?.stdout ?? '',
+      }
+    }
+    if (args[0] === 'release' && args[1] === 'view') {
+      const next = views.shift()
+      if (!next) throw new Error('unexpected extra gh release view')
+      return { status: next.status, stdout: next.stdout ?? '' }
+    }
+    throw new Error(`unexpected gh call: ${args.join(' ')}`)
+  }
+  return { gh, calls }
+}
+
+function editCalls(calls: readonly GhCall[]): GhCall[] {
+  return calls.filter((call) => call.args[1] === 'edit')
+}
+
+describe('runCli apply', () => {
+  let file: string
+  const env = { GH_TOKEN: 'pat-token' }
+
+  beforeEach(() => {
+    const dir = path.join(root, 'candidate-dir')
+    fs.mkdirSync(dir)
+    file = path.join(dir, STAGED_FILE_NAME)
+  })
+
+  function applyArgs(): string[] {
+    return ['apply', '--candidate', file, '--tag', TAG, '--repo', REPO]
+  }
+
+  it('edits once with the candidate file, re-reads, and exits 0 on an exact match', async () => {
+    fs.writeFileSync(file, VALID)
+    const { gh, calls } = fakeGh({ view: [{ status: 0, stdout: VALID }] })
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(0)
+    expect(calls.map((call) => call.args)).toEqual([
+      ['release', 'edit', TAG, '-R', REPO, '--notes-file', file],
+      ['release', 'view', TAG, '-R', REPO, '--json', 'body', '-q', '.body'],
+    ])
+    expect(calls.every((call) => call.token === 'pat-token')).toBe(true)
+  })
+
+  it('passes verify when the re-read differs only in line endings and trailing whitespace', async () => {
+    fs.writeFileSync(file, VALID)
+    const reread = `${VALID.replaceAll('\n', '  \r\n')}\n\n\n`
+    const { gh, calls } = fakeGh({ view: [{ status: 0, stdout: reread }] })
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(0)
+    expect(editCalls(calls)).toHaveLength(1)
+  })
+
+  it('still compares leading whitespace and inner whitespace', async () => {
+    fs.writeFileSync(file, VALID)
+    const { gh } = fakeGh({
+      view: [{ status: 0, stdout: VALID.replace('The config', 'The  config') }],
+    })
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain('verify-mismatch')
+  })
+
+  it('fails with verify-mismatch, makes no second edit and echoes no body text', async () => {
+    fs.writeFileSync(file, VALID)
+    const { gh, calls } = fakeGh({
+      view: [{ status: 0, stdout: `${NARRATIVE_MARKER}\n\n${SECRET_BODY}\n` }],
+    })
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(1)
+    const log = result.stdout + result.stderr
+    expect(log).toContain('verify-mismatch')
+    expect(log).not.toContain(SECRET_BODY)
+    expect(log).not.toContain('The config')
+    expect(editCalls(calls)).toHaveLength(1)
+    expect(calls).toHaveLength(2)
+  })
+
+  it('fails with verify-failed when the re-read fails', async () => {
+    fs.writeFileSync(file, VALID)
+    const { gh, calls } = fakeGh({ view: [{ status: 1 }] })
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain('verify-failed')
+    expect(editCalls(calls)).toHaveLength(1)
+  })
+
+  it('fails with edit-failed and never re-reads when the edit fails', async () => {
+    fs.writeFileSync(file, VALID)
+    const { gh, calls } = fakeGh({ edit: { status: 1, stdout: SECRET_BODY } })
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(1)
+    const log = result.stdout + result.stderr
+    expect(log).toContain('edit-failed')
+    expect(log).not.toContain(SECRET_BODY)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('never calls gh for an invalid candidate', async () => {
+    fs.writeFileSync(file, VALID.replace('The config', '@octocat The config'))
+    const { gh, calls } = fakeGh({})
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: mention',
+    )
+    expect(calls).toEqual([])
+  })
+
+  it('never calls gh when the candidate is absent', async () => {
+    const { gh, calls } = fakeGh({})
+
+    const result = await runCli(applyArgs(), env, { gh })
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: unreadable',
+    )
+    expect(calls).toEqual([])
+  })
+
+  it('holds the candidate to the same tag as the Compare link', async () => {
+    fs.writeFileSync(file, VALID)
+    const { gh, calls } = fakeGh({})
+
+    const result = await runCli(
+      ['apply', '--candidate', file, '--tag', 'v9.9.9', '--repo', REPO],
+      env,
+      { gh },
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(calls).toEqual([])
+  })
+
+  it.each([
+    [['apply']],
+    [['apply', '--candidate', 'x', '--repo', REPO]],
+    [['apply', '--candidate', 'x', '--tag', TAG]],
+    [['apply', '--candidate', 'x', '--tag', 'nope', '--repo', REPO]],
+    [['apply', '--tag', TAG, '--repo', REPO]],
+  ])('exits 2 with usage for %j', async (argv) => {
+    const { gh, calls } = fakeGh({})
+
+    const result = await runCli(argv, env, { gh })
+
+    expect(result.exitCode).toBe(2)
+    expect(result.stderr).toContain('Usage:')
+    expect(calls).toEqual([])
+  })
+
+  it('runs the program named by GH_BIN when no runner is injected', async () => {
+    fs.writeFileSync(file, VALID)
+    const log = path.join(root, 'gh-log')
+    const bin = path.join(root, 'fake-gh.sh')
+    fs.writeFileSync(
+      bin,
+      [
+        '#!/bin/sh',
+        `printf '%s\\n' "$*" >> '${log}'`,
+        `if [ "$2" = view ]; then cat '${file}'; fi`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    )
+
+    const result = await runCli(applyArgs(), { ...env, GH_BIN: bin })
+
+    expect(result.exitCode).toBe(0)
+    expect(fs.readFileSync(log, 'utf8').trim().split('\n')).toEqual([
+      `release edit ${TAG} -R ${REPO} --notes-file ${file}`,
+      `release view ${TAG} -R ${REPO} --json body -q .body`,
+    ])
+  })
+})
+
+describe('runCli narrated', () => {
+  const env = { GH_TOKEN: 'github-token' }
+  const args = ['narrated', '--tag', TAG, '--repo', REPO]
+
+  function outputFile(): string {
+    return path.join(root, 'github-output')
+  }
+
+  it('writes narrated=true when the body starts with the marker', async () => {
+    const { gh, calls } = fakeGh({
+      view: [{ status: 0, stdout: `${NARRATIVE_MARKER}\n\nText\n` }],
+    })
+
+    const result = await runCli(
+      args,
+      { ...env, GITHUB_OUTPUT: outputFile() },
+      { gh },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(fs.readFileSync(outputFile(), 'utf8')).toBe('narrated=true\n')
+    expect(calls.map((call) => call.args)).toEqual([
+      ['release', 'view', TAG, '-R', REPO, '--json', 'body', '-q', '.body'],
+    ])
+  })
+
+  it.each([
+    ['a raw CHANGELOG entry', '## [1.2.3](https://example.com) (2026-01-01)\n'],
+    ['an empty body', '\n'],
+    ['a marker that is not first', `intro\n${NARRATIVE_MARKER}\n`],
+  ])('writes narrated=false for %s', async (_label, stdout) => {
+    const { gh } = fakeGh({ view: [{ status: 0, stdout }] })
+
+    const result = await runCli(
+      args,
+      { ...env, GITHUB_OUTPUT: outputFile() },
+      { gh },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(fs.readFileSync(outputFile(), 'utf8')).toBe('narrated=false\n')
+    expect(result.stdout + result.stderr).not.toContain('CHANGELOG')
+  })
+
+  it('fails without writing an output when the read fails', async () => {
+    const { gh } = fakeGh({ view: [{ status: 1 }] })
+
+    const result = await runCli(
+      args,
+      { ...env, GITHUB_OUTPUT: outputFile() },
+      { gh },
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout + result.stderr).toContain('narrated-check-failed')
+    expect(fs.existsSync(outputFile())).toBe(false)
+  })
+
+  it.each([
+    [['narrated']],
+    [['narrated', '--tag', TAG]],
+    [['narrated', '--tag', 'x', '--repo', REPO]],
+  ])('exits 2 with usage for %j', async (argv) => {
+    const { gh, calls } = fakeGh({})
+
+    const result = await runCli(argv, env, { gh })
+
+    expect(result.exitCode).toBe(2)
+    expect(calls).toEqual([])
   })
 })
