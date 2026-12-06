@@ -129,6 +129,18 @@ Line 4`
         expect(result.data).toEqual({})
       })
 
+      test('treats comment-only frontmatter as empty, not a parse error', () => {
+        const content = `---
+# nothing to see here
+---
+# Content`
+        const result = parseFrontmatter(content)
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(false)
+        expect(result.data).toEqual({})
+        expect(result.body).toBe('# Content')
+      })
+
       test('handles empty content', () => {
         const result = parseFrontmatter('')
         expect(result.hadFrontmatter).toBe(false)
@@ -273,6 +285,23 @@ Body`
         expect(result.hadFrontmatter).toBe(true)
         expect(result.parseError).toBe(true)
         expect(result.data).toEqual({})
+      })
+
+      // The extractor only closes on a whole-line `---`, so `--- # second
+      // document` stays inside the block and reaches the YAML parser, which
+      // must reject a stream with more than one document.
+      test('sets parseError: true for a multi-document block and keeps the body', () => {
+        const content = `---
+a: 1
+--- # second document
+b: 2
+---
+Body`
+        const result = parseFrontmatter(content)
+        expect(result.hadFrontmatter).toBe(true)
+        expect(result.parseError).toBe(true)
+        expect(result.data).toEqual({})
+        expect(result.body).toBe('Body')
       })
 
       test('returns empty data on parse error', () => {

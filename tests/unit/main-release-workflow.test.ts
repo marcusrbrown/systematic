@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 
 /**
  * Locks the release-related shape of .github/workflows/main.yaml:
@@ -34,8 +34,8 @@ function readSource(): string {
 }
 
 function readWorkflow(): RecordValue {
-  const { JSON_SCHEMA } = yaml
-  return asRecord(yaml.load(readSource(), { schema: JSON_SCHEMA }), 'workflow')
+  const { CORE_SCHEMA } = yaml
+  return asRecord(yaml.load(readSource(), { schema: CORE_SCHEMA }), 'workflow')
 }
 
 function getJobs(): RecordValue {

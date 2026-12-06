@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/
 const NOTES_PATH_PATTERN = /^[A-Za-z0-9._/-]+$/

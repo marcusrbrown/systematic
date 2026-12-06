@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import { GENERATED_SURFACES } from '../../scripts/lib/generated-surfaces.js'
 
 /**
@@ -20,9 +20,9 @@ const CONFIG_PATH = path.resolve(
 const NON_GENERATED_ALLOWLIST: readonly string[] = ['tests/manual']
 
 function readIgnoredPaths(): string[] {
-  const { JSON_SCHEMA } = yaml
+  const { CORE_SCHEMA } = yaml
   const config = yaml.load(fs.readFileSync(CONFIG_PATH, 'utf8'), {
-    schema: JSON_SCHEMA,
+    schema: CORE_SCHEMA,
   }) as { 'paths-ignore'?: string[] }
   return config['paths-ignore'] ?? []
 }

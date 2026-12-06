@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 
 /**
  * Locks the shape of .github/workflows/release-notes.yaml: the release-notes
@@ -42,8 +42,8 @@ function readSource(): string {
 }
 
 function readWorkflow(): RecordValue {
-  const { JSON_SCHEMA } = yaml
-  return asRecord(yaml.load(readSource(), { schema: JSON_SCHEMA }), 'workflow')
+  const { CORE_SCHEMA } = yaml
+  return asRecord(yaml.load(readSource(), { schema: CORE_SCHEMA }), 'workflow')
 }
 
 function getJobs(): RecordValue {

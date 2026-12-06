@@ -93,7 +93,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import {
   isValidAgentColor,
   OPENCODE_AGENT_COLOR_TOKENS,
@@ -1425,7 +1425,7 @@ function loadCompoundSchema(rootDir: string): CompoundSchema | null {
   if (!fs.existsSync(schemaPath)) return null
 
   const raw = fs.readFileSync(schemaPath, 'utf8')
-  const parsed: unknown = yaml.load(raw, { schema: yaml.JSON_SCHEMA })
+  const parsed: unknown = yaml.load(raw, { schema: yaml.CORE_SCHEMA })
   if (!isRecord(parsed)) {
     throw new Error(
       `Malformed compound schema (${COMPOUND_SCHEMA_RELATIVE_PATH}): expected a mapping at the top level.`,
