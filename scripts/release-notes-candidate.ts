@@ -236,7 +236,7 @@ const CONTROL_CHARACTERS_PATTERN =
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/
 
 /** A fence line that is still visible after code is blanked: it never paired. */
-const UNPAIRED_FENCE_PATTERN = /^ {0,4}(?:`{3,}(?![^\n]*`)|~{3,})/m
+const UNPAIRED_FENCE_PATTERN = /^ {0,3}(?:`{3,}(?![^\n]*`)|~{3,})/m
 
 /**
  * Any `<` that opens a tag, closing tag, comment, declaration or processing
@@ -253,7 +253,7 @@ const RAW_HTML_PATTERN = /<(?:\/?[A-Za-z]|[!?])/
  * before the `@`, so it never matches.
  */
 const MENTION_PATTERN =
-  /(?<![\w/@])@([A-Za-z0-9][A-Za-z0-9-]{0,38})(?:\/([A-Za-z0-9_.-]+))?/g
+  /(?<![\w/@])@[A-Za-z0-9][A-Za-z0-9-]{0,38}(?:\/[A-Za-z0-9_.-]+)?/
 
 const HEADING_PATTERN = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/
 
@@ -274,8 +274,10 @@ function isLineStart(text: string, position: number): boolean {
 function fenceAt(text: string, position: number): Fence | null {
   if (!isLineStart(text, position)) return null
 
+  // GFM: a fence may be indented by at most three spaces; four makes an
+  // indented code block, whose content stays live markdown.
   let cursor = position
-  while (cursor < text.length && text[cursor] === ' ' && cursor - position < 4)
+  while (cursor < text.length && text[cursor] === ' ' && cursor - position < 3)
     cursor += 1
   const character = text[cursor]
   if (character !== '`' && character !== '~') return null
@@ -302,7 +304,7 @@ function closingFenceAt(text: string, position: number, fence: Fence): boolean {
   if (!isLineStart(text, position)) return false
 
   let cursor = position
-  while (cursor < text.length && text[cursor] === ' ' && cursor - position < 4)
+  while (cursor < text.length && text[cursor] === ' ' && cursor - position < 3)
     cursor += 1
   let length = 0
   while (text[cursor + length] === fence.character) length += 1
@@ -420,18 +422,13 @@ function hasContent(
   )
 }
 
-function hasMention(stripped: string, owner: string): boolean {
-  for (const match of stripped.matchAll(MENTION_PATTERN)) {
-    const scope = match[1] ?? ''
-    // `@scope/name` with a scope other than the repository owner is a scoped
-    // package name (`@types/node`): real release bodies carry them in prose.
-    // Only an owner-scoped form could be a team in an organization Fro Bot
-    // belongs to. A bare `@login` is always a mention.
-    if (match[2] === undefined || scope.toLowerCase() === owner.toLowerCase()) {
-      return true
-    }
-  }
-  return false
+/**
+ * Any unquoted `@login` or `@scope/name` outside code. A scoped form can be a
+ * team mention in any organization, so a scoped package name must sit in a
+ * code span (`@types/node`), which `stripCodeSpans` has already blanked.
+ */
+function hasMention(stripped: string): boolean {
+  return MENTION_PATTERN.test(stripped)
 }
 
 function compareLinkPresent(
@@ -467,7 +464,7 @@ function checkContent(
   const hidden = stripCodeSpans(text)
   if (UNPAIRED_FENCE_PATTERN.test(hidden)) return 'unbalanced-fence'
   if (RAW_HTML_PATTERN.test(hidden)) return 'raw-html'
-  if (hasMention(hidden, repo.split('/')[0] ?? '')) return 'mention'
+  if (hasMention(hidden)) return 'mention'
   return 'ok'
 }
 

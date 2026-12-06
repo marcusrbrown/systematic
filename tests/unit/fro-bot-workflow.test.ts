@@ -2410,17 +2410,33 @@ describe('Fro Bot apply-release-notes job', () => {
   })
 
   it('keeps the PAT out of the agent job on the release-notes path', () => {
-    // The agent job names the PAT only as the fallback of the release-mode
-    // predicate (covered by the routing tests) and in steps the release-notes
-    // dispatch never reaches.
+    // A step without an `if` runs on every trigger, so it counts as runnable
+    // here. The agent job may name the PAT only as the fallback of the
+    // release-mode credential expression (checkout `token`, Run Fro Bot
+    // `github-token`; both resolve to github.token on this path, which the
+    // routing tests cover) and in steps the release-notes dispatch never
+    // reaches.
+    const withoutAllowedCredentials = (step: RecordValue): unknown => {
+      const withBlock = isRecord(step.with) ? { ...step.with } : undefined
+      if (withBlock?.token === CREDENTIAL_EXPRESSION) delete withBlock.token
+      if (withBlock?.['github-token'] === CREDENTIAL_EXPRESSION) {
+        delete withBlock['github-token']
+      }
+      return withBlock === undefined ? step : { ...step, with: withBlock }
+    }
+
     const releaseSteps = froBotSteps().filter((step) => {
-      if (!isRecord(step) || typeof step.if !== 'string') return false
+      if (!isRecord(step)) return false
       if (!JSON.stringify(step).includes('secrets.FRO_BOT_PAT')) return false
-      return (
+      const runnable =
+        typeof step.if !== 'string' ||
         compileExpression(step.if)(
           { event_name: 'workflow_dispatch', schedule: '' },
           RELEASE,
         ) === 'true'
+      if (!runnable) return false
+      return JSON.stringify(withoutAllowedCredentials(step)).includes(
+        'FRO_BOT_PAT',
       )
     })
 

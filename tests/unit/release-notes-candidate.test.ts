@@ -438,13 +438,27 @@ describe('validateCandidateText: accepted shapes', () => {
     expect(ruleOf(text)).toBe('ok')
   })
 
-  it('accepts scoped npm package names in prose, mail addresses and profile URLs', () => {
+  it('accepts scoped npm package names in code spans, mail addresses and profile URLs', () => {
     expect(
       ruleOf(
         body(
           "## What's new",
           '### Also in this release',
-          '- **dev:** update dependency @types/node to v24.19.3 and @biomejs/biome to 2.6.9.\n- Write to me@example.com or see [a profile](https://medium.com/@someone).',
+          '- **dev:** update dependency `@types/node` to v24.19.3 and `@biomejs/biome` to 2.6.9.\n- Write to me@example.com or see [a profile](https://medium.com/@someone).',
+          '### Compare',
+          COMPARE_LINK,
+        ),
+      ),
+    ).toBe('ok')
+  })
+
+  it('accepts a fence indented by three spaces', () => {
+    expect(
+      ruleOf(
+        body(
+          "## What's new",
+          '### Bug Fixes',
+          'Run:\n   ```bash\n   bun test\n   ```',
           '### Compare',
           COMPARE_LINK,
         ),
@@ -679,6 +693,32 @@ describe('validateCandidateText: rejected shapes', () => {
       'mention',
       'a team mention in the repository owner organization',
       VALID.replace('The config', '@marcusrbrown/maintainers The config'),
+    ],
+    [
+      'mention',
+      'an unquoted scoped package name outside code',
+      VALID.replace('The config', 'bump @types/node The config'),
+    ],
+    [
+      'mention',
+      'a team mention in another organization',
+      VALID.replace('The config', '@other-org/team The config'),
+    ],
+    [
+      'raw-html',
+      'raw HTML after a four-space-indented fence opener',
+      VALID.replace(
+        'The config',
+        'Look:\n\n    ```\n<img src=x>\n    ```\nThe config',
+      ),
+    ],
+    [
+      'mention',
+      'a mention after a four-space-indented fence opener',
+      VALID.replace(
+        'The config',
+        'Look:\n\n    ```\n@someone\n    ```\nThe config',
+      ),
     ],
     [
       'control-characters',

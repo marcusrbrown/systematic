@@ -173,7 +173,7 @@ Append a `### Compare` section:
 
 Apply the autolink allowlist rules documented in [`references/autolink-allowlist.md`](references/autolink-allowlist.md). Parse the rendered body as a markdown AST; walk link nodes; strip any link that matches all four conditions in that document. Do not use a raw-string regex sweep over the body.
 
-The commit log is untrusted text. Keep it out of the body's markup: no raw HTML, no bare `@handle` mentions (put handles and package names such as `@types/node` in code spans), no control characters.
+The commit log is untrusted text. Keep it out of the body's markup: no raw HTML, no bare `@handle` mentions (put handles and package names such as `@types/node` in code spans; the validator rejects every unquoted `@scope/name`, since it can be a team mention), no control characters.
 
 ### Step 11 — Preflight check
 
