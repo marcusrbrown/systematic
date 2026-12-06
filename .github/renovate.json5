@@ -41,10 +41,8 @@
   ],
   packageRules: [
     {
-      // bfra-me/renovate-action sets RENOVATE_BINARY_SOURCE=install, so
-      // Renovate's built-in artifact update path calls `install-tool bun <ver>`
-      // before regenerating bun.lock. That fails in this environment; the
-      // postUpgradeTasks `bun install` below regenerates bun.lock instead.
+      // Dependency bumps regenerate bun.lock through the postUpgradeTasks
+      // `bun install` below rather than Renovate's artifact update.
       matchManagers: ['bun', 'npm'],
       skipArtifactsUpdate: true,
     },
