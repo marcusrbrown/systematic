@@ -4,6 +4,34 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.41.1](https://github.com/marcusrbrown/systematic/compare/v3.41.0...v3.41.1) (2026-12-06)
+
+### Bug Fixes
+
+* **deps:** update js-yaml to v5 ([#1644](https://github.com/marcusrbrown/systematic/issues/1644)) ([2fb0741](https://github.com/marcusrbrown/systematic/commit/2fb07415679e2b4ac88df4dddc26ff3f0067276b))
+* **orchestration:** dispatch a fresh child when the host disables session reuse ([#1636](https://github.com/marcusrbrown/systematic/issues/1636)) ([a25b0ce](https://github.com/marcusrbrown/systematic/commit/a25b0ce408ec18c2d8694378ba73416203853ebf))
+
+### Build System
+
+* **dev:** update OpenCode v2 to v2.4.4 ([#1647](https://github.com/marcusrbrown/systematic/issues/1647)) ([1214c0c](https://github.com/marcusrbrown/systematic/commit/1214c0c1a9ac8abcabee5baf213b374ecb47a5c2))
+
+### Documentation
+
+* add a routing scorecard to the trace audit skill ([#1641](https://github.com/marcusrbrown/systematic/issues/1641)) ([108c664](https://github.com/marcusrbrown/systematic/commit/108c6646e8d0501a329de6f90204c1e3300dba24))
+* **solutions:** refresh learnings from ce:connect [#1640](https://github.com/marcusrbrown/systematic/issues/1640) ([#1646](https://github.com/marcusrbrown/systematic/issues/1646)) ([785365f](https://github.com/marcusrbrown/systematic/commit/785365f3057290a873991dac1631e0e01e7fe5a3))
+
+### Continuous Integration
+
+* **fro-bot:** route agents through a Systematic profile from FRO_BOT_SYSTEMATIC_CONFIG ([#1637](https://github.com/marcusrbrown/systematic/issues/1637)) ([85f49aa](https://github.com/marcusrbrown/systematic/commit/85f49aab974a70935c4b0a60ee60ca7629697adc))
+* **fro-bot:** split release-notes narration so its agent run never holds FRO_BOT_PAT ([#1651](https://github.com/marcusrbrown/systematic/issues/1651)) ([04a5e59](https://github.com/marcusrbrown/systematic/commit/04a5e59aa9b6f93e88edf1edd64f72a85d629f2d))
+* **renovate:** keep the docs workspace on js-yaml 4 ([#1648](https://github.com/marcusrbrown/systematic/issues/1648)) ([7ac3104](https://github.com/marcusrbrown/systematic/commit/7ac310450a509578a2c5c8c9416521dc70a849c9))
+* **renovate:** open the lockfile maintenance PR immediately ([#1653](https://github.com/marcusrbrown/systematic/issues/1653)) ([0f93e34](https://github.com/marcusrbrown/systematic/commit/0f93e346b29e6f5bafa292ce16daa2a6376edecb))
+* **renovate:** regenerate bun.lock for lockfile maintenance ([#1649](https://github.com/marcusrbrown/systematic/issues/1649)) ([aef4709](https://github.com/marcusrbrown/systematic/commit/aef4709625bed16a54df2579d06f25fe37eaa726))
+
+### Miscellaneous Chores
+
+* **deps:** update fro-bot/agent to v0.162.0 ([#1642](https://github.com/marcusrbrown/systematic/issues/1642)) ([f1bda8f](https://github.com/marcusrbrown/systematic/commit/f1bda8f5eda7026d61bdcf22eee1950443ad93d4))
+
 ## [3.41.0](https://github.com/marcusrbrown/systematic/compare/v3.40.2...v3.41.0) (2026-12-05)
 
 ### Features
