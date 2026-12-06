@@ -104,6 +104,42 @@ function isErrnoException(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && 'code' in error
 }
 
+/**
+ * Open a file for reading without following a link in its last component.
+ * A symlink fails with ELOOP (EMLINK on some BSDs). `O_NONBLOCK` keeps the
+ * open from hanging on a FIFO: with no `lstat` first, a FIFO reaches the open,
+ * and `fstat` on the descriptor then rejects it as not a regular file. It has
+ * no effect on a regular file.
+ */
+function openNoFollow(file: string): number {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+  return fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+}
+
+function isSymlinkOpenError(error: unknown): boolean {
+  return (
+    isErrnoException(error) &&
+    (error.code === 'ELOOP' || error.code === 'EMLINK')
+  )
+}
+
+/**
+ * Read from an open descriptor, at most `MAX_CANDIDATE_BYTES + 1` bytes. One
+ * byte more than the cap is enough to say "too large" even when the file grew
+ * after `fstat`: callers reject a result longer than `MAX_CANDIDATE_BYTES`.
+ */
+export function readCandidateBytes(fd: number): Buffer {
+  const limit = MAX_CANDIDATE_BYTES + 1
+  const buffer = Buffer.alloc(limit)
+  let total = 0
+  while (total < limit) {
+    const read = fs.readSync(fd, buffer, total, limit - total, null)
+    if (read === 0) break
+    total += read
+  }
+  return buffer.subarray(0, total)
+}
+
 type ComponentCheck = StageRule | 'ok'
 
 /**
@@ -159,6 +195,7 @@ export async function stageCandidate(
 
   const source = path.join(workspace, CANDIDATE_RELATIVE_PATH)
   let content: Buffer
+  let fd: number | undefined
   try {
     // Defense in depth: with no link on the path, the real path is the lexical
     // one, but containment is what the artifact relies on, so it is checked.
@@ -166,14 +203,25 @@ export async function stageCandidate(
     if (!isInside(fs.realpathSync(workspace), realSource)) {
       return reject('outside-workspace')
     }
-    if (fs.statSync(realSource).size > MAX_CANDIDATE_BYTES) {
-      return reject('oversize')
+    // One descriptor from here on: every check below runs on the file that is
+    // read, so a swap after the containment check cannot change what is read.
+    fd = openNoFollow(realSource)
+    const opened = fs.fstatSync(fd)
+    if (!opened.isFile()) return reject('not-a-regular-file')
+    // The descriptor must be the file the containment check resolved.
+    const resolved = fs.statSync(realSource)
+    if (opened.dev !== resolved.dev || opened.ino !== resolved.ino) {
+      return reject('unreadable')
     }
-    content = fs.readFileSync(realSource)
-  } catch {
-    return reject('unreadable')
+    if (opened.size > MAX_CANDIDATE_BYTES) return reject('oversize')
+    content = readCandidateBytes(fd)
+  } catch (error) {
+    return reject(isSymlinkOpenError(error) ? 'symlink' : 'unreadable')
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
   }
 
+  if (content.length > MAX_CANDIDATE_BYTES) return reject('oversize')
   if (content.length === 0) return reject('empty')
   if (new TextDecoder().decode(content).length > MAX_CANDIDATE_CHARS) {
     return reject('oversize')
@@ -605,28 +653,30 @@ type CandidateRead =
  */
 function readCandidate(file: string): CandidateRead {
   const reject = (rule: ValidateRule): CandidateRead => ({ ok: false, rule })
-  let stat: fs.Stats
+  let fd: number | undefined
   try {
-    stat = fs.lstatSync(file)
-  } catch {
-    return reject('unreadable')
-  }
-  if (stat.isSymbolicLink()) return reject('symlink')
-  if (!stat.isFile()) return reject('not-a-regular-file')
+    // One descriptor: every check runs on the file that is read. A symlink
+    // fails the open, so no separate `lstat` is needed.
+    fd = openNoFollow(file)
+    const stat = fs.fstatSync(fd)
+    if (!stat.isFile()) return reject('not-a-regular-file')
 
-  try {
     const siblings = fs.readdirSync(path.dirname(file))
     if (siblings.length !== 1 || siblings[0] !== path.basename(file)) {
       return reject('unexpected-files')
     }
     if (stat.size > MAX_CANDIDATE_BYTES) return reject('oversize')
-    const bytes = fs.readFileSync(file)
+    const bytes = readCandidateBytes(fd)
+    if (bytes.length > MAX_CANDIDATE_BYTES) return reject('oversize')
     return {
       ok: true,
       text: new TextDecoder('utf-8', { fatal: true }).decode(bytes),
     }
   } catch (error) {
+    if (isSymlinkOpenError(error)) return reject('symlink')
     return reject(error instanceof TypeError ? 'invalid-utf8' : 'unreadable')
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
   }
 }
 

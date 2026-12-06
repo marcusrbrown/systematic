@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,6 +8,7 @@ import {
   type GhRunner,
   MAX_CANDIDATE_CHARS,
   NARRATIVE_MARKER,
+  readCandidateBytes,
   runCli,
   STAGED_FILE_NAME,
   type StageRule,
@@ -907,6 +909,35 @@ describe('validateCandidateText: rejected shapes', () => {
   })
 })
 
+describe('readCandidateBytes', () => {
+  const cap = MAX_CANDIDATE_CHARS * 4
+
+  function readFile(content: Buffer): Buffer {
+    const file = path.join(root, 'bounded.bin')
+    fs.writeFileSync(file, content)
+    const fd = fs.openSync(file, fs.constants.O_RDONLY)
+    try {
+      return readCandidateBytes(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+  }
+
+  it('returns a small file whole', () => {
+    expect(readFile(Buffer.from('hello'))).toEqual(Buffer.from('hello'))
+  })
+
+  it('returns a file of exactly the cap whole', () => {
+    expect(readFile(Buffer.alloc(cap, 0x61))).toHaveLength(cap)
+  })
+
+  it('stops one byte past the cap however large the file is', () => {
+    // The size check is bypassed here: the descriptor is read directly, as if
+    // the file had grown after fstat. Oversize must still show.
+    expect(readFile(Buffer.alloc(cap * 3, 0x61))).toHaveLength(cap + 1)
+  })
+})
+
 describe('runCli validate', () => {
   const env = {}
   let file: string
@@ -1004,6 +1035,16 @@ describe('runCli validate', () => {
 
     expect(result.stdout + result.stderr).toContain(
       'candidate-invalid: oversize',
+    )
+  })
+
+  it('rejects a FIFO as not a regular file without blocking on it', async () => {
+    execFileSync('mkfifo', [file])
+
+    const result = await runCli(validateArgs(), env)
+
+    expect(result.stdout + result.stderr).toContain(
+      'candidate-invalid: not-a-regular-file',
     )
   })
 
