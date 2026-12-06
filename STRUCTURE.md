@@ -203,6 +203,8 @@ checks behind `bun run surfaces:drift`.
   eval cases from `evals/cases/`, and persists privacy-checked results to `evals/runs/<runId>/`
 - `scripts/dispatch-release-notes.sh` — invoked by `.github/workflows/release-notes.yaml`; dispatches the
   release-notes narrative-rewrite workflow
+- `scripts/release-notes-candidate.ts` — stages, validates and applies the release-notes candidate for the
+  two-job narration run in `.github/workflows/fro-bot.yaml`
 - `scripts/validate-release-target.sh` — validates the release tag, author, and (for docs)
   latest-release status before `docs.yaml` or `release-notes.yaml` acts on a release
 - `scripts/generated-surfaces.ts` — CLI behind `bun run surfaces:regen`, `surfaces:drift` and
