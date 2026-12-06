@@ -71,6 +71,7 @@ interface RoutingInputs {
   mode: string
   prompt: string
   'correlation-id': string
+  'release-tag': string
 }
 
 /**
@@ -79,6 +80,9 @@ interface RoutingInputs {
  * `github.event_name` / `github.event.schedule` / `inputs.<name>` lookups).
  * Inputs a dispatch does not carry resolve to the empty string, as in Actions;
  * `mode` defaults to `autoheal`, as declared on workflow_dispatch.
+ *
+ * `github.token` and `secrets.FRO_BOT_PAT` resolve to their own names so a
+ * test can tell which credential an expression selects without a real secret.
  */
 function compileExpression(
   expression: string,
@@ -94,12 +98,25 @@ function compileExpression(
     .replace(/github\.event\.schedule/g, 'github.schedule')
     .replace(/inputs\.correlation-id/g, "inputs['correlation-id']")
     .replace(/([=!])=/g, '$1==')
-  const evaluate = new Function('github', 'inputs', 'vars', `return (${body});`)
+  const evaluate = new Function(
+    'github',
+    'inputs',
+    'vars',
+    'secrets',
+    `return (${body});`,
+  )
   return (github, inputs, vars = {}) => {
     const result: unknown = evaluate(
-      github,
-      { mode: 'autoheal', prompt: '', 'correlation-id': '', ...inputs },
+      { token: 'github.token', ...github },
+      {
+        mode: 'autoheal',
+        prompt: '',
+        'correlation-id': '',
+        'release-tag': '',
+        ...inputs,
+      },
       vars,
+      { FRO_BOT_PAT: 'secrets.FRO_BOT_PAT' },
     )
     return typeof result === 'string' ? result : String(result)
   }
@@ -115,6 +132,16 @@ function compileExpression(
 const AUTOHEAL_WITH_CONTEXT =
   "format('{0}{1}', env.AUTOHEAL_PROMPT, env.RUN_CONTEXT)"
 const RUN_CONTEXT_STEP = 'Compute UTC run context'
+
+/**
+ * Release-notes narration runs read-only on github.token; every other trigger
+ * keeps the PAT. The condition reads only `github.event_name` and dispatch
+ * inputs, so no earlier step can flip it.
+ */
+const RELEASE_MODE_CONDITION =
+  "github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes'"
+const CREDENTIAL_EXPRESSION = `${EXPRESSION_PREFIX}{{ (${RELEASE_MODE_CONDITION} && github.token) || secrets.FRO_BOT_PAT }}`
+const RESPONSE_MODE_EXPRESSION = `${EXPRESSION_PREFIX}{{ (${RELEASE_MODE_CONDITION} && 'none') || 'github' }}`
 
 function autohealPromptText(): string {
   const env = asRecord(readWorkflow().workflow.env, 'workflow env')
@@ -273,9 +300,7 @@ describe('Fro Bot workflow contracts', () => {
     const checkout = findStep(steps, 'Checkout repository')
     const checkoutWith = asRecord(checkout.with, 'checkout options')
 
-    expect(checkoutWith.token).toBe(
-      `${EXPRESSION_PREFIX}{{ secrets.FRO_BOT_PAT }}`,
-    )
+    expect(checkoutWith.token).toBe(CREDENTIAL_EXPRESSION)
     expect(checkoutWith['persist-credentials']).toBe(false)
   })
 
@@ -373,7 +398,8 @@ describe('Fro Bot workflow contracts', () => {
       'repo-skills': 'true',
       'auth-json': `${EXPRESSION_PREFIX}{{ secrets.OPENCODE_AUTH_JSON }}`,
       'opencode-config': `${EXPRESSION_PREFIX}{{ secrets.OPENCODE_CONFIG }}`,
-      'github-token': `${EXPRESSION_PREFIX}{{ secrets.FRO_BOT_PAT }}`,
+      'github-token': CREDENTIAL_EXPRESSION,
+      'response-mode': RESPONSE_MODE_EXPRESSION,
       prompt: `${EXPRESSION_PREFIX}{{ env.PROMPT }}`,
       'trace-endpoint': 'https://traces.fro.bot/marcusrbrown/v1/traces',
       'trace-headers': `Authorization: Bearer ${EXPRESSION_PREFIX}{{ secrets.FRO_BOT_TRACE_TOKEN }}`,
@@ -459,19 +485,212 @@ describe('Fro Bot workflow contracts', () => {
     expect(
       resolve({ ...github, event_name: 'schedule' }, { mode: 'review' }),
     ).toBe('false')
-    for (const [mode, prompt, correlation, exitCode] of [
-      ['review', '', '', 1],
-      ['review', 'Review this', '', 0],
-      ['release-notes', '', 'abc-123', 1],
-      ['release-notes', 'Narrate v1.2.3', '', 1],
-      ['release-notes', 'Narrate v1.2.3', 'abc-123', 0],
+    for (const [mode, prompt, correlation, tag, exitCode] of [
+      ['review', '', '', '', 1],
+      ['review', 'Review this', '', '', 0],
+      // Only release-notes requires a release-tag; other modes ignore it.
+      ['review', 'Review this', '', 'not-a-tag', 0],
+      ['release-notes', '', 'abc-123', 'v1.2.3', 1],
+      ['release-notes', 'Narrate v1.2.3', '', 'v1.2.3', 1],
+      ['release-notes', 'Narrate v1.2.3', 'abc-123', 'v1.2.3', 0],
+      ['release-notes', 'Narrate v10.20.30', 'abc-123', 'v10.20.30', 0],
+      // Missing or malformed release-tag (same shape validate-release-target.sh accepts).
+      ['release-notes', 'Narrate v1.2.3', 'abc-123', '', 1],
+      ['release-notes', 'Narrate v1.2.3', 'abc-123', 'v1.2', 1],
+      ['release-notes', 'Narrate v1.2.3', 'abc-123', '1.2.3', 1],
+      ['release-notes', 'Narrate v1.2.3', 'abc-123', 'v1.2.3-rc.1', 1],
+      ['release-notes', 'Narrate v1.2.3', 'abc-123', 'v1.2.3\nx', 1],
+      ['release-notes', 'Narrate v1.2.3', 'abc-123', 'v1.2.3\n', 1],
+      ['release-notes', 'Narrate v1.2.3', 'abc-123', ' v1.2.3', 1],
+      ['release-notes', 'Narrate v1.2.3', 'abc-123', 'v1.2.3; echo pwned', 1],
     ] as const) {
       expect(resolve(github, { mode })).toBe('true')
       const result = Bun.spawnSync(['bash', '-e', '-c', script], {
-        env: { MODE: mode, PROMPT: prompt, CORRELATION_ID: correlation },
+        env: {
+          MODE: mode,
+          PROMPT: prompt,
+          CORRELATION_ID: correlation,
+          RELEASE_TAG: tag,
+        },
       })
-      expect(result.exitCode).toBe(exitCode)
+      expect({ mode, tag, exitCode: result.exitCode }).toEqual({
+        mode,
+        tag,
+        exitCode,
+      })
     }
+  })
+
+  it('declares an optional release-tag dispatch input and passes it through env, never inline', () => {
+    const { workflow } = readWorkflow()
+    const triggers = asRecord(workflow.on, 'workflow triggers')
+    const dispatch = asRecord(triggers.workflow_dispatch, 'workflow_dispatch')
+    const inputs = asRecord(dispatch.inputs, 'workflow_dispatch inputs')
+    const releaseTag = asRecord(inputs['release-tag'], 'release-tag input')
+    const step = stepNamed('Validate dispatch inputs')
+
+    expect(releaseTag.type).toBe('string')
+    expect(releaseTag.required).toBe(false)
+    expect(releaseTag.default).toBe('')
+    expect(asRecord(step.env, 'validate env').RELEASE_TAG).toBe(
+      `${EXPRESSION_PREFIX}{{ inputs.release-tag }}`,
+    )
+    expect(asString(step.run, 'validate run')).not.toContain(
+      `${EXPRESSION_PREFIX}{{`,
+    )
+  })
+
+  describe('release-notes credential routing', () => {
+    const ROUTES = [
+      ['pull_request', {}, false],
+      ['issues', {}, false],
+      ['issue_comment', {}, false],
+      ['pull_request_review_comment', {}, false],
+      ['discussion_comment', {}, false],
+      ['schedule', {}, false],
+      ['workflow_call', { prompt: 'a prompt' }, false],
+      ['workflow_dispatch', { mode: 'review', prompt: 'p' }, false],
+      ['workflow_dispatch', { mode: 'autoheal' }, false],
+      ['workflow_dispatch', {}, false],
+      [
+        'workflow_dispatch',
+        {
+          mode: 'release-notes',
+          prompt: 'p',
+          'correlation-id': 'abc',
+          'release-tag': 'v1.2.3',
+        },
+        true,
+      ],
+    ] as const
+
+    function agentWith(): RecordValue {
+      return asRecord(stepNamed('Run Fro Bot').with, 'agent with')
+    }
+
+    it('gives the checkout and the agent github.token only for the release-notes dispatch', () => {
+      const checkout = asRecord(
+        stepNamed('Checkout repository').with,
+        'checkout with',
+      )
+      const expressions = {
+        checkout: asString(checkout.token, 'checkout token'),
+        agent: asString(agentWith()['github-token'], 'agent github-token'),
+      }
+      for (const [event_name, inputs, release] of ROUTES) {
+        for (const [label, expression] of Object.entries(expressions)) {
+          const resolved = compileExpression(expression)(
+            { event_name, schedule: '' },
+            inputs,
+          )
+          expect({ label, event_name, resolved }).toEqual({
+            label,
+            event_name,
+            resolved: release ? 'github.token' : 'secrets.FRO_BOT_PAT',
+          })
+        }
+      }
+    })
+
+    it('sets response-mode none for release-notes and the composite default for everything else', () => {
+      const expression = asString(
+        agentWith()['response-mode'],
+        'agent response-mode',
+      )
+      const action = asRecord(
+        yaml.load(
+          fs.readFileSync(
+            path.resolve(
+              process.cwd(),
+              '.github/actions/fro-bot-agent/action.yml',
+            ),
+            'utf8',
+          ),
+          { schema: yaml.CORE_SCHEMA },
+        ),
+        'action.yml',
+      )
+      const compositeDefault = asString(
+        asRecord(
+          asRecord(action.inputs, 'action inputs')['response-mode'],
+          'response-mode input',
+        ).default,
+        'response-mode default',
+      )
+
+      // An unset input resolved to the composite's default before this change;
+      // an empty string would not, so the non-release branch names it explicitly.
+      expect(compositeDefault).toBe('github')
+      for (const [event_name, inputs, release] of ROUTES) {
+        expect(
+          compileExpression(expression)({ event_name, schedule: '' }, inputs),
+        ).toBe(release ? 'none' : compositeDefault)
+      }
+    })
+
+    it('keeps the PAT out of the release-mode branch and the predicates on github and inputs only', () => {
+      const checkout = asRecord(
+        stepNamed('Checkout repository').with,
+        'checkout with',
+      )
+      const expressions = [
+        asString(checkout.token, 'checkout token'),
+        asString(agentWith()['github-token'], 'agent github-token'),
+        asString(agentWith()['response-mode'], 'agent response-mode'),
+      ]
+      const root =
+        /(?<![\w.'-])(github|inputs|env|steps|secrets|vars|needs|matrix|job|runner)(?=\.)/g
+      for (const expression of expressions) {
+        const body = expression.replace(/^\$\{\{/, '').replace(/\}\}$/, '')
+        // The release-mode branch is everything before the `||` fallback; the
+        // fallback legitimately names secrets.FRO_BOT_PAT as a value.
+        const [releaseBranch, fallback, ...rest] = body.split(/\)\s*\|\|\s*/)
+        expect(rest).toEqual([])
+        expect(releaseBranch).toContain(RELEASE_MODE_CONDITION)
+        expect(releaseBranch).not.toContain('secrets.')
+        const roots = new Set(releaseBranch?.match(root) ?? [])
+        expect([...roots].sort()).toEqual(['github', 'inputs'])
+        expect(fallback?.trim()).toMatch(
+          /^(?:secrets\.FRO_BOT_PAT|'github')\s*$/,
+        )
+      }
+    })
+
+    it('seeds the Git identity only for release-notes, before the agent step', () => {
+      const steps = froBotSteps()
+      const name = 'Seed Git identity for release-notes narration'
+      const step = findStep(steps, name)
+      const resolve = compileExpression(asString(step.if, 'identity if'))
+      const run = asString(step.run, 'identity run')
+
+      expect(stepIndex(steps, name)).toBeLessThan(
+        stepIndex(steps, 'Run Fro Bot'),
+      )
+      expect(run).toContain('user.name "github-actions[bot]"')
+      expect(run).toContain(
+        'user.email "41898282+github-actions[bot]@users.noreply.github.com"',
+      )
+      expect(JSON.stringify(step)).not.toContain('secrets.')
+      for (const [event_name, inputs, release] of ROUTES) {
+        expect(resolve({ event_name, schedule: '' }, inputs)).toBe(
+          String(release),
+        )
+      }
+    })
+
+    it('lists the narration control surfaces in the autoheal never-modify rule', () => {
+      const prompt = autohealPromptText().replace(/\s+/g, ' ')
+
+      for (const surface of [
+        '.releaserc.yaml',
+        'scripts/dispatch-release-notes.sh',
+        'scripts/release-notes-candidate.ts',
+        '.agents/skills/release-notes-narrative/',
+      ]) {
+        expect(prompt).toContain(`\`${surface}\``)
+      }
+      expect(prompt).toContain('Never modify `.releaserc.yaml`')
+    })
   })
 
   it('model tiers fall back to the base without crossing into another tier', () => {
