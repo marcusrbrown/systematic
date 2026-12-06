@@ -44,17 +44,17 @@ The old closing pattern (commit 42c3618d^) was:
 /^---\r?\n([\s\S]*?)\r?\n?---\r?\n([\s\S]*)$/
 ```
 
-The fixed pattern is the `frontmatterRegex` in `src/lib/frontmatter.ts:48`:
+The fixed pattern is the `frontmatterRegex` in `parseFrontmatter` (`src/lib/frontmatter.ts`):
 
 ```ts
-/^---\r?\n((?:[\s\S]*?\r?\n)?)---\r?\n([\s\S]*)$/
+/^---\r?\n((?:[\s\S]*?\r?\n)??)---(?:\r?\n|$)([\s\S]*)$/
 ```
 
 ## Why This Works
 
 In the old pattern, the line break before the closing `---` was optional (`\r?\n?`). With the break optional, the lazy `[\s\S]*?` could stop in the middle of a line, and the next three characters, `---`, matched the end of a value. After it the pattern needed only `\r?\n`, which the end of that same line supplied.
 
-In the fixed pattern, group 1 is either empty or ends in the line break (`(?:[\s\S]*?\r?\n)?`). The closing `---` can therefore only start at the beginning of a line. An empty block (`---\n---\n`) still matches because the group is optional, and CRLF still parses because `\r?\n` is kept on both sides.
+In the fixed pattern, group 1 is either empty or ends in the line break (`(?:[\s\S]*?\r?\n)??`). The closing `---` can therefore only start at the beginning of a line. The lazy `??` makes the first valid closing delimiter win. An empty block (`---\n---\n`) still matches because the group may be empty, and CRLF still parses because `\r?\n` is kept on both sides. The closing `---` must end its line or the input (`(?:\r?\n|$)`), so a file may end right after it.
 
 ## Prevention
 
@@ -74,7 +74,7 @@ The parser is shared. Find its callers with a search for `parseFrontmatter` unde
 
 ## Related Issues
 
-`extractFrontmatterBlock` (`src/lib/frontmatter.ts:23`) anchors the closing `---` as a whole line, the same way `parseFrontmatter` does, so its callers in `scripts/content-integrity.ts` read the same block.
+`extractFrontmatterBlock` (`src/lib/frontmatter.ts`) anchors the closing `---` as a whole line, the same way `parseFrontmatter` does, so its callers in `scripts/content-integrity.ts` read the same block.
 
 - `docs/solutions/best-practices/lifecycle-validator-runs-only-in-ci-so-agent-prose-must-enforce-it-2026-10-26.md`: why a superseded doc must resolve to its successor, and what the lifecycle checks guarantee.
 - `docs/solutions/runtime-errors/circular-yaml-alias-aborts-content-integrity-report-2026-10-26.md`: another frontmatter edge case that the shared checks must survive without throwing.

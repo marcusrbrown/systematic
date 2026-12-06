@@ -34,7 +34,7 @@ An exception to a scanner is exact, justified and pinned by a test.
 Name the path, the advisory id, the package and the version. Do not use a pattern or a category when a list of the real cases is short.
 
 - The CodeQL config ignores two files, not a `skills/*/scripts` glob (`.github/codeql/codeql-config.yml:13-17`, `paths-ignore`). The glob would also have hidden `skills/ce-review-cleanup/scripts/cleanup.mjs`, which is hand-written. CodeQL does analyse it: alert #60 was `js/file-system-race` on that file, and it was triaged and dismissed as a false positive. A glob would have made that triage impossible, and the same for the next alert on a hand-written script.
-- The advisory exception lists each id with the package and version it applies to, for example `GHSA-r292-9mhp-454m (tar 7.5.20)` (`.github/workflows/fro-bot.yaml:213-236`, `ACCEPTED RISKS`). An exception for "dev dependencies" would also excuse the next advisory in a dev dependency.
+- The advisory exception lists each id with the package and version it applies to, for example `GHSA-r292-9mhp-454m (tar 7.5.20)` (`.github/workflows/fro-bot.yaml`, `ACCEPTED RISKS` block in the autoheal prompt). An exception for "dev dependencies" would also excuse the next advisory in a dev dependency.
 
 ### Justified, next to the exception
 
@@ -45,13 +45,13 @@ The reason is written where the exception is, so a later reader can check it aga
 
 ### Ends when the evidence ends
 
-The advisory block says when the exception stops: escalate again only on new evidence, meaning the package reaches a shipped artifact or a runtime dependency, or a newer advisory appears for the same package. When the installed version moves outside an advisory's range, the advisory is reported as resolved (`.github/workflows/fro-bot.yaml:232-236`, `Escalate again only on new evidence`). The exception follows the reason it was granted for, not a date.
+The advisory block says when the exception stops: normal triage resumes on new evidence. That means the package reaches a shipped artifact or a runtime dependency, a newer advisory appears for the same package, or a fixed version now fits the parents' declared ranges while the lockfile still selects an affected one. A copy bundled inside another package is reopened only when an installable release of the bundling package ships the fixed version. An advisory is reported as resolved only once every installed copy is outside its range (`.github/workflows/fro-bot.yaml`, `ACCEPTED RISKS` block, `Resume normal triage for an accepted advisory on new evidence`). The exception follows the reason it was granted for, not a date.
 
 ### Pinned by a test
 
 **CodeQL list.** `tests/unit/codeql-config.test.ts` requires every ignored path to be a generated surface output (`GENERATED_SURFACES` in `scripts/lib/generated-surfaces.ts`) or the one allowlisted exception (`tests/unit/codeql-config.test.ts:20`, `NON_GENERATED_ALLOWLIST`). It also requires both bundles to exist, and no ignored entry to cover a file under `src/`. A hand-written script cannot be added without editing the allowlist, which is where a reviewer sees it.
 
-**Advisory block.** `tests/unit/fro-bot-workflow.test.ts:1184` (`records accepted High advisories so they stop escalating`) checks the block's position in the prompt, the fragments that say what happens (`Report these under Security as accepted`, `Escalate again only on new evidence`, `report that advisory as resolved`), and that each listed id is present. It catches a removed id but not an added one: an extra id passes (`tests/unit/fro-bot-workflow.test.ts:1192-1209`), so adding an advisory is a review decision, not a test failure.
+**Advisory block.** The `records accepted High advisories so they stop escalating` test in `tests/unit/fro-bot-workflow.test.ts` checks the block's position in the prompt, the fragments that say what happens (`Report these under Security as accepted`, `Resume normal triage for an accepted advisory on new evidence`, `Report an advisory as resolved only once every installed copy is outside its range.`), and that each listed id is present. It catches a removed id but not an added one: an extra id passes, so adding an advisory is a review decision, not a test failure.
 
 ## Related
 
