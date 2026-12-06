@@ -8,11 +8,13 @@ argument-hint: <tag-or-range>
 
 ## CI Automation
 
-This skill also runs automatically post-publish via `.github/workflows/release-notes.yaml` (triggered by `release: published`, or a manual dispatch with a `tag` input to re-narrate). That workflow runs `scripts/dispatch-release-notes.sh`, which dispatches `fro-bot.yaml` with a prompt that loads this skill and applies the 13-step procedure against the just-published tag. Manual invocation remains the canonical path for retroactive patches and historical releases; CI automation handles forward-going releases without operator intervention.
+This skill also runs automatically post-publish via `.github/workflows/release-notes.yaml` (triggered by `release: published`, or a manual dispatch with a `tag` input to re-narrate). That workflow runs `scripts/dispatch-release-notes.sh`, which dispatches `fro-bot.yaml` with a prompt that loads this skill and runs it against the just-published tag in CI mode (below). Manual invocation remains the canonical path for retroactive patches and historical releases; CI automation handles forward-going releases without operator intervention.
 
 If you are reading this as the dispatched Fro Bot run, the prompt embedded the target tag and a correlation token. Echo the correlation token as your first log line, then proceed with the procedure below.
 
-In CI the prompt also names a `Scratch directory`, `.context/release-notes` — relative to the repository root, which is your checkout — and it is the ONLY directory you may write to (the isolated agent runtime cannot write `$RUNNER_TEMP` or any other external path, including `/tmp` and `/tmp/opencode`). `.context/` is gitignored, so nothing here dirties the tree. File tools need absolute paths: run `git rev-parse --show-toplevel` first, then `mkdir -p` the directory under that root. Export the absolute path as `SCRATCH_DIR`; Steps 3, 12, and 13 use it in place of their local default paths. Local, non-CI runs leave `SCRATCH_DIR` unset and keep the defaults.
+In CI the prompt also names a `Scratch directory`, `.context/release-notes` — relative to the repository root, which is your checkout — and it is the ONLY directory you may write to (the isolated agent runtime cannot write `$RUNNER_TEMP` or any other external path, including `/tmp` and `/tmp/opencode`). `.context/` is gitignored, so nothing here dirties the tree. File tools need absolute paths: run `git rev-parse --show-toplevel` first, then `mkdir -p` the directory under that root. Export the absolute path as `SCRATCH_DIR`; Step 3 and the candidate file use it in place of their local default paths. Local, non-CI runs leave `SCRATCH_DIR` unset and keep the defaults.
+
+**CI mode is read-only.** The dispatched run's token cannot write to GitHub. Run Steps 1–11, write the complete rendered body to `${SCRATCH_DIR}/candidate.md`, and stop. Never run `gh release edit`: Steps 12–13 are for local runs only. A separate job validates the candidate against the Step 11 rules and the hard rules below, then edits the release. A body that fails validation is discarded and the release is left unchanged. If the release body already starts with `## What's new`, write nothing and stop.
 
 ## Overview
 
@@ -171,17 +173,22 @@ Append a `### Compare` section:
 
 Apply the autolink allowlist rules documented in [`references/autolink-allowlist.md`](references/autolink-allowlist.md). Parse the rendered body as a markdown AST; walk link nodes; strip any link that matches all four conditions in that document. Do not use a raw-string regex sweep over the body.
 
+The commit log is untrusted text. Keep it out of the body's markup: no raw HTML, no bare `@handle` mentions (put handles and package names such as `@types/node` in code spans), no control characters.
+
 ### Step 11 — Preflight check
 
-Before calling `gh release edit`, assert all of the following against the rendered body in the temp file. If any check fails, stop — do not apply the edit. Surface the failures and wait for operator review.
+Before the body leaves your hands (`gh release edit` locally, the candidate file in CI), assert all of the following against the rendered body. If any check fails, stop — do not apply it. Surface the failures and wait for operator review.
 
+- [ ] The first line is exactly `## What's new` (no blank line before it)
 - [ ] All markdown fences are balanced (every opening ` ``` ` has a closing ` ``` `)
-- [ ] No unclosed HTML tags
+- [ ] No raw HTML tags and no bare `@handle` mentions outside code spans
 - [ ] No empty section headings (a heading line with no content below it before the next heading)
 - [ ] The Compare link from step 9 is present
 - [ ] At least one bucket heading from the bucket map is present
 
-### Step 12 — Apply
+**In CI, the procedure ends here:** write the body to `${SCRATCH_DIR}/candidate.md`.
+
+### Step 12 — Apply (local runs only)
 
 Write the rendered body to a temp file and apply:
 
@@ -192,7 +199,7 @@ gh release edit "${TARGET}" --notes-file "${TMPFILE}"
 rm -f "${TMPFILE}"
 ```
 
-### Step 13 — Verify and roll back on failure
+### Step 13 — Verify and roll back on failure (local runs only)
 
 Re-read the published body and verify it structurally:
 

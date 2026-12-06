@@ -33,8 +33,10 @@
  * 16.  Edge case — cancelled conclusion → narrative-not-applied
  * 17.  Edge case — generic narrative failure → narrative-not-applied
  * 18.  Edge case — unknown future conclusion → narrative-not-applied
- * 19.  Integration — prompt construction includes correlation token, target tag, repo name
- * 20.  Integration — prompt names the checkout-relative .context/release-notes scratch directory as the only writable path
+ * 17b. Error — apply job rejected the candidate (failure conclusion, candidate-invalid log) → narrative-not-applied
+ * 19.  Integration — prompt construction includes correlation token, target tag, repo name; mode, correlation-id and release-tag are forwarded
+ * 20.  Integration — prompt names the checkout-relative .context/release-notes scratch directory as the only writable path,
+ *      the candidate file as the agent's output, and no release edit
  * 20b. Integration — the same path appears when the dispatcher's RUNNER_TEMP is unset
  */
 
@@ -88,6 +90,7 @@ interface ScenarioEnv {
   MOCK_GH_WORKFLOW_RUN_PROMPT?: string
   MOCK_GH_WORKFLOW_RUN_CORRELATION?: string
   MOCK_GH_WORKFLOW_RUN_MODE?: string
+  MOCK_GH_WORKFLOW_RUN_RELEASE_TAG?: string
   RELEASE_NOTES_TEST_POLL_BUDGET_SECS?: string
   RELEASE_NOTES_TEST_POLL_INTERVAL_SECS?: string
   RELEASE_NOTES_TEST_WATCH_TIMEOUT_SECS?: string
@@ -204,7 +207,7 @@ function runSuccessCmd(
     HOME: process.env.HOME ?? '/tmp',
     TMPDIR: process.env.TMPDIR ?? '/tmp',
     // Shorten polling and watch budgets so the scenarios complete quickly.
-    // Production runs use the default 90s / 5s / 600s values; tests use sub-second.
+    // Production runs use the default 180s / 5s / 900s values; tests use seconds.
     RELEASE_NOTES_TEST_POLL_BUDGET_SECS:
       env.RELEASE_NOTES_TEST_POLL_BUDGET_SECS ?? '2',
     RELEASE_NOTES_TEST_POLL_INTERVAL_SECS:
@@ -249,6 +252,10 @@ function runSuccessCmd(
   }
   if (env.MOCK_GH_WORKFLOW_RUN_MODE !== undefined) {
     childEnv.MOCK_GH_WORKFLOW_RUN_MODE = env.MOCK_GH_WORKFLOW_RUN_MODE
+  }
+  if (env.MOCK_GH_WORKFLOW_RUN_RELEASE_TAG !== undefined) {
+    childEnv.MOCK_GH_WORKFLOW_RUN_RELEASE_TAG =
+      env.MOCK_GH_WORKFLOW_RUN_RELEASE_TAG
   }
 
   // The script receives RELEASE_VERSION as its first positional argument.
@@ -950,6 +957,30 @@ describe('release-notes-ci dispatch script smoke tests', () => {
   )
 
   // -------------------------------------------------------------------------
+  // 17b. Error — the apply job rejected the candidate: the child run concludes
+  //      `failure`, the release body is untouched, the dispatcher exits 2
+  // -------------------------------------------------------------------------
+  it(
+    'exits non-zero with narrative-not-applied when the apply job rejects the candidate',
+    () => {
+      const result = run({
+        RELEASE_VERSION: 'v2.23.0',
+        MOCK_GH_RUN_VIEW_CONCLUSION: 'failure',
+        MOCK_GH_RELEASE_VIEW_BODY_BEFORE: RAW_BODY,
+        MOCK_GH_RELEASE_VIEW_BODY_AFTER: RAW_BODY,
+        MOCK_GH_RUN_VIEW_LOG:
+          'apply-release-notes\tcandidate-invalid: raw-html\nsome other output',
+      })
+
+      expect(result.exitCode).toBe(NARRATIVE_NOT_APPLIED_EXIT)
+      const combined = result.stdout + result.stderr
+      expect(combined).toContain('narrative-not-applied')
+      expect(combined).not.toMatch(/narrative applied/i)
+    },
+    SCENARIO_TIMEOUT_MS,
+  )
+
+  // -------------------------------------------------------------------------
   // 18. Edge case — unknown future conclusion
   // -------------------------------------------------------------------------
   it(
@@ -972,10 +1003,14 @@ describe('release-notes-ci dispatch script smoke tests', () => {
   // 19. Integration — prompt construction includes correlation token, target tag, repo name
   // -------------------------------------------------------------------------
   it(
-    'release-notes mode, prompt and correlation-id are passed to gh workflow run',
+    'release-notes mode, prompt, correlation-id and release-tag are passed to gh workflow run',
     () => {
       const promptCapturePath = path.join(testTempDir, 'captured-prompt.txt')
       const modeCapturePath = path.join(testTempDir, 'captured-mode.txt')
+      const releaseTagCapturePath = path.join(
+        testTempDir,
+        'captured-release-tag.txt',
+      )
       const correlationCapturePath = path.join(
         testTempDir,
         'captured-correlation.txt',
@@ -990,6 +1025,7 @@ describe('release-notes-ci dispatch script smoke tests', () => {
         MOCK_GH_WORKFLOW_RUN_PROMPT: promptCapturePath,
         MOCK_GH_WORKFLOW_RUN_MODE: modeCapturePath,
         MOCK_GH_WORKFLOW_RUN_CORRELATION: correlationCapturePath,
+        MOCK_GH_WORKFLOW_RUN_RELEASE_TAG: releaseTagCapturePath,
         MOCK_GH_RUN_VIEW_CONCLUSION: 'success',
       })
 
@@ -1028,6 +1064,10 @@ describe('release-notes-ci dispatch script smoke tests', () => {
         .readFileSync(correlationCapturePath, 'utf8')
         .trim()
       expect(capturedCorrelation).toBe(knownCorrelationId)
+
+      // The apply job reads the tag from this input, not from the prompt.
+      expect(fs.existsSync(releaseTagCapturePath)).toBe(true)
+      expect(fs.readFileSync(releaseTagCapturePath, 'utf8')).toBe('v2.23.0')
     },
     SCENARIO_TIMEOUT_MS,
   )
@@ -1074,6 +1114,18 @@ describe('release-notes-ci dispatch script smoke tests', () => {
       expect(capturedPrompt).not.toContain(runnerTemp)
       // The dispatcher's runner is not the agent's runner: nothing is created here.
       expect(fs.readdirSync(runnerTemp)).toEqual([])
+
+      // The agent is read-only: it writes the candidate and stops, and the
+      // validated apply job edits the release.
+      expect(capturedPrompt).toContain(`${SCRATCH_RELATIVE}/candidate.md`)
+      expect(capturedPrompt).not.toContain('gh release edit')
+      expect(capturedPrompt).not.toContain('--notes-file')
+      expect(capturedPrompt).toMatch(/read-only/i)
+      expect(capturedPrompt).toMatch(/untrusted data/i)
+      expect(capturedPrompt).toContain('exactly `## What')
+      expect(capturedPrompt).toContain(
+        'https://github.com/marcusrbrown/systematic/compare/',
+      )
     },
     SCENARIO_TIMEOUT_MS,
   )
@@ -1097,6 +1149,8 @@ describe('release-notes-ci dispatch script smoke tests', () => {
         `Scratch directory: ${SCRATCH_RELATIVE}`,
       )
       expect(capturedPrompt).toMatch(/only directory/i)
+      expect(capturedPrompt).toContain(`${SCRATCH_RELATIVE}/candidate.md`)
+      expect(capturedPrompt).not.toContain('gh release edit')
       expect(capturedPrompt).not.toContain('RUNNER_TEMP')
       expect(capturedPrompt).not.toContain('fro-bot-response')
     },

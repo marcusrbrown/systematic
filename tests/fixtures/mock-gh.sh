@@ -24,6 +24,7 @@
 #   MOCK_GH_WORKFLOW_RUN_PROMPT       File path where the dispatched prompt is written
 #   MOCK_GH_WORKFLOW_RUN_CORRELATION  File path where the dispatched correlation-id is written
 #   MOCK_GH_WORKFLOW_RUN_MODE         File path where the dispatched mode is written
+#   MOCK_GH_WORKFLOW_RUN_RELEASE_TAG  File path where the dispatched release-tag is written
 #
 # Subcommand dispatch: $1 = top-level subcommand (workflow, run, release)
 
@@ -53,6 +54,8 @@ case "$SUBCOMMAND" in
           printf '%s' "${arg#correlation-id=}" > "$MOCK_GH_WORKFLOW_RUN_CORRELATION"
         elif [[ -n "${MOCK_GH_WORKFLOW_RUN_MODE:-}" && "$arg" == mode=* ]]; then
           printf '%s' "${arg#mode=}" > "$MOCK_GH_WORKFLOW_RUN_MODE"
+        elif [[ -n "${MOCK_GH_WORKFLOW_RUN_RELEASE_TAG:-}" && "$arg" == release-tag=* ]]; then
+          printf '%s' "${arg#release-tag=}" > "$MOCK_GH_WORKFLOW_RUN_RELEASE_TAG"
         fi
         previous="$arg"
       done
