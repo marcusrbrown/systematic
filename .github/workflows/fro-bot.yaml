@@ -762,6 +762,10 @@ jobs:
     # Read by the approval-backstop job, which runs on a separate runner.
     outputs:
       allowed: ${{ steps.approval-rule.outputs.allowed }}
+      # Release-notes narration only: the apply-release-notes job downloads the
+      # candidate by this artifact ID. Both are empty for every other trigger.
+      candidate-exists: ${{ steps.stage-candidate.outputs.exists }}
+      candidate-artifact-id: ${{ steps.upload-candidate.outputs.artifact-id }}
     if: >-
       (
         github.event.pull_request == null ||
@@ -1070,6 +1074,26 @@ jobs:
               || ''
             }}
           prompt: ${{ env.PROMPT }}
+
+      # The candidate lives under .context/, a hidden path that upload-artifact
+      # skips, so the stage step checks it and copies it to the runner temp
+      # directory; only that copy is uploaded. A missing or rejected candidate
+      # does not fail this job: it sets exists=false and the apply job decides.
+      # No secret is in scope here, so a tampered workspace gains nothing.
+      - name: Stage the release-notes candidate
+        id: stage-candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes'
+        run: bun scripts/release-notes-candidate.ts stage --workspace "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP"
+
+      - name: Upload the release-notes candidate
+        id: upload-candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes' && steps.stage-candidate.outputs.exists == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes-candidate-${{ inputs.correlation-id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-notes-candidate.md
+          retention-days: 1
+          if-no-files-found: error
 
   # Deterministic backstop for R23: whatever the agent did, a fro-bot APPROVED
   # review on a PR where approval is not allowed gets dismissed. Comment-triggered

@@ -678,6 +678,113 @@ describe('Fro Bot workflow contracts', () => {
       }
     })
 
+    describe('candidate hand-off', () => {
+      const STAGE_STEP = 'Stage the release-notes candidate'
+      const UPLOAD_STEP = 'Upload the release-notes candidate'
+      const UPLOAD_PIN =
+        'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2'
+
+      function releasePredicate(step: RecordValue): string {
+        // The upload also waits on the stage step's output; the rest is the release gate.
+        return asString(step.if, 'step if').split(' && steps.')[0] ?? ''
+      }
+
+      it('stages and uploads only for release-notes, after the agent step', () => {
+        const steps = froBotSteps()
+        const agent = stepIndex(steps, 'Run Fro Bot')
+
+        for (const name of [STAGE_STEP, UPLOAD_STEP]) {
+          const step = findStep(steps, name)
+          const resolve = compileExpression(releasePredicate(step))
+
+          expect(stepIndex(steps, name), name).toBeGreaterThan(agent)
+          for (const [event_name, inputs, release] of ROUTES) {
+            expect(resolve({ event_name, schedule: '' }, inputs), name).toBe(
+              String(release),
+            )
+          }
+        }
+      })
+
+      it('uploads only after the stage step reports a candidate', () => {
+        const steps = froBotSteps()
+        const stage = findStep(steps, STAGE_STEP)
+        const upload = findStep(steps, UPLOAD_STEP)
+
+        expect(stepIndex(steps, STAGE_STEP)).toBeLessThan(
+          stepIndex(steps, UPLOAD_STEP),
+        )
+        expect(stage.id).toBe('stage-candidate')
+        expect(asString(upload.if, 'upload if')).toContain(
+          "steps.stage-candidate.outputs.exists == 'true'",
+        )
+        // Success-path semantics: neither step names a status function.
+        for (const step of [stage, upload]) {
+          expect(asString(step.if, 'step if')).not.toMatch(
+            /\b(always|failure|cancelled|success)\(\)/,
+          )
+        }
+      })
+
+      it('runs the stage subcommand with the runner workspace and temp directory', () => {
+        const stage = findStep(froBotSteps(), STAGE_STEP)
+        const run = asString(stage.run, 'stage run')
+
+        expect(run).toContain(
+          'bun scripts/release-notes-candidate.ts stage --workspace "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP"',
+        )
+      })
+
+      it('uploads one pinned file from runner temp, outside the hidden scratch tree', () => {
+        const upload = findStep(froBotSteps(), UPLOAD_STEP)
+        const options = asRecord(upload.with, 'upload with')
+        const source = fs.readFileSync(WORKFLOW_PATH, 'utf8')
+
+        expect(source).toContain(`uses: ${UPLOAD_PIN}`)
+        expect(upload.uses).toBe(
+          'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+        )
+        expect(upload.id).toBe('upload-candidate')
+        expect(options.path).toBe(
+          `${EXPRESSION_PREFIX}{{ runner.temp }}/release-notes-candidate.md`,
+        )
+        expect(asString(options.path, 'upload path')).not.toContain('.context')
+        expect(options.name).toBe(
+          `release-notes-candidate-${EXPRESSION_PREFIX}{{ inputs.correlation-id }}-${EXPRESSION_PREFIX}{{ github.run_attempt }}`,
+        )
+        expect(options['retention-days']).toBe(1)
+        expect(options['if-no-files-found']).toBe('error')
+      })
+
+      it('exposes the existence flag and artifact ID as job outputs from those steps', () => {
+        const { workflow } = readWorkflow()
+        const jobs = asRecord(workflow.jobs, 'jobs')
+        const outputs = asRecord(
+          asRecord(jobs['fro-bot'], 'fro-bot job').outputs,
+          'fro-bot outputs',
+        )
+
+        expect(outputs['candidate-exists']).toBe(
+          `${EXPRESSION_PREFIX}{{ steps.stage-candidate.outputs.exists }}`,
+        )
+        expect(outputs['candidate-artifact-id']).toBe(
+          `${EXPRESSION_PREFIX}{{ steps.upload-candidate.outputs.artifact-id }}`,
+        )
+        expect(outputs.allowed).toBe(
+          `${EXPRESSION_PREFIX}{{ steps.approval-rule.outputs.allowed }}`,
+        )
+      })
+
+      it('holds no secret in the stage or upload step', () => {
+        const steps = froBotSteps()
+        for (const name of [STAGE_STEP, UPLOAD_STEP]) {
+          expect(JSON.stringify(findStep(steps, name)), name).not.toContain(
+            'secrets.',
+          )
+        }
+      })
+    })
+
     it('lists the narration control surfaces in the autoheal never-modify rule', () => {
       const prompt = autohealPromptText().replace(/\s+/g, ' ')
 
