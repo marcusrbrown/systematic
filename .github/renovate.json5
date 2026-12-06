@@ -49,6 +49,14 @@
       skipArtifactsUpdate: true,
     },
     {
+      // Lockfile maintenance changes only bun.lock, so skipping the artifact
+      // update leaves no changed files and Renovate never runs postUpgradeTasks
+      // or opens the PR. Let Renovate regenerate the lockfile for it.
+      matchManagers: ['bun', 'npm'],
+      matchUpdateTypes: ['lockFileMaintenance'],
+      skipArtifactsUpdate: false,
+    },
+    {
       description:
         'Keep @types/node on the Node major that CI and the release job run. Bump it together with node-version in the workflows.',
       matchPackageNames: ['@types/node'],
