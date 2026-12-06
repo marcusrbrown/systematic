@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import { collectSkillFiles } from '../../scripts/build-claude-code-plugin.ts'
 
 const REPO_ROOT = path.resolve(import.meta.dir, '../..')

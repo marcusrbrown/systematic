@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import { PROFILE_SUITE_FILES } from '../../scripts/host-contract-guard.ts'
 
 /**
@@ -35,8 +35,8 @@ function asArray(value: unknown, label: string): readonly unknown[] {
 
 function readWorkflow(): RecordValue {
   const source = fs.readFileSync(WORKFLOW_PATH, 'utf8')
-  const { JSON_SCHEMA } = yaml
-  return asRecord(yaml.load(source, { schema: JSON_SCHEMA }), 'workflow')
+  const { CORE_SCHEMA } = yaml
+  return asRecord(yaml.load(source, { schema: CORE_SCHEMA }), 'workflow')
 }
 
 function findStep(steps: readonly unknown[], name: string): RecordValue {

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { Writable } from 'node:stream'
 import { promisify } from 'node:util'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import semanticRelease, { type PluginSpec } from 'semantic-release'
 
 const execFileAsync = promisify(execFile)

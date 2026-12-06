@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 
 /**
  * Repo-wide invariants of the publish path: release.yaml is the only workflow
@@ -30,8 +30,8 @@ function loadWorkflows(): readonly Workflow[] {
     .sort()
     .map((file) => {
       const source = fs.readFileSync(path.join(WORKFLOWS_DIR, file), 'utf8')
-      // JSON_SCHEMA keeps the `on` key a string instead of YAML 1.1 boolean.
-      const parsed = yaml.load(source, { schema: yaml.JSON_SCHEMA })
+      // CORE_SCHEMA keeps the `on` key a string instead of YAML 1.1 boolean.
+      const parsed = yaml.load(source, { schema: yaml.CORE_SCHEMA })
       const jobs: Record<string, RecordValue> = {}
       if (isRecord(parsed) && isRecord(parsed.jobs)) {
         for (const [id, job] of Object.entries(parsed.jobs)) {

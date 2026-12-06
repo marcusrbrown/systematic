@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 
 /**
  * `Renovate / Renovate` is a required status context on main. A push to the
@@ -15,9 +15,9 @@ const WORKFLOW_PATH = path.resolve(
 )
 
 function readOn(): Record<string, unknown> {
-  const { JSON_SCHEMA } = yaml
+  const { CORE_SCHEMA } = yaml
   const workflow = yaml.load(fs.readFileSync(WORKFLOW_PATH, 'utf8'), {
-    schema: JSON_SCHEMA,
+    schema: CORE_SCHEMA,
   }) as { on: Record<string, unknown> }
   return workflow.on
 }

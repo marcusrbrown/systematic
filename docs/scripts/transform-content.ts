@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import { parseFrontmatter } from '../../src/lib/frontmatter.js'
 
 const __filename = fileURLToPath(import.meta.url)

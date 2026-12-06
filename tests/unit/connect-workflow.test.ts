@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 import { decisionLine, manifestMarker } from '../../src/lib/connect-ci.js'
 import { projectName } from '../../src/lib/connect-helper-core.js'
 import {
@@ -45,7 +45,7 @@ function asString(value: unknown, label: string): string {
 
 const SOURCE = fs.readFileSync(WORKFLOW_PATH, 'utf8')
 const WORKFLOW = asRecord(
-  yaml.load(SOURCE, { schema: yaml.JSON_SCHEMA }),
+  yaml.load(SOURCE, { schema: yaml.CORE_SCHEMA }),
   'workflow',
 )
 const JOBS = asRecord(WORKFLOW.jobs, 'jobs')
@@ -404,7 +404,7 @@ function readSharedAction(): { source: string; action: RecordValue } {
   return {
     source,
     action: asRecord(
-      yaml.load(source, { schema: yaml.JSON_SCHEMA }),
+      yaml.load(source, { schema: yaml.CORE_SCHEMA }),
       'shared action',
     ),
   }
@@ -438,7 +438,7 @@ function usesInRepository(): Array<{ file: string; uses: string }> {
   return files.flatMap((file) => {
     const parsed = asRecord(
       yaml.load(fs.readFileSync(path.join(ROOT, file), 'utf8'), {
-        schema: yaml.JSON_SCHEMA,
+        schema: yaml.CORE_SCHEMA,
       }),
       file,
     )
@@ -454,7 +454,7 @@ function usesInRepository(): Array<{ file: string; uses: string }> {
 
 const FRO_BOT_SOURCE = fs.readFileSync(FRO_BOT_PATH, 'utf8')
 const FRO_BOT = asRecord(
-  yaml.load(FRO_BOT_SOURCE, { schema: yaml.JSON_SCHEMA }),
+  yaml.load(FRO_BOT_SOURCE, { schema: yaml.CORE_SCHEMA }),
   'fro-bot workflow',
 )
 const FRO_BOT_AGENT_STEP = asArray(
@@ -589,7 +589,7 @@ describe('the shared fro-bot agent action', () => {
     ].flatMap((file) => {
       const parsed = asRecord(
         yaml.load(fs.readFileSync(path.join(ROOT, file), 'utf8'), {
-          schema: yaml.JSON_SCHEMA,
+          schema: yaml.CORE_SCHEMA,
         }),
         file,
       )

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import yaml from 'js-yaml'
+import * as yaml from 'js-yaml'
 
 const WORKFLOW_PATH = path.resolve(
   process.cwd(),
@@ -39,8 +39,8 @@ function asString(value: unknown, label: string): string {
 
 function readWorkflow(): { source: string; workflow: RecordValue } {
   const source = fs.readFileSync(WORKFLOW_PATH, 'utf8')
-  const { JSON_SCHEMA } = yaml
-  const parsed = yaml.load(source, { schema: JSON_SCHEMA })
+  const { CORE_SCHEMA } = yaml
+  const parsed = yaml.load(source, { schema: CORE_SCHEMA })
   return {
     source,
     workflow: asRecord(parsed, 'workflow'),
@@ -132,7 +132,7 @@ function expectPromptFragments(
 }
 
 describe('Fro Bot workflow contracts', () => {
-  test('parses with JSON_SCHEMA and has read-only contents permission', () => {
+  test('parses with CORE_SCHEMA and has read-only contents permission', () => {
     const { workflow } = readWorkflow()
 
     expect(workflow.permissions).toEqual({ contents: 'read' })
@@ -289,7 +289,7 @@ describe('Fro Bot workflow contracts', () => {
         'utf8',
       )
       const workflow = asRecord(
-        yaml.load(source, { schema: yaml.JSON_SCHEMA }),
+        yaml.load(source, { schema: yaml.CORE_SCHEMA }),
         filename,
       )
       if (!isRecord(workflow.on)) continue
