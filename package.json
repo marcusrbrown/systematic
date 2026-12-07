@@ -121,7 +121,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
     "@opencode-ai/plugin": "1.19.6",
     "@opencode-ai/sdk": "1.19.6",
     "@opencode/client": "2.4.4",
@@ -148,7 +148,7 @@
     "zod": "4.6.7"
   },
   "overrides": {
-    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-ai": "1.8.0",
     "brace-expansion": "^5.0.8",
     "conventional-changelog-writer": ">=9",
     "cross-spawn": "^7.1.0",
