@@ -1,2 +1,5 @@
 [env]
 _.path = ["./node_modules/.bin"]
+# OpenCode V2 reads the TUI theme only from the global `cli.json`, not from `.opencode/tui.json`. This override, merged
+# over it, selects the repository's theme (`.opencode/themes/systematic.json`) for TUI sessions started in this checkout.
+OPENCODE_CLI_CONFIG_CONTENT = '{"theme":{"name":"systematic"}}'

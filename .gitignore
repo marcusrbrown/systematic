@@ -55,7 +55,6 @@ cep-guide.md
 !.opencode/
 .opencode/*
 !.opencode/themes/
-!.opencode/tui.json
 
 # BEGIN oh-my-opencode-slim clonedeps
 .slim/clonedeps/repos/
