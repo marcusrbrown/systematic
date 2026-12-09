@@ -28,7 +28,7 @@ systematic/
 ├── tests/
 │   ├── unit/         # Unit tests
 │   └── integration/  # Integration tests
-├── .opencode/        # Project-specific OpenCode config (theme, TUI)
+├── .opencode/        # Project-specific OpenCode config (TUI theme)
 ├── .claude-plugin/   # marketplace.json — Claude Code marketplace catalog entry
 └── dist/             # Compiled output (generated, not committed); includes pi-subagents/agents/, the curated Pi personas the package declares under pi.subagents.agents
 ```
@@ -253,8 +253,9 @@ no mocking libraries.
 
 **Purpose:** Project-specific OpenCode configuration. Not shipped in the npm package.
 
-**Contains:** `themes/systematic.json` and `tui.json`. Everything else under this directory
-is local tooling state and is gitignored.
+**Contains:** `themes/systematic.json`. Everything else under this directory is local tooling
+state and is gitignored. OpenCode V2 ignores `.opencode/tui.json`, so `mise.toml` selects the
+theme through `OPENCODE_CLI_CONFIG_CONTENT` for shells that run `mise activate`.
 
 `findCommandsInDir` (`src/lib/commands.ts`) still discovers `.opencode/commands/` for
 backward compatibility, but this repository ships no project commands of its own — the
