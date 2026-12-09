@@ -4,6 +4,27 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.41.2](https://github.com/marcusrbrown/systematic/compare/v3.41.1...v3.41.2) (2026-12-07)
+
+### Build System
+
+* **deps:** update Pi to v1.8.0 ([#1657](https://github.com/marcusrbrown/systematic/issues/1657)) ([bb27d8b](https://github.com/marcusrbrown/systematic/commit/bb27d8bdb2db1f795781def9be46cf190a4f69ff))
+
+### Documentation
+
+* **solutions:** refresh learnings from the 2026-12-06 connect report ([#1654](https://github.com/marcusrbrown/systematic/issues/1654)) ([fd7a95d](https://github.com/marcusrbrown/systematic/commit/fd7a95ddb39cdf82edc16f5f87c1c096dbc2b597))
+
+### Continuous Integration
+
+* **connect:** state what the default-branch guard covers ([#1655](https://github.com/marcusrbrown/systematic/issues/1655)) ([706b6e2](https://github.com/marcusrbrown/systematic/commit/706b6e20bcc783d2c50278e39039da700304eadb))
+* **fro-bot:** keep skipped bot events out of the issue concurrency group ([#1662](https://github.com/marcusrbrown/systematic/issues/1662)) ([d0df601](https://github.com/marcusrbrown/systematic/commit/d0df601e3ea5f165f1c039a16c24adc7a7de0729))
+
+### Miscellaneous Chores
+
+* **deps:** update bfra-me/.github to v4.47.0 ([#1660](https://github.com/marcusrbrown/systematic/issues/1660)) ([1636aa7](https://github.com/marcusrbrown/systematic/commit/1636aa761503b74b3c257f7ca60053b93dfa3653))
+* **deps:** update dependency @biomejs/biome to v2.6.10 ([#1656](https://github.com/marcusrbrown/systematic/issues/1656)) ([e905691](https://github.com/marcusrbrown/systematic/commit/e905691dbfe6abcc54c54c2ebaf88eaf25c12748))
+* **deps:** update fro-bot/agent to v0.163.0 ([#1661](https://github.com/marcusrbrown/systematic/issues/1661)) ([b498b03](https://github.com/marcusrbrown/systematic/commit/b498b031e302ef62cd31a4ad6a413f8195deff9f))
+
 ## [3.41.1](https://github.com/marcusrbrown/systematic/compare/v3.41.0...v3.41.1) (2026-12-06)
 
 ### Bug Fixes
