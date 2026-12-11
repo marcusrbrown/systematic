@@ -401,7 +401,9 @@ env:
        code-aware agent can catch:
        - Run `bun run typecheck` and report any failures.
        - Run `bun run lint` (Biome) and report any failures.
-       - Run `bun test tests/unit` and report any failures or new flakes.
+       - Run `TMPDIR=/var/tmp bun test tests/unit` and report any failures or
+         new flakes. The sandbox's default temp directory changes the mode of
+         new files, which fails file-mode assertions that pass in CI.
        - Run `bun scripts/content-integrity.ts` and report any new phantom
          `systematic:*` refs or banned-pattern hits.
        - Run `bun run surfaces:drift` and report the failing surfaces
@@ -454,7 +456,7 @@ env:
        Verify the project's full quality gate on the default branch:
        a. `bun run typecheck` — 0 errors.
        b. `bun run lint` — 0 errors (warnings reported but acceptable).
-       c. `bun test tests/unit` — all tests passing.
+       c. `TMPDIR=/var/tmp bun test tests/unit` — all tests passing.
        d. `bun run build` — completes without error.
        e. `bun scripts/content-integrity.ts` — 0 violations.
        f. `bun run surfaces:drift` — 0 drift on every surface. Run this
