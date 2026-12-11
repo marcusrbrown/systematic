@@ -8,7 +8,7 @@ import * as yaml from 'js-yaml'
 /**
  * Locks the privilege-separation invariants of .github/workflows/docs.yaml:
  *
- * - `build` runs repo code (bun install, docs/scripts, registry build) with
+ * - `build` runs repo code (bun install, docs/scripts, the docs build) with
  *   read-only credentials and never sees the deploy key.
  * - `deploy` is the only job that touches FRO_BOT_APPLICATION_* and runs no
  *   repo code, only the clone/replace/force-push of the downloaded artifact.
@@ -85,8 +85,6 @@ function runOf(step: RecordValue): string {
 const GITHUB_TOKEN_EXPR = '${{ github.token }}'
 // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal workflow expression
 const TAG_OUTPUT_EXPR = '${{ steps.target.outputs.tag }}'
-// biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal workflow expression
-const VERSION_OUTPUT_EXPR = '${{ steps.target.outputs.version }}'
 // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal workflow expression
 const PROCEED_OUTPUT_EXPR = '${{ steps.target.outputs.proceed }}'
 // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal workflow expression
@@ -394,13 +392,8 @@ describe('docs workflow build job target validation', () => {
     expect(run).toBe('bun run docs:generate')
   })
 
-  test('the registry is versioned from the validated tag, not raw event inputs', () => {
+  test('build steps never read raw event inputs for the version', () => {
     const steps = getSteps('build')
-    const registry = findStep(steps, 'Build registry')
-    expect(asRecord(registry.env, 'registry env').VERSION).toBe(
-      VERSION_OUTPUT_EXPR,
-    )
-    expect(runOf(registry)).toContain('"$VERSION"')
     expect(JSON.stringify(steps)).not.toContain('github.event.inputs.version')
     expect(JSON.stringify(steps)).not.toContain('inputs.version')
   })
@@ -637,11 +630,11 @@ describe('docs workflow deploy artifact check', () => {
     expect(result.status).not.toBe(0)
   })
 
-  test('.nojekyll and .well-known/ocx.json are accepted', () => {
+  test('.nojekyll and dot-directories are accepted', () => {
     const result = runCheck((dist) => {
       fs.writeFileSync(path.join(dist, '.nojekyll'), '')
       fs.mkdirSync(path.join(dist, '.well-known'))
-      fs.writeFileSync(path.join(dist, '.well-known', 'ocx.json'), '{}')
+      fs.writeFileSync(path.join(dist, '.well-known', 'example.json'), '{}')
       fs.writeFileSync(path.join(dist, 'index.html'), '<html></html>')
     })
 

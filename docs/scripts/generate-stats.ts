@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { type ParseError, parse as parseJsonc } from 'jsonc-parser'
+import { isDiscoverableMarkdown } from '../../src/lib/walk-dir.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -22,6 +22,7 @@ const OUTPUT_PATH = path.join(__dirname, '../src/data/stats.json')
 export interface Stats {
   skills: number
   agents: number
+  /** Skills plus agents. */
   components: number
   version: string
 }
@@ -44,7 +45,10 @@ function countSkills(rootDir: string): number {
     ).length
 }
 
-/** Count .md files recursively under the agents/ directory. */
+/**
+ * Count agent files recursively under the agents/ directory: the .md files
+ * runtime discovery registers, so README.md files are not counted.
+ */
 function countAgents(rootDir: string): number {
   const agentsDir = path.join(rootDir, 'agents')
   if (!fs.existsSync(agentsDir)) return 0
@@ -54,50 +58,13 @@ function countAgents(rootDir: string): number {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
         walk(path.join(dir, entry.name))
-      } else if (entry.name.endsWith('.md')) {
+      } else if (isDiscoverableMarkdown(entry.name)) {
         count++
       }
     }
   }
   walk(agentsDir)
   return count
-}
-
-/**
- * Count entries in registry/registry.jsonc.
- *
- * Throws if the file is missing, malformed, or has no components array — a
- * zero count on the homepage is worse than a build failure.
- */
-function countComponents(rootDir: string): number {
-  const registryPath = path.join(rootDir, 'registry', 'registry.jsonc')
-
-  if (!fs.existsSync(registryPath)) {
-    throw new Error(
-      `registry/registry.jsonc not found at ${registryPath}. ` +
-        'Run `bun scripts/generate-registry.ts` first.',
-    )
-  }
-
-  const raw = fs.readFileSync(registryPath, 'utf8')
-  const errors: ParseError[] = []
-  const parsed: unknown = parseJsonc(raw, errors)
-
-  if (errors.length > 0) {
-    throw new Error(
-      `registry/registry.jsonc contains parse errors (${errors.length} error(s)). ` +
-        'Fix the registry file before regenerating stats.',
-    )
-  }
-
-  if (!isRecord(parsed) || !Array.isArray(parsed.components)) {
-    throw new Error(
-      'registry/registry.jsonc is missing the `components` array. ' +
-        'A zero component count would silently misrepresent the project.',
-    )
-  }
-
-  return parsed.components.length
 }
 
 /** Returns the latest git tag (e.g. "v2.24.0"), or null if unavailable. */
@@ -147,17 +114,19 @@ function resolveVersion(
  * Compute stats for the given repo root. Pure function — reads from the
  * filesystem but does not write anything.
  *
- * Pass a custom `rootDir` to isolate in tests (mirrors generate-registry.ts).
+ * Pass a custom `rootDir` to isolate in tests.
  * Pass a custom `resolveGitTag` to avoid shelling out to git in tests.
  */
 export function generateStats(
   rootDir: string,
   resolveGitTag: () => string | null = defaultResolveGitTag,
 ): Stats {
+  const skills = countSkills(rootDir)
+  const agents = countAgents(rootDir)
   return {
-    skills: countSkills(rootDir),
-    agents: countAgents(rootDir),
-    components: countComponents(rootDir),
+    skills,
+    agents,
+    components: skills + agents,
     version: resolveVersion(rootDir, resolveGitTag),
   }
 }

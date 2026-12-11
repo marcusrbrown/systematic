@@ -202,15 +202,13 @@ ok, 1 rejection/oversized/invalid UTF-8, 2 usage/TTY/read failure) and one excep
 - **npm / OpenCode / Pi package layout** — real Node execution from an extracted
   `npm pack --ignore-scripts` archive, resolving the script through its packaged
   `skills/ce-review` directory [RV-1].
-- **OCX-selected tree** — real Node execution from the `ce-review` component's
-  declared file selection [RV-1].
 - **Claude Code generated bundle** — real Node execution from the output written
   by `generatePluginFiles`/`writePluginFiles` [RV-1].
 - **OpenCode scripted host** — a real scripted-host session loads the packaged
   `ce:review` skill and invokes the packaged script's `return` subcommand through
   its `SKILL_DIR` anchor [RV-2].
 
-No live Pi, OCX, or Claude Code runtime host was executed for this check; those
+No live Pi or Claude Code runtime host was executed for this check; those
 layouts are proven by package-tree execution under real Node, not by running the
 harness. This is package-tree execution plus one real OpenCode scripted host,
 not cross-harness runtime parity.
@@ -230,8 +228,6 @@ Recorded execution evidence for this surface:
 - **npm / OpenCode / Pi package layout** — real Node execution from an extracted
   `npm pack --ignore-scripts` archive, resolving the helper through its packaged
   `skills/pr-attachments` directory [PA-1].
-- **OCX-selected tree** — real Node execution from the `pr-attachments` component's declared file
-  selection, with a negative control for a selection that omits the helper [PA-1].
 - **Claude Code generated bundle** — real Node execution from the output written by
   `generatePluginFiles`/`writePluginFiles`, with the helper byte-identical to source [PA-1].
 - **Skill contract** — `SKILL.md` is parsed as data: the mode and dispatch tables, the `SKILL_DIR`
@@ -255,7 +251,7 @@ hand against real GitHub repositories, which exercised GitHub's raw-content serv
 live evidence is reproduced by the test suite.
 
 The offline dry run uses no real `gh` and no network. The helper's `verify` subcommand is tested
-against a local HTTP server (`tests/unit/pr-attachments-verify.test.ts`). No live Pi, OCX or Claude
+against a local HTTP server (`tests/unit/pr-attachments-verify.test.ts`). No live Pi or Claude
 Code host was executed. `SKILL_DIR` resolution on Pi and Claude Code is evidenced from the package
 tree only. These layouts are proven by package-tree execution under real Node and by a scripted run
 of the skill's own commands, plus one live OpenCode run, not cross-harness runtime parity.
@@ -347,9 +343,9 @@ Migrated-skill discipline is enforced by the [content-integrity gate](scripts/co
 - **GH-6** — [Copilot CLI skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills).
 - **GH-7** — [Copilot best-practices instructions](https://docs.github.com/en/copilot/get-started/best-practices).
 - **GH-8** — [Copilot `AGENTS.md` support](https://github.blog/changelog/2025-08-28-copilot-coding-agent-now-supports-agents-md-custom-instructions/).
-- **RV-1** — `tests/unit/ce-review-validator-packaging.test.ts` (real Node execution from the npm/OpenCode/Pi package tree, the OCX-selected tree, and the Claude Code generated bundle).
+- **RV-1** — `tests/unit/ce-review-validator-packaging.test.ts` (real Node execution from the npm/OpenCode/Pi package tree and the Claude Code generated bundle).
 - **RV-2** — `tests/integration/ce-review-return-validation.test.ts` (real OpenCode scripted host invoking the packaged `skills/ce-review/scripts/validate-review.mjs` through its `SKILL_DIR` anchor).
-- **PA-1** — `tests/unit/pr-attachments-packaging.test.ts` (real Node execution of `skills/pr-attachments/scripts/pr-attachments.mjs` from the npm-packed archive, the OCX-selected tree and the Claude Code generated bundle; nothing under `docs/evidence/` ships).
+- **PA-1** — `tests/unit/pr-attachments-packaging.test.ts` (real Node execution of `skills/pr-attachments/scripts/pr-attachments.mjs` from the npm-packed archive and the Claude Code generated bundle; nothing under `docs/evidence/` ships).
 - **PA-2** — `tests/unit/pr-attachments-contract.test.ts` (`skills/pr-attachments/SKILL.md` contract: modes, argument dispatch, `SKILL_DIR` anchor, publishing order, bans).
 - **PA-3** — `tests/unit/pr-attachments-dry-run.test.ts` (the skill's fenced blocks run offline against a temporary repository and a local bare remote, with the real helper).
 - **WT-1** — `skills/using-systematic/references/worktree-placement.md` (the rule text); `tests/unit/bootstrap.test.ts:1043-1092` (exact text, at most 350 bytes, names `git-worktree` and `.worktrees/<branch>`, keeps the raw-add ban and the carve-out sentence, no harness identifiers, no `CLAUDE.md` literal).

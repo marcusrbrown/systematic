@@ -2,8 +2,7 @@
 // (`skills/ce-review/scripts/ensure-ignore.mjs` and
 // `skills/ce-review-cleanup/scripts/cleanup.mjs`) actually run -- not just
 // exist -- from every distributed shape a consumer can reach them through:
-// an OCX producer-only file selection, an OCX cleanup-only file selection,
-// a real `npm pack` archive, and the generated Claude Code plugin bundle.
+// a real `npm pack` archive and the generated Claude Code plugin bundle.
 // Every invocation runs against a synthetic fake project in its own temp
 // directory; nothing here touches this repository's own `.context/`.
 //
@@ -15,14 +14,12 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parse as parseJsonc } from 'jsonc-parser'
 import {
   generatePluginFiles,
   writePluginFiles,
 } from '../../scripts/build-claude-code-plugin.ts'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-const REGISTRY_PATH = path.join(REPO_ROOT, 'registry/registry.jsonc')
 
 const ENSURE_IGNORE_REL = 'skills/ce-review/scripts/ensure-ignore.mjs'
 const CLEANUP_REL = 'skills/ce-review-cleanup/scripts/cleanup.mjs'
@@ -166,51 +163,6 @@ function makeFakeProject(): {
   return { projectRoot, reviewRoot }
 }
 
-// ── Registry (OCX) component reading -- no `as` casts, runtime-narrowed ────
-
-interface RegistryComponent {
-  readonly name: string
-  readonly type: string
-  readonly files?: readonly string[]
-  readonly dependencies?: readonly string[]
-}
-
-function toRegistryComponent(value: unknown): RegistryComponent | undefined {
-  if (!isRecord(value)) return undefined
-  if (typeof value.name !== 'string' || typeof value.type !== 'string') {
-    return undefined
-  }
-  const files = isStringArray(value.files) ? value.files : undefined
-  const dependencies = isStringArray(value.dependencies)
-    ? value.dependencies
-    : undefined
-  return { dependencies, files, name: value.name, type: value.type }
-}
-
-function readRegistryComponents(): RegistryComponent[] {
-  const raw = fs.readFileSync(REGISTRY_PATH, 'utf8')
-  const parsed: unknown = parseJsonc(raw)
-  if (!isRecord(parsed) || !Array.isArray(parsed.components)) {
-    throw new Error(
-      'registry.jsonc did not parse into the expected { components: [] } shape',
-    )
-  }
-  const components: RegistryComponent[] = []
-  for (const entry of parsed.components) {
-    const component = toRegistryComponent(entry)
-    if (component) components.push(component)
-  }
-  return components
-}
-
-function findComponent(name: string): RegistryComponent {
-  const component = readRegistryComponents().find((c) => c.name === name)
-  if (!component) {
-    throw new Error(`registry component "${name}" not found`)
-  }
-  return component
-}
-
 function copyDeclaredFiles(destRoot: string, files: readonly string[]): void {
   for (const relPath of files) {
     const src = path.join(REPO_ROOT, relPath)
@@ -245,119 +197,7 @@ describe('distributed helper source shape (precondition for negative controls)',
 })
 
 // ═══════════════════════════════════════════════════════════════════════
-// Channel 1: OCX producer-only file selection (ce-review component)
-// ═══════════════════════════════════════════════════════════════════════
-
-describe('OCX producer-only file selection (ce-review component)', () => {
-  test('declared files include the ignore helper and not the cleanup helper', () => {
-    const component = findComponent('ce-review')
-    expect(component.files ?? []).toContain(ENSURE_IGNORE_REL)
-    expect(component.files ?? []).not.toContain(CLEANUP_REL)
-  })
-
-  test('copying only the manifest-declared files and running the helper protects a synthetic Git project', () => {
-    const component = findComponent('ce-review')
-    if (!component.files) throw new Error('ce-review declares no files')
-    const consumerRoot = makeTempDir('ocx-ce-review-only-')
-    copyDeclaredFiles(consumerRoot, component.files)
-    const helperPath = path.join(consumerRoot, ENSURE_IGNORE_REL)
-    expect(fs.existsSync(helperPath)).toBe(true)
-
-    const { projectRoot } = makeFakeProject()
-    const env = isolatedEnv()
-    const init = spawnSync('git', ['init', '-q'], { cwd: projectRoot, env })
-    expect(init.status).toBe(0)
-
-    const run = runNode(helperPath, ['--root', projectRoot], { env })
-    expect(run.exitCode).toBe(0)
-    expect(parseJsonRecord(run.stdout).status).toBe('protected')
-
-    const gitignoreBytes = fs.readFileSync(
-      path.join(projectRoot, '.context/.gitignore'),
-      'utf8',
-    )
-    expect(gitignoreBytes).toBe('/systematic/ce-review/\n')
-
-    const check = spawnSync(
-      'git',
-      [
-        'check-ignore',
-        '--no-index',
-        '-q',
-        '--',
-        '.context/systematic/ce-review/',
-      ],
-      { cwd: projectRoot, env },
-    )
-    expect(check.status).toBe(0)
-  })
-
-  test('negative control: a registry entry missing the helper path loses it from the copied tree, and invoking the missing path fails loudly', () => {
-    const component = findComponent('ce-review')
-    if (!component.files) throw new Error('ce-review declares no files')
-    const driftedFiles = component.files.filter((f) => f !== ENSURE_IGNORE_REL)
-    expect(driftedFiles.length).toBeLessThan(component.files.length)
-
-    const consumerRoot = makeTempDir('ocx-ce-review-drifted-')
-    copyDeclaredFiles(consumerRoot, driftedFiles)
-    const missingHelperPath = path.join(consumerRoot, ENSURE_IGNORE_REL)
-    expect(fs.existsSync(missingHelperPath)).toBe(false)
-
-    const { projectRoot } = makeFakeProject()
-    const run = runNode(missingHelperPath, ['--root', projectRoot])
-    expect(run.exitCode).not.toBe(0)
-    expect(run.stderr).toMatch(/Cannot find module|ENOENT/)
-  })
-})
-
-// ═══════════════════════════════════════════════════════════════════════
-// Channel 2: OCX cleanup-only file selection (ce-review-cleanup component)
-// ═══════════════════════════════════════════════════════════════════════
-
-describe('OCX cleanup-only file selection (ce-review-cleanup component)', () => {
-  test('declared files include only the cleanup helper, with no ce-review cross-dependency', () => {
-    const component = findComponent('ce-review-cleanup')
-    expect(component.files ?? []).toContain(CLEANUP_REL)
-    expect(component.files ?? []).not.toContain(ENSURE_IGNORE_REL)
-    expect(component.dependencies ?? []).not.toContain('ce-review')
-  })
-
-  test('copying only the manifest-declared files runs a real preview against synthetic old runs, with no evidence canary in stdout/stderr', () => {
-    const component = findComponent('ce-review-cleanup')
-    if (!component.files) {
-      throw new Error('ce-review-cleanup declares no files')
-    }
-    const consumerRoot = makeTempDir('ocx-ce-review-cleanup-only-')
-    copyDeclaredFiles(consumerRoot, component.files)
-    const helperPath = path.join(consumerRoot, CLEANUP_REL)
-    expect(fs.existsSync(helperPath)).toBe(true)
-
-    const { projectRoot, reviewRoot } = makeFakeProject()
-    const canary = 'CANARY-MARKER-8f3c2b91'
-    createCandidateRun(reviewRoot, 'old-run-a', {
-      ageDays: 45,
-      summary: { note: canary, run_status: 'completed', schema_version: 1 },
-    })
-    createCandidateRun(reviewRoot, 'recent-run-b', { ageDays: 2 })
-
-    const preview = runNode(helperPath, [
-      'preview',
-      '--root',
-      projectRoot,
-      '--age',
-      '30d',
-      '--ack-offline',
-    ])
-    expect(preview.exitCode).toBe(0)
-    expect(preview.stdout).not.toContain(canary)
-    expect(preview.stderr).not.toContain(canary)
-    const response = parseJsonRecord(preview.stdout)
-    expect(response.result).toBe('preview')
-  })
-})
-
-// ═══════════════════════════════════════════════════════════════════════
-// Channel 3: real `npm pack` archive, extracted once and reused
+// Channel 1: real `npm pack` archive, extracted once and reused
 // ═══════════════════════════════════════════════════════════════════════
 
 describe('npm-packed archive: real execution from an extracted, isolated copy', () => {
@@ -521,7 +361,7 @@ describe('npm-packed archive: real execution from an extracted, isolated copy', 
 })
 
 // ═══════════════════════════════════════════════════════════════════════
-// Channel 4: Claude Code generated bundle -- generated exactly once
+// Channel 2: Claude Code generated bundle -- generated exactly once
 // ═══════════════════════════════════════════════════════════════════════
 
 describe('Claude Code packaged bytes and execution (single generated fixture)', () => {
@@ -577,12 +417,8 @@ describe('Claude Code packaged bytes and execution (single generated fixture)', 
 
 describe('negative controls: distributed-copy corruption (never mutates real source)', () => {
   test('removing the helper from a distributed copy makes invocation fail loudly, not silently pass', () => {
-    const component = findComponent('ce-review-cleanup')
-    if (!component.files) {
-      throw new Error('ce-review-cleanup declares no files')
-    }
     const consumerRoot = makeTempDir('negative-removed-helper-')
-    copyDeclaredFiles(consumerRoot, component.files)
+    copyDeclaredFiles(consumerRoot, [CLEANUP_REL])
     const helperPath = path.join(consumerRoot, CLEANUP_REL)
     // Control: the helper is present and runnable before removal.
     expect(fs.existsSync(helperPath)).toBe(true)

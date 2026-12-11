@@ -3,10 +3,9 @@
  * Check every `provider/model` ID Systematic ships against the models.dev
  * catalog. Dev-only: nothing runs this in CI, and it is not part of the
  * published package. Run it before approving a release PR that touches the
- * OMO profile or model IDs (see RELEASING.md).
+ * docs pages or the config schema model IDs (see RELEASING.md).
  *
  * Scanned (committed or untracked-but-not-ignored files only):
- *   - registry/files/profiles/omo/**   the OMO profile and its AGENTS.md
  *   - docs/public/schemas/**           the committed config schema JSON
  *   - docs/src/content/docs/**         the docs pages
  * Not scanned: skills/**, dist/, TypeScript source, tests, docs/plans,
@@ -56,11 +55,7 @@ const ROOT_DIR = path.resolve(
 )
 
 /** Directories scanned, relative to the repo root. */
-const SCANNED_DIRS = [
-  'registry/files/profiles/omo',
-  'docs/public/schemas',
-  'docs/src/content/docs',
-] as const
+const SCANNED_DIRS = ['docs/public/schemas', 'docs/src/content/docs'] as const
 
 const SCANNED_EXTENSIONS = new Set(['.json', '.jsonc', '.md', '.mdx'])
 const STRUCTURED_EXTENSIONS = new Set(['.json', '.jsonc'])

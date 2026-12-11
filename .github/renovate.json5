@@ -139,8 +139,8 @@
     // `bun run postupgrade` builds, then regenerates every generated surface through
     // `bun run surfaces:regen` (the list lives in scripts/lib/generated-surfaces.ts):
     // skills/agent-browser/SKILL.md from the pinned package, the config and review
-    // JSON schemas from zod's toJSONSchema output, the registry, the Pi persona
-    // fixtures and the rest. A bump that changes any of them lands the regenerated
+    // JSON schemas from zod's toJSONSchema output, the Pi persona fixtures
+    // and the rest. A bump that changes any of them lands the regenerated
     // file in the same Renovate PR instead of failing the drift gates.
     commands: ['bun install', 'bun run fix', 'bun run postupgrade'],
     executionMode: 'branch',

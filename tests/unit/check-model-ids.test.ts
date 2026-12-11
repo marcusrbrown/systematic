@@ -505,7 +505,7 @@ describe('resolveCatalogPath', () => {
 
 describe('runCli', () => {
   const MTIME = new Date('2026-11-03T12:00:00.000Z')
-  const OMO = 'registry/files/profiles/omo/oh-my-opencode.jsonc'
+  const JSON_SOURCE = 'docs/public/schemas/v3/model-fixture.jsonc'
   const MIGRATION = 'docs/src/content/docs/guides/model-defaults-migration.mdx'
 
   interface Calls {
@@ -576,7 +576,9 @@ describe('runCli', () => {
   test('passes with exit 0 and prints the catalog source and cache mtime', async () => {
     const { deps } = makeDeps({
       catalogText,
-      sources: [{ path: OMO, text: '"model": "anthropic/claude-opus-5-5"' }],
+      sources: [
+        { path: JSON_SOURCE, text: '"model": "anthropic/claude-opus-5-5"' },
+      ],
     })
     const result = await runCli([], deps)
     expect(result.exitCode).toBe(0)
@@ -584,27 +586,29 @@ describe('runCli', () => {
     expect(result.stdout).toContain('2026-11-03')
   })
 
-  test('AE1: a profile model the catalog no longer lists exits 1 with file, line and missing', async () => {
+  test('AE1: a JSON-source model the catalog no longer lists exits 1 with file, line and missing', async () => {
     const { deps } = makeDeps({
       catalogText,
       sources: [
         {
-          path: OMO,
+          path: JSON_SOURCE,
           text: '{\n  "quick": {\n    "model": "anthropic/claude-gone"\n  }\n}',
         },
       ],
     })
     const result = await runCli([], deps)
     expect(result.exitCode).toBe(1)
-    expect(result.stdout).toContain(`${OMO}:3`)
+    expect(result.stdout).toContain(`${JSON_SOURCE}:3`)
     expect(result.stdout).toContain('missing')
     expect(result.stdout).toContain('anthropic/claude-gone')
   })
 
-  test('AE2: a deprecated profile model exits 1 labelled deprecated', async () => {
+  test('AE2: a deprecated JSON-source model exits 1 labelled deprecated', async () => {
     const { deps } = makeDeps({
       catalogText,
-      sources: [{ path: OMO, text: '"model": "anthropic/claude-retired"' }],
+      sources: [
+        { path: JSON_SOURCE, text: '"model": "anthropic/claude-retired"' },
+      ],
     })
     const result = await runCli([], deps)
     expect(result.exitCode).toBe(1)
@@ -615,7 +619,9 @@ describe('runCli', () => {
   test('AE3: no cache and no --fetch exits 2 saying no catalog was available', async () => {
     const { deps, calls } = makeDeps({
       catalogText: new Error('ENOENT: no such file'),
-      sources: [{ path: OMO, text: '"model": "anthropic/claude-opus-5-5"' }],
+      sources: [
+        { path: JSON_SOURCE, text: '"model": "anthropic/claude-opus-5-5"' },
+      ],
     })
     const result = await runCli([], deps)
     expect(result.exitCode).toBe(2)
@@ -628,7 +634,7 @@ describe('runCli', () => {
       catalogText,
       sources: [
         {
-          path: OMO,
+          path: JSON_SOURCE,
           text: '{ "model": "anthropic/claude-budget", "variant": "high" }',
         },
       ],
@@ -644,7 +650,7 @@ describe('runCli', () => {
       catalogText,
       sources: [
         {
-          path: OMO,
+          path: JSON_SOURCE,
           text: '{ "model": "anthropic/claude-opus-5-5", "variant": "zzz" }',
         },
       ],
@@ -703,7 +709,7 @@ describe('runCli', () => {
   test('exits 2 for a catalog with providers but no model entries', async () => {
     const { deps } = makeDeps({
       catalogText: '{"openai":{"models":{}}}',
-      sources: [{ path: OMO, text: '"model": "openai/gpt-5.3-codex"' }],
+      sources: [{ path: JSON_SOURCE, text: '"model": "openai/gpt-5.3-codex"' }],
     })
     const result = await runCli([], deps)
     expect(result.exitCode).toBe(2)
@@ -714,7 +720,9 @@ describe('runCli', () => {
   test('exits 2 when a catalog model entry is not an object', async () => {
     const { deps } = makeDeps({
       catalogText: '{"anthropic":{"models":{"claude-opus-5-5":true}}}',
-      sources: [{ path: OMO, text: '"model": "anthropic/claude-opus-5-5"' }],
+      sources: [
+        { path: JSON_SOURCE, text: '"model": "anthropic/claude-opus-5-5"' },
+      ],
     })
     const result = await runCli([], deps)
     expect(result.exitCode).toBe(2)
@@ -738,7 +746,7 @@ describe('runCli', () => {
     const { deps } = makeDeps({
       catalogText,
       sources: [
-        { path: OMO, text: '"model": "anthropic/claude-opus-5-5"' },
+        { path: JSON_SOURCE, text: '"model": "anthropic/claude-opus-5-5"' },
         { path: 'docs/src/content/docs/guides/x.mdx', text: '' },
       ],
       readFails: {
@@ -765,12 +773,12 @@ describe('runCli', () => {
       test(`JSON: ${label} exits 1 as missing with the raw value`, async () => {
         const { deps } = makeDeps({
           catalogText,
-          sources: [{ path: OMO, text: `{"model":"${token}"}` }],
+          sources: [{ path: JSON_SOURCE, text: `{"model":"${token}"}` }],
         })
         const result = await runCli([], deps)
         expect(result.exitCode).toBe(1)
         expect(result.stdout).toMatch(
-          /missing\s+registry\/files\/profiles\/omo\/oh-my-opencode.jsonc:1\s+/,
+          /missing\s+docs\/public\/schemas\/v3\/model-fixture.jsonc:1\s+/,
         )
         expect(result.stdout).toContain(`  ${token}`)
       })
@@ -811,7 +819,9 @@ describe('runCli', () => {
     test('reads from models.dev into memory and never touches the cache', async () => {
       const { deps, calls } = makeDeps({
         fetchText: catalogText,
-        sources: [{ path: OMO, text: '"model": "anthropic/claude-opus-5-5"' }],
+        sources: [
+          { path: JSON_SOURCE, text: '"model": "anthropic/claude-opus-5-5"' },
+        ],
       })
       const result = await runCli(['--fetch'], deps)
       expect(result.exitCode).toBe(0)

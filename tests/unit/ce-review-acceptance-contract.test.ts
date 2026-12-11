@@ -289,11 +289,10 @@ describe('ce:review raw-return admission contract', () => {
       'skills/ce-review/scripts/validate-review.mjs',
     )
     expect(HARNESSES_NORM).toMatch(/npm|OpenCode|Pi/)
-    expect(HARNESSES_NORM).toMatch(/OCX/)
     expect(HARNESSES_NORM).toMatch(/Claude Code/)
     expect(HARNESSES_NORM).toMatch(/scripted/i)
     expect(HARNESSES_NORM).toMatch(
-      /(?:not|no)[^.]*(?:live|real)[^.]*(?:Pi|OCX|Claude)/i,
+      /(?:not|no)[^.]*(?:live|real)[^.]*(?:Pi|Claude)/i,
     )
   })
 })

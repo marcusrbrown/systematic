@@ -42,8 +42,8 @@ export interface GeneratedSurface {
  * derived edge points forward in this order.
  *
  * A surface whose outputs are also its triggers (agent-browser's
- * `ATTRIBUTIONS.md`, the schema's `bundled-names.ts`, the registry's own
- * file) re-matches itself after a commit. That over-reports harmlessly.
+ * `ATTRIBUTIONS.md`, the schema's `bundled-names.ts`) re-matches itself
+ * after a commit. That over-reports harmlessly.
  *
  * Triggers were derived from each generator's transitive imports. The
  * config-reference generator imports `scripts/generate-config-schema.ts` and
@@ -179,24 +179,6 @@ export const GENERATED_SURFACES: readonly GeneratedSurface[] = [
       'biome.json',
       'package.json',
       'bun.lock',
-    ],
-  },
-  {
-    name: 'registry',
-    regenScript: 'registry:generate',
-    checkScript: 'registry:drift',
-    outputs: ['registry/registry.jsonc'],
-    triggers: [
-      'scripts/generate-registry.ts',
-      'src/lib/agents.ts',
-      'src/lib/frontmatter.ts',
-      'src/lib/skills.ts',
-      'src/lib/validation.ts',
-      'src/lib/walk-dir.ts',
-      'agents/**',
-      'skills/**',
-      'registry/registry.jsonc',
-      'biome.json',
     ],
   },
   {

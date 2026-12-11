@@ -377,7 +377,7 @@ env:
        a. Check out the PR branch.
        b. Read the failing check logs to diagnose the root cause.
        c. Fix the issue (type errors, lint failures, test regressions,
-          build breaks, content-integrity violations, registry drift).
+          build breaks, content-integrity violations, generated-surface drift).
        d. Commit with a clear conventional-commit message and push to the
           PR branch.
        e. Comment on the PR explaining what failed and what was fixed.
@@ -758,10 +758,10 @@ env:
       any change here can break the live v2 automation that auto-applies
       narrative release bodies. If a fix appears to require touching them,
       stop and log under "Needs Human Attention".
-    - Never manually edit generated artifacts: `dist/registry/`,
-      `dist/schemas/`, `dist/index.js`, `dist/cli.js`,
+    - Never manually edit generated artifacts: `dist/schemas/`,
+      `dist/index.js`, `dist/cli.js`,
       `docs/public/schemas/`, `src/lib/bundled-names.ts`,
-      `registry/registry.jsonc`, `skills/agent-browser/SKILL.md`,
+      `skills/agent-browser/SKILL.md`,
       `skills/ce-review/references/review-summary-schema.json`,
       `skills/ce-review/references/findings-schema.json`,
       `skills/ce-review/references/reviewer-return-schema.json`,
@@ -774,9 +774,8 @@ env:
       `ATTRIBUTIONS.md`, or the generated region of
       `docs/src/content/docs/reference/configuration.mdx` (between the
       `SYSTEMATIC:FIELD-REFERENCE` markers; the prose outside them is
-      hand-written). These are produced by `bun run build`,
-      `bun run registry:build`, and the generators behind
-      `bun run surfaces:regen`. If drift is found, regenerate with
+      hand-written). These are produced by `bun run build` and the
+      generators behind `bun run surfaces:regen`. If drift is found, regenerate with
       `bun run surfaces:regen` and open a PR with the regenerated output.
       If regen refuses because of a schema shrink, or drift still fails after
       regen, report the case under Needs Human Attention: never hand-edit a
@@ -1098,7 +1097,7 @@ jobs:
           trusted-head-sha: ${{ steps.prehead.outputs.sha }}
           # Default brokered-push paths are src/, packages/*/src/ and docs/.
           # .github, scripts, package.json and lockfiles stay denied by the action.
-          brokered-push-extra-paths: skills,agents,tests,registry
+          brokered-push-extra-paths: skills,agents,tests
           model: >-
             ${{
               ((github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'review')) &&

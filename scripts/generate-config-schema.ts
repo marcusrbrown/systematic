@@ -45,8 +45,6 @@ import {
  * Without this pass the generator's plain `JSON.stringify(..., null, 2)`
  * output drifts from `bun run lint` expectations and the lint job fails
  * on otherwise-correct generated artifacts.
- *
- * Mirrors the pattern used in `scripts/generate-registry.ts`.
  */
 function formatJsonWithBiome(content: string, fileName: string): string {
   const result = spawnSync(
