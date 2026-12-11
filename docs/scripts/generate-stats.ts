@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isDiscoverableMarkdown } from '../../src/lib/walk-dir.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -44,7 +45,10 @@ function countSkills(rootDir: string): number {
     ).length
 }
 
-/** Count .md files recursively under the agents/ directory. */
+/**
+ * Count agent files recursively under the agents/ directory: the .md files
+ * runtime discovery registers, so README.md files are not counted.
+ */
 function countAgents(rootDir: string): number {
   const agentsDir = path.join(rootDir, 'agents')
   if (!fs.existsSync(agentsDir)) return 0
@@ -54,7 +58,7 @@ function countAgents(rootDir: string): number {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
         walk(path.join(dir, entry.name))
-      } else if (entry.name.endsWith('.md')) {
+      } else if (isDiscoverableMarkdown(entry.name)) {
         count++
       }
     }

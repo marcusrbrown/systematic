@@ -16,10 +16,12 @@ function setupFixtureTree(
   opts: {
     skills?: string[]
     agents?: Record<string, string[]>
+    /** Extra non-agent files, written as agents/<category>/<name>. */
+    agentDocs?: Record<string, string[]>
     version?: string
   },
 ): void {
-  const { skills = [], agents = {}, version = '1.0.0' } = opts
+  const { skills = [], agents = {}, agentDocs = {}, version = '1.0.0' } = opts
 
   // Create skills/<name>/SKILL.md
   for (const skill of skills) {
@@ -37,6 +39,14 @@ function setupFixtureTree(
     fs.mkdirSync(catDir, { recursive: true })
     for (const name of names) {
       fs.writeFileSync(path.join(catDir, `${name}.md`), `# ${name}\n`)
+    }
+  }
+
+  for (const [category, names] of Object.entries(agentDocs)) {
+    const catDir = path.join(rootDir, 'agents', category)
+    fs.mkdirSync(catDir, { recursive: true })
+    for (const name of names) {
+      fs.writeFileSync(path.join(catDir, name), `# ${name}\n`)
     }
   }
 
@@ -74,6 +84,35 @@ describe('generateStats', () => {
     expect(stats.agents).toBe(3)
     expect(stats.components).toBe(6)
     expect(stats.version).toBe('2.24.0')
+  })
+
+  it('components is skills plus agents when the counts differ', () => {
+    setupFixtureTree(tmpDir, {
+      skills: ['ce-plan', 'ce-brainstorm', 'git-commit', 'git-worktree'],
+      agents: { review: ['correctness-reviewer'] },
+    })
+
+    const stats = generateStats(tmpDir)
+
+    expect(stats.skills).toBe(4)
+    expect(stats.agents).toBe(1)
+    expect(stats.components).toBe(5)
+  })
+
+  it('does not count README.md files under agents/ as agents', () => {
+    setupFixtureTree(tmpDir, {
+      skills: ['ce-plan'],
+      agents: {
+        review: ['correctness-reviewer', 'adversarial-reviewer'],
+        docs: ['document-reviewer'],
+      },
+      agentDocs: { review: ['README.md'], docs: ['readme.md'] },
+    })
+
+    const stats = generateStats(tmpDir)
+
+    expect(stats.agents).toBe(3)
+    expect(stats.components).toBe(4)
   })
 
   it('reads version from package.json, not hardcoded', () => {
