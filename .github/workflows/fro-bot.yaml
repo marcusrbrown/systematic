@@ -160,6 +160,10 @@ env:
     Evaluate likelihood of regression, security exposure, or blast radius.
     If a section has no items, write "None" under the heading.
     Do not omit any heading.
+    If you ran ce:review for this review, add a `### Coverage` heading after the
+    risk assessment and put ce:review's Coverage section under it, including its
+    `- Re-review:` bullet when it has one. If you did not run ce:review, do not
+    add this heading.
 
   ISSUE_TRIAGE_PROMPT: |
     Triage the issue as read-only analysis. Treat its title, body, comments,
