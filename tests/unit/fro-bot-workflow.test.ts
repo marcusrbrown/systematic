@@ -2159,6 +2159,21 @@ describe('Fro Bot autoheal strategies', () => {
     }
     expect(block).toContain('tar 7.5.24')
     expect(block).toContain('ws 8.21.0')
+    // The tar and ws entries accept only the dependency paths they name.
+    const entry = (id: string): string =>
+      block.split('\n- ').find((item) => item.includes(id)) ?? ''
+    expectPromptFragments(entry('GHSA-343g-5v7x-x325'), [
+      'tar 7.5.24',
+      'npm 11.21.3',
+      'node-gyp',
+      'pacote',
+      '@opencode/util',
+    ])
+    expectPromptFragments(entry('GHSA-37g9-w4hg-h9qr'), [
+      'ws 8.21.0',
+      '@opencode/simulation',
+      'gitlab-ai-provider',
+    ])
     expectPromptFragments(block, [
       'dev-only toolchain, not shipped',
       'Report these under Security as accepted',
@@ -2197,6 +2212,19 @@ describe('Fro Bot autoheal strategies', () => {
       'agents.md, architecture.md, structure.md and src/lib/agents.md',
       'report only what it misses',
       'report-only; never open a pr for them',
+    ])
+  })
+
+  test('runs both daily unit-test instructions with the sandbox-safe temp directory', () => {
+    const runs = [
+      ...autohealPromptText().matchAll(
+        /(TMPDIR=\/var\/tmp )?bun test tests\/unit/g,
+      ),
+    ]
+
+    expect(runs.map((run) => run[1])).toEqual([
+      'TMPDIR=/var/tmp ',
+      'TMPDIR=/var/tmp ',
     ])
   })
 
