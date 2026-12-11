@@ -69,7 +69,7 @@ bun run surfaces:drift   # Check every surface and name each failure (CI runs th
   - See [`RELEASING.md`](RELEASING.md) and [source](docs/solutions/workflow-issues/pr-title-selects-release-type-under-squash-merge-2026-08-16.md).
 - **Bundled agents:** MUST omit the `model` field in frontmatter. OpenCode subagents inherit the invoking primary agent's model when `model` is unset (see https://opencode.ai/docs/agents/). The literal value `model: inherit` is NOT supported — it crashed subagent dispatch on OpenCode versions prior to [sst/opencode#17888](https://github.com/sst/opencode/pull/17888) (March 2026), and is undocumented in OpenCode. The content-integrity gate enforces this.
 
-  Bundled agent markdown and the runtime config emitted by the plain npm plugin stay model-free unless user-owned config supplies an explicit model overlay. OpenCode subagents inherit the invoking model. OCX/OMO installers may provide curated category routing through their registry profile; plain npm consumers lose category-aware routing unless they opt in.
+  Bundled agent markdown and the runtime config emitted by the plain npm plugin stay model-free unless user-owned config supplies an explicit model overlay. OpenCode subagents inherit the invoking model. Systematic ships no curated category routing: set models with the `agents.<name>.model` overlay (see [Agent and Category Overlays](docs/src/content/docs/reference/configuration.mdx)).
 
   A flat `agents.<name>.model` overlay applies to both OpenCode agents and in-process Pi delegates, not just OpenCode.
 

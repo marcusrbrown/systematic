@@ -12,12 +12,11 @@ Include the affected component, the version, and reproduction steps or a proof o
 - the `@fro.bot/systematic` plugin for OpenCode or Pi
 - the `systematic` CLI
 - the Claude Code plugin
-- the OCX registry at `fro.bot/systematic`
 - a bundled skill, agent or script
 
 You will receive an acknowledgement, and fixes for confirmed issues are coordinated privately before disclosure.
 
-Bundled skills include shell scripts that agents run, such as `skills/git-worktree/scripts/`. Report command injection or unsafe file handling in them like any other vulnerability. Report vulnerabilities in OpenCode, Pi, Claude Code or OCX themselves to those projects.
+Bundled skills include shell scripts that agents run, such as `skills/git-worktree/scripts/`. Report command injection or unsafe file handling in them like any other vulnerability. Report vulnerabilities in OpenCode, Pi or Claude Code themselves to those projects.
 
 ## Supported Versions
 

@@ -7,7 +7,7 @@ sidebar:
 
 The plain npm plugin no longer chooses a provider/model pair for a bundled agent category. Bundled agents inherit the invoking model unless user-owned configuration supplies an explicit `model` overlay.
 
-This is a removal for plain npm consumers, not a pure relocation. OCX/OMO installers may still provide curated category routing through their registry profile. Users of the plain npm package must opt in explicitly if they want category-aware routing.
+This is a removal for plain npm consumers, not a pure relocation. Systematic ships no curated category routing. Bundled agents are model-free, and you set models with the `agents.<name>.model` overlay (see [Agent and Category Overlays](/systematic/reference/configuration/#agent-and-category-overlays)). If you want category-aware routing, opt in with `categories` or `agents` overlays.
 
 ## Reconstructing the former mapping
 
@@ -51,9 +51,6 @@ For example:
 
 Set an exact `agents.<key>` overlay when one agent needs a different choice from the rest of its category. Set `model: null` to clear an explicit model and restore inheritance.
 
-## What changes by installation type
+## What changes
 
-- **Plain npm plugin:** bundled agents inherit the invoking model. Category-aware routing is absent unless you add `categories` or `agents` overlays in user-owned config.
-- **OCX/OMO installer:** the installer may apply a curated registry profile with explicit category model policy. That policy is separate from the plain npm plugin and is not reconstructed automatically by this migration.
-
-Bundled agent markdown remains model-free in both cases. The portable markdown contract did not change.
+Bundled agents inherit the invoking model. Category-aware routing is absent unless you add `categories` or `agents` overlays in user-owned config. Bundled agent markdown remains model-free. The portable markdown contract did not change.

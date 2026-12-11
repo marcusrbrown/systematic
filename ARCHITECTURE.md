@@ -103,7 +103,7 @@ harness:
 - **OpenCode** — the npm package itself is the OpenCode plugin, loaded directly via its default export.
   On v1 (1.18.29 and later) it goes in the `plugin` array; on v2 (2.2.5 and later) it goes in the
   `plugins` array. Older v1 and v2 versions are unsupported and get no shim. `setup --harness opencode`
-  writes only the v1 key; OCX installs also write v1 config.
+  writes only the v1 key.
 - **Pi** — the same npm package, loaded as a Pi extension via `setup --harness pi`, which writes an
   entry into `.pi/settings.json`. The package also declares `pi.subagents.agents`, pointing at
   `dist/pi-subagents/agents/`. `scripts/build-pi-package-agents.ts` generates that directory at build
@@ -278,9 +278,9 @@ These must hold at all times. CI enforces them via the content-integrity gate.
    frontmatter. OpenCode subagents inherit the invoking agent's model when `model` is absent. The
    literal value `model: inherit` is not supported and has caused crashes in older OpenCode versions.
    The OpenCode config hook also leaves bundled agents model-free unless user-owned config supplies
-   an explicit overlay. Model policy belongs to the user: OCX/OMO installers may provide curated
-   category routing through their registry profile, while plain npm consumers lose category-aware
-   routing unless they opt in.
+   an explicit overlay. Model policy belongs to the user: Systematic ships no curated category routing, and users
+   set models with the `agents.<name>.model` overlay (documented under "Agent and Category Overlays"
+   in `docs/src/content/docs/reference/configuration.mdx`).
 
 3. **Trust boundary on project config.** Project-level config (`.systematic.json` at the repository
    root, else `.opencode/systematic.json`) cannot set `model`, `variant`, `permission`, or `skills`.
@@ -495,7 +495,7 @@ agent.
   `hidden` overlay on it or its category withholds the default, which the v1 host would reject). `councillor`
   ships a written `bash: deny`. Pi and Claude Code take the five roles as ordinary subagents;
   `findPortableAgentsInDir` skips any `mode: primary` file, so the orchestrator never reaches their
-  catalogs, personas or bundles, nor the OCX `agents` bundle.
+  catalogs, personas or bundles.
 - **Config.** `council_seats` and `orchestrator_routing_file` are user-owned: both are in
   `CONFIG_PROTECTED_FIELD_PATHS` and `PROJECT_ALWAYS_PROTECTED_FIELDS`, so a project config never sets
   them (stripped before validation, with the shared top-level warning that never prints the value). There is

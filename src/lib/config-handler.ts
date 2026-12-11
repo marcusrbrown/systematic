@@ -770,8 +770,8 @@ export interface ConfigHandlerResult {
 /**
  * Create the config hook handler for the Systematic plugin.
  *
- * This follows the pattern used by oh-my-opencode to inject bundled agents,
- * skills (as commands), and commands into OpenCode's configuration.
+ * This injects bundled agents, skills (as commands), and commands into
+ * OpenCode's configuration.
  *
  * Bundled content is loaded and then tuned with Systematic agent overlays.
  * Existing native OpenCode agents with the same emitted key are preserved as
