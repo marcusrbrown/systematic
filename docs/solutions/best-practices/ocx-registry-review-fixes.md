@@ -213,7 +213,7 @@ for (const file of files) {
 
 - **Extract helpers early.** When error accumulation or validation loops appear in tests, extract immediately instead of letting complexity accumulate.
 - **Pattern:** Helpers return error arrays (`string[]`), test bodies call helpers and assert on collected errors.
-- **Threshold awareness:** Biome's `noExcessiveCognitiveComplexity` is set to 15. Functions hitting 12+ should be refactored proactively.
+- **Threshold awareness:** `biome.json` sets `noExcessiveCognitiveComplexity` to `warn` with no explicit limit, so Biome's default limit applies to non-test source. An override turns the rule off for `tests/**`, `skills/**/*.mjs` and `docs/scripts/**`, so lint does not flag a complex test body; keeping helpers out of test bodies is a readability choice there.
 
 ### Input Validation
 
@@ -243,7 +243,7 @@ for (const file of files) {
 
 For future OCX registry and build script changes:
 
-- [ ] Test functions under 15 cognitive complexity
+- [ ] Looping and error accumulation in tests live in helpers (the complexity rule is off for `tests/**`, so lint will not flag it)
 - [ ] CLI arguments validated with descriptive error messages
 - [ ] Registry URLs consistent across all profile configs
 - [ ] CI workflows use only essential external tools
