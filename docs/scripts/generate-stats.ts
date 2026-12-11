@@ -12,7 +12,8 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isDiscoverableMarkdown } from '../../src/lib/walk-dir.js'
+import { findAgentsInDir } from '../../src/lib/agents.js'
+import { findSkillsInDir } from '../../src/lib/skills.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -29,42 +30,6 @@ export interface Stats {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/** Count skill subdirectories that contain a SKILL.md file. */
-function countSkills(rootDir: string): number {
-  const skillsDir = path.join(rootDir, 'skills')
-  if (!fs.existsSync(skillsDir)) return 0
-
-  return fs
-    .readdirSync(skillsDir, { withFileTypes: true })
-    .filter(
-      (entry) =>
-        entry.isDirectory() &&
-        fs.existsSync(path.join(skillsDir, entry.name, 'SKILL.md')),
-    ).length
-}
-
-/**
- * Count agent files recursively under the agents/ directory: the .md files
- * runtime discovery registers, so README.md files are not counted.
- */
-function countAgents(rootDir: string): number {
-  const agentsDir = path.join(rootDir, 'agents')
-  if (!fs.existsSync(agentsDir)) return 0
-
-  let count = 0
-  function walk(dir: string): void {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
-        walk(path.join(dir, entry.name))
-      } else if (isDiscoverableMarkdown(entry.name)) {
-        count++
-      }
-    }
-  }
-  walk(agentsDir)
-  return count
 }
 
 /** Returns the latest git tag (e.g. "v2.24.0"), or null if unavailable. */
@@ -112,7 +77,8 @@ function resolveVersion(
 
 /**
  * Compute stats for the given repo root. Pure function — reads from the
- * filesystem but does not write anything.
+ * filesystem but does not write anything. Counts come from the plugin's own
+ * skill and agent discovery, so they cannot drift from what it registers.
  *
  * Pass a custom `rootDir` to isolate in tests.
  * Pass a custom `resolveGitTag` to avoid shelling out to git in tests.
@@ -121,8 +87,10 @@ export function generateStats(
   rootDir: string,
   resolveGitTag: () => string | null = defaultResolveGitTag,
 ): Stats {
-  const skills = countSkills(rootDir)
-  const agents = countAgents(rootDir)
+  // The same bundled-directory discovery the plugin runs at startup, with its
+  // default depth limits. A missing directory yields an empty list.
+  const skills = findSkillsInDir(path.join(rootDir, 'skills')).length
+  const agents = findAgentsInDir(path.join(rootDir, 'agents')).length
   return {
     skills,
     agents,
