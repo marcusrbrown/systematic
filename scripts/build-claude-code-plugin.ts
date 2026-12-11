@@ -39,7 +39,7 @@ import { findPortableAgentsInDir } from '../src/lib/agents.js'
 import { formatFrontmatter, parseFrontmatter } from '../src/lib/frontmatter.js'
 import { findSkillsInDir } from '../src/lib/skills.js'
 import { walkDir } from '../src/lib/walk-dir.js'
-import { isExcludedFile } from './generate-registry.js'
+import { isExcludedFile } from './lib/plugin-file-filter.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)

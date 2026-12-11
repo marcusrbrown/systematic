@@ -35,30 +35,13 @@ import {
 } from '../src/lib/agents.js'
 import { findSkillsInDir } from '../src/lib/skills.js'
 import { walkDir } from '../src/lib/walk-dir.js'
+import { isExcludedFile } from './lib/plugin-file-filter.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const PROJECT_ROOT = path.resolve(__dirname, '..')
 
 export const SCHEMA_URL = 'https://ocx.kdco.dev/schemas/v2/registry.json'
-
-export const EXCLUDED_FILE_NAMES: ReadonlySet<string> = new Set([
-  '.DS_Store',
-  '.gitkeep',
-  'AGENTS.md',
-])
-
-export const EXCLUDED_FILE_PATTERNS: ReadonlyArray<RegExp> = [
-  /\.bak$/,
-  /\.tmp$/,
-  /~$/,
-]
-
-export const EXCLUDED_DIR_NAMES: ReadonlySet<string> = new Set([
-  '__pycache__',
-  '.pytest_cache',
-  'node_modules',
-])
 
 const CURATED_TYPES = new Set(['bundle', 'profile', 'plugin'])
 
@@ -101,16 +84,6 @@ export interface RegistryOutput {
 /** V2 schema requires `^[a-z0-9]+(-[a-z0-9]+)*$` — replace underscores with hyphens. */
 export function sanitizeComponentName(name: string): string {
   return name.replace(/_/g, '-')
-}
-
-export function isExcludedFile(filePath: string): boolean {
-  const basename = path.basename(filePath)
-  if (EXCLUDED_FILE_NAMES.has(basename)) return true
-  if (EXCLUDED_FILE_PATTERNS.some((pattern) => pattern.test(basename))) {
-    return true
-  }
-  const segments = filePath.split(path.sep)
-  return segments.some((segment) => EXCLUDED_DIR_NAMES.has(segment))
 }
 
 /**
