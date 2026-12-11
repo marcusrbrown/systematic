@@ -235,6 +235,20 @@ describe('ce:review Stage 4', () => {
       /bundled persona[^.]*(?:also )?carr(?:y|ies)[^.]*closed values/i,
     )
   })
+
+  test('gives a named bundled reviewer no persona block and names the paste exception', () => {
+    const stage4 = normalize(SKILL)
+
+    expect(stage4).toMatch(
+      /dispatched as its named bundled agent already carries its persona[^.]*no `<persona>` block/,
+    )
+    expect(stage4).toMatch(
+      /Paste the persona file body[^.]*frontmatter stripped[^.]*only when the reviewer is not dispatched as its named bundled agent[^.]*can fall back to a generic agent/,
+    )
+    expect(normalize(TEMPLATE)).toMatch(
+      /\| `\{persona_file\}` \|[^|]*frontmatter stripped[^|]*\|[^|]*delete the whole `<persona>` block/,
+    )
+  })
 })
 
 describe('what the validator enforces for evidence', () => {
