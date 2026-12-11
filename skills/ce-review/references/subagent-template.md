@@ -144,11 +144,11 @@ Manifest (path, status, rename source, added lines, deleted lines):
 
 ## Variable Reference
 
-Every slot is filled with text. The filled prompt never tells the reviewer to read a skill file; the parent reads the files and pastes their contents.
+Every slot that stays in the prompt is filled with text. The filled prompt never tells the reviewer to read a skill file; the parent reads the files and pastes their contents.
 
 | Variable | Source | Description |
 |----------|--------|-------------|
-| `{persona_file}` | Agent markdown file content | The full persona definition (identity, failure modes, calibration, suppress conditions) |
+| `{persona_file}` | Agent markdown file body, YAML frontmatter stripped | The persona definition (identity, failure modes, calibration, suppress conditions). Filled only where Stage 4's persona rule says to paste it; otherwise delete the whole `<persona>` block, tags included |
 | `{diff_scope_rules}` | `references/diff-scope.md` content | Primary/secondary/pre-existing tier rules |
 | `{schema}` | `references/reviewer-return-schema.json` content | The reviewer-rooted JSON schema view reviewers must conform to. It is generated from the full findings schema and omits the parent-owned records |
 | `{intent_summary}` | Stage 2 output | 2-3 line description of what the change is trying to accomplish |

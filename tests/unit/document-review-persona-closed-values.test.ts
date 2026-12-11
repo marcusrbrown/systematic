@@ -195,6 +195,20 @@ describe('document-review Dispatch', () => {
       /bundled persona[^.]*(?:also )?carr(?:y|ies)[^.]*closed values/i,
     )
   })
+
+  test('gives a named bundled reviewer no persona block and names the paste exception', () => {
+    const dispatch = normalize(SKILL)
+
+    expect(dispatch).toMatch(
+      /dispatched as its named bundled agent already carries its persona[^.]*no `<persona>` block/,
+    )
+    expect(dispatch).toMatch(
+      /Paste the persona body only when the reviewer is not dispatched as its named bundled agent[^.]*can fall back to a generic agent/,
+    )
+    expect(dispatch).toMatch(
+      /\| `\{persona_file\}` \|[^|]*frontmatter stripped[^|]*delete the whole `<persona>` block/,
+    )
+  })
 })
 
 describe('what the schema enforces for evidence', () => {
