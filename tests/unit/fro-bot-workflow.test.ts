@@ -2109,8 +2109,31 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-9qmh-m7c6-f92p',
       // zod 4.1.8 / 3.25.76
       'GHSA-mrhx-c7xc-m3w5',
-      // npm 11.18.0 embedded tar
-      'GHSA-r292-9mhp-454m',
+      // tar 7.5.24 (npm-bundled copy and the @opencode/util copy)
+      'GHSA-25mm-r35j-6hgm',
+      'GHSA-wpwg-r92p-fjjh',
+      'GHSA-rgjp-p5j7-w36x',
+      'GHSA-qv2w-fc3h-pm27',
+      'GHSA-p96f-8xj2-g85p',
+      'GHSA-mpg7-vg3p-wc3m',
+      'GHSA-mhqm-9wj8-w7r4',
+      'GHSA-jmj2-9c5q-vw73',
+      'GHSA-hqgx-p3r3-2cfg',
+      'GHSA-gvrf-jx37-rjv5',
+      'GHSA-6wwr-g865-f46r',
+      'GHSA-4pf9-5fpx-xmr6',
+      'GHSA-3wwj-8j6r-q339',
+      'GHSA-98v3-7xjr-fg83',
+      'GHSA-ffhw-4r4q-5cwv',
+      'GHSA-7c32-79xj-j3jp',
+      'GHSA-72fp-85cc-g945',
+      'GHSA-xm6h-2993-3ch9',
+      'GHSA-9hmx-4f52-v64x',
+      'GHSA-9239-v992-p74f',
+      'GHSA-5qxq-cgm8-6j7r',
+      'GHSA-343g-5v7x-x325',
+      // ws 8.21.0 (@opencode/simulation and gitlab-ai-provider copies)
+      'GHSA-37g9-w4hg-h9qr',
       // npm-bundled glob and minimatch
       'GHSA-3g3m-2fjr-6pw4',
       'GHSA-g3hv-75wg-m249',
@@ -2134,7 +2157,23 @@ describe('Fro Bot autoheal strategies', () => {
     ]) {
       expect(block).not.toContain(id)
     }
-    expect(block).toContain('tar 7.5.20')
+    expect(block).toContain('tar 7.5.24')
+    expect(block).toContain('ws 8.21.0')
+    // The tar and ws entries accept only the dependency paths they name.
+    const entry = (id: string): string =>
+      block.split('\n- ').find((item) => item.includes(id)) ?? ''
+    expectPromptFragments(entry('GHSA-343g-5v7x-x325'), [
+      'tar 7.5.24',
+      'npm 11.21.3',
+      'node-gyp',
+      'pacote',
+      '@opencode/util',
+    ])
+    expectPromptFragments(entry('GHSA-37g9-w4hg-h9qr'), [
+      'ws 8.21.0',
+      '@opencode/simulation',
+      'gitlab-ai-provider',
+    ])
     expectPromptFragments(block, [
       'dev-only toolchain, not shipped',
       'Report these under Security as accepted',
@@ -2173,6 +2212,19 @@ describe('Fro Bot autoheal strategies', () => {
       'agents.md, architecture.md, structure.md and src/lib/agents.md',
       'report only what it misses',
       'report-only; never open a pr for them',
+    ])
+  })
+
+  test('runs both daily unit-test instructions with the sandbox-safe temp directory', () => {
+    const runs = [
+      ...autohealPromptText().matchAll(
+        /(TMPDIR=\/var\/tmp )?bun test tests\/unit/g,
+      ),
+    ]
+
+    expect(runs.map((run) => run[1])).toEqual([
+      'TMPDIR=/var/tmp ',
+      'TMPDIR=/var/tmp ',
     ])
   })
 
