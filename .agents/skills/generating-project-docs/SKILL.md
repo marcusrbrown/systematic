@@ -115,7 +115,7 @@ Audience: contributors who need to know where things live and where to put new c
 
 1. `# Structure` — H1 title + cross-references to `ARCHITECTURE.md` and `AGENTS.md`
 2. `## Directory Layout` — ASCII tree of the top-level directories with inline comments
-3. `## Directory Purposes` — H3 subsection per top-level directory (`src/`, `skills/`, `agents/`, `docs/`, `registry/`, `scripts/`, `tests/`, `.opencode/`)
+3. `## Directory Purposes` — H3 subsection per top-level directory (`src/`, `skills/`, `agents/`, `docs/`, `scripts/`, `tests/`, `.opencode/`)
 4. `## Key File Locations` — categorized tables: Entry Points, Configuration, Core Logic, Build / CI Scripts, Tests
 5. `## Naming Conventions` — bullets covering files, tests, skills, agents, functions, types, constants
 6. `## Where to Add New Code` — prescriptive checklist (new skill, new agent, new config field, new core module, new test, new docs page, new build script, new project-only command)

@@ -41,10 +41,6 @@ bun run docs:dev         # Local docs site
 bun run docs:build       # Build docs (generates reference + builds Starlight)
 bun run docs:generate    # Sync reference content from bundled assets
 bun run docs:verify      # Run docs build the same way CI does (use before approving docs-framework dep bumps)
-bun run registry:build   # Build OCX registry
-bun run registry:drift   # Check registry source drift vs generated assets
-bun run registry:validate  # Validate registry without building
-bun run registry:generate  # Regenerate registry/registry.jsonc
 bun run pi-personas:generate  # Regenerate the Pi persona fixtures
 bun run pi-personas:drift  # Check the Pi persona fixtures (write-free)
 bun run config-reference:generate  # Regenerate the field reference in configuration.mdx
@@ -73,12 +69,12 @@ bun run surfaces:drift   # Check every surface and name each failure (CI runs th
   - See [`RELEASING.md`](RELEASING.md) and [source](docs/solutions/workflow-issues/pr-title-selects-release-type-under-squash-merge-2026-08-16.md).
 - **Bundled agents:** MUST omit the `model` field in frontmatter. OpenCode subagents inherit the invoking primary agent's model when `model` is unset (see https://opencode.ai/docs/agents/). The literal value `model: inherit` is NOT supported — it crashed subagent dispatch on OpenCode versions prior to [sst/opencode#17888](https://github.com/sst/opencode/pull/17888) (March 2026), and is undocumented in OpenCode. The content-integrity gate enforces this.
 
-  Bundled agent markdown and the runtime config emitted by the plain npm plugin stay model-free unless user-owned config supplies an explicit model overlay. OpenCode subagents inherit the invoking model. OCX/OMO installers may provide curated category routing through their registry profile; plain npm consumers lose category-aware routing unless they opt in.
+  Bundled agent markdown and the runtime config emitted by the plain npm plugin stay model-free unless user-owned config supplies an explicit model overlay. OpenCode subagents inherit the invoking model. Systematic ships no curated category routing: set models with the `agents.<name>.model` overlay (see [Agent and Category Overlays](docs/src/content/docs/reference/configuration.mdx)).
 
   A flat `agents.<name>.model` overlay applies to both OpenCode agents and in-process Pi delegates, not just OpenCode.
 
   Creating a module under `src/lib/` also requires an `ARCHITECTURE.md` codemap entry and a `src/lib/AGENTS.md` module-table row; both registration surfaces are gate-enforced. Verify them with `bun scripts/content-integrity.ts`.
-- **Generated surfaces:** Nine generated surfaces are committed, and `scripts/lib/generated-surfaces.ts` is the one list of them (outputs, triggers, regenerate and check scripts). Before committing or opening a PR, run `bun run surfaces:affected --run` (regenerates only the surfaces your changes touch, plus those downstream, then checks them), then `bun run surfaces:drift` (checks all nine, the same as CI). If `affected` cannot resolve `origin/main`, run `bun run surfaces:regen`, then `drift`. After deleting an agent or skill, run `bun scripts/generate-config-schema.ts --allow-shrink` once (the schema generator refuses to drop names without it), then `bun run surfaces:regen`. After a `[FAIL]`, fix the named cause and rerun the same command; the generators are idempotent. The schema and config-reference surfaces read the version from git tags, so a clone without tags needs `git fetch --tags` first. `dist/pi-subagents/agents/` is build output, not a surface. See [`docs/solutions/workflow-issues/registry-drift-on-skill-description-change-2026-05-20.md`](docs/solutions/workflow-issues/registry-drift-on-skill-description-change-2026-05-20.md) for prior art.
+- **Generated surfaces:** Eight generated surfaces are committed, and `scripts/lib/generated-surfaces.ts` is the one list of them (outputs, triggers, regenerate and check scripts). Before committing or opening a PR, run `bun run surfaces:affected --run` (regenerates only the surfaces your changes touch, plus those downstream, then checks them), then `bun run surfaces:drift` (checks all eight, the same as CI). If `affected` cannot resolve `origin/main`, run `bun run surfaces:regen`, then `drift`. After deleting an agent or skill, run `bun scripts/generate-config-schema.ts --allow-shrink` once (the schema generator refuses to drop names without it), then `bun run surfaces:regen`. After a `[FAIL]`, fix the named cause and rerun the same command; the generators are idempotent. The schema and config-reference surfaces read the version from git tags, so a clone without tags needs `git fetch --tags` first. `dist/pi-subagents/agents/` is build output, not a surface. See [`docs/solutions/workflow-issues/registry-drift-on-skill-description-change-2026-05-20.md`](docs/solutions/workflow-issues/registry-drift-on-skill-description-change-2026-05-20.md) for prior art.
 
 ## Anti-Patterns
 

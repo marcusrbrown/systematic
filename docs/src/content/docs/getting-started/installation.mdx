@@ -42,7 +42,9 @@ It is one npm package for both OpenCode lines. The only difference is the config
 
    If you already have other plugins, add it to the existing array.
 
-   `systematic setup --harness opencode` and OCX installs write the v1 `plugin` key. For OpenCode v2, add the `plugins` entry by hand.
+   `systematic setup --harness opencode` writes the v1 `plugin` key. For OpenCode v2, add the `plugins` entry by hand.
+
+   OCX installation is no longer supported. Files you installed through OCX stay on disk, for example in a project's `.opencode/` directory, and they take precedence over the plugin's bundled copies, so delete them to use the npm plugin's versions.
 
 2. **Restart OpenCode**
 

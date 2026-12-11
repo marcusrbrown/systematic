@@ -220,7 +220,6 @@ describe('main workflow: no publish path', () => {
       'host-contract-v1-current',
       'host-contract-v1-floor',
       'lint',
-      'registry',
       'release',
       'test',
       'typecheck',

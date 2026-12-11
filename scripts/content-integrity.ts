@@ -72,7 +72,7 @@
  * (flags any unquoted inline comment — whitespace-before-`#` or value-start
  * `#` — in frontmatter; remediation is to quote the value or remove the comment),
  * for compound-schema conformance.
- * The gate does not scan `.opencode/`, `dist/`, `node_modules/`, `registry/`, or
+ * The gate does not scan `.opencode/`, `dist/`, `node_modules/`, or
  * markdown files under `src/` — those intentionally contain historical or
  * documented CC/CEP references.
  * Solution docs are intentionally excluded from banned-pattern enforcement

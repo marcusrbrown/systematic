@@ -47,7 +47,7 @@ OpenCode v2 (2.2.5 or later) reads the `plugins` key:
 { "plugins": ["@fro.bot/systematic@latest"] }
 ```
 
-Add the one that matches your OpenCode to `~/.config/opencode/opencode.json` and restart OpenCode. Older OpenCode versions are not supported. `systematic setup --harness opencode` and OCX installs write the v1 `plugin` key only.
+Add the one that matches your OpenCode to `~/.config/opencode/opencode.json` and restart OpenCode. Older OpenCode versions are not supported. `systematic setup --harness opencode` writes the v1 `plugin` key only.
 
 **Pi**:
 

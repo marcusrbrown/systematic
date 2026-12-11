@@ -1,8 +1,8 @@
 // U4 packaging proof: the committed, self-contained Node validator shim
 // (`skills/ce-review/scripts/validate-review.mjs`) is present and genuinely
-// executes from every distributed shape a consumer can reach it through: the
-// OCX-selected ce-review skill tree, a real `npm pack --ignore-scripts`
-// archive, and the generated Claude Code plugin bundle. Every invocation runs
+// executes from every distributed shape a consumer can reach it through: a
+// real `npm pack --ignore-scripts` archive and the generated Claude Code
+// plugin bundle. Every invocation runs
 // against a synthetic project in its own temp directory; nothing here touches
 // this repository's own `.context/`.
 //
@@ -15,7 +15,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { parse as parseJsonc } from 'jsonc-parser'
 import {
   generatePluginFiles,
   writePluginFiles,
@@ -37,7 +36,6 @@ import {
 } from './screen-rejection-probes.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-const REGISTRY_PATH = path.join(REPO_ROOT, 'registry/registry.jsonc')
 const VALIDATOR_REL = 'skills/ce-review/scripts/validate-review.mjs'
 const VALIDATOR_SRC = path.join(REPO_ROOT, VALIDATOR_REL)
 const CONFORMING_FIXTURE = path.join(
@@ -88,14 +86,6 @@ afterAll(() => {
     fs.rmSync(dir, { force: true, recursive: true })
   }
 })
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((v) => typeof v === 'string')
-}
 
 interface RunResult {
   readonly exitCode: number
@@ -156,43 +146,6 @@ function writeContainedArtifact(projectRoot: string, content: string): void {
   const directory = path.join(projectRoot, '.context/systematic/ce-review')
   fs.mkdirSync(directory, { recursive: true })
   fs.writeFileSync(path.join(directory, 'review-summary.json'), content)
-}
-
-// ── Registry (OCX) component reading ───────────────────────────────────────
-
-interface RegistryComponent {
-  readonly name: string
-  readonly files?: readonly string[]
-}
-
-function readRegistryComponents(): RegistryComponent[] {
-  const parsed: unknown = parseJsonc(fs.readFileSync(REGISTRY_PATH, 'utf8'))
-  if (!isRecord(parsed) || !Array.isArray(parsed.components)) {
-    throw new Error('registry.jsonc did not parse into { components: [] }')
-  }
-  return parsed.components.flatMap((entry): RegistryComponent[] => {
-    if (!isRecord(entry) || typeof entry.name !== 'string') return []
-    return [
-      {
-        files: isStringArray(entry.files) ? entry.files : undefined,
-        name: entry.name,
-      },
-    ]
-  })
-}
-
-function findComponent(name: string): RegistryComponent {
-  const component = readRegistryComponents().find((c) => c.name === name)
-  if (!component) throw new Error(`registry component "${name}" not found`)
-  return component
-}
-
-function copyDeclaredFiles(destRoot: string, files: readonly string[]): void {
-  for (const relPath of files) {
-    const dest = path.join(destRoot, relPath)
-    fs.mkdirSync(path.dirname(dest), { recursive: true })
-    fs.copyFileSync(path.join(REPO_ROOT, relPath), dest)
-  }
 }
 
 // ── Shared execution battery ───────────────────────────────────────────────
@@ -556,39 +509,7 @@ describe('committed ce:review validator shim', () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Channel 1: OCX-selected ce-review skill tree
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe('OCX-selected ce-review skill tree', () => {
-  test('the ce-review component declares the validator and no other component does', () => {
-    const declared = readRegistryComponents().filter((component) =>
-      (component.files ?? []).includes(VALIDATOR_REL),
-    )
-    expect(declared.map((component) => component.name)).toEqual(['ce-review'])
-  })
-
-  test('executes return/artifact subcommands from the copied declared-file tree', () => {
-    const component = findComponent('ce-review')
-    if (!component.files) throw new Error('ce-review declares no files')
-    const consumerRoot = makeTempDir('ocx-ce-review-validator-')
-    copyDeclaredFiles(consumerRoot, component.files)
-
-    const scriptPath = skillDirScriptPath(
-      path.join(consumerRoot, 'skills/ce-review'),
-    )
-    expect(fs.existsSync(scriptPath)).toBe(true)
-    expect(
-      fs.readFileSync(scriptPath).equals(fs.readFileSync(VALIDATOR_SRC)),
-    ).toBe(true)
-
-    exercisePackagedScript(scriptPath, 'ocx')
-    assertRunsUnderRealNode(scriptPath, 'ocx')
-    exercisePipelinePhases(scriptPath, 'ocx')
-  })
-})
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Channel 2: real `npm pack --ignore-scripts` archive
+// Channel 1: real `npm pack --ignore-scripts` archive
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('npm-packed archive', () => {
@@ -643,7 +564,7 @@ describe('npm-packed archive', () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Channel 3: generated Claude Code plugin bundle
+// Channel 2: generated Claude Code plugin bundle
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('Claude Code generated plugin', () => {

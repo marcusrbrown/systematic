@@ -367,7 +367,6 @@ describe('host-contract workflow structural invariants', () => {
         '.github/renovate.json5',
         '.github/workflows/connect.yaml',
         'docs/solutions/example.md',
-        'registry/registry.jsonc',
       ])('does not match %s, which the host jobs never touch', (file) => {
         expect(filterMatches(hostContractFilterGlobs(), file)).toBe(false)
       })

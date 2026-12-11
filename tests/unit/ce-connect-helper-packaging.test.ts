@@ -1,15 +1,14 @@
 // Packaging proof: the committed, self-contained Node helper
 // (`skills/ce-connect/scripts/connect.mjs`) is present and genuinely executes
-// from every distributed shape a consumer can reach it through: the
-// OCX-selected ce-connect skill tree, a real `npm pack --ignore-scripts`
-// archive, and the generated Claude Code plugin bundle. Every run drives the
+// from every distributed shape a consumer can reach it through: a real
+// `npm pack --ignore-scripts` archive and the generated Claude Code plugin
+// bundle. Every run drives the
 // real command line under real Node, against throwaway repositories, a throwaway
 // home and a throwaway state directory.
 //
-// The OCX and Claude Code layouts use a temporary copy of the real tree.
-// Both layouts ship only directories holding a `SKILL.md`, so fixture setup
-// must fail if the real skill is missing rather than inventing one and
-// hiding a broken distribution.
+// The Claude Code layout uses a temporary copy of the real tree. It ships only
+// directories holding a `SKILL.md`, so fixture setup must fail if the real
+// skill is missing rather than inventing one and hiding a broken distribution.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
@@ -17,7 +16,6 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parse as parseJsonc } from 'jsonc-parser'
 import {
   generatePluginFiles,
   writePluginFiles,
@@ -26,7 +24,6 @@ import {
   CE_CONNECT_HELPER_RELATIVE_PATH,
   generateHelperContent,
 } from '../../scripts/generate-ce-connect-helper.ts'
-import { generateRegistryContent } from '../../scripts/generate-registry.ts'
 import { ruleIdFor } from '../../src/lib/connect-helper-core.js'
 import { type LedgerEntry, revisionOf } from '../../src/lib/connect-state.js'
 
@@ -725,13 +722,7 @@ let layoutRoot: string
 
 function prepareLayoutRoot(sourceRoot = REPO_ROOT): string {
   const root = makeTempDir('connect-pack-layout-')
-  for (const rel of [
-    'package.json',
-    'agents',
-    'skills',
-    'registry',
-    'biome.json',
-  ]) {
+  for (const rel of ['package.json', 'agents', 'skills', 'biome.json']) {
     fs.cpSync(path.join(sourceRoot, rel), path.join(root, rel), {
       recursive: true,
     })
@@ -794,42 +785,7 @@ describe('committed ce:connect helper', () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Channel 1: OCX-selected ce-connect skill tree
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe('OCX-selected ce-connect skill tree', () => {
-  test('the ce-connect component declares the helper and no other component does', () => {
-    const parsed: unknown = parseJsonc(generateRegistryContent(layoutRoot))
-    const components = (parsed as { components: Array<Json> }).components
-    const declared = components.filter((component) =>
-      ((component.files as string[] | undefined) ?? []).includes(HELPER_REL),
-    )
-    expect(declared.map((component) => component.name)).toEqual(['ce-connect'])
-  })
-
-  test('executes the full run from the copied declared-file tree', () => {
-    const parsed: unknown = parseJsonc(generateRegistryContent(layoutRoot))
-    const component = (parsed as { components: Array<Json> }).components.find(
-      (item) => item.name === 'ce-connect',
-    )
-    const files = component?.files as string[] | undefined
-    if (files === undefined) throw new Error('ce-connect declares no files')
-    const consumerRoot = makeTempDir('ocx-ce-connect-')
-    for (const rel of files) {
-      const dest = path.join(consumerRoot, rel)
-      fs.mkdirSync(path.dirname(dest), { recursive: true })
-      fs.copyFileSync(path.join(layoutRoot, rel), dest)
-    }
-    const scriptPath = path.join(consumerRoot, HELPER_REL)
-    expect(
-      fs.readFileSync(scriptPath).equals(fs.readFileSync(HELPER_SRC)),
-    ).toBe(true)
-    exerciseHelper(scriptPath, 'ocx')
-  })
-})
-
-// ═══════════════════════════════════════════════════════════════════════════
-// Channel 2: real `npm pack --ignore-scripts` archive
+// Channel 1: real `npm pack --ignore-scripts` archive
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('npm-packed archive', () => {
@@ -879,7 +835,7 @@ describe('npm-packed archive', () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Channel 3: generated Claude Code plugin bundle
+// Channel 2: generated Claude Code plugin bundle
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('Claude Code generated plugin', () => {

@@ -206,22 +206,6 @@ describe('plugin loading', () => {
     expect(workflow).not.toContain('m.SystematicPlugin')
   })
 
-  test('package exposes distinct registry validation and drift commands', () => {
-    const packageJsonPath = path.join(ROOT_DIR, 'package.json')
-    const packageJson = JSON.parse(
-      fs.readFileSync(packageJsonPath, 'utf8'),
-    ) as {
-      scripts?: Record<string, string>
-    }
-
-    expect(packageJson.scripts?.['registry:validate']).toBe(
-      'bun scripts/build-registry.ts --validate-only',
-    )
-    expect(packageJson.scripts?.['registry:drift']).toBe(
-      'bun scripts/generate-registry.ts --check',
-    )
-  })
-
   test('cli runs under Bun', async () => {
     const cliPath = path.join(SRC_DIR, 'cli.ts')
     const result = Bun.spawnSync(['bun', cliPath, '--help'])
