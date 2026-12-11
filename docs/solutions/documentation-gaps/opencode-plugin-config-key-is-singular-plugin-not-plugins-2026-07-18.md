@@ -58,7 +58,7 @@ The key is `plugins` on v2 (HARNESSES.md, OpenCode v2 section). `systematic setu
 
 ## Why This Matters
 
-The failure is **silent**: OpenCode does not warn on an unknown `plugins` key, the docs build stays green, and tests pass (they exercise the correct singular form). A user following the docs sees no error — the plugin just isn't there. Broken install instructions in the README and shipped registry profiles are among the highest-blast-radius docs bugs, because they are the literal first thing a new user copies.
+The failure is **silent**: on v1, OpenCode does not warn on an unknown `plugins` key, the docs build stays green, and tests pass (they exercise the correct singular form). A user following the docs sees no error — the plugin just isn't there. Broken install instructions in the README and shipped registry profiles are among the highest-blast-radius docs bugs, because they are the literal first thing a new user copies.
 
 ## When to Apply
 
@@ -73,6 +73,8 @@ Ground truth confirming the singular key on v1:
 - OpenCode's config schema: `plugin: Schema.optional(Schema.Array(PluginSpec))` — [`index.tsx` lines 53–58 at v1.18.8](https://github.com/anomalyco/opencode/blob/v1.18.8/packages/tui/src/config/index.tsx#L53-L58).
 - Systematic's setup code writes only the v1 `plugin` key and refuses an existing `plugins` entry — `src/lib/setup.ts:315-319`: *"`plugins` (plural) is the OpenCode v2 key. Setup writes only the OpenCode v1 `plugin` key and left this file unchanged."* When this doc was written the same check rejected the plural as unsupported; it now names it as the v2 key.
 - Systematic's v1 OpenCode integration tests build `{ plugin: [pluginPath] }` — `tests/integration/opencode.test.ts:327,332`.
+
+Ground truth for the plural key on v2: the install page (`docs/src/content/docs/getting-started/installation.mdx`) says v2 reads `plugins`, and the v2 test fixture writes `plugins` and moves a `plugin` list there (`withScriptedProvider` in `tests/integration/fixtures/opencode-host.ts`), as `startAgentHost` in `tests/integration/opencode-v2.test.ts` does. What a v2 host does with a `plugin` key is not recorded here.
 
 The clinching signal: the project's own code enforced the singular key while its docs taught the plural. When your runtime already validates a shape, the docs must match the shape the code enforces. That still holds with two hosts: the code and the docs both have to name the key for the host line they describe.
 

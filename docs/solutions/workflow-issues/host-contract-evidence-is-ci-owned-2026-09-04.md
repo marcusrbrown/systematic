@@ -53,21 +53,22 @@ pin PR re-prove the limits at the new version, and a release where that proof
 fails goes on the known-bad list in the same file. `readOpencodeSdkPin()` returns the v1
 current pin (`scripts/lib/opencode-pin.ts:204-206`). `EXACT_OPENCODE_VERSION` is resolved
 from the pin file for the host line the run targets
-(`tests/integration/fixtures/opencode-host.ts:31-32`), not hand-edited (#916).
+(`EXACT_OPENCODE_VERSION` in `tests/integration/fixtures/opencode-host.ts`), not hand-edited (#916).
 
 The v1 host is launched through `bunx opencode-ai@<pin>`, never a bare
 `opencode` on `PATH` and never `npx` (#928). The v2 host is not launched through
-`bunx`: its CLI needs its install scripts, so CI installs `@opencode/cli@<pin>`
-with `npm install` into a runner-temp prefix, checks that `opencode --version`
-reports the pin, and hands the absolute path to the suite as
-`SYSTEMATIC_OPENCODE_V2_BIN` (`.github/workflows/main.yaml:262-289`). A v2 run
+`bunx`: CI installs the committed lock in `scripts/host-locks/opencode-v2` with
+`npm ci --ignore-scripts`, runs the locked platform package's binary by absolute
+path, checks that `opencode --version` reports the pin, and hands that path to
+the suite as `SYSTEMATIC_OPENCODE_V2_BIN` (the `Install the OpenCode v2 CLI at
+its pin` step in `.github/workflows/main.yaml`; HARNESSES.md `OC2-HOST`). A v2 run
 with no binary configured throws (`opencodeLauncherArgv`).
 `probeOpencodeAvailability()`
 (`scripts/lib/opencode-availability.ts:275-355`) runs the launcher with
 `--version` under a caller-built, isolated env and classifies the result as
 `available`, `mismatch`, or `unavailable` — it never throws and never
 memoizes. Every fixture-consuming suite wraps it in a memoizing
-`isOpencodeAvailable()` (`tests/integration/fixtures/opencode-host.ts:276`).
+`isOpencodeAvailable()` (`tests/integration/fixtures/opencode-host.ts`).
 
 The evidence itself is five job kinds in `.github/workflows/main.yaml`:
 
@@ -90,7 +91,7 @@ The evidence itself is five job kinds in `.github/workflows/main.yaml`:
 `Host Contract` is a required status check in the `main` ruleset and in the
 classic branch protection (`.github/settings.yml`), so a red `host-contract`
 job blocks the merge of any pull request, including the release PR. For pull
-requests the gate runs the suite only when a file the host jobs depend on changes, via its "Detect relevant path changes" step (`.github/workflows/main.yaml:175-196`, `filters`). The earlier filter listed `tests/**`, `registry/**` and `.github/**` whole, so a pull request that touched only a unit test, the Renovate config or a docs page ran the full suite (#1398). The current filter is the dependency closure of the host jobs' integration files plus their runtime inputs, and a unit test fails when the filter misses a closure file or carries an entry no closure file needs (`tests/unit/host-contract-workflow.test.ts:273`, `hostContractDependencyClosure`). On push to `main`
+requests the gate runs the suite only when a file the host jobs depend on changes, via its "Detect relevant path changes" step (`filters` in `.github/workflows/main.yaml`). The earlier filter listed `tests/**`, `registry/**` and `.github/**` whole, so a pull request that touched only a unit test, the Renovate config or a docs page ran the full suite (#1398). The current filter is the dependency closure of the host jobs' integration files plus their runtime inputs, and a unit test fails when the filter misses a closure file or carries an entry no closure file needs (`hostContractDependencyClosure` in `tests/unit/host-contract-workflow.test.ts`). On push to `main`
 the suite does not run and the gate reports it as not required: the release
 gate reads the check runs on the release PR's head
 (`scripts/release/gate-decide.ts`), and the strict up-to-date merge policy
@@ -235,7 +236,7 @@ definition that pins the exact environment.
   checks). A file on the v2 list also belongs in the timings file; only the v2
   shards use it. Take its per-file times from CI: use each file's top-level suite time
   from the JUnit reports of the final green run, which each shard uploads
-  as the `host-contract-v2-shard-N` artifact (`.github/workflows/main.yaml:303-311`);
+  as the `host-contract-v2-shard-N` artifact (the `Upload shard results` step in `.github/workflows/main.yaml`);
   test-case sums omit fixture setup and teardown and can record 0.
   Local times are a fallback for a file that has no CI run yet, and a CI value
   replaces them once one exists. A loaded local run skewed the times and

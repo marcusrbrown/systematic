@@ -101,7 +101,7 @@ Slash-command templates don't go through this path: `SessionPrompt.command` turn
 
 ## Prevention
 
-- **Assert at the model boundary.** `tests/integration/skill-delivery.test.ts` runs the real pinned host with a mock OpenAI-compatible provider and checks the provider's inbound request:
+- **Assert at the model boundary.** On v1, `tests/integration/skill-delivery.test.ts` runs the real pinned host with a mock OpenAI-compatible provider and checks the provider's inbound request:
 
   ```ts
   const content = toolResultContent(model.requests, 'ce-review-call')
@@ -109,11 +109,11 @@ Slash-command templates don't go through this path: `SessionPrompt.command` turn
   expect(content).not.toContain(TRUNCATION_MARKER)
   ```
 
-  The 71,517-byte `ce-review` file arrives as 73,764 bytes. With `tool_output.max_bytes` or `max_lines` set, the marker stays.
+  The 71,517-byte `ce-review` file arrives as 73,764 bytes. With `tool_output.max_bytes` or `max_lines` set, the marker stays. On v2 the same boundary check is `tests/integration/opencode-v2.test.ts` › "a skill above the host output limit reaches the model in full on the continuation request and later turns" (OC2-TRUNC in HARNESSES.md).
 - **Assume host post-processing wins.** A plugin's own metadata can't opt out of it.
 - **Recompute config-derived flags on every config hook call.** The first version only ever set the flag to `true`, so removing a limit never re-enabled restoration.
 - **Mutate host-owned objects in place.** Merge metadata keys; never replace the object.
-- **Re-check after every OpenCode pin bump.** The suite is listed in `scripts/host-contract-guard.ts`, so the required `host-contract` job catches marker or ordering changes.
+- **Re-check after every OpenCode pin bump.** On v1, `skill-delivery.test.ts` is on both v1 profiles' lists in `scripts/host-contract-guard.ts`, so the required `host-contract` job catches marker or ordering changes. The v2 profile runs `opencode-v2.test.ts` for the v2 restore.
 
 ## OpenCode v2
 
