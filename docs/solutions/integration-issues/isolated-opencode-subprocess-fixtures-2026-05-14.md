@@ -170,7 +170,7 @@ Finally, protect the real repo by snapshotting `.opencode` recursively with cont
 
 ### OpenCode v2
 
-The same fixture module (`tests/integration/fixtures/opencode-host.ts`) drives both hosts, chosen by `SYSTEMATIC_OPENCODE_HOST`. The v2 isolation recipe is in HARNESSES.md: OC2-HOST for the config channel, `TMPDIR` and `run --standalone`, and OC2-LOADER for how the packed plugin loads.
+The same fixture module (`tests/integration/fixtures/opencode-host.ts`) drives both hosts, chosen by `SYSTEMATIC_OPENCODE_HOST`. The v2 isolation recipe is in HARNESSES.md: OC2-HOST for the isolation variables, `TMPDIR` and `run --standalone`, and OC2-LOADER for how the packed plugin loads. What differs from the v1 recipe above: a v2 host does not take `OPENCODE_CONFIG_CONTENT`. The fixture gives it the project's `opencode.json`, lists the plugin under `plugins` rather than `plugin`, and adds a per-fixture `TMPDIR` (`buildIsolatedOpencodeEnv` and `withScriptedProvider` in `tests/integration/fixtures/opencode-host.ts`). A v2 server also answers before its plugins finish loading, so the fixture waits until every expected plugin is active (`awaitPluginsActive` in the same file) before it treats the host as ready; see [OpenCode v2 2.2.7 `agent.list` stopped waiting for plugins](../test-failures/opencode-v2-agent-list-stops-waiting-for-plugins-2026-11-16.md).
 
 ### In-process config reads
 
