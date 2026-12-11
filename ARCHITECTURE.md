@@ -603,9 +603,7 @@ its outputs, the trigger paths that can make it stale, and its regenerate and ch
 `bun run surfaces:drift` runs every check in isolation and names each failing surface (CI runs it
 as its single drift step); `surfaces:regen` regenerates all of them in list order; `surfaces:affected`
 maps the working tree's changes to the surfaces (and their downstream surfaces) that need
-regenerating, and `--run` regenerates just those, then checks them. The registry check
-(`scripts/generate-registry.ts --check`, `bun run registry:drift`) verifies that the OCX registry
-config stays in sync with the generated bundled assets and is one entry in that list.
+regenerating, and `--run` regenerates just those, then checks them.
 
 **Review artifact contract** (`src/lib/review-artifact-schema.ts`) — Zod source of truth for the
 `ce:review` run-level `review-summary.json` artifact. `scripts/generate-review-artifact-schema.ts`

@@ -82,7 +82,7 @@ const names = (surfaces: readonly GeneratedSurface[]) =>
 // ── The real list ───────────────────────────────────────────────────────────
 
 describe('GENERATED_SURFACES', () => {
-  test('holds the nine surfaces in regeneration order', () => {
+  test('holds the eight surfaces in regeneration order', () => {
     expect(names(GENERATED_SURFACES)).toEqual([
       'agent-browser',
       'schema',
@@ -90,7 +90,6 @@ describe('GENERATED_SURFACES', () => {
       'review-schemas',
       'validator',
       'connect-helper',
-      'registry',
       'pi-personas',
       'host-locks',
     ])
@@ -104,11 +103,6 @@ describe('GENERATED_SURFACES', () => {
       expect(scripts[s.regenScript]).toBeDefined()
       expect(scripts[s.checkScript]).toBeDefined()
     }
-    expect(scripts['registry:generate']).toBe(
-      'bun scripts/generate-registry.ts',
-    )
-    // registry:build belongs to the OCX builder and must stay that way.
-    expect(scripts['registry:build']).toBe('bun scripts/build-registry.ts')
   })
 
   test('uses brace-free paths; only two outputs keep a glob', () => {
@@ -269,11 +263,11 @@ function r17Diff(rootDir: string, surfaces: readonly GeneratedSurface[]) {
 }
 
 describe('R17 generators with a check mode', () => {
-  test('the real repo: both directions agree, and there are nine', () => {
+  test('the real repo: both directions agree, and there are eight', () => {
     const diff = r17Diff(ROOT_DIR, GENERATED_SURFACES)
     expect(diff.unregistered).toEqual([])
     expect(diff.noLiteral).toEqual([])
-    expect(diff.withLiteral).toHaveLength(9)
+    expect(diff.withLiteral).toHaveLength(8)
   })
 
   function tempProject(files: Record<string, string>, scripts: object) {
@@ -357,11 +351,7 @@ describe('closure edges', () => {
     // also proves file matching is not vacuous.
     for (const expected of [
       'agent-browser->schema',
-      'agent-browser->registry',
       'schema->config-reference',
-      'review-schemas->registry',
-      'validator->registry',
-      'connect-helper->registry',
     ]) {
       expect(asText).toContain(expected)
     }
@@ -461,9 +451,7 @@ describe('globs and prefixes', () => {
     expect(literalPrefix('tests/fixtures/pi-subagents-personas/**')).toBe(
       'tests/fixtures/pi-subagents-personas/',
     )
-    expect(literalPrefix('registry/registry.jsonc')).toBe(
-      'registry/registry.jsonc',
-    )
+    expect(literalPrefix('ATTRIBUTIONS.md')).toBe('ATTRIBUTIONS.md')
     expect(literalPrefix('*.md')).toBe('')
   })
 
@@ -875,22 +863,22 @@ describe('affected selection in a temp repo', () => {
     )
   }
 
-  test('AE2: an uncommitted agent edit matches registry, Pi, schema and adds the field reference', () => {
+  test('AE2: an uncommitted agent edit matches Pi and schema and adds the field reference', () => {
     const repo = seededRepo()
     write(repo.work, 'agents/review/x.md', 'edited\n')
     const before = git(repo.work, ['status', '--porcelain'])
     const picked = select(repo.work)
-    expect(names(picked.direct)).toEqual(['schema', 'registry', 'pi-personas'])
+    expect(names(picked.direct)).toEqual(['schema', 'pi-personas'])
     expect(names(picked.downstream)).toEqual(['config-reference'])
     // Nothing was written by selecting.
     expect(git(repo.work, ['status', '--porcelain'])).toBe(before)
   })
 
-  test('AE3: an untracked skill directory matches the registry and schema surfaces', () => {
+  test('AE3: an untracked skill directory matches the schema surface', () => {
     const repo = seededRepo()
     write(repo.work, 'skills/new-skill/SKILL.md', 'new\n')
     const picked = select(repo.work)
-    expect(names(picked.direct)).toEqual(['schema', 'registry'])
+    expect(names(picked.direct)).toEqual(['schema'])
     expect(names(picked.downstream)).toEqual(['config-reference'])
   })
 
@@ -901,7 +889,6 @@ describe('affected selection in a temp repo', () => {
     write(repo.work, 'skills/group/new-skill/SKILL.md', 'new\n')
     const picked = select(repo.work)
     expect(names(picked.direct)).toContain('schema')
-    expect(names(picked.direct)).toContain('registry')
     expect(names(picked.downstream)).toContain('config-reference')
   })
 
@@ -982,10 +969,10 @@ describe('affected selection in a temp repo', () => {
     const repo = seededRepo()
     write(repo.work, 'src/lib/review-artifact-schema.ts', 'x\n')
     const picked = select(repo.work)
-    // review-schemas + validator read it; both write under skills/, which the
-    // registry reads.
+    // review-schemas + validator read it; nothing they write is a trigger of
+    // another surface.
     expect(names(picked.direct)).toEqual(['review-schemas', 'validator'])
-    expect(names(picked.downstream)).toEqual(['registry'])
+    expect(names(picked.downstream)).toEqual([])
   })
 })
 

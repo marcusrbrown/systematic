@@ -260,7 +260,7 @@ describe('generated-surface wiring: main.yaml', () => {
   test('a copy that re-adds a per-surface drift step is reported', () => {
     const mutated = source.replace(
       `        run: ${SINGLE_DRIFT_COMMAND}\n`,
-      `        run: ${SINGLE_DRIFT_COMMAND}\n\n      - name: Registry drift check\n        run: bun run registry:drift\n`,
+      `        run: ${SINGLE_DRIFT_COMMAND}\n\n      - name: Pi persona drift check\n        run: bun run pi-personas:drift\n`,
     )
     expect(mutated).not.toBe(source)
 
@@ -269,7 +269,7 @@ describe('generated-surface wiring: main.yaml', () => {
       GENERATED_SURFACES,
     )
     expect(problems).toContain(
-      'a step still calls `bun run registry:drift` directly',
+      'a step still calls `bun run pi-personas:drift` directly',
     )
   })
 
@@ -347,11 +347,7 @@ describe('generated-surface wiring: Fro Bot autoheal prompt', () => {
   test('the never-hand-edit list keeps naming build outputs', () => {
     const tokens = backtickedTokens(neverHandEditSection(autohealPrompt()))
 
-    for (const buildOutput of [
-      'dist/registry/',
-      'dist/schemas/',
-      'dist/index.js',
-    ]) {
+    for (const buildOutput of ['dist/schemas/', 'dist/index.js']) {
       expect(tokens).toContain(buildOutput)
     }
   })

@@ -1,9 +1,8 @@
 // Unit 5b (packaged execution): proves the pr-attachments skill and its
 // builtin-only Node helper (`skills/pr-attachments/scripts/pr-attachments.mjs`)
-// are registered in the OCX registry and actually run -- not just exist --
-// from every distributed shape a consumer can reach them through: an OCX
-// file selection, a real `npm pack` archive, and the generated Claude Code
-// plugin bundle. Also pins that nothing under `docs/evidence/` ships.
+// actually run -- not just exist -- from every distributed shape a consumer
+// can reach them through: a real `npm pack` archive and the generated Claude
+// Code plugin bundle. Also pins that nothing under `docs/evidence/` ships.
 //
 // The helper is invoked as `node "$SKILL_DIR/scripts/pr-attachments.mjs"`
 // (see SKILL.md), so the file mode bit is not part of the contract; the
@@ -19,14 +18,12 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parse as parseJsonc } from 'jsonc-parser'
 import {
   generatePluginFiles,
   writePluginFiles,
 } from '../../scripts/build-claude-code-plugin.ts'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-const REGISTRY_PATH = path.join(REPO_ROOT, 'registry/registry.jsonc')
 
 const SKILL_NAME = 'pr-attachments'
 const SKILL_MD_REL = 'skills/pr-attachments/SKILL.md'
@@ -131,47 +128,6 @@ function expectUrlsOperationRuns(helperPath: string): void {
   expect(response.ignored).toBe(1)
 }
 
-// ── Registry (OCX) component reading -- no `as` casts, runtime-narrowed ────
-
-interface RegistryComponent {
-  readonly name: string
-  readonly type: string
-  readonly files?: readonly string[]
-}
-
-function toRegistryComponent(value: unknown): RegistryComponent | undefined {
-  if (!isRecord(value)) return undefined
-  if (typeof value.name !== 'string' || typeof value.type !== 'string') {
-    return undefined
-  }
-  const files = isStringArray(value.files) ? value.files : undefined
-  return { files, name: value.name, type: value.type }
-}
-
-function readRegistryComponents(): RegistryComponent[] {
-  const raw = fs.readFileSync(REGISTRY_PATH, 'utf8')
-  const parsed: unknown = parseJsonc(raw)
-  if (!isRecord(parsed) || !Array.isArray(parsed.components)) {
-    throw new Error(
-      'registry.jsonc did not parse into the expected { components: [] } shape',
-    )
-  }
-  const components: RegistryComponent[] = []
-  for (const entry of parsed.components) {
-    const component = toRegistryComponent(entry)
-    if (component) components.push(component)
-  }
-  return components
-}
-
-function findComponent(name: string): RegistryComponent {
-  const component = readRegistryComponents().find((c) => c.name === name)
-  if (!component) {
-    throw new Error(`registry component "${name}" not found`)
-  }
-  return component
-}
-
 function copyDeclaredFiles(destRoot: string, files: readonly string[]): void {
   for (const relPath of files) {
     const dest = path.join(destRoot, relPath)
@@ -229,47 +185,7 @@ describe('helper source shape (precondition for negative controls)', () => {
 })
 
 // ═══════════════════════════════════════════════════════════════════════
-// Channel 1: OCX file selection (pr-attachments component)
-// ═══════════════════════════════════════════════════════════════════════
-
-describe('OCX file selection (pr-attachments component)', () => {
-  test('registry lists the skill and its helper, and nothing under docs/evidence', () => {
-    const component = findComponent(SKILL_NAME)
-    expect(component.type).toBe('skill')
-    expect(component.files ?? []).toContain(SKILL_MD_REL)
-    expect(component.files ?? []).toContain(HELPER_REL)
-    for (const file of component.files ?? []) {
-      expect(file).not.toMatch(/(^|\/)docs\/evidence(\/|$)/)
-    }
-  })
-
-  test('copying only the manifest-declared files runs the helper for real', () => {
-    const component = findComponent(SKILL_NAME)
-    if (!component.files) throw new Error('pr-attachments declares no files')
-    const consumerRoot = makeTempDir('ocx-pr-attachments-')
-    copyDeclaredFiles(consumerRoot, component.files)
-    expectUrlsOperationRuns(path.join(consumerRoot, HELPER_REL))
-  })
-
-  test('negative control: a registry entry missing the helper loses it from the copied tree, and invoking the missing path fails loudly', () => {
-    const component = findComponent(SKILL_NAME)
-    if (!component.files) throw new Error('pr-attachments declares no files')
-    const driftedFiles = component.files.filter((f) => f !== HELPER_REL)
-    expect(driftedFiles.length).toBeLessThan(component.files.length)
-
-    const consumerRoot = makeTempDir('ocx-pr-attachments-drifted-')
-    copyDeclaredFiles(consumerRoot, driftedFiles)
-    const missingHelperPath = path.join(consumerRoot, HELPER_REL)
-    expect(fs.existsSync(missingHelperPath)).toBe(false)
-
-    const run = runHelper(missingHelperPath, 'urls', URLS_INPUT)
-    expect(run.exitCode).not.toBe(0)
-    expect(run.stderr).toMatch(/Cannot find module|ENOENT/)
-  })
-})
-
-// ═══════════════════════════════════════════════════════════════════════
-// Channel 2: real `npm pack` archive, extracted once and reused
+// Channel 1: real `npm pack` archive, extracted once and reused
 // ═══════════════════════════════════════════════════════════════════════
 
 describe('npm-packed archive: real execution from an extracted, isolated copy', () => {
@@ -365,7 +281,7 @@ describe('npm-packed archive: real execution from an extracted, isolated copy', 
 })
 
 // ═══════════════════════════════════════════════════════════════════════
-// Channel 3: Claude Code generated bundle -- generated exactly once
+// Channel 2: Claude Code generated bundle -- generated exactly once
 // ═══════════════════════════════════════════════════════════════════════
 
 describe('Claude Code packaged bytes and execution (single generated fixture)', () => {
@@ -419,10 +335,8 @@ describe('Claude Code packaged bytes and execution (single generated fixture)', 
 
 describe('negative controls: distributed-copy corruption (never mutates real source)', () => {
   test('removing the helper from a distributed copy makes invocation fail loudly, not silently pass', () => {
-    const component = findComponent(SKILL_NAME)
-    if (!component.files) throw new Error('pr-attachments declares no files')
     const consumerRoot = makeTempDir('negative-pr-attachments-removed-')
-    copyDeclaredFiles(consumerRoot, component.files)
+    copyDeclaredFiles(consumerRoot, [SKILL_MD_REL, HELPER_REL])
     const helperPath = path.join(consumerRoot, HELPER_REL)
     // Control: runnable before removal.
     expectUrlsOperationRuns(helperPath)
