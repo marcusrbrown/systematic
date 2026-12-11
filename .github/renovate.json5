@@ -41,20 +41,9 @@
   ],
   packageRules: [
     {
-      // Dependency bumps regenerate bun.lock through the postUpgradeTasks
-      // `bun install` below rather than Renovate's artifact update.
-      matchManagers: ['bun', 'npm'],
-      skipArtifactsUpdate: true,
-    },
-    {
-      // Lockfile maintenance changes only bun.lock, so skipping the artifact
-      // update leaves no changed files and Renovate never runs postUpgradeTasks
-      // or opens the PR. Renovate regenerates the lockfile for it and opens the PR
-      // immediately: CI does not run on renovate/** branches, so the preset's
-      // not-pending wait would never end.
-      matchManagers: ['bun', 'npm'],
+      // CI does not run on renovate/** branches, so the preset's not-pending
+      // wait would never end. Open the lock-file maintenance PR immediately.
       matchUpdateTypes: ['lockFileMaintenance'],
-      skipArtifactsUpdate: false,
       prCreation: 'immediate',
     },
     {
