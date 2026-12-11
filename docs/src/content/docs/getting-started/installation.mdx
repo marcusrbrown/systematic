@@ -44,6 +44,8 @@ It is one npm package for both OpenCode lines. The only difference is the config
 
    `systematic setup --harness opencode` writes the v1 `plugin` key. For OpenCode v2, add the `plugins` entry by hand.
 
+   OCX installation is no longer supported. Files you installed through OCX stay on disk, for example in a project's `.opencode/` directory, and they take precedence over the plugin's bundled copies, so delete them to use the npm plugin's versions.
+
 2. **Restart OpenCode**
 
    Close and reopen your OpenCode session. Systematic registers all bundled skills, agents and commands automatically on startup: through OpenCode's `config` hook on v1, and through the plugin's `setup` function on v2. No manual wiring, no scaffolding commands. On v2, Systematic reads `systematic.json` once at startup, so restart OpenCode after you change it.
