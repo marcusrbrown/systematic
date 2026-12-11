@@ -563,11 +563,7 @@ function compareLinkPresent(
 type TextCheck = ValidateRule | 'ok'
 
 /** Size, hidden characters, marker, fences, raw HTML and mentions. */
-function checkContent(
-  candidate: string,
-  text: string,
-  repo: string,
-): TextCheck {
+function checkContent(candidate: string, text: string): TextCheck {
   if (candidate.trim().length === 0) return 'empty'
   if (candidate.length > MAX_CANDIDATE_CHARS) return 'oversize'
   if (CONTROL_CHARACTERS_PATTERN.test(candidate)) return 'control-characters'
@@ -640,7 +636,7 @@ export function validateCandidateText(
 ): ValidateResult {
   // Line endings are normalized for structure only; the bytes are untouched.
   const text = candidate.replaceAll(/\r\n?/g, '\n')
-  const content = checkContent(candidate, text, options.repo)
+  const content = checkContent(candidate, text)
   const rule = content === 'ok' ? checkStructure(text, options) : content
   return rule === 'ok' ? { ok: true } : { ok: false, rule }
 }
