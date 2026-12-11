@@ -266,9 +266,26 @@ env:
     - GHSA-mrhx-c7xc-m3w5 (zod 4.1.8 and 3.25.76): nested copies under
       `@opencode-ai/plugin` and gitlab-ai-provider; the shipped zod is 4.6.7,
       which is patched.
-    - GHSA-r292-9mhp-454m (tar 7.5.20): bundled inside npm 11.18.0, which
-      semantic-release uses on the release runner; dev-only toolchain, not
-      shipped.
+    - GHSA-25mm-r35j-6hgm, GHSA-wpwg-r92p-fjjh, GHSA-rgjp-p5j7-w36x,
+      GHSA-qv2w-fc3h-pm27, GHSA-p96f-8xj2-g85p, GHSA-mpg7-vg3p-wc3m,
+      GHSA-mhqm-9wj8-w7r4, GHSA-jmj2-9c5q-vw73, GHSA-hqgx-p3r3-2cfg,
+      GHSA-gvrf-jx37-rjv5, GHSA-6wwr-g865-f46r, GHSA-4pf9-5fpx-xmr6,
+      GHSA-3wwj-8j6r-q339, GHSA-98v3-7xjr-fg83, GHSA-ffhw-4r4q-5cwv,
+      GHSA-7c32-79xj-j3jp, GHSA-72fp-85cc-g945, GHSA-xm6h-2993-3ch9,
+      GHSA-9hmx-4f52-v64x, GHSA-9239-v992-p74f, GHSA-5qxq-cgm8-6j7r,
+      GHSA-343g-5v7x-x325 (tar 7.5.24): reached through `node-gyp` in two dev
+      chains. One is the copy bundled inside npm 11.21.3, which semantic-release
+      uses on the release runner. The other is `node-gyp` under
+      `@npmcli/run-script` and `@npmcli/arborist` in `@opencode/util`, reached
+      through the dev `@opencode/sdk` and the optional `@opencode/plugin` host
+      peer, which pin it exactly. Dev-only toolchain, not shipped. The fix is
+      tar 8.x, a major that the `^7` ranges of node-gyp, pacote and npm's own
+      tar dependency block.
+    - GHSA-37g9-w4hg-h9qr (ws 8.21.0): only the copies under
+      `@opencode/simulation` (exact pin) and gitlab-ai-provider
+      (engine.io-client `~8.21.0`), both beneath the dev `@opencode/sdk`;
+      dev-only toolchain, not shipped. The other ws copies are 8.23.1, outside
+      the range. The fix is ws 8.23.0 or later, which those pins block.
     - GHSA-3g3m-2fjr-6pw4 (glob 13.0.5 and 13.0.6) and GHSA-g3hv-75wg-m249
       (minimatch 10.2.5 and 10.2.6): only the copies under two dev chains.
       One is npm 11.18.0 and its tooling (`npm/*`, `@npmcli/*`, `cacache`,
