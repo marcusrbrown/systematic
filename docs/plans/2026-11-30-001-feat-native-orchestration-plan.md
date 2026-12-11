@@ -99,7 +99,6 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 ### Deferred to Separate Tasks
 
 - Rewiring `ce:plan`, `ce:brainstorm`, `ce:review` and `document-review` to name the new roles: a follow-up once the roles exist.
-- A v2 Slim check from the plugin inventory after activation: the runbook's remove-Slim-and-start-fresh step is the backstop meanwhile.
 
 ---
 
@@ -566,10 +565,11 @@ Fourteen days of local OpenCode v1 usage show where the value sits: 1,931 task d
 | Council synthesis quality is model behavior, not code | Verified at the prompt-contract level only; scripted tests do not prove live model synthesis |
 | A new `tool.execute.before` hook perturbs the off state | Registered behind the key; goldens and hook-inventory gate pin the off state |
 | OCX ships the orchestration agents to users who did not opt in | U3 emits the category as a separate opt-in registry bundle *(Historical: opt-in, replaced by default-on; see the banner at the top.)* |
-| Slim and Systematic load together on v2, which has no preflight | The runbook's remove-Slim-and-start-fresh step; the v2 inventory check is deferred |
+| Slim and Systematic load together on v2, which has no preflight | The runbook's remove-Slim-and-start-fresh step; the v2 inventory check is declined |
 
 Declined, with the reason in one line each:
 
+- A v2 Slim check from the plugin inventory after activation: no v2 failure is recorded from its absence, and the runbook's remove-Slim-and-start-fresh step covers it.
 - A separate ownership store: the persisted `session.get` `parentID` covers it.
 - Separate Code Mode machinery: v2 `execute.before` covers it, and pinned v1 `execute` exposes MCP only.
 - Session migration at cutover: draining plus fresh sessions covers it.
