@@ -115,6 +115,27 @@ describe('generateStats', () => {
     expect(stats.components).toBe(4)
   })
 
+  it('counts what runtime discovery registers: nested skills in, agents past the depth limit out', () => {
+    // findSkillsInDir (maxDepth 3) takes any directory with a SKILL.md, so
+    // skills/group/nested-skill counts. findAgentsInDir (maxDepth 2) reads
+    // files at depth 0-2: agents/review/sub/at-limit.md counts and
+    // agents/review/sub/deeper/too-deep.md does not.
+    setupFixtureTree(tmpDir, {
+      skills: ['ce-plan', 'group/nested-skill'],
+      agents: {
+        review: ['correctness-reviewer'],
+        'review/sub': ['at-limit'],
+        'review/sub/deeper': ['too-deep'],
+      },
+    })
+
+    const stats = generateStats(tmpDir)
+
+    expect(stats.skills).toBe(2)
+    expect(stats.agents).toBe(2)
+    expect(stats.components).toBe(4)
+  })
+
   it('reads version from package.json, not hardcoded', () => {
     setupFixtureTree(tmpDir, {
       skills: ['ce-review'],
