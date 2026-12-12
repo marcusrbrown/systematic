@@ -259,9 +259,11 @@ describe('build-pi-package-agents', () => {
 })
 
 describe('build-pi-package-agents: the orchestrator stays out', () => {
-  const ORCHESTRATION_FILE_STEMS = ['orchestrator', ...ROLE_NAMES].map(
-    (name) => `systematic-${name}`,
-  )
+  const ORCHESTRATION_FILE_STEMS = [
+    'orchestrator',
+    'sketcher',
+    ...ROLE_NAMES,
+  ].map((name) => `systematic-${name}`)
 
   test('the packaged directory holds no orchestrator and no role persona', () => {
     const outDir = path.join(mkTmp(), 'agents')

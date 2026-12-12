@@ -2962,7 +2962,7 @@ describe('checkAgentMode', () => {
     }
   })
 
-  describe('the one primary agent', () => {
+  describe('the two primary agents', () => {
     function check(files: Record<string, string>) {
       const root = makeFixtureRepo()
       try {
@@ -2976,6 +2976,7 @@ describe('checkAgentMode', () => {
     }
 
     const PRIMARY = '---\nname: orchestrator\nmode: primary\n---\nbody'
+    const SKETCHER = '---\nname: sketcher\nmode: primary\n---\nbody'
 
     test('accepts agents/workflow/orchestrator.md with mode: primary', () => {
       expect(check({ 'agents/workflow/orchestrator.md': PRIMARY })).toEqual([])
@@ -3035,9 +3036,30 @@ describe('checkAgentMode', () => {
       expect(missing[0]?.message).toContain('mode: primary')
     })
 
-    test('is exactly one exception: no other file gets the pass in the same run', () => {
+    test('accepts agents/workflow/sketcher.md with mode: primary, beside the orchestrator', () => {
+      expect(check({ 'agents/workflow/sketcher.md': SKETCHER })).toEqual([])
+      expect(
+        check({
+          'agents/workflow/orchestrator.md': PRIMARY,
+          'agents/workflow/sketcher.md': SKETCHER,
+        }),
+      ).toEqual([])
+    })
+
+    test('flags sketcher when it is not primary, naming the requirement', () => {
+      for (const mode of ['subagent', 'all']) {
+        const violations = check({
+          'agents/workflow/sketcher.md': `---\nname: sketcher\nmode: ${mode}\n---\nbody`,
+        })
+        expect(violations, mode).toHaveLength(1)
+        expect(violations[0]?.message).toContain('mode: primary')
+      }
+    })
+
+    test('is exactly two exceptions: a third primary agent is flagged in the same run', () => {
       const violations = check({
         'agents/workflow/orchestrator.md': PRIMARY,
+        'agents/workflow/sketcher.md': SKETCHER,
         'agents/workflow/second.md':
           '---\nname: second\nmode: primary\n---\nbody',
       })
@@ -3113,6 +3135,21 @@ describe('checkAgentTemperature', () => {
         root,
         'agents/review/sentinel.md',
         '---\nname: sentinel\nmode: subagent\ntemperature: 0.1\n---\nbody',
+      )
+      const targets = collectScanTargets(root)
+      expect(checkAgentTemperature(root, targets.markdown)).toEqual([])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('accepts the sketcher agent with no temperature field', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeFile(
+        root,
+        'agents/workflow/sketcher.md',
+        '---\nname: sketcher\nmode: primary\n---\nbody',
       )
       const targets = collectScanTargets(root)
       expect(checkAgentTemperature(root, targets.markdown)).toEqual([])

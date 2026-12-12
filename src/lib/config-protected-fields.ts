@@ -26,6 +26,7 @@ export const CONFIG_PROTECTED_FIELD_PATHS = [
   'connect',
   'council_seats',
   'orchestrator_routing_file',
+  'sketcher',
   'agents.*.model',
   'agents.*.permission',
   'agents.*.skills',

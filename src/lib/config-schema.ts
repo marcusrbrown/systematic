@@ -704,6 +704,58 @@ const OrchestratorRoutingFileSchema = trustProtected(
     }),
 )
 
+/** The values `sketcher.tools` accepts. */
+export const SKETCHER_TOOLS = ['shell', 'execute', 'both'] as const
+
+export type SketcherTools = (typeof SKETCHER_TOOLS)[number]
+
+/**
+ * `sketcher`. User-owned: it decides which tools an agent is offered, so a
+ * repository cannot choose it. Tagged `project-or-higher`.
+ */
+const SketcherSchema = trustProtected(
+  z
+    .object({
+      enabled: z
+        .boolean()
+        .default(false)
+        .meta({
+          description:
+            'Turns on the `sketcher` agent, an opt-in minimal primary agent for OpenCode v2. Off by default: while it is off the agent is not registered.',
+          examples: [true, false],
+        }),
+      tools: z
+        .enum(SKETCHER_TOOLS, {
+          error: `Expected one of ${SKETCHER_TOOLS.map((value) => `"${value}"`).join(', ')}`,
+        })
+        .default('shell')
+        .meta({
+          description:
+            'Selects what the `sketcher` agent can reach. `shell` offers the host shell tool, `execute` offers the Code Mode `execute` tool, and `both` offers both. `execute` reaches the shell only when the host has full Code Mode on.',
+          examples: ['shell', 'execute', 'both'],
+        }),
+      project_skills: z
+        .boolean()
+        .default(false)
+        .meta({
+          description:
+            "When on, the `sketcher` agent's skills list also includes the project's own skills. When off, the list holds bundled and user skills only.",
+          examples: [true, false],
+        }),
+    })
+    .strict()
+    .meta({
+      description:
+        "`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on, `tools` selects what it can reach and `project_skills` adds the project's own skills to its skills list. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.",
+      examples: [
+        { enabled: true },
+        { enabled: true, tools: 'both' },
+        { enabled: true, project_skills: true },
+        { enabled: false },
+      ],
+    }),
+)
+
 export interface SystematicConfigSchemaOptions {
   readonly agentNames: readonly string[]
   readonly qualifiedAgentIds: readonly string[]
@@ -813,6 +865,7 @@ export function createSystematicConfigSchema(
       connect: ConnectSettingsSchema.optional(),
       council_seats: CouncilSeatsSchema.optional(),
       orchestrator_routing_file: OrchestratorRoutingFileSchema.optional(),
+      sketcher: SketcherSchema.optional(),
       disabled_skills: z
         // z.enum requires a non-empty tuple; skillNames is guaranteed non-empty
         // by the sanity check in generateBundledNamesContent. Removed names are

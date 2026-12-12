@@ -367,4 +367,27 @@ describe('discoverSkills', () => {
     expect(winners).toHaveLength(1)
     expect(winners[0]?.description).toBe('override config version')
   })
+
+  test('accept: a rejected skill is dropped before names collapse, so it cannot replace an accepted one', () => {
+    writeSkill(path.join(homeDir, '.claude/skills/foo'), 'foo', {
+      description: 'global version',
+    })
+    writeSkill(path.join(projectDir, '.claude/skills/foo'), 'foo', {
+      description: 'project version',
+    })
+
+    const all = discoverSkills({ startDir: projectDir, homeDir })
+    expect(all.find((s) => s.name === 'foo')?.description).toBe(
+      'project version',
+    )
+
+    const accepted = discoverSkills({
+      startDir: projectDir,
+      homeDir,
+      accept: (skill) => skill.root !== 'project-claude',
+    })
+    expect(accepted.find((s) => s.name === 'foo')?.description).toBe(
+      'global version',
+    )
+  })
 })

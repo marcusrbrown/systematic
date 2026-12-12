@@ -28,12 +28,13 @@
  *
  * 6. **Agent mode** — bundled agents must declare `mode: subagent` explicitly so
  *    they remain invisible to primary-agent discovery regardless of future
- *    OpenCode default changes.
+ *    OpenCode default changes. The orchestrator and `sketcher` are the two
+ *    exceptions, by name, and must declare `mode: primary`.
  *
  * 7. **Agent temperature** — bundled agents must declare an explicit `temperature:`
  * as a finite number in frontmatter. A missing, null, or non-numeric value is
  * treated as absent — there is no runtime fallback — so only a real finite
- * number satisfies this invariant.
+ * number satisfies this invariant. `sketcher` is the one exception, by name.
  *
  * 8. **Skill argument-hint** — bundled skills whose body references the literal
  *    `$ARGUMENTS` outside fenced code blocks or blockquotes must declare a non-empty
@@ -113,6 +114,7 @@ import {
   REMOVED_BUNDLED_SKILL_NAMES,
 } from '../src/lib/removed-names.js'
 import { KIND_TABLE } from '../src/lib/search-corpus.js'
+import { SKETCHER_AGENT } from '../src/lib/sketcher.js'
 import { SKILL_FRONTMATTER_FIELDS } from '../src/lib/skills.js'
 import { isDiscoverableMarkdown, walkDir } from '../src/lib/walk-dir.js'
 
@@ -2105,13 +2107,14 @@ export function checkAgentModel(
   return violations
 }
 
-/**
- * Whether this file is the one bundled agent allowed (and required) to be
- * `mode: primary`: the orchestrator, by the same name the plan and the hosts
- * use for it (`ORCHESTRATOR_AGENT`), not by a path of its own.
- */
+/** The only bundled agents allowed (and required) to be `mode: primary`, by the names the plan and the hosts use. */
+const PRIMARY_AGENT_NAMES: readonly string[] = [
+  ORCHESTRATOR_AGENT,
+  SKETCHER_AGENT,
+]
+
 function isPrimaryAgentFile(relPath: string): boolean {
-  return path.basename(relPath, '.md') === ORCHESTRATOR_AGENT
+  return PRIMARY_AGENT_NAMES.includes(path.basename(relPath, '.md'))
 }
 
 export function checkAgentMode(
@@ -2126,15 +2129,16 @@ export function checkAgentMode(
     if (content === null) continue
     const parsed = parseFrontmatter(content)
     const mode = isRecord(parsed.data) ? parsed.data.mode : undefined
-    // Exactly one bundled agent is the exception, and it must be primary: a
-    // subagent orchestrator would not be an orchestrator. No other file, in
-    // the same category or elsewhere, may declare anything but a subagent.
+    // Exactly two bundled agents are the exception, and each must be primary:
+    // a subagent orchestrator would not be an orchestrator, and a subagent
+    // sketcher could not be picked. No other file, in the same category or
+    // elsewhere, may declare anything but a subagent.
     if (isPrimaryAgentFile(relPath)) {
       if (mode !== 'primary') {
         violations.push({
           file: relPath,
           message:
-            'The bundled orchestrator must declare `mode: primary`. It is the one bundled agent that is not a subagent: it becomes the default agent, and as a subagent it could not be.',
+            'The bundled orchestrator and sketcher must declare `mode: primary`. They are the only bundled agents that are not subagents: the orchestrator becomes the default agent, the sketcher is an opt-in primary agent, and as subagents neither could be.',
         })
       }
       continue
@@ -2143,7 +2147,7 @@ export function checkAgentMode(
       violations.push({
         file: relPath,
         message:
-          "Bundled agents must declare `mode: subagent` explicitly. The runtime applies no default; without an explicit `mode`, agents would fall back to OpenCode's native default (`all`), making internal agents primary-visible. The one exception is the orchestrator, which must be `mode: primary`.",
+          "Bundled agents must declare `mode: subagent` explicitly. The runtime applies no default; without an explicit `mode`, agents would fall back to OpenCode's native default (`all`), making internal agents primary-visible. The only exceptions are the orchestrator and the sketcher, which must be `mode: primary`.",
       })
     }
   }
@@ -2159,6 +2163,8 @@ export function checkAgentTemperature(
 
   for (const relPath of markdownFiles) {
     if (!isAgentFile(relPath)) continue
+    // `sketcher` sets no temperature: the host and provider default applies.
+    if (path.basename(relPath, '.md') === SKETCHER_AGENT) continue
     const content = readFileSafe(path.join(rootDir, relPath))
     if (content === null) continue
     const parsed = parseFrontmatter(content)

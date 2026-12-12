@@ -59,6 +59,7 @@ const TOP_LEVEL_KEYS = [
   'connect',
   'council_seats',
   'orchestrator_routing_file',
+  'sketcher',
 ] as const
 
 /**
@@ -107,6 +108,9 @@ const PROFILE_OVERLAY_FIELD_KEYS = [
 
 /** Bootstrap sub-fields. */
 const BOOTSTRAP_SUB_FIELDS = ['enabled', 'file'] as const
+
+/** `sketcher` sub-fields. */
+const SKETCHER_SUB_FIELDS = ['enabled', 'tools', 'project_skills'] as const
 
 /** `pi_subagents` sub-keys (both are records of the same overlay shape). */
 const PI_SUBAGENTS_SUB_FIELDS = ['categories', 'agents'] as const
@@ -481,6 +485,22 @@ function renderTopLevelSection(
   // council_seats entry fields (`model`, `variant` of one seat).
   if (key === 'council_seats') {
     subFields = renderCouncilSeatEntryFields(propSchema)
+  }
+
+  // sketcher sub-fields (`enabled`, `tools`).
+  if (key === 'sketcher' && propSchema.properties) {
+    const sketcherProps = propSchema.properties as Record<string, unknown>
+    subFields =
+      '\n\n' +
+      SKETCHER_SUB_FIELDS.map((subKey) => {
+        const subSchema = sketcherProps[subKey] as
+          | Record<string, unknown>
+          | undefined
+        if (!subSchema) return null
+        return renderFieldSection(`### ${subKey}`, subSchema)
+      })
+        .filter(Boolean)
+        .join('\n\n')
   }
 
   // Cross-reference for agent/category overlay sections.

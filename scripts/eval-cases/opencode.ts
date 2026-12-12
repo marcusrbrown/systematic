@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { createOpencodeClient } from '@opencode-ai/sdk/v2'
 
 import { buildBundledAgentInventory } from '../../src/lib/agent-overlays.js'
+import { SKETCHER_AGENT } from '../../src/lib/sketcher.js'
 import { seedHostPluginInstall } from '../lib/opencode-host-install-seed.js'
 import { stopProcessGroup } from '../lib/process-group.js'
 import {
@@ -825,14 +826,17 @@ export default async function systematicModelInheritanceProbe() {
   }
 }
 
-/** The bundled agents a default install registers: every one of them. */
+/** The bundled agents a default install registers: every one but the opt-in `sketcher`. */
 export function defaultBundledAgentIds(): string[] {
-  return Object.keys(
+  return Object.entries(
     buildBundledAgentInventory(
       path.resolve(import.meta.dirname, '../../agents'),
       [],
     ).agentsByQualifiedId,
-  ).sort()
+  )
+    .filter(([, agent]) => agent.key !== SKETCHER_AGENT)
+    .map(([id]) => id)
+    .sort()
 }
 
 export function validateModelInheritanceManifest(
