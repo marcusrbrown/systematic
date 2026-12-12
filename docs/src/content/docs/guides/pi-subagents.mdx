@@ -51,7 +51,7 @@ A file you exported earlier keeps shadowing the packaged default and does not up
 
 ### Limits to know
 
-- **Tools.** A packaged or exported persona gets every built-in tool, because the render leaves `tools:` out. OpenCode runs these personas with all tools too. Only `systematic_delegate` enforces a persona's declared tools.
+- **Tools.** A packaged persona gets every built-in tool, because the render leaves `tools:` out. An exported persona does too, unless a `pi_subagents` `tools` overlay (agent or category) restricts it. OpenCode runs these personas with all tools too. Only `systematic_delegate` enforces a persona's declared tools.
 - **No `temperature` or `mode`.** pi-subagents frontmatter has no equivalent, so an authored `temperature: 0.1` runs at Pi's default. OpenCode still honors it.
 - **Two names for one persona.** `systematic_delegate` takes the bare name (`repo-research-analyst`); pi-subagents takes `systematic-repo-research-analyst`.
 - **33 curated personas.** The other bundled agents are left out on purpose. `systematic-implementer`, `design-iterator`, `slack-researcher` and `pr-comment-resolver` depend on OpenCode-only machinery. `connections-researcher` needs a tool allowlist, which Systematic's packaged personas do not carry. The orchestrator is OpenCode-only, and its five roles (`designer`, `explorer`, `fixer`, `oracle`, `councillor`) are not offered as pi-subagents personas; on Pi they run through `systematic_delegate`.
