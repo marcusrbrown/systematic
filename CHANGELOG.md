@@ -4,6 +4,37 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.42.0](https://github.com/marcusrbrown/systematic/compare/v3.41.3...v3.42.0) (2026-12-12)
+
+### Features
+
+* **pi:** curate learnings-researcher for pi-subagents ([#1697](https://github.com/marcusrbrown/systematic/issues/1697)) ([5bcb909](https://github.com/marcusrbrown/systematic/commit/5bcb909ee99dbf09327b3b27ae2937835755b913))
+* **pi:** curate the review personas that ce:review dispatches ([#1693](https://github.com/marcusrbrown/systematic/issues/1693)) ([36ebd82](https://github.com/marcusrbrown/systematic/commit/36ebd82ef389e8e167dcffd4ceb37a694fce6e0a))
+
+### Bug Fixes
+
+* **pi:** keep the routing notice out of the delegated answer ([#1695](https://github.com/marcusrbrown/systematic/issues/1695)) ([c2ff8db](https://github.com/marcusrbrown/systematic/commit/c2ff8db8cc0127a6d8c80577f5137811cd6c0e5d))
+* **skills:** say packaged Pi personas do not carry the tool allowlist ([#1699](https://github.com/marcusrbrown/systematic/issues/1699)) ([86a2f89](https://github.com/marcusrbrown/systematic/commit/86a2f89cc08e1a952edd142cb7839214f77b8e69))
+* **skills:** tell Pi sessions which delegation path fits a workflow ([#1696](https://github.com/marcusrbrown/systematic/issues/1696)) ([01a1d9b](https://github.com/marcusrbrown/systematic/commit/01a1d9b56873cf73534ae54a1adde967230b8af5))
+
+### Build System
+
+* **dev:** update OpenCode v2 to v2.4.5 ([#1667](https://github.com/marcusrbrown/systematic/issues/1667)) ([b4c40e7](https://github.com/marcusrbrown/systematic/commit/b4c40e7a7c1e7afd904ee6d042121340cc4991ff))
+
+### Documentation
+
+* **plans:** plan sketcher, a minimal primary agent for OpenCode v2 ([#1703](https://github.com/marcusrbrown/systematic/issues/1703)) ([792df73](https://github.com/marcusrbrown/systematic/commit/792df73441940b2d1a08bcb2bf3de68f2dd736ff))
+* **solutions:** correct the last references to the removed registry ([#1698](https://github.com/marcusrbrown/systematic/issues/1698)) ([32678e1](https://github.com/marcusrbrown/systematic/commit/32678e1a920bc9356df03a6a891e24c003418f5e))
+* **solutions:** mark the OCX registry learnings as history ([#1692](https://github.com/marcusrbrown/systematic/issues/1692)) ([e23c5e8](https://github.com/marcusrbrown/systematic/commit/e23c5e84ee65cdaa30ca49beaf7b89cc13784a8d))
+
+### Continuous Integration
+
+* **fro-bot:** keep agent sessions in S3 ([#1702](https://github.com/marcusrbrown/systematic/issues/1702)) ([18c6053](https://github.com/marcusrbrown/systematic/commit/18c60534783822dc52a5e9ee4875a8a34ee8e580))
+
+### Miscellaneous Chores
+
+* **deps:** update fro-bot/agent to v0.164.1 ([#1675](https://github.com/marcusrbrown/systematic/issues/1675)) ([f9e7d11](https://github.com/marcusrbrown/systematic/commit/f9e7d1194d7a355b9a034e49054f9d1b69e730ea))
+
 ## [3.41.3](https://github.com/marcusrbrown/systematic/compare/v3.41.2...v3.41.3) (2026-12-11)
 
 ### Bug Fixes
