@@ -19,6 +19,8 @@ tags:
   - registry
 ---
 
+> **Note (2026-12-11):** OCX support and the registry profiles this incident names (`standalone`, `omo` and the `systematic/plugin` component) were removed in [#1688](https://github.com/marcusrbrown/systematic/pull/1688). The files under `registry/` no longer exist. The lesson about the `plugin` key still applies to the install docs and config the repo ships today.
+
 # OpenCode plugin config key is `plugin` on v1 and `plugins` on v2
 
 > **OpenCode v2 reads a different key.** The incident below is OpenCode v1. A v2 host (2.2.5 and later) reads a plural `plugins` array, and Systematic supports both hosts from one package. The key is a property of the host line, so check which line a doc or config targets before choosing it. See [OpenCode v2](#opencode-v2).
@@ -54,7 +56,7 @@ On OpenCode v2 (2.2.5 and later), the key is the plural `plugins`:
 { "plugins": ["@fro.bot/systematic@latest"] }
 ```
 
-The key is `plugins` on v2 (HARNESSES.md, OpenCode v2 section). `systematic setup --harness opencode` writes only `plugin` and refuses an existing `plugins` (`src/lib/setup.ts:315-319`). With OCX 2.0.15, both the `systematic/plugin` component and the `standalone` and `omo` profiles write the singular `plugin` key (local `ocx@2.0.15` probe, #1245), and OCX rejects `plugins` in a component manifest. OCX against an OpenCode v2 host is still unprobed.
+The key is `plugins` on v2 (HARNESSES.md, OpenCode v2 section). `systematic setup --harness opencode` writes only `plugin` and refuses an existing `plugins` (`src/lib/setup.ts:315-319`). With OCX 2.0.15, both the `systematic/plugin` component and the `standalone` and `omo` profiles wrote the singular `plugin` key (local `ocx@2.0.15` probe, #1245), and OCX rejected `plugins` in a component manifest. OCX against an OpenCode v2 host was never probed, and OCX support is now removed (#1688).
 
 ## Why This Matters
 

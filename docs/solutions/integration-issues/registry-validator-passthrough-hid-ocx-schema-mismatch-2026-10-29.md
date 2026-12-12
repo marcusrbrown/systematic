@@ -21,7 +21,12 @@ tags:
   - consumer-contract
   - opencode-config
   - schema-mismatch
+status: stale
+stale_reason: "OCX support and the registry this doc describes were removed in #1688. The doc is kept as a record of removed code, and the files it names no longer exist."
+stale_date: 2026-12-11
 ---
+
+> **Note (2026-12-11):** OCX support and the registry were removed in [#1688](https://github.com/marcusrbrown/systematic/pull/1688). This document is kept as a record of that work. The files it names no longer exist.
 
 # Registry validators passed an opencode block that OCX 2.x rejects
 

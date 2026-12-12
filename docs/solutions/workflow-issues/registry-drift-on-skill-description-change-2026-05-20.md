@@ -24,6 +24,8 @@ tags:
   - new-surface
 ---
 
+> **Note (2026-12-11):** The OCX registry was removed in [#1688](https://github.com/marcusrbrown/systematic/pull/1688). The `registry` surface, `scripts/generate-registry.ts`, `registry/registry.jsonc` and the `registry:*` scripts named below no longer exist, and eight generated surfaces remain. The lesson about drift between generated output and its sources still applies to those eight.
+
 # Generated-artifact drift when bundled skill or agent content changes
 
 ## Context
@@ -84,9 +86,9 @@ A new generated output belongs in the one list, and several gates fail until it 
 3. **Update the pinned list and count.** The same test file pins the exact surface names in order (`tests/unit/generated-surfaces.test.ts:84-95`) and the number of generators that have a check mode (`tests/unit/generated-surfaces.test.ts:269-274`). That second test scans `scripts/` and `docs/scripts/` for check-mode generators and requires each to be some surface's check script, and each surface's check script to be such a generator.
 4. **Add the output to the autoheal never-hand-edit list** in `.github/workflows/fro-bot.yaml` (the `Never manually edit generated artifacts` bullet, `.github/workflows/fro-bot.yaml:625-644`). `tests/unit/generated-surfaces-wiring.test.ts:343-345` fails and names each uncovered `<surface>: <output>` pair.
 5. **Do not add a per-surface CI step.** CI, `postupgrade` and the autoheal prompt all call `surfaces:regen` or `surfaces:drift`, which read the list. The wiring tests report a workflow that calls a surface's check script directly (`tests/unit/generated-surfaces-wiring.test.ts:149-156`).
-6. **Update the prose count.** `AGENTS.md` (the "Generated surfaces" paragraph: "Nine generated surfaces are committed", "checks all nine") and `STRUCTURE.md` (the entry for `scripts/lib/generated-surfaces.ts`) state how many surfaces exist. No gate checks that prose, so search for the old number.
+6. **Update the prose count.** `AGENTS.md` (the "Generated surfaces" paragraph: "Eight generated surfaces are committed", "checks all eight") and `STRUCTURE.md` (the entry for `scripts/lib/generated-surfaces.ts`) state how many surfaces exist. No gate checks that prose, so search for the old number.
 7. **Register a new `src/lib/` source module** if the generator's entry pulls one in: an `ARCHITECTURE.md` codemap entry and a `src/lib/AGENTS.md` module-table row. `bun scripts/content-integrity.ts` enforces both.
-8. **Prove a runnable bundle runs where it ships.** If the output is a script a skill executes, add a packaging test that runs it under real Node from each distributed shape. `tests/unit/ce-connect-helper-packaging.test.ts` is the pattern (it locates the bundle through `HELPER_REL` at `tests/unit/ce-connect-helper-packaging.test.ts:34`): its header says it runs the bundle from the OCX-selected skill tree, from a real `npm pack` archive and from the generated Claude Code plugin bundle. If the bundler inlines a dependency, check it executes with no `node_modules` beside it ([entry-point scope](../best-practices/entry-point-scope-decides-what-a-plugin-can-ship-2026-08-24.md) covers the UMD case).
+8. **Prove a runnable bundle runs where it ships.** If the output is a script a skill executes, add a packaging test that runs it under real Node from each distributed shape. `tests/unit/ce-connect-helper-packaging.test.ts` is the pattern (it locates the bundle through `HELPER_REL` at `tests/unit/ce-connect-helper-packaging.test.ts:34`): its header says it runs the bundle from a real `npm pack` archive and from the generated Claude Code plugin bundle (it also ran it from the OCX-selected skill tree until #1688). If the bundler inlines a dependency, check it executes with no `node_modules` beside it ([entry-point scope](../best-practices/entry-point-scope-decides-what-a-plugin-can-ship-2026-08-24.md) covers the UMD case).
 9. **Regenerate and check:** `bun run surfaces:regen`, then `bun run surfaces:drift`, and commit the output with the generator.
 
 ## Why This Matters
