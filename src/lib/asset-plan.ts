@@ -35,6 +35,12 @@ import {
 import { type RoutingResolution, resolveRouting } from './routing-resolver.js'
 import { readBytesBounded } from './search-bounded-read.js'
 import {
+  composeSketcherPrompt,
+  SKETCHER_AGENT,
+  type SketcherSkillCandidate,
+  selectSketcherSkills,
+} from './sketcher.js'
+import {
   type LoadedSkill,
   loadSkill,
   wrapSkillTemplate,
@@ -131,10 +137,10 @@ export interface DeclaredRouting {
 }
 
 /**
- * The two bundled agents the plan treats specially. Hosts and tests name them
- * from here; the names live in `orchestrator.ts`.
+ * The bundled agents the plan treats specially. Hosts and tests name them
+ * from here; the names live in `orchestrator.ts` and `sketcher.ts`.
  */
-export { COUNCILLOR_AGENT, ORCHESTRATOR_AGENT }
+export { COUNCILLOR_AGENT, ORCHESTRATOR_AGENT, SKETCHER_AGENT }
 
 /**
  * Agent names OpenCode defines itself on every host: the four a user can pick
@@ -206,6 +212,7 @@ export interface AssetPlanInput {
     | 'skills_as_commands'
     | 'council_seats'
     | 'orchestrator_routing_file'
+    | 'sketcher'
   >
   overlays: SourcedOverlayConfigMap
   /** Agent names the user or host already owns. A bundled agent of the same name is not emitted. */
@@ -218,9 +225,10 @@ export interface AssetPlanInput {
   opencodeConfigDir: string
   opencodeConfigDirOverride?: string
   /**
-   * The OpenCode host the plan is for. Only the composed orchestrator prompt
-   * reads it (its host section names that host's resume id and tools). Defaults
-   * to `opencode-v1`; both OpenCode adapters pass theirs.
+   * The OpenCode host the plan is for. The composed orchestrator prompt reads
+   * it (its host section names that host's resume id and tools), and `sketcher`
+   * is planned only for `opencode-v2`. Defaults to `opencode-v1`; both OpenCode
+   * adapters pass theirs.
    */
   host?: OrchestratorHost
 }
@@ -470,6 +478,7 @@ function collectAgents(
   overlays: ResolvedAgentOverlaySet,
   rawOverlays: SourcedOverlayConfigMap,
   readOnlyConfig: ReadOnlyConfigView,
+  emitSketcher: boolean,
 ): Record<string, PlannedAgent> {
   const agents: Record<string, PlannedAgent> = {}
   const agentList = findAgentsInDir(dir)
@@ -481,6 +490,7 @@ function collectAgents(
       : agentInfo.name
     if (disabledSet.has(agentInfo.name) || disabledSet.has(id)) continue
     if (nativeAgentNames.has(agentInfo.name)) continue
+    if (agentInfo.name === SKETCHER_AGENT && !emitSketcher) continue
 
     const exactOverlay = overlays.agentsByTargetId.get(id)
     if (exactOverlay?.value.disable === true) continue
@@ -961,6 +971,129 @@ function composeOrchestrator(
   return base
 }
 
+/** The bootstrap's own skill: its text is what `sketcher` is kept free of. */
+const SKETCHER_OMITTED_SKILL = 'using-systematic'
+
+/** The rules the user's overlays wrote, which follow the agent file's own rules in a managed list. */
+function userSkillRules(planned: PlannedAgent): PermissionRuleTriple[] {
+  if (planned.permission.kind !== 'managed') return []
+  const own = permissionMapToTriples(planned.config.permission).length
+  return planned.permission.rules
+    .slice(own)
+    .filter((rule) => rule.permission === 'skill')
+}
+
+function isUnder(dir: string, file: string): boolean {
+  const relative = path.relative(dir, file)
+  return !relative.startsWith('..') && !path.isAbsolute(relative)
+}
+
+/**
+ * Whether a discovered skill belongs to the project. A skill under the home
+ * `.opencode` directory or `OPENCODE_CONFIG_DIR` is the user's, and so is any
+ * skill when the plan was built for the home directory itself.
+ */
+function isProjectSkill(
+  skill: DiscoveredSkill,
+  input: AssetPlanInput,
+): boolean {
+  if (path.resolve(input.directory) === path.resolve(input.homeDir))
+    return false
+  if (skill.root === 'project-claude' || skill.root === 'project-agents') {
+    return true
+  }
+  if (skill.root !== 'project-opencode') return false
+  const userDirs = [
+    path.join(input.homeDir, '.opencode'),
+    ...(input.opencodeConfigDirOverride === undefined
+      ? []
+      : [input.opencodeConfigDirOverride]),
+  ]
+  return !userDirs.some((dir) => isUnder(dir, skill.skillPath))
+}
+
+/**
+ * Bundled, user and project skills as list candidates. Project skills are
+ * rejected during discovery unless asked for, so one never replaces a
+ * same-named user skill. Never throws: discovery that fails lists nothing.
+ */
+function collectSketcherCandidates(
+  input: AssetPlanInput,
+  enabledSkills: readonly string[],
+  includeProject: boolean,
+): {
+  bundled: SketcherSkillCandidate[]
+  user: SketcherSkillCandidate[]
+  project: SketcherSkillCandidate[]
+} {
+  const enabled = new Set(enabledSkills)
+  const bundled = findSkillsInDir(input.bundledSkillsDir)
+    .filter(
+      (info) => enabled.has(info.name) && info.name !== SKETCHER_OMITTED_SKILL,
+    )
+    .map((info) => ({
+      name: info.name,
+      description: info.description,
+      path: info.skillFile,
+      disableModelInvocation: info.disableModelInvocation === true,
+    }))
+  const user: SketcherSkillCandidate[] = []
+  const project: SketcherSkillCandidate[] = []
+  let discovered: DiscoveredSkill[] = []
+  try {
+    discovered = discoverSkills({
+      startDir: input.directory,
+      homeDir: input.homeDir,
+      configDir: input.opencodeConfigDir,
+      opencodeConfigDirOverride: input.opencodeConfigDirOverride,
+      accept: (skill) => includeProject || !isProjectSkill(skill, input),
+    })
+  } catch {
+    // Plan code must not throw: a failed discovery lists no discovered skills.
+  }
+  for (const skill of discovered) {
+    const candidate = {
+      name: skill.name,
+      description: skill.description,
+      path: skill.skillPath,
+      disableModelInvocation: skill.frontmatter.disableModelInvocation === true,
+    }
+    ;(isProjectSkill(skill, input) ? project : user).push(candidate)
+  }
+  return { bundled, user, project }
+}
+
+/**
+ * Replace `sketcher`'s prompt with the composed one: the agent file's body with
+ * the configured tool line, then the skills list. Done once, when the plan is
+ * built, so every request sees the same bytes.
+ */
+function composeSketcher(
+  agents: Record<string, PlannedAgent>,
+  input: AssetPlanInput,
+  enabledSkills: readonly string[],
+): void {
+  const planned = agents[SKETCHER_AGENT]
+  const base = planned?.config.prompt
+  if (planned === undefined || base === undefined) return
+  const { tools, project_skills } = input.config.sketcher
+  agents[SKETCHER_AGENT] = {
+    ...planned,
+    config: {
+      ...planned.config,
+      prompt: composeSketcherPrompt({
+        base,
+        tools,
+        skills: selectSketcherSkills({
+          ...collectSketcherCandidates(input, enabledSkills, project_skills),
+          includeProject: project_skills,
+          rules: userSkillRules(planned),
+        }),
+      }),
+    },
+  }
+}
+
 /**
  * Read `orchestrator_routing_file` once. A path under the home directory
  * resolves against the plan's `homeDir`. A path that is not absolute on the
@@ -1059,6 +1192,7 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
     resolvedOverlays,
     overlays,
     config,
+    input.host === 'opencode-v2' && config.sketcher.enabled,
   )
   Object.assign(
     agents,
@@ -1087,6 +1221,7 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
       routingAppend,
     })
   }
+  composeSketcher(agents, input, enabledSkills)
 
   const bundledCommands = collectCommands(
     input.bundledCommandsDir,

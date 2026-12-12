@@ -61,6 +61,12 @@ export interface DiscoverSkillsOptions {
   opencodeConfigDirOverride?: string
   /** Optional bounded issue sink; discovery winners and precedence are unchanged. */
   onIssue?: (issue: SkillDiscoveryIssueCode) => void
+  /**
+   * Keeps only the skills this returns true for, applied before same-named
+   * skills collapse, so a skill it rejects never replaces one it accepts.
+   * Omitted, every skill is kept.
+   */
+  accept?: (skill: DiscoveredSkill) => boolean
 }
 
 /** Upstream skill-name regex: lowercase alphanumeric segments joined by single hyphens, 1-64 chars. */
@@ -253,8 +259,14 @@ function toDiscoveredSkill(
 export function discoverSkills(
   options: DiscoverSkillsOptions,
 ): DiscoveredSkill[] {
-  const { startDir, homeDir, configDir, onIssue, opencodeConfigDirOverride } =
-    options
+  const {
+    startDir,
+    homeDir,
+    configDir,
+    onIssue,
+    opencodeConfigDirOverride,
+    accept,
+  } = options
   const globalConfigDir = configDir ?? opencodeUserConfigDir(homeDir)
   const gitRoot = findGitWorktreeRoot(startDir)
 
@@ -263,7 +275,9 @@ export function discoverSkills(
   function upsertAll(skillPaths: string[], rootId: DiscoveryRootId): void {
     for (const skillPath of skillPaths) {
       const skill = toDiscoveredSkill(skillPath, rootId, onIssue)
-      if (skill) byName.set(skill.name, skill)
+      if (skill && (accept === undefined || accept(skill))) {
+        byName.set(skill.name, skill)
+      }
     }
   }
 

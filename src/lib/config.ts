@@ -59,6 +59,7 @@ import {
   validateSearchConfig,
   withoutEntryWarnings,
 } from './search-user-config.js'
+import { SKETCHER_AGENT } from './sketcher.js'
 
 export interface BootstrapConfig {
   enabled: boolean
@@ -2701,10 +2702,15 @@ function loadConfigLayers(
   // model (see the disabled-agent exclusion comment on `collectRoutingTargets`).
   const mergedDisabledAgents = unionDisabledList(sources, 'disabled_agents')
 
+  // `sketcher` is not emitted until its key is on, so it never blocks a load.
+  const routingDisabledAgents = new Set(mergedDisabledAgents)
+  if (!mergeSketcher(sources).sketcher.enabled) {
+    routingDisabledAgents.add(SKETCHER_AGENT)
+  }
   assertRoutingInvariants(
     overlays,
     mergedPiSubagentsOverlays,
-    new Set(mergedDisabledAgents),
+    routingDisabledAgents,
     warningSink,
   )
 

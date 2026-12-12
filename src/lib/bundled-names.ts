@@ -46,6 +46,7 @@ export const BUNDLED_AGENT_NAMES = [
   'scope-guardian-reviewer',
   'security-lens-reviewer',
   'security-reviewer',
+  'sketcher',
   'slack-researcher',
   'spec-flow-analyzer',
   'systematic-implementer',
@@ -95,6 +96,7 @@ export const BUNDLED_AGENT_QUALIFIED_IDS = [
   'workflow/fixer',
   'workflow/orchestrator',
   'workflow/pr-comment-resolver',
+  'workflow/sketcher',
   'workflow/spec-flow-analyzer',
   'workflow/systematic-implementer',
 ] as const

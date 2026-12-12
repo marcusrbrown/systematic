@@ -526,6 +526,7 @@ describe('CURATED_PERSONAS list', () => {
       'agents/workflow/fixer.md',
       'agents/review/councillor.md',
       'agents/workflow/orchestrator.md',
+      'agents/workflow/sketcher.md',
     ])
     expect(CURATED_PERSONAS.filter((e) => roleFiles.has(e.relPath))).toEqual([])
     for (const { relPath } of CURATED_PERSONAS) {
@@ -533,7 +534,7 @@ describe('CURATED_PERSONAS list', () => {
       expect(raw).not.toMatch(/^mode:\s*primary\s*$/m)
     }
     const fixtureNames = fs.readdirSync(COMMITTED_FIXTURE_DIR)
-    for (const name of ['orchestrator', ...ROLE_NAMES]) {
+    for (const name of ['orchestrator', 'sketcher', ...ROLE_NAMES]) {
       expect(fixtureNames).not.toContain(`systematic-${name}.md`)
     }
   })

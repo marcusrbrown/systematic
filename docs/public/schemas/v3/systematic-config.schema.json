@@ -389,6 +389,13 @@
             }
           ]
         },
+        "sketcher": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
         "slack-researcher": {
           "allOf": [
             {
@@ -705,6 +712,13 @@
           ]
         },
         "workflow/pr-comment-resolver": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "workflow/sketcher": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -1634,6 +1648,13 @@
             }
           ]
         },
+        "sketcher": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
         "slack-researcher": {
           "allOf": [
             {
@@ -1950,6 +1971,13 @@
           ]
         },
         "workflow/pr-comment-resolver": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "workflow/sketcher": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -2695,6 +2723,7 @@
           "scope-guardian-reviewer",
           "security-lens-reviewer",
           "security-reviewer",
+          "sketcher",
           "slack-researcher",
           "spec-flow-analyzer",
           "systematic-implementer",
@@ -2741,6 +2770,7 @@
           "workflow/fixer",
           "workflow/orchestrator",
           "workflow/pr-comment-resolver",
+          "workflow/sketcher",
           "workflow/spec-flow-analyzer",
           "workflow/systematic-implementer",
           "ankane-readme-writer",

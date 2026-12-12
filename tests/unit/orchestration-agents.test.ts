@@ -85,7 +85,7 @@ describe('the orchestration role files', () => {
     expect(fs.existsSync(path.join(AGENTS_DIR, 'orchestration'))).toBe(false)
   })
 
-  test('the orchestrator is the one primary agent in the whole bundle', () => {
+  test('the orchestrator and sketcher are the only primary agents in the whole bundle', () => {
     const primary = findAgentsInDir(AGENTS_DIR)
       .filter(
         (agent) =>
@@ -93,32 +93,36 @@ describe('the orchestration role files', () => {
           'primary',
       )
       .map((agent) => agent.name)
-    expect(primary).toEqual(['orchestrator'])
+    expect(primary.sort()).toEqual(['orchestrator', 'sketcher'])
   })
 
-  test('Pi and Claude Code never list the orchestrator, and still list the five roles', () => {
+  test('Pi and Claude Code never list the orchestrator or sketcher, and still list the five roles', () => {
     const pi = buildAgentCatalog(AGENTS_DIR).map((entry) => entry.key)
     expect(pi).not.toContain('orchestrator')
+    expect(pi).not.toContain('sketcher')
     for (const role of ROLES) expect(pi).toContain(role)
 
     const claude = flattenAgents(PROJECT_ROOT).map((agent) => agent.stem)
     expect(claude).not.toContain('orchestrator')
+    expect(claude).not.toContain('sketcher')
     for (const role of ROLES) expect(claude).toContain(role)
     const inventory = buildSourceInventory(PROJECT_ROOT)
     expect(inventory.agentStems.has('orchestrator')).toBe(false)
+    expect(inventory.agentStems.has('sketcher')).toBe(false)
     expect(inventory.agentStems.has('oracle')).toBe(true)
     expect(inventory.agentStems.has('explorer')).toBe(true)
   })
 
-  test('the Claude Code hook facts count the roles and not the orchestrator', () => {
+  test('the Claude Code hook facts count the roles and not the primary agents', () => {
     const subagents = findPortableAgentsInDir(AGENTS_DIR).length
-    expect(subagents).toBe(findAgentsInDir(AGENTS_DIR).length - 1)
+    expect(subagents).toBe(findAgentsInDir(AGENTS_DIR).length - 2)
     expect(buildHookFacts(PROJECT_ROOT)).toContain(`${subagents} subagents`)
   })
 
-  test('the Pi package agent output never holds the orchestrator', () => {
+  test('the Pi package agent output never holds a primary agent', () => {
     const personas = CURATED_PERSONAS.map((entry) => entry.relPath)
     expect(personas.some((file) => file.includes('orchestrator'))).toBe(false)
+    expect(personas.some((file) => file.includes('sketcher'))).toBe(false)
   })
 
   test('a primary agent anywhere is left out of the Pi catalog, not only this one', () => {

@@ -5431,9 +5431,10 @@ describe('config', () => {
       )
     })
 
-    // The 'workflow' category has exactly six bundled agents
+    // The 'workflow' category has six bundled agents that are always emitted
     // (bug-reproduction-validator, fixer, orchestrator, pr-comment-resolver,
-    // spec-flow-analyzer, systematic-implementer) -- small enough to give every member an
+    // spec-flow-analyzer, systematic-implementer) plus the opt-in `sketcher`,
+    // which counts only while its key is on -- small enough to give every member an
     // explicit model in the "valid" case, unlike 'review' (~18 agents).
     test('category variant with no category model is fine when every agent in that category resolves its own model', () => {
       writeUserConfig({
@@ -5511,6 +5512,29 @@ describe('config', () => {
       expect(() =>
         loadConfigWithSources(testDir, { warningSink }),
       ).not.toThrow()
+    })
+
+    test('sketcher counts as an enabled workflow agent only once its key is on', () => {
+      const overlays = {
+        categories: { workflow: { variant: 'high' } },
+        agents: {
+          'bug-reproduction-validator': { model: 'a/a' },
+          fixer: { model: 'a/x' },
+          orchestrator: { model: 'a/y' },
+          'pr-comment-resolver': { model: 'a/b' },
+          'spec-flow-analyzer': { model: 'a/c' },
+          'systematic-implementer': { model: 'a/d' },
+        },
+      }
+      writeUserConfig({ ...overlays, sketcher: { enabled: false } })
+      expect(() =>
+        loadConfigWithSources(testDir, { warningSink }),
+      ).not.toThrow()
+
+      writeUserConfig({ ...overlays, sketcher: { enabled: true } })
+      expect(() => loadConfigWithSources(testDir, { warningSink })).toThrow(
+        /sketcher/,
+      )
     })
 
     test('an enabled agent in the same category without a model still errors', () => {
