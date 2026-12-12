@@ -136,8 +136,9 @@ Systematic's only primary agent is the orchestrator, which carries a long prompt
 - **Every other tool is removed from each request in the `context` hook, not by rules.** Rules cannot meet R7 and R9 together: a user rule placed after the plugin's can reveal a denied tool, and a plugin allow can override a user's ask.
 - **Markdown agent with a plan gate.** `sketcher` is `agents/workflow/sketcher.md`, emitted by the asset plan only when the host is OpenCode v2 and the config key is on. This keeps the prompt beside the other agents for attribution and reuses registration, overlays and name validation. Pi and Claude Code already exclude any `mode: primary` file.
 - **Behaviour follows the agent making the request.** The `context` hook is the only place the agent is known per request, so tool pruning and bootstrap removal happen there. Switching agents mid-session switches behaviour on the next request; stored history is never rewritten.
+- **Project skills are listed only when the user turns that on.** By default the list holds bundled and user skills. A user-only `project_skills` setting adds the project's own, as FreeHand lists a project's skills only in a trusted folder. `sketcher` replaces the host's skills block, so the plugin alone decides what a checkout can put in this agent's system text.
 - **The skills list is part of the agent's system text**, composed when the agent is planned. It is stable for the session, so it stays in the cached prefix, and it sits where the host puts the environment block.
-- **The meter lines are inserted by the `context` hook, not stored.** For every completed `sketcher` step the hook inserts that step's line directly after the step's tool results, or after the assistant message for a final text step. Each request is then the previous request plus appended messages, which keeps the provider cache hitting.
+- **The meter lines are inserted by the `context` hook, not stored.** For every completed `sketcher` step the hook inserts that step's line directly after the step's tool results, or after the assistant message for a final text step. Each request is then the previous request plus appended messages, which is what a provider cache hit requires. This holds while the session keeps its original history: another agent's requests omit the lines, and compaction can remove the points they attach to.
 - **Each line is a pure function of the session's stored step data.** The hook reads each step's tokens and cost from the session context, where step N is already present when request N+1 is built. The step-ended event arrives one request later and is not used. Nothing is kept in plugin storage, and the lines recompute identically after a restart.
 - **The line keeps FreeHand's `turn` label and counts `sketcher` model steps for the life of the session.** Elapsed time runs from the first counted step to the end of the step the line describes, so a line never changes once rendered.
 - **No host version check is added.** Unit 1 found every behaviour the `shell` setting needs on the floor, 2.2.5. The shell inside `execute` needs the host's full Code Mode flag, which takes effect from 2.3.2; below that, `execute` reaches no shell, as when the flag is off.
@@ -218,8 +219,9 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Integration: with a user rule that asks for shell commands and no plugin rules, a shell call from the pruned agent still asks.
 - Integration: with a user global ask-everything rule, the pruned request still lists one tool.
 - Integration: a `context` hook removes the bootstrap text from the system text for one agent, and another agent's request in the same session still has it.
-- Integration: a stored message written from a step-ended handler with the session left asleep appears in the next request, after the step's tool results, and no extra model turn starts.
-- Integration: after the final step of a turn, the stored message is present when the next user message is sent.
+- Integration: record where a message stored from a step-ended handler lands and whether the turn is extended. Observed: one request late, and every option extends the turn (`OC2-SK-STORE`).
+- Integration: record whether a message stored at the end of a turn, with the session left asleep, is present when the next user message is sent. Observed: yes (`OC2-SK-STORE`).
+- Integration: record whether a message inserted by the `context` hook after a step's tool results keeps each request append-only. Observed: yes when built from the session's step data (`OC2-SK-OVERLAY`).
 - Integration: a step with two parallel tool calls yields one step-ended event.
 - Integration: an agent with a step limit of 3 makes a text-only third step and stops.
 - Integration: with `execute` pruned, record whether Code Mode catalog text remains in the system text.
@@ -245,7 +247,7 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Test: `tests/unit/config-schema.test.ts`, `tests/unit/config.test.ts`, `tests/unit/generate-config-reference.test.ts`
 
 **Approach:**
-- One object key with an `enabled` boolean (default off) and a `tools` enum of `shell`, `execute`, `both` (default `shell`).
+- One object key with an `enabled` boolean (default off), a `tools` enum of `shell`, `execute`, `both` (default `shell`), and a `project_skills` boolean (default off).
 - Register it as user-only: the `trustProtected` tag in `src/lib/config-schema.ts`, both protected-field lists in `src/lib/config.ts` with the warning text for a project-level attempt, and `src/lib/config-protected-fields.ts`. Add it to `TOP_LEVEL_KEYS` in the docs generator.
 
 **Patterns to follow:**
@@ -256,7 +258,8 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Happy path: user config with the key on and `tools: both` resolves to those values.
 - Error path: an unknown `tools` value is rejected with a message naming the three values.
 - Error path: the key in project config is ignored with the protected-field warning.
-- Happy path: the generated reference lists the key and both sub-fields.
+- Happy path: `project_skills` defaults to off and resolves to on when user config sets it.
+- Happy path: the generated reference lists the key and its three sub-fields.
 
 **Verification:**
 - `surfaces:affected --run` then `surfaces:drift` pass.
@@ -278,7 +281,7 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 **Approach:**
 - The agent file holds the ported prompt, `mode: primary`, a step limit of 1,000, and one permission rule that denies the `skill` tool.
 - `src/lib/sketcher.ts` composes the system text: the prompt with the tool line for the setting, followed by the skills list.
-- The skills list covers enabled bundled skills and discovered user and project skills, one entry per name, leaving out disabled skills, those that opt out of model invocation, and any skill the user's own permission rules deny. That last filter is the one the host applies to its own skills block, which `sketcher` replaces. With no skills, the block is omitted.
+- The skills list covers enabled bundled skills and discovered user skills, plus discovered project skills when `project_skills` is on, one entry per name, leaving out disabled skills, those that opt out of model invocation, and any skill the user's own permission rules deny. That last filter is the one the host applies to its own skills block, which `sketcher` replaces. With no skills, the block is omitted.
 - The asset plan drops the agent unless the host is OpenCode v2 and the key is on.
 - Extend the content-integrity primary-agent check and the tests that assert a single primary agent.
 - Confirm the Pi and Claude Code builds still exclude it by mode.
@@ -294,7 +297,9 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Happy path: the composed text for `shell` names the shell tool; for `execute` names `execute`; for `both` names both.
 - Happy path: the composed text contains each enabled skill's name, description and path once.
 - Edge case: a disabled skill and a skill that opts out of model invocation are absent from the list.
-- Edge case: a project skill the user's permission rules deny is absent from the list, and an undenied bundled skill is present.
+- Happy path: with `project_skills` off and no deny rule, a project skill's description and path are absent from the composed text and a bundled skill is present.
+- Happy path: with `project_skills` on, the project skill is listed.
+- Edge case: with `project_skills` on, a project skill the user's permission rules deny is absent from the list, and an undenied bundled skill is present.
 - Edge case: with no skills, the text has no skills block.
 - Happy path: the composed text contains none of the bootstrap text and no mention of `systematic_skill`.
 - Happy path: the Pi persona list and the Claude Code agent list do not contain `sketcher`.
@@ -412,7 +417,7 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 
 ## System-Wide Impact
 
-- **Interaction graph:** A new v2 installer adds a `context` hook and an event subscription. The existing skills `context` hook and the bootstrap `prompt` hook are unchanged.
+- **Interaction graph:** A new v2 installer adds a `context` hook. The existing skills `context` hook and the bootstrap `prompt` hook are unchanged.
 - **Error propagation:** Diagnostics for an unrealizable setting, a withheld agent and an unreadable session context are reported and never fail a turn.
 - **State lifecycle risks:** None held by the plugin. Meter lines are recomputed from the session on every request.
 - **API surface parity:** v1, Pi and Claude Code are unaffected by design. The plan gate and the mode-based exclusions are both tested.
@@ -428,7 +433,6 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 | `execute` exposes host tools that can run commands outside the shell tool, such as scheduled automations | Documented: through `execute` the model reaches the host's catalog under the user's permissions |
 | A host update changes tool keys or the step event | The real-host tests run on every host pin bump |
 | FreeHand's licence does not permit reusing the prompt text as assumed | Read the licence at the pin before creating the agent file in Unit 3 |
-| Declined — a trust tier for project skills | Covered by the user's skill permission rules: the list applies the same deny filter as the host's own skills block, which lists project skills in every other agent's prompt |
 | Declined — withholding a tool setting until a host test shows each guarantee | Covered by Unit 1's results: tool removal, call refusal and unchanged approvals held on the pinned host and the floor |
 | Declined — a session-level allow re-enabling a pruned tool | Covered by request pruning: the host refuses calls to tools absent from the request |
 
