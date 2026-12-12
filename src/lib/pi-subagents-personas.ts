@@ -50,7 +50,7 @@ export interface ManifestEntry {
  *   - agents/design/design-iterator.md — CRITICAL: requires agent-browser + skill load.
  *   - agents/research/slack-researcher.md — CRITICAL: requires Slack MCP environment.
  *   - agents/workflow/pr-comment-resolver.md — WARNING: "Spawned by the resolve-pr-feedback skill".
- *   - agents/research/connections-researcher.md — not curated, on purpose: a curated persona is exported with a description only, so a host that reads it gets every tool. This agent is safe only with a tool allowlist, and the pi-subagents persona format has none. Revisit only with a per-persona tool allowlist.
+ *   - agents/research/connections-researcher.md — not curated, on purpose: a curated persona is exported with a description only, so a host that reads it gets every tool. This agent is safe only with a tool allowlist, and a packaged persona carries none. Revisit only with a per-persona tool allowlist.
  */
 export interface CuratedPersonaEntry {
   relPath: string
