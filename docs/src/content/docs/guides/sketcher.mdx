@@ -1,0 +1,107 @@
+---
+title: The sketcher agent
+description: An opt-in minimal primary agent for OpenCode v2, adapted from microsoft/FreeHand. A short prompt, one or two tools, a skills list and a usage line after each step.
+sidebar:
+  order: 15
+---
+
+`sketcher` is a primary agent for OpenCode v2. It runs with a short prompt, a small tool surface and no Systematic bootstrap. It is adapted from [microsoft/FreeHand](https://github.com/microsoft/FreeHand) (MIT, pinned at `v0.1.5`). See `ATTRIBUTIONS.md` for what was taken and changed.
+
+It is off until you turn it on. It is never your default agent and never a subagent: the `orchestrator` stays the default agent and the only agent with the child-control tools. You pick `sketcher` from the agent list when you want it. It runs on OpenCode v2 only. OpenCode v1, Pi and Claude Code never receive it.
+
+## Turn it on
+
+The setting is user-owned. Put it in `~/.config/opencode/systematic.json` or in `$OPENCODE_CONFIG_DIR/systematic.json`. A project config that sets it has the field ignored with a warning. Restart OpenCode to apply a change.
+
+```jsonc title="~/.config/opencode/systematic.json"
+{
+  "sketcher": {
+    "enabled": true,
+    "tools": "shell",
+    "project_skills": false
+  }
+}
+```
+
+| Field | Default | What it does |
+|---|---|---|
+| `enabled` | `false` | Registers the agent. While it is off, the agent does not exist in the host. |
+| `tools` | `shell` | Selects the tools in each request. One of `shell`, `execute` or `both`. |
+| `project_skills` | `false` | Adds the project's own skills to the skills list. |
+
+The fields are in the configuration reference: [`sketcher`](/systematic/reference/configuration/#sketcher).
+
+## Tools
+
+A `sketcher` request offers only the tools the `tools` setting selects. Every other tool the host would offer is removed from the request.
+
+| Setting | Tools in the request | What the model can reach |
+|---|---|---|
+| `shell` | The host shell tool | Your shell, with a timeout and background jobs. A command needs approval exactly as it does for any other agent. |
+| `execute` | The Code Mode `execute` tool | The host's Code Mode catalog, under your permissions. |
+| `both` | The shell tool and `execute` | Both of the above. |
+
+`execute` reaches the shell only when the host's full Code Mode is on (`experimental.full_codemode` in the host config, host 2.3.2 or later). With the flag off, `execute` reaches no shell. With the flag on, the shell and the file tools move inside `execute`, and a shell call made there still asks under your `ask` rules and is refused under your `deny` rules. 
+Through `execute` the model reaches the host's own catalog. It does not reach Systematic's tools: `systematic_skill`, `systematic_search` and the child-control tools are not available to a `sketcher` session by any path.
+
+If the host cannot offer the setting as written, one diagnostic per session says so and nothing takes its place. For example, `shell` on a host that offers no direct shell tool leaves the request with no tool. The one exception is `both` on a host that has moved the shell inside `execute`: the request offers `execute` alone and no diagnostic is reported.
+
+## Skills
+
+The system text ends with a `<skills>` block. Each entry holds a skill's name, description and the path of its `SKILL.md`, and the block is built once when the plugin starts, so it stays the same for the whole session.
+
+- The list holds Systematic's bundled skills and your user skills. Project skills are included only when `project_skills` is `true`. When two skills share a name, the later source wins: bundled, then user, then project.
+- A bundled skill is left out when you list it in `disabled_skills`. A skill of any source is left out when it opts out of model invocation, or when a `skill` rule in your `agents.sketcher.permission` overlay denies it. `using-systematic` is always left out. A `skill` rule in the host's own config is not read for this list.
+- With no skills left, the block is omitted.
+
+The `skill` tool is denied for this agent, so there is no skill tool to call. The model reads a skill file with the shell. That needs `shell` or `both`, or `execute` with full Code Mode on.
+
+## Usage line
+
+After each completed step, the model sees one line:
+
+```text
+[harness] turn 3 | context 18,402 / 200,000 tokens | total in 41,230 (cached 22,100) out 1,876 | $0.31 | 2.4 min elapsed
+```
+
+| Part | Meaning |
+|---|---|
+| `turn N` | The count of `sketcher` model steps in the session so far. |
+| `context C / W tokens` | The step's whole prompt (input plus cache reads and writes) and the model's context window. |
+| `total in I (cached K) out O` | Tokens over all counted steps. `in` includes cached tokens. `out` includes reasoning tokens. |
+| `$X.XX` | Running cost over all counted steps. |
+| `M.M min elapsed` | Time from the start of the first counted step to the end of this step. |
+
+The window part (` / W`) is left out when the host does not report the model's window. The cost part is left out while the running cost is zero, which is what the host stores for a model it has no price for. The elapsed part is left out when the step has no times.
+
+The line is built from the step data the host already stores and is inserted into each request after the step's tool results, or after the reply for a final text step. It is not stored in the session and does not show in the session view. It has the same text and position in every later request, so a later request only adds to the one before it. Another agent's requests carry no lines, and the other agent's steps are not counted.
+
+## What a `sketcher` session does not get
+
+- The Systematic bootstrap. Its `<SYSTEMATIC_WORKFLOWS>` text is removed from the request.
+- Systematic's tools: `systematic_skill`, `systematic_search` and the child-control tools.
+- With the `shell` setting, the host's Code Mode catalog text.
+
+Only those entries are cut, each by its exact text. The host's environment block and any other plugin's system text stay.
+
+The agent's prompt replaces the host's base prompt. The agent stops after 1,000 steps for one user message, and at that limit the host makes the last step text-only.
+
+If you define your own agent named `sketcher` with its own prompt, Systematic leaves it alone: it keeps its tools, gets the bootstrap and gets no usage line. A change to the bundled agent's model or permissions in your OpenCode config does not count as a different prompt: the agent still gets the behaviour described here.
+
+## Differences from FreeHand
+
+| FreeHand | `sketcher` |
+|---|---|
+| The model can edit its own transcript file. | No model-edited transcript. The host keeps the conversation. |
+| A cost budget can stop a run. | No cost budget. |
+| FreeHand's own `bash` tool. | The host's shell tool and its approvals. |
+| FreeHand's own compaction. | The host's compaction. |
+| A project's skills are listed only in a trusted folder. | A project's skills are listed only when `project_skills` is on. |
+
+Both limit one user message to 1,000 steps. `sketcher` sets no temperature.
+
+## When to use it
+
+FreeHand's own README says its approach suits frontier models, and that with weaker models traditional harnesses still do better. `sketcher` carries the same bet. Use it with a model that does well with a short prompt and few tools. This page makes no benchmark claim for `sketcher`.
+
+The `orchestrator` and the bundled workflow skills are the better fit when you want Systematic's loops, roles and council.

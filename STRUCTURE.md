@@ -131,7 +131,7 @@ name that has one (`ce:plan`) keeps it.
 **Purpose:** Bundled agent definitions shipped with the npm package.
 
 **Contains:** Five category subdirectories — `design/`, `document-review/`, `research/`,
-`review/`, `workflow/`. Each agent is a single `.md` file with YAML frontmatter. The `orchestrator` in `workflow/` is the one `mode: primary` agent; every other agent is a subagent.
+`review/`, `workflow/`. Each agent is a single `.md` file with YAML frontmatter. The `orchestrator` and `sketcher` in `workflow/` are the two `mode: primary` agents; every other agent is a subagent. The `orchestrator` is the only default agent. `sketcher` is opt-in (`sketcher.enabled`), OpenCode v2 only, and never the default.
 
 **Key constraint:** Agent frontmatter must NOT include a `model` field. The content-integrity gate
 enforces this.
