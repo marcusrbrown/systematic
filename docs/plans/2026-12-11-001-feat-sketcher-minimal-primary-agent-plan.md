@@ -54,7 +54,7 @@ Systematic's only primary agent is the orchestrator, which carries a long prompt
 - `src/lib/config-schema.ts` (`BootstrapSchema`, `trustProtected`), `src/lib/config.ts` (merge functions, `PROJECT_ALWAYS_PROTECTED_FIELDS`, `collectProjectProtectedFields`), `src/lib/config-protected-fields.ts`, `docs/scripts/generate-config-reference.ts` (`TOP_LEVEL_KEYS`): the path for one new user-only config key.
 - `scripts/content-integrity.ts`: `isPrimaryAgentFile` and `checkAgentMode` allow exactly one primary agent by name; new `src/lib/` modules need an `ARCHITECTURE.md` codemap entry and a `src/lib/AGENTS.md` table row.
 - `tests/integration/orchestration-tool-scope.test.ts` and `tests/integration/fixtures/opencode-host.ts` (`startProgrammableModelServer`, `chatToolNames`, `createV2AgentProbe`): real-host tests that assert what a request contains.
-- `scripts/host-contract-guard.ts` lists integration files per host profile; `scripts/opencode-host-pins.json` pins v2 `2.4.4` with floor `2.2.5`.
+- `scripts/host-contract-guard.ts` lists integration files per host profile; `scripts/opencode-host-pins.json` pins v2 `2.4.6` with floor `2.2.5`. The host source for this plan was read at `2.4.4`.
 - Nothing in `src/` reads session events, usage or cost, or writes a stored message today.
 
 ### Institutional Learnings
@@ -140,6 +140,9 @@ Systematic's only primary agent is the orchestrator, which carries a long prompt
 - **The meter line is a stored message written with the session left asleep.** The host places its last cache breakpoint on the final message after plugins run, so an unstored line would make every step re-write the conversation.
 - **Meter counters are per session, for `sketcher` steps only, and kept in the plugin's own storage.** Step number, token totals and the first-use time survive restart and compaction, as FreeHand's do. The line keeps FreeHand's `turn` label and counts model steps. The step event does not name the agent, so the hook records which agent made each session's latest request.
 - **A user agent named `sketcher` wins.** The bundled agent is withheld with a diagnostic and the two are not merged.
+- **The hook acts on the bundled agent, not on the name.** User config overlays a same-named agent after plugin setup, so the plan cannot see it. The `context` hook acts only when the request's system text is the bundled agent's composed text, and otherwise leaves the request alone.
+- **The agent is published only after its hook registers.** If the `context` hook cannot be installed, `sketcher` is not offered, as with the existing tool guard.
+- **Through `execute` the model reaches what the host's catalog offers under the user's permissions, and none of Systematic's tools.** The skill, search and child-control tools are not reachable from a `sketcher` session by any path.
 - **An unrealizable setting is reported, not substituted**, except the one substitution the origin defines: `both` behaves as `execute` when the host has moved the shell inside it.
 - **Config changes apply on restart.** The v2 adapter closes over a setup-time snapshot and a reload replays transforms only.
 - **The config key is user-only**, because it changes which tools an agent is offered.
@@ -217,7 +220,10 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Integration: a step with two parallel tool calls yields one step-ended event.
 - Integration: an agent with a step limit of 3 makes a text-only third step and stops.
 - Integration: with `execute` pruned, record whether Code Mode catalog text remains in the system text.
-- Integration: an agent that denies the `skill` tool gets no host skills block and no instruction to use a skill tool.
+- Integration: an agent that denies the `skill` tool gets no host skills block and no instruction to use a skill tool, including after a later session-level allow.
+- Integration: with `execute` as the only tool, record which tools a call inside `execute` can reach, and whether Systematic's skill, search and child-control tools are among them.
+- Integration: with the host's full Code Mode on, a shell call made inside `execute` asks under a user ask rule and is refused under a user deny rule.
+- Integration: record whether a step-ended event can be tied to the request that produced it.
 
 **Verification:**
 - Every scenario has a recorded outcome on the pinned host, and on the floor or a stated reason it could not run there.
@@ -258,7 +264,7 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 
 **Requirements:** R1, R2, R3, R4, R6, R10, R11
 
-**Dependencies:** Unit 2. Read FreeHand's licence file at the pin before creating the agent file.
+**Dependencies:** Unit 2. The emission check uses the minimum host version Unit 1 records. Read FreeHand's licence file at the pin before creating the agent file.
 
 **Files:**
 - Create: `agents/workflow/sketcher.md`, `src/lib/sketcher.ts`
@@ -309,7 +315,8 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Test: `tests/unit/opencode-v2-sketcher.test.ts`, `tests/integration/sketcher.test.ts`
 
 **Approach:**
-- A new installer registers a `context` hook that acts only when the request's agent is `sketcher`.
+- A new installer registers a `context` hook that acts only when the request's agent is `sketcher` and its system text is the bundled agent's composed text.
+- The installer runs before the agents installer. If the hook does not register, the agents installer does not publish `sketcher`, and a diagnostic says why.
 - It keeps the tool keys for the setting, following the table in High-Level Technical Design, and removes only Systematic's own bootstrap text from the system text.
 - It records the session as a `sketcher` session for Unit 5, and clears that mark when another agent makes a request.
 - An unrealizable setting produces one diagnostic per session.
@@ -327,6 +334,9 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Integration: a session started in the orchestrator and switched to `sketcher` has no bootstrap text in the `sketcher` request, and has it again after switching back.
 - Integration: a user rule that asks for shell commands still asks under `sketcher`.
 - Integration: a subagent dispatch naming `sketcher` does not run it.
+- Integration: with the key on and a user-configured agent named `sketcher`, that agent's request keeps its own tools and the bootstrap, and no meter line is stored.
+- Integration: a call inside `execute` cannot reach Systematic's skill, search or child-control tools.
+- Error path: when the `context` hook fails to register, the host's agent list has no `sketcher`.
 - Happy path: the hook leaves a request for any other agent untouched.
 - Edge case: `shell` when the host offers no direct shell yields a diagnostic and no substituted tool.
 - Edge case: `both` when the shell is inside `execute` yields `execute` alone and no diagnostic.
@@ -352,7 +362,8 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - `src/lib/sketcher-meter.ts` is pure: it adds a step's usage to a session's counters and renders the line in FreeHand's format.
 - The installer subscribes to step-ended events, ignores sessions not marked as `sketcher`, persists the counters in the plugin's storage, and stores the line without waking the session.
 - Steps are deduplicated by session and step identity within one server process.
-- A failed write is reported once and does not break the turn.
+- The counters are saved only after the line is stored, so a failed write leaves the step uncounted and is retried with the next step's totals. It is reported once and does not break the turn.
+- The line is visible in the session view, as FreeHand's is in its transcript.
 
 **Technical design:** *(directional)* `[harness] turn N | context C / W tokens | total in I (cached K) out O | $X.XX | M.M min elapsed`, with ` / W` and the cost part omitted when unknown.
 
