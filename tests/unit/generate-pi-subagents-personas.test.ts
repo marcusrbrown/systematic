@@ -516,8 +516,6 @@ describe('CURATED_PERSONAS list', () => {
     expect(paths).not.toContain('agents/design/design-iterator.md')
     // slack-researcher: requires Slack MCP environment
     expect(paths).not.toContain('agents/research/slack-researcher.md')
-    // learnings-researcher: not curated; it reads the host project's docs/solutions/ layout
-    expect(paths).not.toContain('agents/research/learnings-researcher.md')
   })
 
   test('no orchestration role and no primary agent is curated, so no persona fixture exists for them', () => {
@@ -545,6 +543,7 @@ describe('CURATED_PERSONAS list', () => {
     expect(paths).toContain('agents/research/best-practices-researcher.md')
     expect(paths).toContain('agents/research/git-history-analyzer.md')
     expect(paths).toContain('agents/research/framework-docs-researcher.md')
+    expect(paths).toContain('agents/research/learnings-researcher.md')
   })
 
   test('curated list includes expected document-review personas', () => {

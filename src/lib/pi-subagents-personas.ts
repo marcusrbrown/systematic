@@ -49,7 +49,6 @@ export interface ManifestEntry {
  *   - agents/workflow/systematic-implementer.md — CRITICAL: dispatched-by-parent assumption.
  *   - agents/design/design-iterator.md — CRITICAL: requires agent-browser + skill load.
  *   - agents/research/slack-researcher.md — CRITICAL: requires Slack MCP environment.
- *   - agents/research/learnings-researcher.md — not curated: it reads the host project's docs/solutions/ layout, so curating it is a separate decision.
  *   - agents/workflow/pr-comment-resolver.md — WARNING: "Spawned by the resolve-pr-feedback skill".
  *   - agents/research/connections-researcher.md — not curated, on purpose: a curated persona is exported with a description only, so a host that reads it gets every tool. This agent is safe only with a tool allowlist, and the pi-subagents persona format has none. Revisit only with a per-persona tool allowlist.
  */
@@ -84,6 +83,11 @@ export const CURATED_PERSONAS: CuratedPersonaEntry[] = [
     relPath: 'agents/research/repo-research-analyst.md',
     rationale:
       'Self-contained repository research persona. Uses standard file/search/glob tools. No Systematic-specific orchestration.',
+  },
+  {
+    relPath: 'agents/research/learnings-researcher.md',
+    rationale:
+      'Institutional-knowledge researcher. Prefers the Systematic search tool and falls back to grep over docs/solutions/ when that tool is unavailable in the child. It discovers the docs layout itself and reports "No Matches" when docs/solutions/ is absent. No skill-load, parent-dispatch or orchestration assumption.',
   },
   // ── review ────────────────────────────────────────────────────────────────
   {

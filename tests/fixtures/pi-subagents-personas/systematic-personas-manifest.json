@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T23:55:45.243Z",
+  "generatedAt": "2026-12-12T01:17:38.502Z",
   "entries": [
     {
       "filename": "systematic-best-practices-researcher.md",
@@ -30,6 +30,12 @@
       "status": "exported",
       "sourceRelPath": "agents/research/repo-research-analyst.md",
       "hash": "89c7d6b7cfd412c23f93cfe2cdfe5e0b42f737a451d564cec378b17ff8c3c854"
+    },
+    {
+      "filename": "systematic-learnings-researcher.md",
+      "status": "exported",
+      "sourceRelPath": "agents/research/learnings-researcher.md",
+      "hash": "64addace3faa6ebbee555af7eb5893491d9db720cb4dc046299710f7fcd76642"
     },
     {
       "filename": "systematic-adversarial-reviewer.md",
