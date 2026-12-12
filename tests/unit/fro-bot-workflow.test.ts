@@ -369,143 +369,17 @@ describe('Fro Bot workflow contracts', () => {
     expect(checkoutSteps).toContain('fro-bot.yaml:fro-bot')
   })
 
-  test('serializes schedule and dispatch agent runs without cancelling them', () => {
+  test('queues every run that uses the session store on one job group without cancelling', () => {
     const { workflow } = readWorkflow()
-    const concurrency = asRecord(workflow.concurrency, 'concurrency')
-    const group = asString(concurrency.group, 'concurrency.group')
+    const froBot = asRecord(asRecord(workflow.jobs, 'jobs')['fro-bot'], 'job')
+    const concurrency = asRecord(froBot.concurrency, 'job concurrency')
 
-    expect(group).toContain("github.event_name == 'schedule'")
-    expect(group).toContain("github.event_name == 'workflow_dispatch'")
-    expect(group).toContain("&& 'scheduled-agent'")
-    expect(concurrency['cancel-in-progress']).toBe(false)
-  })
-
-  describe('concurrency group routing', () => {
-    interface GroupEvent {
-      readonly name: string
-      readonly payload?: Record<string, unknown>
-    }
-
-    // Evaluates the group expression against a minimal github context. Event
-    // payload paths resolve to null when absent, as in Actions expressions.
-    function groupFor({ name, payload = {} }: GroupEvent): string {
-      const { workflow } = readWorkflow()
-      const concurrency = asRecord(workflow.concurrency, 'concurrency')
-      const body = asString(concurrency.group, 'concurrency.group')
-        .trim()
-        .replace(/^fro-bot-\$\{\{/, '')
-        .replace(/\}\}$/, '')
-        .replace(/github\.event\.([\w.]+)/g, "ev('$1')")
-        .replace(/([=!])=/g, '$1==')
-      const evaluate = new Function(
-        'github',
-        'ev',
-        'contains',
-        'endsWith',
-        `return (${body});`,
-      )
-      const lookup = (path: string): unknown =>
-        path
-          .split('.')
-          .reduce<unknown>(
-            (node, key) => (isRecord(node) ? node[key] : undefined),
-            payload,
-          ) ?? null
-      const result: unknown = evaluate(
-        { event_name: name, run_id: 987654 },
-        lookup,
-        (haystack: string, needle: string) => haystack.includes(needle),
-        (value: string, suffix: string) => value.endsWith(suffix),
-      )
-      return `fro-bot-${String(result)}`
-    }
-
-    const issue = { number: 1658 }
-    const mention = '@fro-bot please look'
-
-    test('puts a fro-bot-authored comment in a run-unique group', () => {
-      for (const login of ['fro-bot', 'fro-bot[bot]', 'renovate[bot]']) {
-        expect(
-          groupFor({
-            name: 'issue_comment',
-            payload: { issue, comment: { body: mention, user: { login } } },
-          }),
-        ).toBe('fro-bot-987654')
-      }
-    })
-
-    test('puts a comment without a mention in a run-unique group', () => {
-      expect(
-        groupFor({
-          name: 'issue_comment',
-          payload: {
-            issue,
-            comment: { body: 'thanks', user: { login: 'marcusrbrown' } },
-          },
-        }),
-      ).toBe('fro-bot-987654')
-    })
-
-    test('puts bot-authored issues and pull requests in a run-unique group', () => {
-      expect(
-        groupFor({
-          name: 'issues',
-          payload: { issue: { ...issue, user: { login: 'fro-bot' } } },
-        }),
-      ).toBe('fro-bot-987654')
-      expect(
-        groupFor({
-          name: 'pull_request',
-          payload: {
-            pull_request: { number: 7, user: { login: 'renovate[bot]' } },
-          },
-        }),
-      ).toBe('fro-bot-987654')
-    })
-
-    test('shares the issue group between a human mention and an issues event', () => {
-      expect(
-        groupFor({
-          name: 'issue_comment',
-          payload: {
-            issue,
-            comment: { body: mention, user: { login: 'marcusrbrown' } },
-          },
-        }),
-      ).toBe('fro-bot-1658')
-      expect(
-        groupFor({
-          name: 'issues',
-          payload: { issue: { ...issue, user: { login: 'marcusrbrown' } } },
-        }),
-      ).toBe('fro-bot-1658')
-    })
-
-    test('shares the pull request and discussion groups for human events', () => {
-      expect(
-        groupFor({
-          name: 'pull_request',
-          payload: {
-            pull_request: { number: 7, user: { login: 'marcusrbrown' } },
-          },
-        }),
-      ).toBe('fro-bot-7')
-      expect(
-        groupFor({
-          name: 'discussion_comment',
-          payload: {
-            discussion: { number: 12 },
-            comment: { body: mention, user: { login: 'marcusrbrown' } },
-          },
-        }),
-      ).toBe('fro-bot-12')
-    })
-
-    test('keeps scheduled and dispatch runs in the scheduled-agent group', () => {
-      expect(groupFor({ name: 'schedule' })).toBe('fro-bot-scheduled-agent')
-      expect(groupFor({ name: 'workflow_dispatch' })).toBe(
-        'fro-bot-scheduled-agent',
-      )
+    // The group sits on the job, so an event the job skips never queues.
+    expect(workflow).not.toHaveProperty('concurrency')
+    expect(concurrency).toEqual({
+      group: 'fro-bot-action-session-store',
+      'cancel-in-progress': false,
+      queue: 'max',
     })
   })
 
@@ -539,7 +413,14 @@ describe('Fro Bot workflow contracts', () => {
     expect(step.uses).toBe('./.github/actions/fro-bot-agent')
     expect(source).not.toMatch(/uses:\s+fro-bot\/agent@/)
     expect(asRecord(step.with, 'with')).toMatchObject({
-      'isolate-agent': 'true',
+      's3-backup': 'true',
+      's3-bucket': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_BUCKET }}`,
+      'aws-region': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_REGION }}`,
+      's3-prefix': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_PREFIX }}`,
+      's3-expected-bucket-owner': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_EXPECTED_BUCKET_OWNER }}`,
+      's3-sse-encryption': 'AES256',
+      's3-access-key-id': `${EXPRESSION_PREFIX}{{ secrets.FRO_BOT_S3_ACCESS_KEY_ID }}`,
+      's3-secret-access-key': `${EXPRESSION_PREFIX}{{ secrets.FRO_BOT_S3_SECRET_ACCESS_KEY }}`,
       'repo-skills': 'true',
       'auth-json': `${EXPRESSION_PREFIX}{{ secrets.OPENCODE_AUTH_JSON }}`,
       'opencode-config': `${EXPRESSION_PREFIX}{{ secrets.OPENCODE_CONFIG }}`,
@@ -554,6 +435,10 @@ describe('Fro Bot workflow contracts', () => {
       'systematic-config': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}`,
     })
     expect(asRecord(step.with, 'with')).not.toHaveProperty('timeout')
+    expect(asRecord(step.with, 'with')).not.toHaveProperty('isolate-agent')
+    // The keys reach the agent step through the composite's inputs, never as
+    // workflow or step environment.
+    expect(source).not.toMatch(/AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)/)
     expect(asRecord(step.env, 'env')).not.toHaveProperty(
       'OPENCODE_PROMPT_ARTIFACT',
     )

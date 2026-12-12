@@ -489,10 +489,17 @@ const SHARED_OPTIONAL_DEFAULTS: Readonly<Record<string, string>> = {
   'brokered-push-extra-paths': '',
   'dedup-window': '600000',
   'agent-state-home': '',
-  'isolate-agent': 'false',
   'output-mode': '',
   'repo-skills': 'true',
   'response-mode': 'github',
+  'aws-region': '',
+  's3-access-key-id': '',
+  's3-backup': 'false',
+  's3-bucket': '',
+  's3-expected-bucket-owner': '',
+  's3-prefix': '',
+  's3-secret-access-key': '',
+  's3-sse-encryption': '',
   'systematic-config': '',
   'systematic-version': '',
   'trace-endpoint': '',
@@ -531,9 +538,25 @@ describe('the shared fro-bot agent action', () => {
   it('owns the runtime settings both callers share', () => {
     const step = sharedActionStep()
     expect(asRecord(step.with, 'with').timeout).toBe(0)
+    expect(asRecord(step.with, 'with')['isolate-agent']).toBe('true')
     expect(asRecord(step.env, 'env')).toEqual({
       OPENCODE_PROMPT_ARTIFACT: 'true',
+      AWS_ACCESS_KEY_ID: '${{ inputs.s3-access-key-id }}',
+      AWS_SECRET_ACCESS_KEY: '${{ inputs.s3-secret-access-key }}',
     })
+  })
+
+  it('lets the S3 keys reach the agent step only', () => {
+    const { source } = readSharedAction()
+    const lines = source.split('\n')
+    for (const name of ['s3-access-key-id', 's3-secret-access-key']) {
+      const uses = lines.filter((line) => line.includes(`inputs.${name}`))
+      expect(uses).toHaveLength(1)
+    }
+    expect(source).not.toMatch(/\$\{\{\s*toJSON\(inputs\)|\binputs\s*\}\}/)
+    const given = asRecord(sharedActionStep().with, 'with')
+    expect(given).not.toHaveProperty('s3-access-key-id')
+    expect(given).not.toHaveProperty('s3-secret-access-key')
   })
 
   it('requires the shared inputs and gives each optional input a default', () => {
@@ -564,8 +587,13 @@ describe('the shared fro-bot agent action', () => {
       asRecord(readSharedAction().action.inputs, 'inputs'),
     )
     const given = asRecord(sharedActionStep().with, 'with')
-    expect(Object.keys(given).sort()).toEqual([...inputs, 'timeout'].sort())
-    for (const name of inputs) {
+    // The two keys go to the step's environment, and isolation is fixed on.
+    const keys = new Set(['s3-access-key-id', 's3-secret-access-key'])
+    const forwarded = inputs.filter((name) => !keys.has(name))
+    expect(Object.keys(given).sort()).toEqual(
+      [...forwarded, 'isolate-agent', 'timeout'].sort(),
+    )
+    for (const name of forwarded) {
       expect(given[name]).toBe(`\${{ inputs.${name} }}`)
     }
   })
@@ -669,7 +697,6 @@ describe('the shared fro-bot agent action', () => {
       'output-mode': 'working-dir',
       // A repeat run is never suppressed.
       'dedup-window': '0',
-      'isolate-agent': 'true',
       // The helper's run record and ledger live in the connect layout.
       'agent-state-home': '${{ github.workspace }}/connect/state',
       // Tracing is on only when the caller passes an endpoint; the header

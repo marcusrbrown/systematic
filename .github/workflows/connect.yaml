@@ -659,7 +659,6 @@ jobs:
           output-mode: working-dir
           # A repeat run is never suppressed.
           dedup-window: "0"
-          isolate-agent: "true"
           # Tracing is on only when the caller passes an endpoint. The header is built here
           # from the bare token; an unset token turns tracing off with a warning.
           trace-endpoint: ${{ inputs.trace-endpoint }}
