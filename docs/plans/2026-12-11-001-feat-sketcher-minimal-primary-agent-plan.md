@@ -139,8 +139,7 @@ Systematic's only primary agent is the orchestrator, which carries a long prompt
 - **The skills list is part of the agent's system text**, composed when the agent is planned. It is stable for the session, so it stays in the cached prefix, and it sits where the host puts the environment block.
 - **The meter line is a stored message written with the session left asleep.** The host places its last cache breakpoint on the final message after plugins run, so an unstored line would make every step re-write the conversation.
 - **Meter counters are per session, for `sketcher` steps only, and kept in the plugin's own storage.** Step number, token totals and the first-use time survive restart and compaction, as FreeHand's do. The line keeps FreeHand's `turn` label and counts model steps. The step event does not name the agent, so the hook records which agent made each session's latest request.
-- **A user agent named `sketcher` wins.** The bundled agent is withheld with a diagnostic and the two are not merged.
-- **The hook acts on the bundled agent, not on the name.** User config overlays a same-named agent after plugin setup, so the plan cannot see it. The `context` hook acts only when the request's system text is the bundled agent's composed text, and otherwise leaves the request alone.
+- **Ownership is decided per request by the system text.** User config overlays a same-named agent after plugin setup, so the asset plan cannot see it. A request whose agent is `sketcher` and whose system text is the bundled agent's composed text is the bundled agent, including when a user overlay changes its model or permissions; it gets `sketcher` behaviour. A request with any other system text is the user's own agent and is left alone: no tool pruning, no bootstrap removal, no meter.
 - **The agent is published only after its hook registers.** If the `context` hook cannot be installed, `sketcher` is not offered, as with the existing tool guard.
 - **Through `execute` the model reaches what the host's catalog offers under the user's permissions, and none of Systematic's tools.** The skill, search and child-control tools are not reachable from a `sketcher` session by any path.
 - **An unrealizable setting is reported, not substituted**, except the one substitution the origin defines: `both` behaves as `execute` when the host has moved the shell inside it.
@@ -276,7 +275,7 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - The agent file holds the ported prompt, `mode: primary`, a step limit of 1,000, and one permission rule that denies the `skill` tool.
 - `src/lib/sketcher.ts` composes the system text: the prompt with the tool line for the setting, followed by the skills list.
 - The skills list covers enabled bundled skills and discovered user and project skills, one entry per name, leaving out disabled skills and those that opt out of model invocation. With no skills, the block is omitted.
-- The asset plan drops the agent unless the host is OpenCode v2, at or above the minimum host version Unit 1 records, and the key is on. It also drops it, with a diagnostic, when the user defines their own agent of that name or the host is too old.
+- The asset plan drops the agent unless the host is OpenCode v2, at or above the minimum host version Unit 1 records, and the key is on. It also drops it, with a diagnostic, when the host is too old.
 - Extend the content-integrity primary-agent check and the tests that assert a single primary agent.
 - Confirm the Pi and Claude Code builds still exclude it by mode.
 
@@ -293,7 +292,6 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Happy path: the composed text contains each enabled skill's name, description and path once.
 - Edge case: a disabled skill and a skill that opts out of model invocation are absent from the list.
 - Edge case: with no skills, the text has no skills block.
-- Edge case: a user-defined agent named `sketcher` causes the bundled one to be dropped and a diagnostic recorded.
 - Happy path: the composed text contains none of the bootstrap text and no mention of `systematic_skill`.
 - Happy path: the Pi persona list and the Claude Code agent list do not contain `sketcher`.
 - Happy path: the content-integrity gate accepts two primary agents by name and still rejects a third.
@@ -334,7 +332,8 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Integration: a session started in the orchestrator and switched to `sketcher` has no bootstrap text in the `sketcher` request, and has it again after switching back.
 - Integration: a user rule that asks for shell commands still asks under `sketcher`.
 - Integration: a subagent dispatch naming `sketcher` does not run it.
-- Integration: with the key on and a user-configured agent named `sketcher`, that agent's request keeps its own tools and the bootstrap, and no meter line is stored.
+- Integration: with the key on and a user-configured agent named `sketcher` that has its own prompt, that agent's request keeps its own tools and the bootstrap, and no meter line is stored.
+- Integration: with a user overlay that changes only the model of `sketcher`, the request keeps the bundled prompt and gets the selected tools only, no bootstrap, and a meter line.
 - Integration: a call inside `execute` cannot reach Systematic's skill, search or child-control tools.
 - Error path: when the `context` hook fails to register, the host's agent list has no `sketcher`.
 - Happy path: the hook leaves a request for any other agent untouched.
@@ -424,6 +423,8 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 | Code Mode catalog text lists tools the request no longer offers | Unit 1 records it; remove the text if it is Systematic's to remove, otherwise document it |
 | A host update changes tool keys or the step event | The real-host tests run on every host pin bump |
 | FreeHand's licence does not permit reusing the prompt text as assumed | Read the licence at the pin before creating the agent file in Unit 3 |
+| Declined — project skill descriptions entering `sketcher`'s system text | Covered by existing host behaviour: the host already lists project skills, with their descriptions, in every agent's prompt, so `sketcher` adds no new exposure |
+| Declined — withholding a tool setting until a host test shows each guarantee | Covered by the minimum host version: the agent is not offered below the lowest version on which the real-host tests pass |
 | Declined — a session-level allow re-enabling a pruned tool | Covered by request pruning: the host refuses calls to tools absent from the request |
 | Declined — two server processes on one session double-counting steps | Not established at the current pin; deduplication covers one server process |
 
