@@ -482,6 +482,55 @@ if (HOST === 'v2') {
         )
 
         test(
+          'a session switched sketcher, orchestrator, sketcher has no host skills text and no bootstrap text anywhere in the last request, and its meter line is a whole message',
+          async () => {
+            for (const name of ['SK6a', 'SK6b', 'SK6c']) {
+              host.script.on(name, [{ text: `${name}-DONE` }])
+            }
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@SK6a first')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: ORCHESTRATOR,
+            })
+            await host.runTurn(id, '@@SK6b second, orchestrator')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: SKETCHER,
+            })
+            await host.runTurn(id, '@@SK6c third, sketcher again')
+            const [orchestrated] = host.requestsFor('SK6b')
+            const [back] = host.requestsFor('SK6c')
+            // The host did send the skills update to the orchestrator.
+            expect(
+              messagesOf(orchestrated).map(chatMessageText).join('\n'),
+            ).toContain('available_skills')
+            const whole = [
+              systemText(back),
+              ...messagesOf(back).map((message) => chatMessageText(message)),
+            ].join('\n')
+            expect(whole).toContain('<skills>')
+            // The host escapes `<` inside a `<system-update>` block, so match the bare words.
+            expect(whole).not.toContain('available_skills')
+            expect(whole).not.toContain('skill_content')
+            expect(whole).not.toContain('Use the skill tool')
+            expect(whole).not.toContain('Skills provide specialized')
+            expect(whole).not.toContain('Skill guidance is no longer available')
+            expect(whole).not.toContain('<system-update>')
+            expect(whole).not.toContain(BOOTSTRAP_MARKER)
+            const lines = meterLines(back)
+            expect(lines).toHaveLength(1)
+            for (const line of lines) {
+              expect(line.text).toMatch(METER_LINE)
+              expect(chatMessageText(messagesOf(back)[line.index])).toBe(
+                line.text,
+              )
+            }
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
           'a user rule that asks for shell commands still asks under sketcher',
           async () => {
             host.script.on('SK5', [

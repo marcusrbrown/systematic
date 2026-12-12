@@ -977,7 +977,7 @@ function composeOrchestrator(
   return base
 }
 
-/** The bootstrap's own skill: its text is what `sketcher` is kept free of. */
+/** The bootstrap's own skill, left out of the list from every source: its text is what `sketcher` is kept free of. */
 const SKETCHER_OMITTED_SKILL = 'using-systematic'
 
 /** The rules the user's overlays wrote, which follow the agent file's own rules in a managed list. */
@@ -995,33 +995,39 @@ function isUnder(dir: string, file: string): boolean {
 }
 
 /**
- * Whether a discovered skill belongs to the project. A skill under the home
- * `.opencode` directory or `OPENCODE_CONFIG_DIR` is the user's, and so is any
- * skill when the plan was built for the home directory itself.
+ * Whether a discovery root, scanned at `at`, belongs to the project. A root
+ * under the home `.opencode` directory or `OPENCODE_CONFIG_DIR` is the user's,
+ * and so is every root when the plan was built for the home directory itself.
  */
-function isProjectSkill(
-  skill: DiscoveredSkill,
+function isProjectRoot(
+  root: DiscoveredSkill['root'],
+  at: string,
   input: AssetPlanInput,
 ): boolean {
   if (path.resolve(input.directory) === path.resolve(input.homeDir))
     return false
-  if (skill.root === 'project-claude' || skill.root === 'project-agents') {
-    return true
-  }
-  if (skill.root !== 'project-opencode') return false
+  if (root === 'project-claude' || root === 'project-agents') return true
+  if (root !== 'project-opencode') return false
   const userDirs = [
     path.join(input.homeDir, '.opencode'),
     ...(input.opencodeConfigDirOverride === undefined
       ? []
       : [input.opencodeConfigDirOverride]),
   ]
-  return !userDirs.some((dir) => isUnder(dir, skill.skillPath))
+  return !userDirs.some((dir) => isUnder(dir, at))
+}
+
+function isProjectSkill(
+  skill: DiscoveredSkill,
+  input: AssetPlanInput,
+): boolean {
+  return isProjectRoot(skill.root, skill.skillPath, input)
 }
 
 /**
- * Bundled, user and project skills as list candidates. Project skills are
- * rejected during discovery unless asked for, so one never replaces a
- * same-named user skill. Never throws: discovery that fails lists nothing.
+ * Bundled, user and project skills as list candidates. Project roots are not
+ * scanned unless asked for, so a project skill never replaces a same-named
+ * user skill. Never throws: discovery that fails lists nothing.
  */
 function collectSketcherCandidates(
   input: AssetPlanInput,
@@ -1052,12 +1058,14 @@ function collectSketcherCandidates(
       homeDir: input.homeDir,
       configDir: input.opencodeConfigDir,
       opencodeConfigDirOverride: input.opencodeConfigDirOverride,
-      accept: (skill) => includeProject || !isProjectSkill(skill, input),
+      skipRoot: (root, dir) =>
+        !includeProject && isProjectRoot(root, dir, input),
     })
   } catch {
     // Plan code must not throw: a failed discovery lists no discovered skills.
   }
   for (const skill of discovered) {
+    if (skill.name === SKETCHER_OMITTED_SKILL) continue
     const candidate = {
       name: skill.name,
       description: skill.description,

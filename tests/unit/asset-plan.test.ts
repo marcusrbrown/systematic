@@ -7,7 +7,7 @@
  * into today's object map. These tests pin the plan against the v1 handler
  * output (the v1 golden tests pin the bytes; this file pins the seam).
  */
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -1955,6 +1955,125 @@ describe('buildAssetPlan: the sketcher agent', () => {
       expect(text).not.toContain('Discovered fixture skill')
       expect(text).not.toContain(fixture.project)
       expect(text).toContain('- fixture-alpha:')
+    })
+
+    function writeSkillFile(root: string, name: string, content?: string) {
+      const dir = path.join(root, name)
+      fs.mkdirSync(dir, { recursive: true })
+      const file = path.join(dir, 'SKILL.md')
+      fs.writeFileSync(
+        file,
+        content ??
+          `---\nname: ${path.basename(dir)}\ndescription: Fixture ${name}\n---\n# Body\n`,
+      )
+      return file
+    }
+
+    test('with project_skills off no project skill file is listed or read, valid or not', () => {
+      const projectFiles = [
+        writeSkillFile(
+          path.join(fixture.project, '.claude/skills'),
+          'broken-claude',
+          '---\nname: [unclosed\n---\n',
+        ),
+        writeSkillFile(
+          path.join(fixture.project, '.agents/skills'),
+          'broken-agents',
+          '---\nname: [unclosed\n---\n',
+        ),
+        writeSkillFile(
+          path.join(fixture.project, '.opencode/skills'),
+          'project-opencode-skill',
+        ),
+      ]
+      // Command discovery is a separate pass that reads project skills; only the list is under test.
+      writeSystematicConfig({ ...ON, skills_as_commands: false })
+      const input = { ...planInput(), host: 'opencode-v2' as const }
+      const underProject = (file: unknown): boolean =>
+        typeof file === 'string' &&
+        file.startsWith(fixture.project) &&
+        /SKILL\.md$|[\\/]\.(?:claude|agents)[\\/]skills$|[\\/]\.opencode[\\/]skills?$/.test(
+          file,
+        )
+      const touched: string[] = []
+      const read = fs.readFileSync.bind(fs)
+      const exists = fs.existsSync.bind(fs)
+      const readSpy = spyOn(fs, 'readFileSync').mockImplementation(((
+        ...args: Parameters<typeof fs.readFileSync>
+      ) => {
+        if (underProject(args[0])) touched.push(String(args[0]))
+        return read(...args)
+      }) as typeof fs.readFileSync)
+      const existsSpy = spyOn(fs, 'existsSync').mockImplementation(((
+        file: fs.PathLike,
+      ) => {
+        if (underProject(file)) touched.push(String(file))
+        return exists(file)
+      }) as typeof fs.existsSync)
+      let text: string
+      try {
+        text = prompt(buildAssetPlan(input))
+      } finally {
+        readSpy.mockRestore()
+        existsSpy.mockRestore()
+      }
+      expect(touched).toEqual([])
+      expect(text).toContain('- fixture-alpha:')
+      for (const file of projectFiles) expect(text).not.toContain(file)
+      expect(text).not.toContain('project-opencode-skill')
+    })
+
+    test('with project_skills off the user .opencode and OPENCODE_CONFIG_DIR skills are still listed', () => {
+      const home = writeSkillFile(
+        path.join(fixture.homeDir, '.opencode/skills'),
+        'home-opencode-skill',
+      )
+      const custom = writeSkillFile(
+        path.join(fixture.customDir, 'skills'),
+        'custom-dir-skill',
+      )
+      const text = prompt(sketcherPlan(ON, 'opencode-v2'))
+      expect(text).toContain(
+        `- home-opencode-skill: Fixture home-opencode-skill (${home})`,
+      )
+      expect(text).toContain(
+        `- custom-dir-skill: Fixture custom-dir-skill (${custom})`,
+      )
+    })
+
+    test('a plan built for the home directory lists its .claude skills with project_skills off', () => {
+      const file = writeSkillFile(
+        path.join(fixture.homeDir, '.claude/skills'),
+        'home-claude-skill',
+      )
+      writeSystematicConfig(ON)
+      const plan = buildAssetPlan({
+        ...planInput(),
+        directory: fixture.homeDir,
+        host: 'opencode-v2',
+      })
+      expect(prompt(plan)).toContain(
+        `- home-claude-skill: Fixture home-claude-skill (${file})`,
+      )
+    })
+
+    test('a skill named using-systematic is left out whatever its source', () => {
+      writeSkillFile(
+        path.join(fixture.homeDir, '.claude/skills'),
+        'using-systematic',
+      )
+      writeSkillFile(
+        path.join(fixture.project, '.claude/skills'),
+        'using-systematic',
+      )
+      for (const config of [
+        ON,
+        { sketcher: { enabled: true, project_skills: true } },
+      ]) {
+        const text = prompt(sketcherPlan(config, 'opencode-v2'))
+        expect(text).not.toContain('using-systematic')
+        expect(text).toContain('- fixture-alpha:')
+      }
     })
 
     test('with project_skills on the project skill is listed with its path', () => {

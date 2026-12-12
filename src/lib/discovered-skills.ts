@@ -19,7 +19,7 @@ import { walkDir } from './walk-dir.js'
  * everything above it). Do not reorder without re-verifying against
  * upstream.
  */
-type DiscoveryRootId =
+export type DiscoveryRootId =
   | 'global-claude'
   | 'global-agents'
   | 'project-claude'
@@ -62,11 +62,11 @@ export interface DiscoverSkillsOptions {
   /** Optional bounded issue sink; discovery winners and precedence are unchanged. */
   onIssue?: (issue: SkillDiscoveryIssueCode) => void
   /**
-   * Keeps only the skills this returns true for, applied before same-named
-   * skills collapse, so a skill it rejects never replaces one it accepts.
-   * Omitted, every skill is kept.
+   * Roots this returns true for are skipped: never listed on disk and no file in
+   * them read. It gets the root's kind and the directory scanned for it.
+   * Omitted, every root is scanned.
    */
-  accept?: (skill: DiscoveredSkill) => boolean
+  skipRoot?: (root: DiscoveryRootId, dir: string) => boolean
 }
 
 /** Upstream skill-name regex: lowercase alphanumeric segments joined by single hyphens, 1-64 chars. */
@@ -265,25 +265,28 @@ export function discoverSkills(
     configDir,
     onIssue,
     opencodeConfigDirOverride,
-    accept,
+    skipRoot,
   } = options
   const globalConfigDir = configDir ?? opencodeUserConfigDir(homeDir)
   const gitRoot = findGitWorktreeRoot(startDir)
 
   const byName = new Map<string, DiscoveredSkill>()
 
-  function upsertAll(skillPaths: string[], rootId: DiscoveryRootId): void {
-    for (const skillPath of skillPaths) {
+  function scanRoot(
+    dir: string,
+    subdirNames: string[],
+    rootId: DiscoveryRootId,
+  ): void {
+    if (skipRoot?.(rootId, dir)) return
+    for (const skillPath of globSkillFiles(dir, subdirNames)) {
       const skill = toDiscoveredSkill(skillPath, rootId, onIssue)
-      if (skill && (accept === undefined || accept(skill))) {
-        byName.set(skill.name, skill)
-      }
+      if (skill) byName.set(skill.name, skill)
     }
   }
 
   // 1. Global external: .claude then .agents.
-  upsertAll(globSkillFiles(homeDir, ['.claude/skills']), 'global-claude')
-  upsertAll(globSkillFiles(homeDir, ['.agents/skills']), 'global-agents')
+  scanRoot(homeDir, ['.claude/skills'], 'global-claude')
+  scanRoot(homeDir, ['.agents/skills'], 'global-agents')
 
   // 2. Project external: multi-level up-walk from startDir to worktree root,
   // closest-first, .claude then .agents at each level.
@@ -299,7 +302,7 @@ export function discoverSkills(
     const rootId: DiscoveryRootId = isClaudeDir
       ? 'project-claude'
       : 'project-agents'
-    upsertAll(globSkillFiles(parentDir, [subdirGlob]), rootId)
+    scanRoot(parentDir, [subdirGlob], rootId)
   }
 
   // 3. OpenCode config dirs: last, so these beat everything above.
@@ -313,7 +316,7 @@ export function discoverSkills(
   for (const dir of configDirs) {
     const rootId: DiscoveryRootId =
       dir === globalConfigDir ? 'global-opencode-config' : 'project-opencode'
-    upsertAll(globSkillFiles(dir, ['skill', 'skills']), rootId)
+    scanRoot(dir, ['skill', 'skills'], rootId)
   }
 
   return Array.from(byName.values())

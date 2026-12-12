@@ -20,7 +20,8 @@ import { isRecord } from './validation.js'
  * the tool keys the configured setting selects, cuts Systematic's bootstrap
  * entry and the host's skills entry from the system text, and, for `shell`,
  * cuts the Code Mode catalog entry too. Entries are cut by their exact text, so nothing another plugin or
- * the host put in the same part is touched.
+ * the host put in the same part is touched. The skills and bootstrap paragraphs of the
+ * host's own update messages are cut from the message list the same way.
  *
  * A setting the host cannot offer is reported once per session and nothing
  * stands in for it. The one exception is `both` where the shell lives inside
@@ -174,6 +175,93 @@ export function cutInstructionEntries(
   }
 }
 
+const SKILL_ENTRIES = String.raw`(?: {2}<skill>\n[\s\S]*?\n {2}</skill>)(?:\n {2}<skill>\n[\s\S]*?\n {2}</skill>)*`
+const SKILL_REPLACED = String.raw`(?:The available skills have changed\. This list supersedes the previous available skills list\.\n)?Skills provide specialized instructions and workflows for specific tasks\.\n[^\n]*\n[^\n]*\n(?:No skills are currently available\.|<available_skills>\n[\s\S]*?\n</available_skills>)`
+const SKILL_ADDED = String.raw`New skills are available in addition to those previously listed:\n${SKILL_ENTRIES}`
+const SKILL_CHANGED = String.raw`The following skills have changed\. Each entry replaces the previously listed skill with the same ID:\n${SKILL_ENTRIES}`
+const SKILL_REMOVED = String.raw`The following skill IDs are no longer available and must not be used: [^\n]*\.`
+const SKILL_DELTA = `(?:${SKILL_ADDED}(?:\\n${SKILL_CHANGED})?(?:\\n${SKILL_REMOVED})?|${SKILL_CHANGED}(?:\\n${SKILL_REMOVED})?|${SKILL_REMOVED})`
+const SKILL_GONE = String.raw`Skill guidance is no longer available\. Do not use any previously listed skill\.`
+const BOOTSTRAP_KEY = BOOTSTRAP_ENTRY_KEY.replaceAll('.', String.raw`\.`)
+const BOOTSTRAP_CHANGED = String.raw`The context under "${BOOTSTRAP_KEY}" changed and supersedes the previous value:\n<context key="${BOOTSTRAP_KEY}">\n[\s\S]*?\n</context>`
+const BOOTSTRAP_GONE = String.raw`The context under "${BOOTSTRAP_KEY}" no longer applies\. Disregard it\.`
+
+/** One whole update paragraph of an entry the hook cuts from the system text, up to a blank line or the end. */
+const CUT_UPDATE = new RegExp(
+  `(?:${SKILL_REPLACED}|${SKILL_DELTA}|${SKILL_GONE}|${BOOTSTRAP_CHANGED}|${BOOTSTRAP_GONE})(?=\\n\\n|$)`,
+  'y',
+)
+
+/**
+ * The text of a host update message without the paragraphs for the host skills
+ * entry and the Systematic bootstrap. The host joins one paragraph per changed
+ * entry with a blank line; a paragraph is cut with its joining blank line, and
+ * every other paragraph is kept byte for byte. A Code Mode catalog update has
+ * no fixed shape and is not recognised.
+ */
+export function cutHostUpdates(text: string): string {
+  const kept: string[] = []
+  let cut = false
+  let at = 0
+  while (at <= text.length) {
+    CUT_UPDATE.lastIndex = at
+    const match = CUT_UPDATE.exec(text)
+    const boundary = text.indexOf('\n\n', at)
+    const end = match
+      ? at + match[0].length
+      : boundary === -1
+        ? text.length
+        : boundary
+    if (match) cut = true
+    else kept.push(text.slice(at, end))
+    at = end + 2
+    if (end >= text.length) break
+  }
+  return cut ? kept.join('\n\n') : text
+}
+
+/** The message with its host update paragraphs cut, or `undefined` when nothing is left of it. */
+function withoutHostUpdates(message: unknown): unknown {
+  if (!isRecord(message) || message.role !== 'system') return message
+  const { content } = message
+  if (!Array.isArray(content)) return message
+  const parts = content.flatMap((part): unknown[] => {
+    if (!isRecord(part) || typeof part.text !== 'string') return [part]
+    const text = cutHostUpdates(part.text)
+    if (text === part.text) return [part]
+    return text === '' ? [] : [{ ...part, text }]
+  })
+  if (
+    parts.length === content.length &&
+    parts.every((p, i) => p === content[i])
+  ) {
+    return message
+  }
+  return parts.length === 0 ? undefined : { ...message, content: parts }
+}
+
+/**
+ * Cut the host's update paragraphs for the skills and bootstrap entries from the
+ * `system` messages of the list, in place. The host turns each such message into
+ * a `<system-update>` block later; a message with nothing left is removed, so no
+ * empty block is sent. User and assistant messages are untouched.
+ */
+export function cutHostUpdateMessages(messages: unknown): void {
+  if (!Array.isArray(messages)) return
+  const next = messages.flatMap((message): unknown[] => {
+    const cutMessage = withoutHostUpdates(message)
+    return cutMessage === undefined ? [] : [cutMessage]
+  })
+  if (
+    next.length === messages.length &&
+    next.every((m, i) => m === messages[i])
+  ) {
+    return
+  }
+  messages.length = 0
+  for (const message of next) messages.push(message)
+}
+
 function systemTextsOf(system: unknown): string[] {
   if (!Array.isArray(system)) return []
   return system.flatMap((part) =>
@@ -325,6 +413,7 @@ export const installSketcher: V2Installer = async ({
       if (decision === undefined) return
       keepOnly(toolMap, decision.keep)
       cutInstructionEntries(event.system, decision.cutKeys)
+      cutHostUpdateMessages(event.messages)
       if (decision.diagnostic !== undefined) {
         const sessionID =
           typeof event.sessionID === 'string' ? event.sessionID : ''

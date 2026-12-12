@@ -21,6 +21,8 @@ import {
 import { BOOTSTRAP_ENTRY_KEY } from '../../src/lib/opencode-v2-bootstrap.js'
 import {
   CODEMODE_INSTRUCTION_KEY,
+  cutHostUpdateMessages,
+  cutHostUpdates,
   cutInstructionEntries,
   decideSketcherRequest,
   installSketcher,
@@ -283,6 +285,183 @@ describe('cutInstructionEntries', () => {
   })
 })
 
+// --- The host's update messages -------------------------------------------------
+
+const SKILL_HEAD = [
+  'Skills provide specialized instructions and workflows for specific tasks.',
+  'Use the skill tool to load a skill when a task matches its description.',
+  'The user may also invoke a skill directly. When that happens, its instructions appear in the conversation as a <skill_content> block, the same shape the skill tool returns. A skill that is already present this way does not need to be invoked again.',
+]
+const skillEntry = (id: string, description = 'Does a thing.') =>
+  `  <skill>\n    <id>${id}</id>\n    <name>${id}</name>\n    <description>${description}</description>\n  </skill>`
+const SKILLS_FULL = [
+  ...SKILL_HEAD,
+  '<available_skills>',
+  skillEntry('alpha'),
+  skillEntry('beta'),
+  '</available_skills>',
+].join('\n')
+const SKILLS_REPLACED = [
+  'The available skills have changed. This list supersedes the previous available skills list.',
+  SKILLS_FULL,
+].join('\n')
+const SKILLS_NONE = [...SKILL_HEAD, 'No skills are currently available.'].join(
+  '\n',
+)
+const SKILLS_DELTA = [
+  'New skills are available in addition to those previously listed:',
+  skillEntry('gamma', 'Line one.\nLine two.\n\nAfter a blank line.'),
+  'The following skills have changed. Each entry replaces the previously listed skill with the same ID:',
+  skillEntry('alpha', 'New words.'),
+  'The following skill IDs are no longer available and must not be used: beta, delta.',
+].join('\n')
+const SKILLS_GONE =
+  'Skill guidance is no longer available. Do not use any previously listed skill.'
+const BOOTSTRAP_UPDATE = [
+  'The context under "systematic.bootstrap" changed and supersedes the previous value:',
+  '<context key="systematic.bootstrap">',
+  BOOTSTRAP_TEXT,
+  '</context>',
+].join('\n')
+const BOOTSTRAP_GONE =
+  'The context under "systematic.bootstrap" no longer applies. Disregard it.'
+const OTHER_UPDATE = 'The context under "other.key" changed:\nkeep this.'
+
+describe('cutHostUpdates', () => {
+  test.each([
+    ['a full skills list', SKILLS_FULL],
+    ['a replaced skills list', SKILLS_REPLACED],
+    ['an empty skills list', SKILLS_NONE],
+    ['an added, changed and removed skills update', SKILLS_DELTA],
+    ['a skills removal', SKILLS_GONE],
+    ['a bootstrap change', BOOTSTRAP_UPDATE],
+    ['a bootstrap removal', BOOTSTRAP_GONE],
+  ])('cuts %s whole', (_name, update) => {
+    expect(cutHostUpdates(update)).toBe('')
+  })
+
+  test.each([
+    [
+      'skills added alone',
+      'New skills are available in addition to those previously listed:\n' +
+        skillEntry('gamma'),
+    ],
+    [
+      'skills removed alone',
+      'The following skill IDs are no longer available and must not be used: beta.',
+    ],
+    [
+      'skills changed alone',
+      'The following skills have changed. Each entry replaces the previously listed skill with the same ID:\n' +
+        skillEntry('alpha'),
+    ],
+  ])('cuts %s', (_name, update) => {
+    expect(cutHostUpdates(update)).toBe('')
+  })
+
+  test('keeps an unrelated update byte for byte', () => {
+    expect(cutHostUpdates(OTHER_UPDATE)).toBe(OTHER_UPDATE)
+    expect(cutHostUpdates('')).toBe('')
+    expect(cutHostUpdates('a\n\n\nb\n\n')).toBe('a\n\n\nb\n\n')
+  })
+
+  test('cuts the skills paragraph and its joining blank line from between others', () => {
+    expect(
+      cutHostUpdates(
+        [OTHER_UPDATE, SKILLS_FULL, BOOTSTRAP_GONE, 'tail'].join('\n\n'),
+      ),
+    ).toBe([OTHER_UPDATE, 'tail'].join('\n\n'))
+    expect(cutHostUpdates([SKILLS_FULL, OTHER_UPDATE].join('\n\n'))).toBe(
+      OTHER_UPDATE,
+    )
+    expect(cutHostUpdates([OTHER_UPDATE, SKILLS_GONE].join('\n\n'))).toBe(
+      OTHER_UPDATE,
+    )
+  })
+
+  test('keeps text that only resembles a cut paragraph', () => {
+    const inline = `Note: ${SKILLS_GONE}`
+    expect(cutHostUpdates(inline)).toBe(inline)
+    const trailing = `${SKILLS_GONE} More words follow.`
+    expect(cutHostUpdates(trailing)).toBe(trailing)
+    const otherBootstrap =
+      'The context under "systematic.bootstrapper" no longer applies. Disregard it.'
+    expect(cutHostUpdates(otherBootstrap)).toBe(otherBootstrap)
+  })
+
+  test('gives the same bytes for the same text every time', () => {
+    const text = [OTHER_UPDATE, SKILLS_REPLACED].join('\n\n')
+    expect(cutHostUpdates(text)).toBe(cutHostUpdates(text))
+    expect(cutHostUpdates(cutHostUpdates(text))).toBe(OTHER_UPDATE)
+  })
+})
+
+describe('cutHostUpdateMessages', () => {
+  const user = (text: string) => ({
+    id: 'u',
+    role: 'user',
+    content: [{ type: 'text', text }],
+  })
+  const system = (text: string) => ({
+    role: 'system',
+    content: [{ type: 'text', text }],
+  })
+
+  test('removes a system message that held only a skills update, and keeps the rest', () => {
+    const meter = user('[harness] turn 1 | context 0 tokens')
+    const typed = user(SKILLS_GONE)
+    const list: unknown[] = [
+      user('first'),
+      { id: 'a', role: 'assistant', content: [{ type: 'text', text: 'a' }] },
+      system(SKILLS_FULL),
+      meter,
+      system(SKILLS_GONE),
+      typed,
+    ]
+    cutHostUpdateMessages(list)
+    expect(list).toEqual([
+      user('first'),
+      { id: 'a', role: 'assistant', content: [{ type: 'text', text: 'a' }] },
+      meter,
+      typed,
+    ])
+    expect(list[2]).toBe(meter)
+  })
+
+  test('keeps an unrelated system update and cuts the skills paragraph from a mixed one', () => {
+    const list: unknown[] = [
+      system(OTHER_UPDATE),
+      system([SKILLS_REPLACED, OTHER_UPDATE].join('\n\n')),
+    ]
+    const first = list[0]
+    cutHostUpdateMessages(list)
+    expect(list).toEqual([system(OTHER_UPDATE), system(OTHER_UPDATE)])
+    expect(list[0]).toBe(first)
+  })
+
+  test('drops an emptied text part and keeps the other parts of the message', () => {
+    const list: unknown[] = [
+      {
+        role: 'system',
+        content: [
+          { type: 'text', text: SKILLS_GONE },
+          { type: 'text', text: OTHER_UPDATE },
+        ],
+      },
+    ]
+    cutHostUpdateMessages(list)
+    expect(list).toEqual([system(OTHER_UPDATE)])
+  })
+
+  test('leaves a list with nothing to cut, and odd input, as it was', () => {
+    const list: unknown[] = [user('x'), system(OTHER_UPDATE), null, 'text']
+    const before = [...list]
+    cutHostUpdateMessages(list)
+    expect(list).toEqual(before)
+    expect(() => cutHostUpdateMessages(undefined)).not.toThrow()
+  })
+})
+
 // --- The installer and its hook -------------------------------------------------
 
 type ContextHook = (event: unknown) => unknown
@@ -435,6 +614,55 @@ describe('installSketcher', () => {
     expect(text).not.toContain('Code Mode')
     expect(text).toContain(OTHER_TEXT)
     expect(event.system[0]?.text).toBe(COMPOSED)
+  })
+
+  test('the hook cuts the skills and bootstrap update messages and keeps the rest', async () => {
+    const host = await install('shell')
+    const event = request({
+      messages: [
+        { id: 'u1', role: 'user', content: [{ type: 'text', text: 'hi' }] },
+        { id: 'a1', role: 'assistant', content: [{ type: 'text', text: 'a' }] },
+        { role: 'system', content: [{ type: 'text', text: SKILLS_FULL }] },
+        {
+          role: 'system',
+          content: [
+            {
+              type: 'text',
+              text: [BOOTSTRAP_UPDATE, OTHER_UPDATE].join('\n\n'),
+            },
+          ],
+        },
+      ],
+    })
+    await host.hooks[0]?.callback(event)
+    expect(event.messages.map((message) => JSON.stringify(message))).toEqual([
+      JSON.stringify({
+        id: 'u1',
+        role: 'user',
+        content: [{ type: 'text', text: 'hi' }],
+      }),
+      JSON.stringify({
+        id: 'a1',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'a' }],
+      }),
+      JSON.stringify({
+        role: 'system',
+        content: [{ type: 'text', text: OTHER_UPDATE }],
+      }),
+    ])
+  })
+
+  test('the hook leaves the update messages of another agent alone', async () => {
+    const host = await install('shell')
+    const messages = [
+      { role: 'system', content: [{ type: 'text', text: SKILLS_FULL }] },
+    ]
+    const event = request({ agent: 'orchestrator', messages })
+    await host.hooks[0]?.callback(event)
+    expect(event.messages).toEqual([
+      { role: 'system', content: [{ type: 'text', text: SKILLS_FULL }] },
+    ])
   })
 
   test('the hook keeps the catalog for execute and both', async () => {

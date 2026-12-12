@@ -368,7 +368,7 @@ describe('discoverSkills', () => {
     expect(winners[0]?.description).toBe('override config version')
   })
 
-  test('accept: a rejected skill is dropped before names collapse, so it cannot replace an accepted one', () => {
+  test('skipRoot: a skipped root is not scanned, so it cannot replace a skill of another root', () => {
     writeSkill(path.join(homeDir, '.claude/skills/foo'), 'foo', {
       description: 'global version',
     })
@@ -381,13 +381,40 @@ describe('discoverSkills', () => {
       'project version',
     )
 
-    const accepted = discoverSkills({
+    const scanned: string[] = []
+    const kept = discoverSkills({
       startDir: projectDir,
       homeDir,
-      accept: (skill) => skill.root !== 'project-claude',
+      skipRoot: (root, dir) => {
+        scanned.push(`${root}:${dir}`)
+        return root === 'project-claude'
+      },
     })
-    expect(accepted.find((s) => s.name === 'foo')?.description).toBe(
+    expect(kept.find((s) => s.name === 'foo')?.description).toBe(
       'global version',
     )
+    expect(scanned).toContain(`project-claude:${projectDir}`)
+  })
+
+  test('skipRoot: a skipped root has no file read', () => {
+    writeSkill(path.join(projectDir, '.claude/skills/foo'), 'foo', {
+      frontmatterName: 'Bad Name',
+    })
+    const issues: string[] = []
+    discoverSkills({
+      startDir: projectDir,
+      homeDir,
+      onIssue: (issue) => issues.push(issue),
+    })
+    expect(issues).toEqual(['source-invalid'])
+
+    issues.length = 0
+    discoverSkills({
+      startDir: projectDir,
+      homeDir,
+      skipRoot: (root) => root === 'project-claude',
+      onIssue: (issue) => issues.push(issue),
+    })
+    expect(issues).toEqual([])
   })
 })
