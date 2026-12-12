@@ -513,7 +513,7 @@ describe('harness profiles carry the dispatch and continuation facts', () => {
       /serial dispatch without continuation, use `systematic_delegate` to apply Systematic model overlays and the bundled persona's tool allowlist without an export/,
     )
     expect(text).toMatch(
-      /a packaged persona gets every tool; an exported one is restricted only by a `pi_subagents\.agents\.<name>\.tools` overlay/,
+      /a packaged persona gets every tool; an exported one is restricted only by a `pi_subagents` `tools` overlay \(agent or category\)/,
     )
     expect(text.indexOf('**Dispatch path.**')).toBeLessThan(
       text.indexOf('**Wait path.**'),
