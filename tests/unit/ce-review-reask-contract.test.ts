@@ -500,6 +500,30 @@ describe('harness profiles carry the dispatch and continuation facts', () => {
     expect(text).toMatch(/agent id/)
   })
 
+  test('Pi names which delegation path fits parallel batches and follow-ups and which fits model overlays and tool limits', () => {
+    const text = profileSection('pi-profile.md')
+    expect(text).toMatch(/\*\*Dispatch path\.\*\*/)
+    expect(text).toMatch(
+      /parallel batches or same-session follow-ups, prefer pi-subagents `Agent` for named types it provides/,
+    )
+    expect(text).toMatch(
+      /only when the operator's model and tool requirements are met, including any needed export/,
+    )
+    expect(text).toMatch(
+      /serial dispatch without continuation, use `systematic_delegate` to apply Systematic model overlays and the bundled persona's tool allowlist without an export/,
+    )
+    expect(text.indexOf('**Dispatch path.**')).toBeLessThan(
+      text.indexOf('**Wait path.**'),
+    )
+  })
+
+  test('Pi says a pi-subagents completion notification is only a preview and the answer comes from get_subagent_result', () => {
+    const text = profileSection('pi-profile.md')
+    expect(text).toMatch(
+      /completion notification is a signal and a preview; act on, or validate, the answer `get_subagent_result` returns/,
+    )
+  })
+
   test('Claude Code resumes a finished subagent with SendMessage and its agent id', () => {
     const text = profileSection('claude-code-profile.md')
     expect(text).toMatch(/`SendMessage` with `to` set to that agent id/)
