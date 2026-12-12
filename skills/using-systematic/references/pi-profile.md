@@ -27,19 +27,19 @@ systematic_delegate({
 
 ### Dispatch results and continuation
 
-`systematic_delegate` runs the child to completion, returns its answer in the call result and disposes the child's session, so `systematic_delegate` has no continuation. On the pi-subagents path, `Agent` returns an agent id at once; continue a child by calling `Agent` with `resume` set to that id and the follow-up as `prompt`.
+`systematic_delegate` runs the child to completion, returns its answer in the call result and disposes its session, so `systematic_delegate` has no continuation. On pi-subagents, `Agent` returns an agent id at once; continue a child by calling `Agent` with `resume` set to that id and the follow-up as `prompt`.
 
-**Wait path.** `systematic_delegate` is foreground: it blocks until the child answers, so there is nothing to wait for. A pi-subagents `Agent` call runs in the background by default, and its completion notification reaches an idle parent as a new turn, so the parent may end its turn; `run_in_background: false` blocks and returns the result inline instead. Both modes apply to `resume`.
+**Dispatch path.** When a workflow calls for parallel batches or same-session follow-ups, prefer pi-subagents `Agent` for named types it provides, but only when the operator's model and tool requirements are met, including any needed export: a packaged persona gets every tool; an exported one is restricted only by a `pi_subagents` `tools` overlay (agent or category). Otherwise, where the workflow permits serial dispatch without continuation, use `systematic_delegate` to apply Systematic model overlays and the bundled persona's tool allowlist without an export.
+
+**Wait path.** `systematic_delegate` is foreground: it blocks until the child answers, so there is nothing to wait for. A pi-subagents `Agent` call runs in the background by default, and its completion notification reaches an idle parent as a new turn, so the parent may end its turn; `run_in_background: false` blocks and returns inline. Both apply to `resume`. A completion notification is a signal and a preview; act on, or validate, the answer `get_subagent_result` returns.
 
 ### Optional: pi-subagents delegation
 
-[pi-subagents](https://github.com/tintinweb/pi-subagents) (parallel/multi-model delegation) 0.22 or newer loads 29 curated personas from the installed package as `systematic-<name>` agent types with plain defaults; a project-scope install only after the project is trusted, and its first session may omit them from the `Agent` description, though dispatch works. Any other type falls back to `general-purpose` with an "Unknown agent type" note: the persona did not run. Export is needed only to apply `systematic.json` overlays; a local file outranks the packaged one. Nothing is written at extension load.
+[pi-subagents](https://github.com/tintinweb/pi-subagents) (parallel/multi-model delegation) 0.22 or newer loads 33 curated personas from the installed package as `systematic-<name>` agent types with plain defaults; a project-scope install only after the project is trusted, and its first session may omit them from the `Agent` description, though dispatch works. Any other type falls back to `general-purpose` with an "Unknown agent type" note: the persona did not run. Export is needed only to apply `systematic.json` overlays; a local file outranks the packaged one. Nothing is written at extension load.
 
 `disabled_agents` and `agents.<name>.disable` do not reach packaged personas. Turn one off with `/agents → Disable`, or all with `packageAgents: false` in `subagents.json`.
 
 Tested against pi-subagents 0.22.0 on Pi 1.3.0. Versions outside the tested range are unsupported but nonfatal.
-
-Exact CLI form: `systematic pi-subagents <preview|export|refresh|cleanup> --scope project|global`. `--scope` is optional and defaults to `project`.
 
 ```bash
 systematic pi-subagents preview [--scope project|global]
@@ -50,8 +50,6 @@ systematic pi-subagents cleanup [--scope project|global]
 
 - `project` (default) targets `<cwd>/.pi/agents/`.
 - `global` targets `$PI_CODING_AGENT_DIR/agents/`, or `~/.pi/agent/agents/` if `$PI_CODING_AGENT_DIR` is unset.
-
-The pi-subagents delegation path is **outside Systematic's bounded-delegate guarantees** and governed by pi-subagents' own configuration. `systematic_delegate` remains the bounded default.
 
 Locking, ownership, config precedence and trust boundaries: see [`HARNESSES.md`](../../../HARNESSES.md) and the [pi-subagents pairing guide](https://fro.bot/systematic/guides/pi-subagents/).
 
