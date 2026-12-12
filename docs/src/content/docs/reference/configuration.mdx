@@ -1388,7 +1388,7 @@ Path to a text file whose contents are appended to the orchestrator prompt, for 
 
 ## sketcher
 
-`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on and `tools` selects what it can reach. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.
+`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on, `tools` selects what it can reach and `project_skills` adds the project's own skills to its skills list. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.
 
 **Type:** `object`
 **Examples:**
@@ -1403,6 +1403,13 @@ Path to a text file whose contents are appended to the orchestrator prompt, for 
 {
   "enabled": true,
   "tools": "both"
+}
+```
+
+```json
+{
+  "enabled": true,
+  "project_skills": true
 }
 ```
 
@@ -1452,6 +1459,24 @@ execute
 
 ```json
 both
+```
+
+
+### project_skills
+
+When on, the `sketcher` agent's skills list also includes the project's own skills. When off, the list holds bundled and user skills only.
+
+**Type:** `boolean`
+**Default:** `false`
+
+**Examples:**
+
+```json
+true
+```
+
+```json
+false
 ```
 
 

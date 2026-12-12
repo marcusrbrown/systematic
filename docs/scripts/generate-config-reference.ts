@@ -110,7 +110,7 @@ const PROFILE_OVERLAY_FIELD_KEYS = [
 const BOOTSTRAP_SUB_FIELDS = ['enabled', 'file'] as const
 
 /** `sketcher` sub-fields. */
-const SKETCHER_SUB_FIELDS = ['enabled', 'tools'] as const
+const SKETCHER_SUB_FIELDS = ['enabled', 'tools', 'project_skills'] as const
 
 /** `pi_subagents` sub-keys (both are records of the same overlay shape). */
 const PI_SUBAGENTS_SUB_FIELDS = ['categories', 'agents'] as const

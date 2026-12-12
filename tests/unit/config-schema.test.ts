@@ -519,11 +519,15 @@ describe('SystematicConfigSchema', () => {
       if (result.success) expect(result.data).not.toHaveProperty('sketcher')
     })
 
-    test('an empty block resolves to off with the shell tool', () => {
+    test('an empty block resolves to off with the shell tool and no project skills', () => {
       const result = SystematicConfigSchema.safeParse({ sketcher: {} })
       expect(result.success).toBe(true)
       if (result.success) {
-        expect(result.data.sketcher).toEqual({ enabled: false, tools: 'shell' })
+        expect(result.data.sketcher).toEqual({
+          enabled: false,
+          tools: 'shell',
+          project_skills: false,
+        })
       }
     })
 
@@ -533,7 +537,11 @@ describe('SystematicConfigSchema', () => {
       })
       expect(result.success).toBe(true)
       if (result.success) {
-        expect(result.data.sketcher).toEqual({ enabled: true, tools: 'both' })
+        expect(result.data.sketcher).toEqual({
+          enabled: true,
+          tools: 'both',
+          project_skills: false,
+        })
       }
     })
 
@@ -546,6 +554,7 @@ describe('SystematicConfigSchema', () => {
         expect(result.data.sketcher).toEqual({
           enabled: false,
           tools: 'execute',
+          project_skills: false,
         })
       }
     })
@@ -573,12 +582,39 @@ describe('SystematicConfigSchema', () => {
     test.each([
       ['a string enabled', { enabled: 'yes' }],
       ['a numeric enabled', { enabled: 1 }],
+      ['a string project_skills', { project_skills: 'yes' }],
+      ['a numeric project_skills', { project_skills: 1 }],
       ['an unknown key', { enabled: true, model: 'a/b' }],
     ])('rejects %s at the sketcher path', (_label, block) => {
       const result = SystematicConfigSchema.safeParse({ sketcher: block })
       expect(result.success).toBe(false)
       if (!result.success) {
         expect(firstIssue(result.error.issues).path[0]).toBe('sketcher')
+      }
+    })
+
+    test('a non-boolean project_skills is rejected at the project_skills path', () => {
+      const result = SystematicConfigSchema.safeParse({
+        sketcher: { project_skills: 'yes' },
+      })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(firstIssue(result.error.issues).path).toEqual([
+          'sketcher',
+          'project_skills',
+        ])
+      }
+    })
+
+    test('project_skills accepts true and false', () => {
+      for (const project_skills of [true, false]) {
+        const result = SystematicConfigSchema.safeParse({
+          sketcher: { project_skills },
+        })
+        expect(result.success).toBe(true)
+        if (result.success) {
+          expect(result.data.sketcher?.project_skills).toBe(project_skills)
+        }
       }
     })
 

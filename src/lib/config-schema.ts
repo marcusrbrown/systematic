@@ -734,14 +734,23 @@ const SketcherSchema = trustProtected(
             'Selects what the `sketcher` agent can reach. `shell` offers the host shell tool, `execute` offers the Code Mode `execute` tool, and `both` offers both. `execute` reaches the shell only when the host has full Code Mode on.',
           examples: ['shell', 'execute', 'both'],
         }),
+      project_skills: z
+        .boolean()
+        .default(false)
+        .meta({
+          description:
+            "When on, the `sketcher` agent's skills list also includes the project's own skills. When off, the list holds bundled and user skills only.",
+          examples: [true, false],
+        }),
     })
     .strict()
     .meta({
       description:
-        '`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on and `tools` selects what it can reach. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.',
+        "`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on, `tools` selects what it can reach and `project_skills` adds the project's own skills to its skills list. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.",
       examples: [
         { enabled: true },
         { enabled: true, tools: 'both' },
+        { enabled: true, project_skills: true },
         { enabled: false },
       ],
     }),

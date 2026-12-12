@@ -69,6 +69,7 @@ export interface BootstrapConfig {
 export interface SketcherConfig {
   enabled: boolean
   tools: SketcherTools
+  project_skills: boolean
 }
 
 export type OverlayConfig = Record<string, unknown>
@@ -341,7 +342,7 @@ export const DEFAULT_CONFIG: SystematicConfig = {
   pi_subagents: { categories: {}, agents: {} },
   skills_as_commands: true,
   allow_project_profiles: false,
-  sketcher: { enabled: false, tools: 'shell' },
+  sketcher: { enabled: false, tools: 'shell', project_skills: false },
 }
 
 /**
@@ -2373,6 +2374,9 @@ function mergeSketcher(sources: readonly FileConfigSource[]): {
     const block = source.config.sketcher
     if (block?.enabled !== undefined) merged.enabled = block.enabled
     if (block?.tools !== undefined) merged.tools = block.tools
+    if (block?.project_skills !== undefined) {
+      merged.project_skills = block.project_skills
+    }
   }
   return { sketcher: merged }
 }

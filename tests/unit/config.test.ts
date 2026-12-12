@@ -9243,15 +9243,24 @@ describe('sketcher config field', () => {
   test('an empty config resolves to off with the shell tool and no warning', () => {
     const t = setup()
     const { config } = t.load()
-    expect(config.sketcher).toEqual({ enabled: false, tools: 'shell' })
-    expect(DEFAULT_CONFIG.sketcher).toEqual({ enabled: false, tools: 'shell' })
+    const defaults = {
+      enabled: false,
+      tools: 'shell',
+      project_skills: false,
+    } as const
+    expect(config.sketcher).toEqual(defaults)
+    expect(DEFAULT_CONFIG.sketcher).toEqual(defaults)
     expect(t.warnings).toEqual([])
   })
 
   test('user config with the key on and tools both resolves to those values', () => {
     const t = setup()
     t.user({ sketcher: { enabled: true, tools: 'both' } })
-    expect(t.load().config.sketcher).toEqual({ enabled: true, tools: 'both' })
+    expect(t.load().config.sketcher).toEqual({
+      enabled: true,
+      tools: 'both',
+      project_skills: false,
+    })
     expect(t.warnings).toEqual([])
   })
 
@@ -9261,6 +9270,25 @@ describe('sketcher config field', () => {
     expect(t.load().config.sketcher).toEqual({
       enabled: false,
       tools: 'execute',
+      project_skills: false,
+    })
+  })
+
+  test('project_skills resolves to on when user config sets it', () => {
+    const t = setup()
+    t.user({ sketcher: { project_skills: true } })
+    expect(t.load().config.sketcher.project_skills).toBe(true)
+    expect(t.warnings).toEqual([])
+  })
+
+  test('a user layer that sets only project_skills keeps the other fields from earlier layers', () => {
+    const t = setup()
+    t.user({ sketcher: { enabled: true, tools: 'both' } })
+    t.userLocal({ sketcher: { project_skills: true } })
+    expect(t.load().config.sketcher).toEqual({
+      enabled: true,
+      tools: 'both',
+      project_skills: true,
     })
   })
 
@@ -9272,6 +9300,7 @@ describe('sketcher config field', () => {
     expect(t.load(true).config.sketcher).toEqual({
       enabled: false,
       tools: 'execute',
+      project_skills: false,
     })
   })
 
@@ -9284,7 +9313,11 @@ describe('sketcher config field', () => {
       const t = setup()
       t.project({ sketcher: { enabled: true, tools: 'both' } })
       const { config, metadata } = t.load()
-      expect(config.sketcher).toEqual({ enabled: false, tools: 'shell' })
+      expect(config.sketcher).toEqual({
+        enabled: false,
+        tools: 'shell',
+        project_skills: false,
+      })
       expect(t.warnings).toHaveLength(1)
       expect(t.warnings[0]).toContain('`sketcher`')
       expect(t.warnings[0]).toContain('project config')
@@ -9303,6 +9336,7 @@ describe('sketcher config field', () => {
       expect(t.load().config.sketcher).toEqual({
         enabled: true,
         tools: 'execute',
+        project_skills: false,
       })
       expect(t.warnings).toHaveLength(1)
     })
@@ -9313,7 +9347,16 @@ describe('sketcher config field', () => {
       expect(t.load().config.sketcher).toEqual({
         enabled: false,
         tools: 'shell',
+        project_skills: false,
       })
+      expect(t.warnings).toHaveLength(1)
+    })
+
+    test('a project project_skills is ignored, so the project skills stay off', () => {
+      const t = setup()
+      t.user({ sketcher: { enabled: true } })
+      t.project({ sketcher: { project_skills: true } })
+      expect(t.load().config.sketcher.project_skills).toBe(false)
       expect(t.warnings).toHaveLength(1)
     })
   })
@@ -9330,6 +9373,12 @@ describe('sketcher config field', () => {
       const t = setup()
       t.user({ sketcher: { enabled: 'yes' } })
       expect(() => t.load()).toThrow(/sketcher/)
+    })
+
+    test('a non-boolean project_skills names the field', () => {
+      const t = setup()
+      t.user({ sketcher: { project_skills: 'yes' } })
+      expect(() => t.load()).toThrow(/sketcher.*project_skills/s)
     })
   })
 })
