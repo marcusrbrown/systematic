@@ -84,6 +84,7 @@ const V2_SUITE_FILES: readonly string[] = [
   'tests/integration/orchestration-tool-scope.test.ts',
   'tests/integration/pi.test.ts',
   'tests/integration/release-notes-ci.test.ts',
+  'tests/integration/sketcher-probe.test.ts',
   'tests/integration/validate-release-target.test.ts',
 ]
 
