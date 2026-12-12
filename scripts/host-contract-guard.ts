@@ -85,6 +85,7 @@ const V2_SUITE_FILES: readonly string[] = [
   'tests/integration/pi.test.ts',
   'tests/integration/release-notes-ci.test.ts',
   'tests/integration/sketcher-probe.test.ts',
+  'tests/integration/sketcher.test.ts',
   'tests/integration/validate-release-target.test.ts',
 ]
 
