@@ -10,7 +10,7 @@ origin: docs/brainstorms/2026-12-11-sketcher-minimal-primary-agent-requirements.
 
 ## Overview
 
-Add an opt-in primary agent named `sketcher` on OpenCode v2. It carries a short prompt ported from microsoft/FreeHand, a tool surface limited to the host shell tool, the Code Mode `execute` tool, or both, a skills list in its system text, and a usage meter line stored in the session after each step. The Systematic bootstrap does not reach its requests.
+Add an opt-in primary agent named `sketcher` on OpenCode v2. It carries a short prompt ported from microsoft/FreeHand, a tool surface limited to the host shell tool, the Code Mode `execute` tool, or both, a skills list in its system text, and a usage meter line after each step. The Systematic bootstrap does not reach its requests.
 
 ## Problem Frame
 
@@ -30,7 +30,7 @@ Systematic's only primary agent is the orchestrator, which carries a long prompt
 - R10. The agent stops after 1,000 steps for one user message.
 - R11. The model receives a list of available skills (name, description, file path) once; there is no skill tool.
 - R12. After every step the model sees one meter line in FreeHand's format.
-- R13. The meter line is stored in the session so it stays in the cached prefix.
+- R13. Each meter line keeps its text and position in every later request, so it stays in the cached prefix. The origin asked for a line stored in the session; Unit 1 showed the host cannot store one during a turn without extending the turn.
 - R14. `ATTRIBUTIONS.md` credits FreeHand; the docs say what differs.
 
 ## Scope Boundaries
@@ -137,8 +137,10 @@ Systematic's only primary agent is the orchestrator, which carries a long prompt
 - **Markdown agent with a plan gate.** `sketcher` is `agents/workflow/sketcher.md`, emitted by the asset plan only when the host is OpenCode v2 and the config key is on. This keeps the prompt beside the other agents for attribution and reuses registration, overlays and name validation. Pi and Claude Code already exclude any `mode: primary` file.
 - **Behaviour follows the agent making the request.** The `context` hook is the only place the agent is known per request, so tool pruning and bootstrap removal happen there. Switching agents mid-session switches behaviour on the next request; stored history is never rewritten.
 - **The skills list is part of the agent's system text**, composed when the agent is planned. It is stable for the session, so it stays in the cached prefix, and it sits where the host puts the environment block.
-- **The meter line is a stored message written with the session left asleep.** The host places its last cache breakpoint on the final message after plugins run, so an unstored line would make every step re-write the conversation.
-- **Meter counters are per session, for `sketcher` steps only, and kept in the plugin's own storage.** Step number, token totals and the first-use time survive restart and compaction, as FreeHand's do. The line keeps FreeHand's `turn` label and counts model steps. The step event does not name the agent, so the hook records which agent made each session's latest request.
+- **The meter lines are inserted by the `context` hook, not stored.** For every completed `sketcher` step the hook inserts that step's line directly after the step's tool results, or after the assistant message for a final text step. Each request is then the previous request plus appended messages, which keeps the provider cache hitting.
+- **Each line is a pure function of the session's stored step data.** The hook reads each step's tokens and cost from the session context, where step N is already present when request N+1 is built. The step-ended event arrives one request later and is not used. Nothing is kept in plugin storage, and the lines recompute identically after a restart.
+- **The line keeps FreeHand's `turn` label and counts `sketcher` model steps for the life of the session.** Elapsed time runs from the first counted step to the end of the step the line describes, so a line never changes once rendered.
+- **No host version check is added.** Unit 1 found every behaviour the `shell` setting needs on the floor, 2.2.5. The shell inside `execute` needs the host's full Code Mode flag, which takes effect from 2.3.2; below that, `execute` reaches no shell, as when the flag is off.
 - **Ownership is decided per request by the system text.** User config overlays a same-named agent after plugin setup, so the asset plan cannot see it. A request whose agent is `sketcher` and whose system text is the bundled agent's composed text is the bundled agent, including when a user overlay changes its model or permissions; it gets `sketcher` behaviour. A request with any other system text is the user's own agent and is left alone: no tool pruning, no bootstrap removal, no meter.
 - **The agent is published only after its hook registers.** If the `context` hook cannot be installed, `sketcher` is not offered, as with the existing tool guard.
 - **Through `execute` the model reaches what the host's catalog offers under the user's permissions, and none of Systematic's tools.** The skill, search and child-control tools are not reachable from a `sketcher` session by any path.
@@ -155,14 +157,16 @@ Systematic's only primary agent is the orchestrator, which carries a long prompt
 - Does the host's `steps` field meet R10? Yes. At the limit the host makes the final step text-only; it does not error. There is no host default.
 - Can the shell be reached through `execute`? Only when the host's global full Code Mode flag is on. It ships off and a plugin cannot set it per agent. The `execute` setting is documented with that dependency.
 - Where does the bootstrap skip go? In the `context` hook; the `prompt` hook is not told the agent.
-- Stored or unstored meter? Stored (see Key Technical Decisions).
+- Stored or inserted meter? Inserted per request at a fixed position. A stored message during a turn extends the turn on every option tried; a clean store is possible only at turn end.
+- Is the bootstrap a separate system part? No. All instruction entries share one text part, with a metadata list of key and text. The bootstrap is cut by its own key's exact text.
+- Does Code Mode catalog text remain when `execute` is removed? Yes. It lists none of Systematic's tools and is cut by its key when the setting is `shell`.
+- What does `execute` reach? Host Code Mode tools only. Systematic's tools are unknown to it on every version tested.
 
 ### Deferred to Implementation
 
-- How a stored message written from a step-ended handler is ordered relative to the next request, what role the model sees, and whether it shows in the session view. Unit 1 records this.
-- Whether the bootstrap instruction entry is a separate system part in the `context` hook's input, or must be removed by exact text. Unit 1 records this.
-- Whether the Code Mode catalog text remains in the system text when `execute` is pruned, and what the catalog lists for `sketcher`. Unit 1 records this.
-- Which of the above hold at the v2 floor, 2.2.5. Tool visibility and Code Mode behaviour were read at 2.4.4 only.
+- The role of the inserted meter message. A user-role text message leaves two user messages adjacent on the Anthropic wire; a system-role message is folded by the host into the tool-result message. Neither was sent to a real provider.
+- How the hook tells which stored steps were `sketcher`'s, for sessions that switch agents.
+- Whether a non-zero cost appears on stored steps; the scripted provider has no price.
 - The `temperature` value for the agent file. The content-integrity gate requires one, and FreeHand sets none.
 - The exact tool-line wording of the prompt under each setting.
 
@@ -181,7 +185,7 @@ Systematic's only primary agent is the orchestrator, which carries a long prompt
 | `both` | Code Mode off | shell | reported; shell still offered |
 | any | user denies the shell | whatever the host offers | user's deny honoured |
 
-Per request for a `sketcher` session: the `context` hook keeps only the selected tools, removes Systematic's bootstrap text from the system text, and records the session as a `sketcher` session. Per completed step of such a session: the step handler updates the persisted counters and stores one meter line.
+Per request for a `sketcher` session: the `context` hook keeps only the selected tools, removes Systematic's bootstrap text from the system text, cuts the Code Mode catalog text when `execute` is not selected, and inserts one meter line after each completed `sketcher` step.
 
 ## Implementation Units
 
@@ -263,7 +267,7 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 
 **Requirements:** R1, R2, R3, R4, R6, R10, R11
 
-**Dependencies:** Unit 2. The emission check uses the minimum host version Unit 1 records. Read FreeHand's licence file at the pin before creating the agent file.
+**Dependencies:** Unit 2. Read FreeHand's licence file at the pin before creating the agent file.
 
 **Files:**
 - Create: `agents/workflow/sketcher.md`, `src/lib/sketcher.ts`
@@ -274,8 +278,8 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 **Approach:**
 - The agent file holds the ported prompt, `mode: primary`, a step limit of 1,000, and one permission rule that denies the `skill` tool.
 - `src/lib/sketcher.ts` composes the system text: the prompt with the tool line for the setting, followed by the skills list.
-- The skills list covers enabled bundled skills and discovered user and project skills, one entry per name, leaving out disabled skills and those that opt out of model invocation. With no skills, the block is omitted.
-- The asset plan drops the agent unless the host is OpenCode v2, at or above the minimum host version Unit 1 records, and the key is on. It also drops it, with a diagnostic, when the host is too old.
+- The skills list covers enabled bundled skills and discovered user and project skills, one entry per name, leaving out disabled skills, those that opt out of model invocation, and any skill the user's own permission rules deny. That last filter is the one the host applies to its own skills block, which `sketcher` replaces. With no skills, the block is omitted.
+- The asset plan drops the agent unless the host is OpenCode v2 and the key is on.
 - Extend the content-integrity primary-agent check and the tests that assert a single primary agent.
 - Confirm the Pi and Claude Code builds still exclude it by mode.
 
@@ -286,11 +290,11 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Happy path: host v2 with the key on yields a `sketcher` agent with mode primary and a step limit of 1,000.
 - Happy path: the key off yields no `sketcher` agent on any host.
 - Happy path: the key on with host v1 yields no `sketcher` agent.
-- Error path: the key on with a v2 host below the minimum version yields no `sketcher` agent and a diagnostic naming the version needed.
 - Happy path: with the key on, the orchestrator's prompt, permissions and the default agent are identical to the key-off plan.
 - Happy path: the composed text for `shell` names the shell tool; for `execute` names `execute`; for `both` names both.
 - Happy path: the composed text contains each enabled skill's name, description and path once.
 - Edge case: a disabled skill and a skill that opts out of model invocation are absent from the list.
+- Edge case: a project skill the user's permission rules deny is absent from the list, and an undenied bundled skill is present.
 - Edge case: with no skills, the text has no skills block.
 - Happy path: the composed text contains none of the bootstrap text and no mention of `systematic_skill`.
 - Happy path: the Pi persona list and the Claude Code agent list do not contain `sketcher`.
@@ -316,7 +320,7 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - A new installer registers a `context` hook that acts only when the request's agent is `sketcher` and its system text is the bundled agent's composed text.
 - The installer runs before the agents installer. If the hook does not register, the agents installer does not publish `sketcher`, and a diagnostic says why.
 - It keeps the tool keys for the setting, following the table in High-Level Technical Design, and removes only Systematic's own bootstrap text from the system text.
-- It records the session as a `sketcher` session for Unit 5, and clears that mark when another agent makes a request.
+- When the setting is `shell`, it also cuts the Code Mode catalog text by its key.
 - An unrealizable setting produces one diagnostic per session.
 - The installer is absent when the plan has no `sketcher` agent.
 
@@ -344,9 +348,9 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 **Verification:**
 - The real-host tests pass on the pinned host; the unit suite, type check and lint pass.
 
-- [ ] **Unit 5: Store the meter line after each step**
+- [ ] **Unit 5: Insert the meter line after each step**
 
-**Goal:** One meter line per completed `sketcher` step, stored in the session.
+**Goal:** One meter line per completed `sketcher` step, at a fixed position in every request.
 
 **Requirements:** R12, R13
 
@@ -358,11 +362,11 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Test: `tests/unit/sketcher-meter.test.ts`, `tests/unit/opencode-v2-sketcher.test.ts`, `tests/integration/sketcher.test.ts`
 
 **Approach:**
-- `src/lib/sketcher-meter.ts` is pure: it adds a step's usage to a session's counters and renders the line in FreeHand's format.
-- The installer subscribes to step-ended events, ignores sessions not marked as `sketcher`, persists the counters in the plugin's storage, and stores the line without waking the session.
-- Steps are deduplicated by session and step identity within one server process.
-- The counters are saved only after the line is stored, so a failed write leaves the step uncounted and is retried with the next step's totals. It is reported once and does not break the turn.
-- The line is visible in the session view, as FreeHand's is in its transcript.
+- `src/lib/sketcher-meter.ts` is pure: from an ordered list of step records it returns each step's line in FreeHand's format.
+- In the `context` hook, read the session's steps from the session context, keep `sketcher`'s, and insert each line after the tool message that answers its step, or after the assistant message for a final text step.
+- A line is rendered only from stored step data and never from the clock or from events.
+- The lines are not written to the session and do not show in the session view.
+- If the session context cannot be read, the request goes out without new lines and the failure is reported once.
 
 **Technical design:** *(directional)* `[harness] turn N | context C / W tokens | total in I (cached K) out O | $X.XX | M.M min elapsed`, with ` / W` and the cost part omitted when unknown.
 
@@ -371,14 +375,14 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 - Happy path: a second step adds its tokens to the totals and increments the step.
 - Edge case: a step with no known cost renders no cost part.
 - Edge case: an unknown context window renders the context size without a denominator.
-- Edge case: the same step event delivered twice stores one line.
-- Edge case: counters loaded from storage continue the step number and totals after a restart.
-- Edge case: a step event for a session not marked as `sketcher` stores nothing.
-- Edge case: an aborted model call with no step-ended event stores nothing.
-- Error path: a failed stored-message write is reported once and later steps still try.
-- Integration: across two consecutive steps, the second request begins with the first request's messages unchanged, followed by the first step's meter line.
-- Integration: a step with two parallel tool calls stores one line, placed after both tool results.
-- Integration: after switching to the orchestrator, no further meter lines are stored.
+- Edge case: rendering the same step list twice gives byte-identical lines.
+- Edge case: a step made by another agent is not counted and gets no line.
+- Edge case: an aborted model call with no completed step gets no line.
+- Error path: when the session context cannot be read, the request is sent without new lines and one diagnostic is reported.
+- Integration: over a five-step turn, each request is the previous request's messages plus appended messages only, and step N's line is in request N+1.
+- Integration: a step with two parallel tool calls gets one line, placed after the tool message.
+- Integration: on a second user turn and after a host restart, the earlier lines are byte-identical and in the same positions.
+- Integration: after switching to the orchestrator, its requests carry no meter lines; after switching back, the earlier lines return unchanged.
 
 **Verification:**
 - The real-host tests pass on the pinned host; a manual `sketcher` session shows one meter line per step in the recorded requests.
@@ -409,24 +413,24 @@ Per request for a `sketcher` session: the `context` hook keeps only the selected
 ## System-Wide Impact
 
 - **Interaction graph:** A new v2 installer adds a `context` hook and an event subscription. The existing skills `context` hook and the bootstrap `prompt` hook are unchanged.
-- **Error propagation:** Diagnostics for an unrealizable setting, a withheld agent and a failed meter write are reported and never fail a turn.
-- **State lifecycle risks:** Meter counters persist per session. A stale `sketcher` mark on a session would store meter lines for another agent; the mark follows the latest request's agent.
+- **Error propagation:** Diagnostics for an unrealizable setting, a withheld agent and an unreadable session context are reported and never fail a turn.
+- **State lifecycle risks:** None held by the plugin. Meter lines are recomputed from the session on every request.
 - **API surface parity:** v1, Pi and Claude Code are unaffected by design. The plan gate and the mode-based exclusions are both tested.
-- **Integration coverage:** Request contents, approvals, stored-message ordering and cache stability are proven only on a real host.
+- **Integration coverage:** Request contents, approvals, and append-only message lists are shown only on a real host.
 - **Unchanged invariants:** The bootstrap still reaches every other primary session. The orchestrator stays the only agent nominated as default and the only one with child-control tools.
 
 ## Risks & Dependencies
 
 | Risk | Mitigation |
 |------|------------|
-| Needed host behaviour is absent at the floor, 2.2.5 | `sketcher` is withheld below the version Unit 1 records, with a diagnostic |
-| Code Mode catalog text lists tools the request no longer offers | Unit 1 records it; remove the text if it is Systematic's to remove, otherwise document it |
+| A real provider rejects the inserted meter message | Choose the message role in Unit 5 from one live request through an approved route |
+| A late or changed line breaks the cached prefix | Lines come only from stored step data and are checked for append-only requests on the real host |
+| `execute` exposes host tools that can run commands outside the shell tool, such as scheduled automations | Documented: through `execute` the model reaches the host's catalog under the user's permissions |
 | A host update changes tool keys or the step event | The real-host tests run on every host pin bump |
 | FreeHand's licence does not permit reusing the prompt text as assumed | Read the licence at the pin before creating the agent file in Unit 3 |
-| Declined — project skill descriptions entering `sketcher`'s system text | Covered by existing host behaviour: the host already lists project skills, with their descriptions, in every agent's prompt, so `sketcher` adds no new exposure |
-| Declined — withholding a tool setting until a host test shows each guarantee | Covered by the minimum host version: the agent is not offered below the lowest version on which the real-host tests pass |
+| Declined — a trust tier for project skills | Covered by the user's skill permission rules: the list applies the same deny filter as the host's own skills block, which lists project skills in every other agent's prompt |
+| Declined — withholding a tool setting until a host test shows each guarantee | Covered by Unit 1's results: tool removal, call refusal and unchanged approvals held on the pinned host and the floor |
 | Declined — a session-level allow re-enabling a pruned tool | Covered by request pruning: the host refuses calls to tools absent from the request |
-| Declined — two server processes on one session double-counting steps | Not established at the current pin; deduplication covers one server process |
 
 ## Documentation / Operational Notes
 
