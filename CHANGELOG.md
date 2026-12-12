@@ -4,6 +4,38 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.41.3](https://github.com/marcusrbrown/systematic/compare/v3.41.2...v3.41.3) (2026-12-11)
+
+### Bug Fixes
+
+* **skills:** stop pasting the persona into prompts for bundled reviewers ([#1690](https://github.com/marcusrbrown/systematic/issues/1690)) ([3c02b56](https://github.com/marcusrbrown/systematic/commit/3c02b566ec11529968537a626686f4973ebece25))
+* **skills:** tell review subagents not to fetch guessed URLs ([#1679](https://github.com/marcusrbrown/systematic/issues/1679)) ([774d86f](https://github.com/marcusrbrown/systematic/commit/774d86fa40c13738798f4de02fa70b0b118ac603))
+
+### Documentation
+
+* **solutions:** refresh five learnings that no longer matched the code ([#1684](https://github.com/marcusrbrown/systematic/issues/1684)) ([078590e](https://github.com/marcusrbrown/systematic/commit/078590e73786ab30ee55080c29bf710b18246a5b))
+* **solutions:** refresh ten more learnings that no longer matched the code ([#1687](https://github.com/marcusrbrown/systematic/issues/1687)) ([c057e63](https://github.com/marcusrbrown/systematic/commit/c057e63ee81be80c13b19f6bc74c2666ec2b46d7))
+
+### Continuous Integration
+
+* **fro-bot:** accept the tar and ws advisories and run the daily unit tests from /var/tmp ([#1683](https://github.com/marcusrbrown/systematic/issues/1683)) ([4e5279b](https://github.com/marcusrbrown/systematic/commit/4e5279bbdeeb08dcbb802dddc1bb697e4b99b6f0))
+* **fro-bot:** keep ce:review's Coverage section in the posted review ([#1681](https://github.com/marcusrbrown/systematic/issues/1681)) ([21c8a40](https://github.com/marcusrbrown/systematic/commit/21c8a40941c7fcd947e13ab893a0cc9a5e0438fd))
+* **renovate:** let Renovate update bun.lock itself ([#1686](https://github.com/marcusrbrown/systematic/issues/1686)) ([132a4ae](https://github.com/marcusrbrown/systematic/commit/132a4aea1a4c72904bcf0115656dd083d2d78a6a))
+* stop requiring the Registry check ([#1685](https://github.com/marcusrbrown/systematic/issues/1685)) ([106203b](https://github.com/marcusrbrown/systematic/commit/106203b10015fd17758640ca167ed29f19597511))
+
+### Code Refactoring
+
+* **scripts:** drop the unused repo parameter from checkContent ([#1682](https://github.com/marcusrbrown/systematic/issues/1682)) ([3e33a24](https://github.com/marcusrbrown/systematic/commit/3e33a245ea3f059e6d59e63d62673b2f637f4594))
+
+### Miscellaneous Chores
+
+* **deps:** maintain lockfiles ([#1665](https://github.com/marcusrbrown/systematic/issues/1665)) ([14aaaec](https://github.com/marcusrbrown/systematic/commit/14aaaec681c6fabd2e9f70b15cba9a796dbc5fc9))
+* **deps:** update bfra-me/.github to v4.48.0 ([#1676](https://github.com/marcusrbrown/systematic/issues/1676)) ([db9cbb8](https://github.com/marcusrbrown/systematic/commit/db9cbb8ab17016572fd5ced1587ab35eda0bd4a3))
+* **dev:** update dependency typebox to v1.4.8 ([#1666](https://github.com/marcusrbrown/systematic/issues/1666)) ([676c763](https://github.com/marcusrbrown/systematic/commit/676c76371bc0d2fd3a3d25fecde717837415d9eb))
+* **docs:** count skills and agents with the plugin's own discovery ([#1689](https://github.com/marcusrbrown/systematic/issues/1689)) ([8e45f76](https://github.com/marcusrbrown/systematic/commit/8e45f76a400b43e1151cf8730131223b8f646cb6))
+* **opencode:** select the Systematic theme on OpenCode V2 ([#1671](https://github.com/marcusrbrown/systematic/issues/1671)) ([e44cb6f](https://github.com/marcusrbrown/systematic/commit/e44cb6f9a41bdb403a298a2f51f1d2352de70a35))
+* remove OCX and the oh-my-opencode profile ([#1688](https://github.com/marcusrbrown/systematic/issues/1688)) ([72fc0bc](https://github.com/marcusrbrown/systematic/commit/72fc0bcb7db023dc8c4fe432d5806e2461c82b86))
+
 ## [3.41.2](https://github.com/marcusrbrown/systematic/compare/v3.41.1...v3.41.2) (2026-12-07)
 
 ### Build System
