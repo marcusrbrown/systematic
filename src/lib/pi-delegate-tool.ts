@@ -49,6 +49,12 @@ export interface DelegateToolDetails {
   persona: string
   turnCount: number
   outcome: DelegateOutcome
+  /**
+   * The one-time routing notice, present only on the dispatch that carried it.
+   * It is for the user, not the model: `content` is the child's answer alone,
+   * so a caller that parses that answer (a reviewer's JSON return) never sees it.
+   */
+  routingNotice?: string
 }
 export interface DelegateSessionLike {
   subscribe(listener: (event: { type: string }) => void): () => void
@@ -257,8 +263,13 @@ function buildSuccessResult(
   notice: string | undefined,
 ): AgentToolResult<DelegateToolDetails> {
   return {
-    content: [{ type: 'text', text: notice ? `${text}\n\n${notice}` : text }],
-    details: { persona: agentName, turnCount, outcome: 'completed' },
+    content: [{ type: 'text', text }],
+    details: {
+      persona: agentName,
+      turnCount,
+      outcome: 'completed',
+      ...(notice !== undefined && { routingNotice: notice }),
+    },
   }
 }
 
@@ -765,11 +776,22 @@ async function runDelegateTool(
   ctx: ExtensionContext,
 ): Promise<AgentToolResult<DelegateToolDetails>> {
   const request = validateDelegateRequest(deps.catalog, params, ctx, routing)
-  return runValidatedDelegateSession(
+  const result = await runValidatedDelegateSession(
     deps.createDelegateSession,
     request,
     signal,
     ctx.cwd,
     deps.customTools,
   )
+  // The notice informs the user, so it goes to the UI channel rather than into
+  // the answer the calling model reads. Advisory only: a failing UI must not
+  // discard a finished child's answer.
+  if (result.details.routingNotice !== undefined) {
+    try {
+      ctx.ui.notify(result.details.routingNotice, 'info')
+    } catch {
+      // Best-effort only.
+    }
+  }
+  return result
 }
