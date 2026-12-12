@@ -5514,7 +5514,7 @@ describe('config', () => {
       ).not.toThrow()
     })
 
-    test('sketcher counts as an enabled workflow agent only once its key is on', () => {
+    test('turning the sketcher key on never makes a loadable config fail', () => {
       const overlays = {
         categories: { workflow: { variant: 'high' } },
         agents: {
@@ -5532,9 +5532,9 @@ describe('config', () => {
       ).not.toThrow()
 
       writeUserConfig({ ...overlays, sketcher: { enabled: true } })
-      expect(() => loadConfigWithSources(testDir, { warningSink })).toThrow(
-        /sketcher/,
-      )
+      expect(() =>
+        loadConfigWithSources(testDir, { warningSink }),
+      ).not.toThrow()
     })
 
     test('an enabled agent in the same category without a model still errors', () => {

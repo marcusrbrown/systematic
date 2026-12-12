@@ -50,7 +50,7 @@ If the host cannot offer the setting as written, one diagnostic per session says
 
 The system text ends with a `<skills>` block. Each entry holds a skill's name, description and the path of its `SKILL.md`, and the block is built once when the plugin starts, so it stays the same for the whole session.
 
-- The list holds Systematic's bundled skills and your user skills. Project skills are included only when `project_skills` is `true`. When two skills share a name, the later source wins: bundled, then user, then project.
+- The list holds Systematic's bundled skills and your user skills. Project skills are included only when `project_skills` is `true`. A user or project skill replaces a bundled skill of the same name. When a user skill and a project skill share a name, OpenCode's own discovery order decides which one is listed.
 - A bundled skill is left out when you list it in `disabled_skills`. A skill of any source is left out when it opts out of model invocation, or when a `skill` rule in your `agents.sketcher.permission` overlay denies it. `using-systematic` is always left out. A `skill` rule in the host's own config is not read for this list.
 - With no skills left, the block is omitted.
 
@@ -80,6 +80,7 @@ The line is built from the step data the host already stores and is inserted int
 
 - The Systematic bootstrap. Its `<SYSTEMATIC_WORKFLOWS>` text is removed from the request.
 - Systematic's tools: `systematic_skill`, `systematic_search` and the child-control tools.
+- The host's skills block: its `<available_skills>` list and the instruction to use the skill tool. The composed `<skills>` list is the only skills guidance, even when a session adds a `skill` allow rule.
 - With the `shell` setting, the host's Code Mode catalog text.
 
 Only those entries are cut, each by its exact text. The host's environment block and any other plugin's system text stay.

@@ -552,8 +552,12 @@ function applyAgentOverlays(
   // key-insertion order a config with no harness blocks or profiles
   // produced before this resolver existed (see
   // tests/unit/config-handler.test.ts's byte-identity corpus).
+  // `sketcher` takes model/variant only from its own `agents` overlay.
   const routing = resolveRouting({
-    overlays: rawOverlays,
+    overlays:
+      agentInfo.name === SKETCHER_AGENT
+        ? { agents: rawOverlays.agents, categories: {} }
+        : rawOverlays,
     piSubagentsOverlays: EMPTY_PI_SUBAGENTS_OVERLAYS,
     target: { agentKey: agentInfo.name, category: agentInfo.category ?? '' },
     harness: 'opencode',
@@ -573,6 +577,8 @@ function applyAgentOverlays(
     routing,
     'agent',
   )
+  // `sketcher` is a primary agent whatever an overlay's `mode` says.
+  if (agentInfo.name === SKETCHER_AGENT) result.mode = 'primary'
 
   return {
     name: agentInfo.name,

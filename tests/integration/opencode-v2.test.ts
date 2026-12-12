@@ -755,8 +755,12 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           const listed = await listAgents(client)
 
           const byId = new Map(listed.map((agent) => [String(agent.id), agent]))
-          const bundled = findAgentsInDir(path.join(REPO_ROOT, 'agents'))
+          // `sketcher` is opt-in and absent from the default agent list.
+          const bundled = findAgentsInDir(
+            path.join(REPO_ROOT, 'agents'),
+          ).filter(({ name }) => name !== 'sketcher')
           expect(bundled.length).toBeGreaterThan(10)
+          expect(byId.has('sketcher')).toBe(false)
           for (const { name } of bundled) {
             const agent = byId.get(name)
             expect(agent, `agent ${name} is listed`).toBeDefined()
@@ -908,7 +912,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           const ids = new Set(listed.map((agent) => String(agent.id)))
           for (const { name } of findAgentsInDir(
             path.join(REPO_ROOT, 'agents'),
-          )) {
+          ).filter(({ name }) => name !== 'sketcher')) {
             expect(ids.has(name), `agent ${name} is listed`).toBe(true)
           }
 

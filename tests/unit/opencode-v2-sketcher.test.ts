@@ -25,6 +25,7 @@ import {
   decideSketcherRequest,
   installSketcher,
   SKETCHER_BOOTSTRAP_INSTRUCTION_KEY,
+  SKILL_GUIDANCE_INSTRUCTION_KEY,
 } from '../../src/lib/opencode-v2-sketcher.js'
 
 const PACKAGE_ROOT = path.resolve(import.meta.dir, '../..')
@@ -189,6 +190,39 @@ describe('decideSketcherRequest: the instruction entries cut', () => {
       CODEMODE_INSTRUCTION_KEY,
     )
   })
+})
+
+describe('decideSketcherRequest: the host skills entry', () => {
+  const SKILL_TEXT =
+    'Use the skill tool.\n<available_skills>\n- a\n</available_skills>'
+
+  test('is core/skill-guidance', () => {
+    expect(SKILL_GUIDANCE_INSTRUCTION_KEY).toBe('core/skill-guidance')
+  })
+
+  test.each([
+    ['shell', ['shell']],
+    ['execute', ['execute']],
+    ['both', ['shell', 'execute']],
+  ] as const)(
+    'with tools %s the entry is cut and another entry in the part is kept byte for byte',
+    (tools, toolKeys) => {
+      const cutKeys = decide(tools, toolKeys)?.cutKeys ?? []
+      expect(cutKeys).toContain(SKILL_GUIDANCE_INSTRUCTION_KEY)
+      const system: Part[] = [
+        { type: 'text', text: COMPOSED },
+        instructionPart([
+          { key: 'core/date', text: DATE_TEXT },
+          { key: SKILL_GUIDANCE_INSTRUCTION_KEY, text: SKILL_TEXT },
+          { key: 'api/other-plugin.entry', text: OTHER_TEXT },
+        ]),
+      ]
+      cutInstructionEntries(system, cutKeys)
+      expect(system[1]?.text).not.toContain('available_skills')
+      expect(system[1]?.text).not.toContain('skill tool')
+      expect(system[1]?.text).toBe(`${DATE_TEXT}\n\n\n\n${OTHER_TEXT}`)
+    },
+  )
 })
 
 describe('cutInstructionEntries', () => {

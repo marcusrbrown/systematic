@@ -18,8 +18,8 @@ import { isRecord } from './validation.js'
  * agent has another name, or a `sketcher` with a prompt of the user's own, is
  * left completely alone. For a bundled `sketcher` request the hook keeps only
  * the tool keys the configured setting selects, cuts Systematic's bootstrap
- * entry from the system text, and, for `shell`, cuts the Code Mode catalog
- * entry too. Entries are cut by their exact text, so nothing another plugin or
+ * entry and the host's skills entry from the system text, and, for `shell`,
+ * cuts the Code Mode catalog entry too. Entries are cut by their exact text, so nothing another plugin or
  * the host put in the same part is touched.
  *
  * A setting the host cannot offer is reported once per session and nothing
@@ -41,6 +41,9 @@ export const SKETCHER_BOOTSTRAP_INSTRUCTION_KEY = `api/${BOOTSTRAP_ENTRY_KEY}`
 
 /** The host's own Code Mode catalog entry. */
 export const CODEMODE_INSTRUCTION_KEY = 'core/codemode'
+
+/** The host's own skills list and skill-tool instruction entry. */
+export const SKILL_GUIDANCE_INSTRUCTION_KEY = 'core/skill-guidance'
 
 const SHELL_TOOL = 'shell'
 const EXECUTE_TOOL = 'execute'
@@ -121,12 +124,14 @@ export function decideSketcherRequest(
   if (facts.agent !== SKETCHER_AGENT) return undefined
   if (!carriesComposedText(facts.systemTexts, facts.composed)) return undefined
   const selected = selectTools(facts.tools, facts.toolKeys)
+  const always = [
+    SKETCHER_BOOTSTRAP_INSTRUCTION_KEY,
+    SKILL_GUIDANCE_INSTRUCTION_KEY,
+  ]
   return {
     ...selected,
     cutKeys:
-      facts.tools === 'shell'
-        ? [SKETCHER_BOOTSTRAP_INSTRUCTION_KEY, CODEMODE_INSTRUCTION_KEY]
-        : [SKETCHER_BOOTSTRAP_INSTRUCTION_KEY],
+      facts.tools === 'shell' ? [...always, CODEMODE_INSTRUCTION_KEY] : always,
   }
 }
 

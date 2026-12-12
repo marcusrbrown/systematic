@@ -1719,6 +1719,120 @@ describe('buildAssetPlan: the sketcher agent', () => {
     })
   })
 
+  describe('overlays', () => {
+    test.each(['subagent', 'all'] as const)(
+      'an agents.sketcher overlay with mode %s still plans a primary sketcher',
+      (mode) => {
+        const plan = sketcherPlan(
+          { ...ON, agents: { sketcher: { mode } } },
+          'opencode-v2',
+        )
+        expect(agentNamed(plan, 'sketcher').config.mode).toBe('primary')
+      },
+    )
+
+    test('a categories.workflow overlay with mode subagent still plans a primary sketcher', () => {
+      const plan = sketcherPlan(
+        { ...ON, categories: { workflow: { mode: 'subagent' } } },
+        'opencode-v2',
+      )
+      expect(agentNamed(plan, 'sketcher').config.mode).toBe('primary')
+    })
+
+    test('another workflow agent still takes the category mode', () => {
+      const plan = sketcherPlan(
+        { ...ON, categories: { workflow: { mode: 'all' } } },
+        'opencode-v2',
+      )
+      expect(agentNamed(plan, 'fixer').config.mode).toBe('all')
+      expect(agentNamed(plan, 'sketcher').config.mode).toBe('primary')
+    })
+
+    // The loader checks every bundled workflow agent, so each needs a file here.
+    const OTHER_WORKFLOW_AGENTS = [
+      'bug-reproduction-validator',
+      'pr-comment-resolver',
+      'spec-flow-analyzer',
+      'systematic-implementer',
+    ]
+
+    function writeOtherWorkflowAgents(): void {
+      writeTree(
+        fixture.bundledRoot,
+        Object.fromEntries(
+          OTHER_WORKFLOW_AGENTS.map((name) => [
+            `agents/workflow/${name}.md`,
+            `---\nname: ${name}\ndescription: "Fixture ${name}."\nmode: subagent\n---\n\nFIXTURE-${name}\n`,
+          ]),
+        ),
+      )
+    }
+
+    test('a workflow-wide model and variant reach other workflow agents but not sketcher', () => {
+      const plan = sketcherPlan(
+        {
+          ...ON,
+          categories: { workflow: { model: 'a/c', variant: 'high' } },
+        },
+        'opencode-v2',
+      )
+      const { config } = agentNamed(plan, 'sketcher')
+      expect(config).not.toHaveProperty('model')
+      expect(config).not.toHaveProperty('variant')
+      expect(agentNamed(plan, 'fixer').config).toMatchObject({
+        model: 'a/c',
+        variant: 'high',
+      })
+    })
+
+    test('a workflow-wide variant with a model on every other workflow agent loads and plans a bare sketcher', () => {
+      writeOtherWorkflowAgents()
+      const plan = sketcherPlan(
+        {
+          ...ON,
+          categories: { workflow: { variant: 'high' } },
+          agents: {
+            'bug-reproduction-validator': { model: 'a/a' },
+            fixer: { model: 'a/x' },
+            orchestrator: { model: 'a/y' },
+            'pr-comment-resolver': { model: 'a/b' },
+            'spec-flow-analyzer': { model: 'a/c' },
+            'systematic-implementer': { model: 'a/d' },
+          },
+        },
+        'opencode-v2',
+      )
+      const { config } = agentNamed(plan, 'sketcher')
+      expect(config).not.toHaveProperty('model')
+      expect(config).not.toHaveProperty('variant')
+      expect(agentNamed(plan, 'fixer').config).toMatchObject({ model: 'a/x' })
+    })
+
+    test('agents.sketcher carries its own model and variant', () => {
+      writeOtherWorkflowAgents()
+      const plan = sketcherPlan(
+        {
+          ...ON,
+          categories: { workflow: { variant: 'high' } },
+          agents: {
+            sketcher: { model: 'a/s', variant: 'low' },
+            'bug-reproduction-validator': { model: 'a/a' },
+            fixer: { model: 'a/x' },
+            orchestrator: { model: 'a/y' },
+            'pr-comment-resolver': { model: 'a/b' },
+            'spec-flow-analyzer': { model: 'a/c' },
+            'systematic-implementer': { model: 'a/d' },
+          },
+        },
+        'opencode-v2',
+      )
+      expect(agentNamed(plan, 'sketcher').config).toMatchObject({
+        model: 'a/s',
+        variant: 'low',
+      })
+    })
+  })
+
   describe('permissions', () => {
     test('the planned set is the skill deny and the three child-control denies, and nothing else', () => {
       const planned = agentNamed(sketcherPlan(ON, 'opencode-v2'), 'sketcher')

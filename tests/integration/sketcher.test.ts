@@ -144,7 +144,14 @@ interface SketcherHost {
   script: Script
   /** The requests whose latest directive is `directive`, in order. */
   requestsFor(directive: string): ProbeChatRequest[]
-  newSession(agent: string): Promise<string>
+  newSession(
+    agent: string,
+    permissions?: {
+      action: string
+      resource: string
+      effect: 'allow' | 'deny' | 'ask'
+    }[],
+  ): Promise<string>
   /** Prompts and waits for the session to settle. */
   runTurn(sessionID: string, text: string): Promise<void>
   agentIds(): Promise<string[]>
@@ -195,11 +202,12 @@ async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
     script,
     requestsFor: (directive) =>
       model.requests.filter((request) => directiveOf(request) === directive),
-    async newSession(agent) {
+    async newSession(agent, permissions) {
       const created = await client.session.create({
         location,
         agent,
         model: MODEL,
+        ...(permissions === undefined ? {} : { permissions }),
       })
       return created.id
     },
@@ -416,6 +424,24 @@ if (HOST === 'v2') {
           async () => {
             const request = await firstRequest(host, SKETCHER, 'SK3')
             const system = systemText(request)
+            expect(system).not.toContain('<available_skills>')
+            expect(system).not.toContain('Use the skill tool')
+            expect(chatToolNames(request ?? {})).not.toContain('skill')
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'a session created with a skill allow rule still has no host skills block, and keeps the composed skills list',
+          async () => {
+            host.script.on('SK3b', [{ text: 'SK3b-DONE' }])
+            const id = await host.newSession(SKETCHER, [
+              { action: 'skill', resource: '*', effect: 'allow' },
+            ])
+            await host.runTurn(id, '@@SK3b hello')
+            const request = host.requestsFor('SK3b')[0]
+            const system = systemText(request)
+            expect(system).toContain('<skills>')
             expect(system).not.toContain('<available_skills>')
             expect(system).not.toContain('Use the skill tool')
             expect(chatToolNames(request ?? {})).not.toContain('skill')
