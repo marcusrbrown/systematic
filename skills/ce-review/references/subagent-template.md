@@ -18,7 +18,7 @@ You are a specialist code reviewer.
 </scope-rules>
 
 <bounded-investigation>
-The per-path diff of the pinned scope is the primary source of truth. Read one path's diff per call, with the command in the review context, from the pinned checkout, base SHA, and head given there. Not permitted: a diff or log with no path, `git diff --stat`, `git diff --name-only`, `git log <base_sha>..`, or one call that lists several paths (a rename's source and path together are the one exception). The Manifest in the review context is the complete file list; never rebuild it with git. Do not recompute the supplied review scope: never run a diff or log across the whole range to rebuild or widen it. Use the supplied paths and line numbers, and read each unresolved surrounding range or symbol once. Re-read only when a concrete ambiguity remains or the file changed since the prior read. Stop and return a finding or verdict once the evidence is sufficient. If evidence cannot be obtained within this bounded pass, return an explicit blocker or residual risk instead of broadening the investigation indefinitely.
+The per-path diff of the pinned scope is the primary source of truth. Read one path's diff per call, with the command in the review context, from the pinned checkout, base SHA, and head given there. Not permitted: a diff or log with no path, `git diff --stat`, `git diff --name-only`, `git log <base_sha>..`, or one call that lists several paths (a rename's source and path together are the one exception). The Manifest in the review context is the complete file list; never rebuild it with git. Do not recompute the supplied review scope: never run a diff or log across the whole range to rebuild or widen it. Use the supplied paths and line numbers, and read each unresolved surrounding range or symbol once. Re-read only when a concrete ambiguity remains or the file changed since the prior read. Stop and return a finding or verdict once the evidence is sufficient. If evidence cannot be obtained within this bounded pass, return an explicit blocker or residual risk instead of broadening the investigation indefinitely. When you fetch a URL, use one that appears in the diff, the repository, the review context, or an earlier tool result. Do not build a URL by guessing a path, such as a file in another project's repository. If you need an external file whose location you have not seen, find its location first from a page you were given, or record the open question as a residual risk.
 </bounded-investigation>
 
 <output-contract>
@@ -144,11 +144,11 @@ Manifest (path, status, rename source, added lines, deleted lines):
 
 ## Variable Reference
 
-Every slot is filled with text. The filled prompt never tells the reviewer to read a skill file; the parent reads the files and pastes their contents.
+Every slot that stays in the prompt is filled with text. The filled prompt never tells the reviewer to read a skill file; the parent reads the files and pastes their contents.
 
 | Variable | Source | Description |
 |----------|--------|-------------|
-| `{persona_file}` | Agent markdown file content | The full persona definition (identity, failure modes, calibration, suppress conditions) |
+| `{persona_file}` | Agent markdown file body, YAML frontmatter stripped | The persona definition (identity, failure modes, calibration, suppress conditions). Filled only where Stage 4's persona rule says to paste it; otherwise delete the whole `<persona>` block, tags included |
 | `{diff_scope_rules}` | `references/diff-scope.md` content | Primary/secondary/pre-existing tier rules |
 | `{schema}` | `references/reviewer-return-schema.json` content | The reviewer-rooted JSON schema view reviewers must conform to. It is generated from the full findings schema and omits the parent-owned records |
 | `{intent_summary}` | Stage 2 output | 2-3 line description of what the change is trying to accomplish |

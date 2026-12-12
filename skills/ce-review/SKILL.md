@@ -508,7 +508,7 @@ Dispatch sub-agents without a permission-mode override so the user's configured 
 
 Read `references/subagent-template.md` and build every persona prompt from it. Nothing loads that file for you, and a field list you write yourself does not replace the template. Spawn each selected persona reviewer as a parallel sub-agent from the filled template. Each persona sub-agent receives:
 
-1. Their persona file content (identity, failure modes, calibration, suppress conditions)
+1. Their persona file body (identity, failure modes, calibration, suppress conditions) in the `<persona>` block, only where the persona rule below says to paste it
 2. Shared diff-scope rules: the contents of `references/diff-scope.md` (read it now), which say how to read one path of the pinned scope. Paste them verbatim into the `<scope-rules>` slot; never summarize or paraphrase them
 3. The JSON output contract: the contents of `references/reviewer-return-schema.json` (read it now), with its populated example
 4. PR metadata: title, body, and URL when reviewing a PR (empty string otherwise). Passed in a `<pr-context>` block so reviewers can verify code against stated intent
@@ -516,6 +516,8 @@ Read `references/subagent-template.md` and build every persona prompt from it. N
 6. Reviewer name for the returned `reviewer` field
 7. **Selected structured conditionals only:** the `selection_reason` and non-empty `selection_surface` from Stage 3, passed into the review context. Core personas receive empty values for both
 8. **For `project-standards` only:** the standards file path list from Stage 3b, wrapped in a `<standards-paths>` block appended to the review context
+
+A reviewer dispatched as its named bundled agent already carries its persona as its own instructions, so its prompt has no `<persona>` block: delete the block, tags included. Paste the persona file body, with its YAML frontmatter stripped, only when the reviewer is not dispatched as its named bundled agent, or when the active harness profile says a named agent type can fall back to a generic agent (the prompt is then the only source of the persona).
 
 A persona prompt is self-contained: it carries the contents of the template, `diff-scope.md` and `reviewer-return-schema.json`, and never tells a reviewer to fetch, read or locate a skill file by name or relative path. Text that merely contains such a name, such as a path in the pinned manifest, stays verbatim. A reviewer's sandbox may allow only this skill's exact directory, so a search from anywhere else is refused. If a prompt must point at a skill file anyway, give its absolute filesystem path, built from the `Base directory for this skill:` line the loader printed (the source of `SKILL_DIR`, converted from a `file://` URL as [Locating the helper](./references/pipeline-invocation.md#locating-the-helper) describes), never a bare `references/…` name.
 

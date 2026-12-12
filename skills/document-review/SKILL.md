@@ -122,11 +122,13 @@ Dispatch all agents in **parallel** using the platform's task/agent tool (e.g., 
 
 | Variable | Value |
 |----------|-------|
-| `{persona_file}` | Full content of the agent's markdown file |
+| `{persona_file}` | Body of the agent's markdown file, YAML frontmatter stripped. Fill it only under the persona rule below; otherwise delete the whole `<persona>` block, tags included |
 | `{schema}` | Content of `references/findings-schema.json` (read it now) |
 | `{document_type}` | "requirements" or "plan" from Phase 1 classification |
 | `{document_path}` | Path to the document |
 | `{document_content}` | Full text of the document |
+
+A reviewer dispatched as its named bundled agent already carries its persona as its own instructions, so its prompt has no `<persona>` block. Paste the persona body only when the reviewer is not dispatched as its named bundled agent, or when the active harness profile says a named agent type can fall back to a generic agent (the prompt is then the only source of the persona).
 
 Pass each agent the **full document** -- do not split into sections.
 
