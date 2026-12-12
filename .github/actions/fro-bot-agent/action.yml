@@ -45,11 +45,11 @@ inputs:
     required: false
     default: ""
   isolate-agent:
-    description: Run the agent as its own user in a read-only view of the runner, true or false.
+    description: Kept so callers on older branches still pass it; the agent step always runs isolated.
     required: false
-    default: "false"
+    default: "true"
   agent-state-home:
-    description: With isolate-agent, a directory in the checkout to use as the agent's XDG_STATE_HOME. Empty keeps the agent's own.
+    description: A directory in the checkout to use as the agent's XDG_STATE_HOME. Empty keeps the agent's own.
     required: false
     default: ""
   repo-skills:
@@ -68,6 +68,38 @@ inputs:
     description: "Collector credential for trace-endpoint, one Name: value header per line. Empty sends spans with no credential."
     required: false
     default: ""
+  s3-backup:
+    description: Keep the agent's session state in S3, true or false.
+    required: false
+    default: "false"
+  s3-bucket:
+    description: S3 bucket for the session store. Empty when s3-backup is off.
+    required: false
+    default: ""
+  aws-region:
+    description: AWS region of the session bucket.
+    required: false
+    default: ""
+  s3-prefix:
+    description: Key prefix for this repository's session objects.
+    required: false
+    default: ""
+  s3-expected-bucket-owner:
+    description: AWS account ID that must own the session bucket.
+    required: false
+    default: ""
+  s3-sse-encryption:
+    description: Server-side encryption for session objects, such as AES256.
+    required: false
+    default: ""
+  s3-access-key-id:
+    description: Access key ID of the S3 IAM user. It reaches only the agent step.
+    required: false
+    default: ""
+  s3-secret-access-key:
+    description: Secret access key of the S3 IAM user. It reaches only the agent step.
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -76,6 +108,8 @@ runs:
       uses: fro-bot/agent@c34441857757b951ef0ca29209c62b10ce473261 # v0.165.0
       env:
         OPENCODE_PROMPT_ARTIFACT: "true"
+        AWS_ACCESS_KEY_ID: ${{ inputs.s3-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.s3-secret-access-key }}
       with:
         model: ${{ inputs.model }}
         auth-json: ${{ inputs.auth-json }}
@@ -89,11 +123,17 @@ runs:
         systematic-config: ${{ inputs.systematic-config }}
         trusted-head-sha: ${{ inputs.trusted-head-sha }}
         brokered-push-extra-paths: ${{ inputs.brokered-push-extra-paths }}
-        isolate-agent: ${{ inputs.isolate-agent }}
+        isolate-agent: "true"
         agent-state-home: ${{ inputs.agent-state-home }}
         repo-skills: ${{ inputs.repo-skills }}
         trace-endpoint: ${{ inputs.trace-endpoint }}
         trace-headers: ${{ inputs.trace-headers }}
+        s3-backup: ${{ inputs.s3-backup }}
+        s3-bucket: ${{ inputs.s3-bucket }}
+        aws-region: ${{ inputs.aws-region }}
+        s3-prefix: ${{ inputs.s3-prefix }}
+        s3-expected-bucket-owner: ${{ inputs.s3-expected-bucket-owner }}
+        s3-sse-encryption: ${{ inputs.s3-sse-encryption }}
         # The action's own runtime is unbounded; each caller bounds the step or
         # the job instead.
         timeout: 0

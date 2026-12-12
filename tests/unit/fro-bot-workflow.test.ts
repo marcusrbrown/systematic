@@ -509,6 +509,20 @@ describe('Fro Bot workflow contracts', () => {
     })
   })
 
+  test('queues every run that uses the session store on one job group without cancelling', () => {
+    const { workflow } = readWorkflow()
+    const froBot = asRecord(asRecord(workflow.jobs, 'jobs')['fro-bot'], 'job')
+    const concurrency = asRecord(froBot.concurrency, 'job concurrency')
+
+    // The job-level group is separate from the workflow-level per-issue one,
+    // so an event the job skips never queues on it.
+    expect(concurrency).toEqual({
+      group: 'fro-bot-action-session-store',
+      'cancel-in-progress': false,
+      queue: 'max',
+    })
+  })
+
   test('pins every third-party action to a SHA with a version comment', () => {
     const { source } = readWorkflow()
     const usesLines = source
@@ -540,6 +554,14 @@ describe('Fro Bot workflow contracts', () => {
     expect(source).not.toMatch(/uses:\s+fro-bot\/agent@/)
     expect(asRecord(step.with, 'with')).toMatchObject({
       'isolate-agent': 'true',
+      's3-backup': 'true',
+      's3-bucket': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_BUCKET }}`,
+      'aws-region': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_REGION }}`,
+      's3-prefix': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_PREFIX }}`,
+      's3-expected-bucket-owner': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_EXPECTED_BUCKET_OWNER }}`,
+      's3-sse-encryption': 'AES256',
+      's3-access-key-id': `${EXPRESSION_PREFIX}{{ secrets.FRO_BOT_S3_ACCESS_KEY_ID }}`,
+      's3-secret-access-key': `${EXPRESSION_PREFIX}{{ secrets.FRO_BOT_S3_SECRET_ACCESS_KEY }}`,
       'repo-skills': 'true',
       'auth-json': `${EXPRESSION_PREFIX}{{ secrets.OPENCODE_AUTH_JSON }}`,
       'opencode-config': `${EXPRESSION_PREFIX}{{ secrets.OPENCODE_CONFIG }}`,
@@ -554,6 +576,9 @@ describe('Fro Bot workflow contracts', () => {
       'systematic-config': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}`,
     })
     expect(asRecord(step.with, 'with')).not.toHaveProperty('timeout')
+    // The keys reach the agent step through the composite's inputs, never as
+    // workflow or step environment.
+    expect(source).not.toMatch(/AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)/)
     expect(asRecord(step.env, 'env')).not.toHaveProperty(
       'OPENCODE_PROMPT_ARTIFACT',
     )

@@ -800,6 +800,11 @@ jobs:
   fro-bot:
     name: Fro Bot
     runs-on: ubuntu-latest
+    # The workflow-level group keeps per-issue ordering; this one serializes every run that uses the repo's S3 session store.
+    concurrency:
+      group: fro-bot-action-session-store
+      cancel-in-progress: false
+      queue: max
     # Recent scheduled runs take 8-13 minutes; the agent step itself is unbounded
     # (`timeout: 0`), so this is the only cap on a hung run.
     timeout-minutes: 30
@@ -1088,6 +1093,14 @@ jobs:
           repo-skills: "true"
           trace-endpoint: https://traces.fro.bot/marcusrbrown/v1/traces
           trace-headers: "Authorization: Bearer ${{ secrets.FRO_BOT_TRACE_TOKEN }}"
+          s3-backup: "true"
+          s3-bucket: ${{ vars.FRO_BOT_S3_BUCKET }}
+          aws-region: ${{ vars.FRO_BOT_S3_REGION }}
+          s3-prefix: ${{ vars.FRO_BOT_S3_PREFIX }}
+          s3-expected-bucket-owner: ${{ vars.FRO_BOT_S3_EXPECTED_BUCKET_OWNER }}
+          s3-sse-encryption: AES256
+          s3-access-key-id: ${{ secrets.FRO_BOT_S3_ACCESS_KEY_ID }}
+          s3-secret-access-key: ${{ secrets.FRO_BOT_S3_SECRET_ACCESS_KEY }}
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
           # Same predicate as the checkout token: release-notes narration holds no PAT.
           github-token: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes' && github.token) || secrets.FRO_BOT_PAT }}
