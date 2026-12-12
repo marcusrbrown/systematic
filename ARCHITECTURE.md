@@ -80,9 +80,12 @@ installer lives in its own module and registers through a native v2 domain, not 
 - **sketcher** (`opencode-v2-sketcher.ts`) — one `context` hook that acts only on a request whose agent is
   `sketcher` and whose system text holds the bundled agent's composed prompt. It keeps the tool keys the
   `sketcher.tools` setting selects, cuts the bootstrap entry (and, for `shell`, the Code Mode catalog entry)
-  from the system text by exact text, and reports a setting the host cannot offer once per session. A
-  `sketcher` with another prompt, and every other agent, is left alone. It installs before the agents
-  installer outside the never-throw wrapper; if the hook does not register, `sketcher` is left out of the plan.
+  from the system text by exact text, and reports a setting the host cannot offer once per session. For the
+  same requests it inserts one meter line per finished `sketcher` step after that step's tool results, built
+  from `ctx.session.context` and never stored; a failure there leaves the messages as they were and is
+  reported once per session. A `sketcher` with another prompt, and every other agent, is left alone. It
+  installs before the agents installer outside the never-throw wrapper; if the hook does not register,
+  `sketcher` is left out of the plan.
 
 Two rules hold across the v2 adapter. An invalid user-level `systematic.json` (user, user.local,
 custom, custom.local) rejects `setup` with the same `Invalid Systematic config in <path>` message v1
@@ -174,7 +177,8 @@ OpenCode v2 adapter
   src/lib/opencode-v2-skills.ts — installSkills: registers the enabled bundled skills via ctx.skill.transform, ports systematic_skill through ctx.tool.transform, and restores the host-truncated skill output in the context hook (from memory, and after a restart from loads kept, best effort, in the plugin's `ctx.storage`)
   src/lib/opencode-v2-commands.ts — installCommands: registers the planned commands through ctx.command.transform; expands arguments and submits one prompt on the invoking session; refuses a command that declares agent, model or subtask, which v2 plugin commands cannot route; never runs !-backtick blocks
   src/lib/opencode-v2-bootstrap.ts — installBootstrap: puts the composed bootstrap as one keyed instruction entry per session from the prompt hook; OPENCODE_V2_USAGE_TEMPLATE names only tools registered on v2; an entry over 256 KiB is skipped with a diagnostic
-  src/lib/opencode-v2-sketcher.ts — installSketcher: the `context` hook for a bundled `sketcher` request (agent `sketcher` and its composed system text); decideSketcherRequest is the pure choice of tool keys kept and instruction entries cut, cutInstructionEntries removes an entry by its exact text; fails closed, so a hook that does not register withholds the agent
+  src/lib/opencode-v2-sketcher.ts — installSketcher: the `context` hook for a bundled `sketcher` request (agent `sketcher` and its composed system text); decideSketcherRequest is the pure choice of tool keys kept and instruction entries cut, cutInstructionEntries removes an entry by its exact text, and the same hook inserts the meter lines; fails closed, so a hook that does not register withholds the agent
+  src/lib/sketcher-meter.ts — the `sketcher` meter line in FreeHand's format: readMeterSteps reads the stored assistant steps, buildMeterLines renders one line per finished step of one agent from step data alone, placeMeterLines puts each line after the tool messages that answer its step; pure, so a line has the same bytes on every later request and after a restart; imports nothing at runtime
   src/lib/opencode-v2-permissions.ts — translatePermissionRules: ordered permission triples to v2 {action, resource, effect} rules (bash to shell, task to subagent, doom_loop and lsp dropped)
 
 Config handling (plugin config hook)
@@ -255,7 +259,7 @@ Key symbols:
 | `installSkills` | `src/lib/opencode-v2-skills.ts` | OpenCode v2 skills: native skill registration, the `systematic_skill` port, and full-output restoration, loads kept across a restart in the host's plugin storage by session, calling message and call, best effort (newest 32, 7 days, one deadline per write, writes stop after a failed cleanup or a timed-out write) |
 | `installCommands` | `src/lib/opencode-v2-commands.ts` | OpenCode v2 commands: argument expansion, one prompt per invocation, refusal of routing fields |
 | `installBootstrap` | `src/lib/opencode-v2-bootstrap.ts` | OpenCode v2 bootstrap: one instruction entry per session, put from the prompt hook |
-| `installSketcher` | `src/lib/opencode-v2-sketcher.ts` | OpenCode v2 `sketcher` request limits: only the selected tools and no bootstrap text, for a bundled `sketcher` request only; fails closed |
+| `installSketcher` | `src/lib/opencode-v2-sketcher.ts` | OpenCode v2 `sketcher` request limits: only the selected tools, no bootstrap text and one meter line per finished step, for a bundled `sketcher` request only; fails closed |
 | `translatePermissionRules` | `src/lib/opencode-v2-permissions.ts` | Ordered permission triples to the v2 rule list, one rule per triple in the same order |
 | `buildAssetPlan` | `src/lib/asset-plan.ts` | Host-neutral agents, commands, enabled skills and ordered permission triples |
 | `createConfigHandler` | `src/lib/config-handler.ts` | Config hook implementation |

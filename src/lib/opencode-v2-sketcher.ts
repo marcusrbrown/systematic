@@ -2,6 +2,12 @@ import type { SketcherTools } from './config-schema.js'
 import type { V2Installer } from './opencode-v2.js'
 import { BOOTSTRAP_ENTRY_KEY } from './opencode-v2-bootstrap.js'
 import { SKETCHER_AGENT } from './sketcher.js'
+import {
+  buildMeterLines,
+  type MeterStep,
+  placeMeterLines,
+  readMeterSteps,
+} from './sketcher-meter.js'
 import { isRecord } from './validation.js'
 
 /**
@@ -19,6 +25,11 @@ import { isRecord } from './validation.js'
  * A setting the host cannot offer is reported once per session and nothing
  * stands in for it. The one exception is `both` where the shell lives inside
  * `execute`: that is `execute` alone, with no report.
+ *
+ * The same hook inserts one meter line per finished `sketcher` step into the
+ * request's messages, built from the stored steps and never written to the
+ * session. A failure there leaves the messages as they were and is reported
+ * once per session.
  *
  * Registration fails closed. A failed `hook` call rejects, and `setupOpenCodeV2`
  * then leaves `sketcher` out of the plan: without this hook the agent would
@@ -171,6 +182,58 @@ function keepOnly(tools: Record<string, unknown>, keep: readonly string[]) {
   }
 }
 
+function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : 'unknown error'
+}
+
+function hasAssistantMessage(messages: readonly unknown[]): boolean {
+  return messages.some(
+    (message) => isRecord(message) && message.role === 'assistant',
+  )
+}
+
+/** The `provider/model` keys one model-list entry is known by, with its context window. */
+function windowEntries(info: unknown): [string, number][] {
+  if (!isRecord(info) || typeof info.providerID !== 'string') return []
+  const limit = isRecord(info.limit) ? info.limit.context : undefined
+  if (typeof limit !== 'number' || !(limit > 0)) return []
+  const { providerID } = info
+  return [info.modelID, info.id].flatMap((id): [string, number][] =>
+    typeof id === 'string' ? [[`${providerID}/${id}`, limit]] : [],
+  )
+}
+
+/** Context windows by `provider/model`, from the host's model list. */
+function windowsOf(listed: unknown): Map<string, number> {
+  const data = isRecord(listed) && Array.isArray(listed.data) ? listed.data : []
+  return new Map(data.flatMap(windowEntries))
+}
+
+/** The session and message list of a request that may take meter lines. */
+function meterTarget(
+  event: Record<string, unknown>,
+): { sessionID: string; messages: unknown[] } | undefined {
+  const { sessionID, messages } = event
+  if (typeof sessionID !== 'string' || sessionID === '') return undefined
+  if (!Array.isArray(messages) || !hasAssistantMessage(messages)) {
+    return undefined
+  }
+  return { sessionID, messages }
+}
+
+function oncePerSession(report: (message: string) => void) {
+  const reported = new Set<string>()
+  return (sessionID: string, message: string): void => {
+    if (reported.has(sessionID)) return
+    reported.add(sessionID)
+    if (reported.size > REMEMBERED_SESSIONS) {
+      const oldest = reported.values().next().value
+      if (oldest !== undefined) reported.delete(oldest)
+    }
+    report(message)
+  }
+}
+
 export const installSketcher: V2Installer = async ({
   ctx,
   snapshot,
@@ -184,38 +247,88 @@ export const installSketcher: V2Installer = async ({
     throw new Error('the sketcher agent has no composed prompt')
   }
   const { tools } = snapshot.config.sketcher
-  const reported = new Set<string>()
+  const reportOnce = oncePerSession(report)
+  const reportMeterOnce = oncePerSession(report)
+  // A model's window is read once per process, so a line never changes after it is rendered.
+  const windowCache = new Map<string, number | undefined>()
 
-  const reportOnce = (sessionID: string, message: string): void => {
-    if (reported.has(sessionID)) return
-    reported.add(sessionID)
-    if (reported.size > REMEMBERED_SESSIONS) {
-      const oldest = reported.values().next().value
-      if (oldest !== undefined) reported.delete(oldest)
+  const windowsFor = async (
+    steps: readonly MeterStep[],
+    sessionID: string,
+  ): Promise<ReadonlyMap<string, number>> => {
+    const wanted = new Set(
+      steps.flatMap((step) => (step.model === undefined ? [] : [step.model])),
+    )
+    const missing = [...wanted].filter((key) => !windowCache.has(key))
+    if (missing.length > 0) {
+      let listed: Map<string, number> | undefined
+      try {
+        listed = windowsOf(await ctx.model.list())
+      } catch (error) {
+        reportMeterOnce(
+          sessionID,
+          `sketcher meter lines have no context window: the model list failed: ${reasonOf(error)}`,
+        )
+      }
+      for (const key of missing) windowCache.set(key, listed?.get(key))
     }
-    report(message)
+    const known = new Map<string, number>()
+    for (const key of wanted) {
+      const window = windowCache.get(key)
+      if (window !== undefined) known.set(key, window)
+    }
+    return known
   }
 
-  const onContext = guard.sync('sketcher context hook', (event: unknown) => {
-    if (!isRecord(event) || typeof event.agent !== 'string') return
-    const toolMap = isRecord(event.tools) ? event.tools : undefined
-    if (toolMap === undefined) return
-    const decision = decideSketcherRequest({
-      agent: event.agent,
-      systemTexts: systemTextsOf(event.system),
-      toolKeys: Object.keys(toolMap),
-      tools,
-      composed,
-    })
-    if (decision === undefined) return
-    keepOnly(toolMap, decision.keep)
-    cutInstructionEntries(event.system, decision.cutKeys)
-    if (decision.diagnostic !== undefined) {
-      const sessionID =
-        typeof event.sessionID === 'string' ? event.sessionID : ''
-      reportOnce(sessionID, decision.diagnostic)
+  const addMeterLines = async (
+    sessionID: string,
+    messages: unknown[],
+  ): Promise<void> => {
+    try {
+      const steps = readMeterSteps(await ctx.session.context({ sessionID }))
+      const lines = buildMeterLines(
+        steps,
+        SKETCHER_AGENT,
+        await windowsFor(steps, sessionID),
+      )
+      if (lines.size === 0) return
+      const placed = placeMeterLines(messages, lines)
+      messages.length = 0
+      for (const message of placed) messages.push(message)
+    } catch (error) {
+      reportMeterOnce(
+        sessionID,
+        `sketcher meter lines are not added: ${reasonOf(error)}`,
+      )
     }
-  })
+  }
+
+  // A request with no meter work returns synchronously, so the host waits only when a line may be added.
+  const onContext = guard.sync(
+    'sketcher context hook',
+    (event: unknown): Promise<void> | undefined => {
+      if (!isRecord(event) || typeof event.agent !== 'string') return
+      const toolMap = isRecord(event.tools) ? event.tools : undefined
+      if (toolMap === undefined) return
+      const decision = decideSketcherRequest({
+        agent: event.agent,
+        systemTexts: systemTextsOf(event.system),
+        toolKeys: Object.keys(toolMap),
+        tools,
+        composed,
+      })
+      if (decision === undefined) return
+      keepOnly(toolMap, decision.keep)
+      cutInstructionEntries(event.system, decision.cutKeys)
+      if (decision.diagnostic !== undefined) {
+        const sessionID =
+          typeof event.sessionID === 'string' ? event.sessionID : ''
+        reportOnce(sessionID, decision.diagnostic)
+      }
+      const target = meterTarget(event)
+      return target && addMeterLines(target.sessionID, target.messages)
+    },
+  )
 
   // Not run through the never-throw guard: a rejected registration withholds the agent.
   await ctx.session.hook('context', onContext)

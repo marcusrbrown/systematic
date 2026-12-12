@@ -264,17 +264,35 @@ function snapshotWith(tools: SketcherTools, withAgent = true): V2Snapshot {
   } as unknown as V2Snapshot
 }
 
-function createHost(refuse = false) {
+interface HostFakes {
+  /** What `ctx.session.context` answers with, or throws. */
+  stored?: () => unknown
+  /** What `ctx.model.list` answers with, or throws. */
+  models?: () => unknown
+}
+
+function createHost(refuse = false, fakes: HostFakes = {}) {
   const hooks: { name: string; callback: ContextHook }[] = []
+  const calls = { context: 0, list: 0 }
   const ctx = {
     session: {
       async hook(name: string, callback: ContextHook) {
         if (refuse) throw new Error('hook registry unavailable')
         hooks.push({ name, callback })
       },
+      async context() {
+        calls.context += 1
+        return fakes.stored?.() ?? []
+      },
+    },
+    model: {
+      async list() {
+        calls.list += 1
+        return fakes.models?.() ?? { data: [] }
+      },
     },
   } as unknown as Plugin.Context
-  return { ctx, hooks }
+  return { ctx, hooks, calls }
 }
 
 function toolMap(keys: readonly string[]): Record<string, unknown> {
@@ -293,8 +311,12 @@ afterEach(() => {
   errorSpy.mockRestore()
 })
 
-async function install(tools: SketcherTools, withAgent = true) {
-  const host = createHost()
+async function install(
+  tools: SketcherTools,
+  withAgent = true,
+  fakes: HostFakes = {},
+) {
+  const host = createHost(false, fakes)
   await installSketcher({
     ctx: host.ctx,
     snapshot: snapshotWith(tools, withAgent),
@@ -310,6 +332,7 @@ function request(
     sessionID?: string
     tools?: readonly string[]
     system?: Part[]
+    messages?: unknown[]
   } = {},
 ) {
   return {
@@ -317,7 +340,7 @@ function request(
     sessionID: overrides.sessionID ?? 'ses_1',
     tools: toolMap(overrides.tools ?? ['shell', 'execute', 'read']),
     system: overrides.system ?? standardSystem(),
-    messages: [],
+    messages: overrides.messages ?? [],
   }
 }
 
@@ -446,6 +469,289 @@ describe('installSketcher', () => {
     for (const event of [undefined, null, 'x', {}, { agent: 'sketcher' }]) {
       expect(() => host.hooks[0]?.callback(event)).not.toThrow()
     }
+  })
+})
+
+// --- The meter lines ------------------------------------------------------------
+
+const METER_MODEL = { providerID: 'prov', id: 'model-1' }
+
+function storedStep(n: number, agent = 'sketcher') {
+  return {
+    id: `a${n}`,
+    type: 'assistant',
+    agent,
+    model: METER_MODEL,
+    finish: 'tool-calls',
+    tokens: {
+      input: 100 * n,
+      output: 10 * n,
+      reasoning: 0,
+      cache: { read: 1000 * n, write: 0 },
+    },
+    cost: 0.25 * n,
+    time: { created: n * 60_000, completed: n * 60_000 + 30_000 },
+  }
+}
+
+const userMessage = (id: string) => ({
+  id,
+  role: 'user',
+  content: [{ type: 'text', text: id }],
+})
+const stepMessage = (id: string) => ({
+  id,
+  role: 'assistant',
+  content: [{ type: 'tool-call', id: `${id}-call`, name: 'shell' }],
+})
+const resultMessage = () => ({
+  role: 'tool',
+  content: [{ type: 'tool-result' }],
+})
+
+const WINDOWED = {
+  data: [
+    {
+      providerID: METER_MODEL.providerID,
+      id: `${METER_MODEL.providerID}/${METER_MODEL.id}`,
+      modelID: METER_MODEL.id,
+      limit: { context: 200_000, output: 8_000 },
+    },
+  ],
+}
+
+/** The `role:text` of each message, a line shown as its text. */
+function outline(messages: readonly unknown[]): string[] {
+  return messages.map((message) => {
+    const record = message as {
+      id?: string
+      role: string
+      content?: { text?: string }[]
+    }
+    const text = record.content?.[0]?.text
+    return text?.startsWith('[harness]') === true
+      ? text.slice(0, 18)
+      : (record.id ?? record.role)
+  })
+}
+
+describe('installSketcher: the meter lines', () => {
+  const turn = () => [
+    userMessage('u1'),
+    stepMessage('a1'),
+    resultMessage(),
+    stepMessage('a2'),
+    resultMessage(),
+  ]
+
+  test('inserts one line after each finished step’s tool message', async () => {
+    const host = await install('shell', true, {
+      stored: () => [storedStep(1), storedStep(2)],
+      models: () => WINDOWED,
+    })
+    const event = request({ messages: turn() })
+    await host.hooks[0]?.callback(event)
+    expect(outline(event.messages)).toEqual([
+      'u1',
+      'a1',
+      'tool',
+      '[harness] turn 1 |',
+      'a2',
+      'tool',
+      '[harness] turn 2 |',
+    ])
+    const lines = event.messages.flatMap((message) => {
+      const text = (message as { content?: { text?: string }[] }).content?.[0]
+        ?.text
+      return text?.startsWith('[harness]') === true ? [text] : []
+    })
+    expect(lines[0]).toBe(
+      '[harness] turn 1 | context 1,100 / 200,000 tokens | total in 1,100 (cached 1,000) out 10 | $0.25 | 0.5 min elapsed',
+    )
+    expect(messages).toEqual([])
+  })
+
+  test('the same stored steps give the same bytes on every request', async () => {
+    const host = await install('shell', true, {
+      stored: () => [storedStep(1), storedStep(2)],
+      models: () => WINDOWED,
+    })
+    const first = request({ messages: turn() })
+    const second = request({ messages: turn() })
+    await host.hooks[0]?.callback(first)
+    await host.hooks[0]?.callback(second)
+    expect(second.messages).toEqual(first.messages)
+    expect(host.calls.list).toBe(1)
+  })
+
+  test('each request is the previous one plus appended messages across two user turns', async () => {
+    const stored: unknown[] = []
+    const host = await install('shell', true, {
+      stored: () => stored,
+      models: () => WINDOWED,
+    })
+    const history: unknown[] = [userMessage('u1')]
+    const sent: string[][] = []
+    const send = async () => {
+      const event = request({ messages: [...history] })
+      await host.hooks[0]?.callback(event)
+      sent.push(outline(event.messages))
+    }
+    await send()
+    for (const n of [1, 2, 3]) {
+      history.push(stepMessage(`a${n}`), resultMessage())
+      stored.push(storedStep(n))
+      await send()
+    }
+    history.push({
+      ...stepMessage('a4'),
+      content: [{ type: 'text', text: 'ok' }],
+    })
+    stored.push(storedStep(4))
+    history.push(userMessage('u2'))
+    await send()
+    history.push(stepMessage('a5'), resultMessage())
+    stored.push(storedStep(5))
+    await send()
+    sent.forEach((current, index) => {
+      if (index === 0) return
+      const before = sent[index - 1] ?? []
+      expect(current.slice(0, before.length)).toEqual(before)
+    })
+    expect(
+      sent.at(-1)?.filter((entry) => entry.startsWith('[harness]')),
+    ).toHaveLength(5)
+  })
+
+  test('a request for another agent gets no line and reads nothing', async () => {
+    const host = await install('shell', true, {
+      stored: () => [storedStep(1)],
+    })
+    const event = request({ agent: 'orchestrator', messages: turn() })
+    await host.hooks[0]?.callback(event)
+    expect(outline(event.messages)).toEqual(outline(turn()))
+    expect(host.calls.context).toBe(0)
+  })
+
+  test('a user-owned sketcher gets no line and reads nothing', async () => {
+    const host = await install('shell', true, { stored: () => [storedStep(1)] })
+    const event = request({
+      system: [{ type: 'text', text: 'My own sketcher prompt.' }],
+      messages: turn(),
+    })
+    await host.hooks[0]?.callback(event)
+    expect(outline(event.messages)).toEqual(outline(turn()))
+    expect(host.calls.context).toBe(0)
+  })
+
+  test('a first request with no assistant message reads nothing and returns at once', async () => {
+    const host = await install('shell', true, { stored: () => [] })
+    const event = request({ messages: [userMessage('u1')] })
+    const result = host.hooks[0]?.callback(event)
+    expect(result).toBeUndefined()
+    expect(host.calls.context).toBe(0)
+  })
+
+  test('steps of another agent in the session get no line and are not counted', async () => {
+    const host = await install('shell', true, {
+      stored: () => [
+        storedStep(1),
+        storedStep(2, 'orchestrator'),
+        storedStep(3),
+      ],
+      models: () => WINDOWED,
+    })
+    const event = request({
+      messages: [
+        userMessage('u1'),
+        stepMessage('a1'),
+        resultMessage(),
+        stepMessage('a2'),
+        resultMessage(),
+        stepMessage('a3'),
+        resultMessage(),
+      ],
+    })
+    await host.hooks[0]?.callback(event)
+    expect(outline(event.messages)).toEqual([
+      'u1',
+      'a1',
+      'tool',
+      '[harness] turn 1 |',
+      'a2',
+      'tool',
+      'a3',
+      'tool',
+      '[harness] turn 2 |',
+    ])
+  })
+
+  test('a step with no usage data does not throw and leaves earlier lines as they were', async () => {
+    const broken = { ...storedStep(2), tokens: undefined, cost: undefined }
+    const clean = await install('shell', true, {
+      stored: () => [storedStep(1)],
+      models: () => WINDOWED,
+    })
+    const cleanEvent = request({ messages: turn().slice(0, 3) })
+    await clean.hooks[0]?.callback(cleanEvent)
+    const host = await install('shell', true, {
+      stored: () => [storedStep(1), broken],
+      models: () => WINDOWED,
+    })
+    const event = request({ messages: turn() })
+    await host.hooks[0]?.callback(event)
+    expect(event.messages[3]).toEqual(cleanEvent.messages[3])
+    expect(outline(event.messages)).toHaveLength(7)
+    expect(messages).toEqual([])
+  })
+
+  test('when the session context cannot be read the request is unchanged and one report is made per session', async () => {
+    const host = await install('shell', true, {
+      stored: () => {
+        throw new Error('context unavailable')
+      },
+    })
+    const first = request({ messages: turn() })
+    await host.hooks[0]?.callback(first)
+    await host.hooks[0]?.callback(request({ messages: turn() }))
+    expect(outline(first.messages)).toEqual(outline(turn()))
+    expect(Object.keys(first.tools)).toEqual(['shell'])
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('context unavailable')
+
+    await host.hooks[0]?.callback(
+      request({ sessionID: 'ses_2', messages: turn() }),
+    )
+    expect(messages).toHaveLength(2)
+  })
+
+  test('when the model list fails the lines have no window and one report is made', async () => {
+    const host = await install('shell', true, {
+      stored: () => [storedStep(1)],
+      models: () => {
+        throw new Error('no catalog')
+      },
+    })
+    const event = request({ messages: turn().slice(0, 3) })
+    await host.hooks[0]?.callback(event)
+    const text = (event.messages[3] as { content: { text: string }[] })
+      .content[0]?.text
+    expect(text).toContain('| context 1,100 tokens |')
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('no catalog')
+  })
+
+  test('a model the host does not list renders without a window', async () => {
+    const host = await install('shell', true, {
+      stored: () => [storedStep(1)],
+      models: () => ({ data: [] }),
+    })
+    const event = request({ messages: turn().slice(0, 3) })
+    await host.hooks[0]?.callback(event)
+    const text = (event.messages[3] as { content: { text: string }[] })
+      .content[0]?.text
+    expect(text).toContain('| context 1,100 tokens |')
+    expect(messages).toEqual([])
   })
 })
 

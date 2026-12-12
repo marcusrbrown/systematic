@@ -5,8 +5,9 @@
 // calls.
 //
 // What this does not show: a live model's choices, a Code Mode host with the
-// full-Code-Mode flag on (the probe file covers what that flag does), or the
-// meter line (a later unit).
+// full-Code-Mode flag on (the probe file covers what that flag does), a
+// non-zero cost (the scripted provider has no price), or a live provider
+// accepting the meter line's `user` message.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
@@ -136,6 +137,7 @@ function createScript(): Script {
 // ── The host ─────────────────────────────────────────────────────────────────
 
 interface SketcherHost {
+  /** Replaced by `restart`. */
   client: OpencodeV2Client
   fixture: IsolatedFixture
   model: ProgrammableModelServer
@@ -146,6 +148,8 @@ interface SketcherHost {
   /** Prompts and waits for the session to settle. */
   runTurn(sessionID: string, text: string): Promise<void>
   agentIds(): Promise<string[]>
+  /** Stops the host process and starts a new one on the same data directories. Sessions carry over. */
+  restart(): Promise<void>
   stop(): Promise<void>
 }
 
@@ -166,21 +170,25 @@ async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
   )
   const script = createScript()
   const model = startProgrammableModelServer((body) => script.respond(body))
-  const server = await startOpencodeServer(
-    fixture,
-    withScriptedProvider(
-      JSON.stringify({ plugins: [pluginSpec], ...options.config }),
-      model.url,
-      'v2',
-    ),
-    undefined,
-    'v2',
-  )
-  const client = await createOpencodeV2Client(server)
   const location = { directory: fixture.projectDir }
-  // Activation: the agent and tool lists are complete only once this answers.
-  await client.provider.list({ location })
-  return {
+  const launch = async () => {
+    const started = await startOpencodeServer(
+      fixture,
+      withScriptedProvider(
+        JSON.stringify({ plugins: [pluginSpec], ...options.config }),
+        model.url,
+        'v2',
+      ),
+      undefined,
+      'v2',
+    )
+    const connected = await createOpencodeV2Client(started)
+    // Activation: the agent and tool lists are complete only once this answers.
+    await connected.provider.list({ location })
+    return { started, connected }
+  }
+  let { started: server, connected: client } = await launch()
+  const host: SketcherHost = {
     client,
     fixture,
     model,
@@ -201,8 +209,15 @@ async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
       await Bun.sleep(300)
     },
     async agentIds() {
-      const listed = await client.agent.list({ location })
+      const listed = await host.client.agent.list({ location })
       return listed.data.map((agent) => String(agent.id))
+    },
+    async restart() {
+      await server.stop()
+      const next = await launch()
+      server = next.started
+      client = next.connected
+      host.client = client
     },
     async stop() {
       await server.stop()
@@ -210,6 +225,7 @@ async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
       destroyIsolatedFixture(fixture)
     },
   }
+  return host
 }
 
 async function pendingAsks(host: SketcherHost, sessionID: string) {
@@ -262,6 +278,83 @@ for (const name of ${JSON.stringify(NAMES_INSIDE_EXECUTE)}) {
   }
 }
 return { paths, attempts }`
+
+// ── The meter lines ──────────────────────────────────────────────────────────
+
+const METER_LINE =
+  /^\[harness\] turn (\d+) \| context [\d,]+( \/ [\d,]+)? tokens \| total in [\d,]+ \(cached [\d,]+\) out [\d,]+( \| \$\d+\.\d\d)?( \| \d+\.\d min elapsed)?$/
+
+interface MeterLine {
+  /** Index in the request's message list. */
+  index: number
+  text: string
+  turn: number
+}
+
+function messagesOf(body: ProbeChatRequest | undefined): Entry[] {
+  return (body?.messages ?? []).filter(isRecord)
+}
+
+/** The meter lines of a request, in order. A line is a `user` message whose text starts `[harness]`; the host can append its own `<system-update>` to that message, so only the first line is the meter's. */
+function meterLines(body: ProbeChatRequest | undefined): MeterLine[] {
+  return messagesOf(body).flatMap((message, index) => {
+    const text = chatMessageText(message).split('\n')[0] ?? ''
+    if (message.role !== 'user' || !text.startsWith('[harness]')) return []
+    return [{ index, text, turn: Number(METER_LINE.exec(text)?.[1] ?? 0) }]
+  })
+}
+
+/** The list of messages as strings, to compare byte for byte. */
+function serialized(body: ProbeChatRequest | undefined): string[] {
+  return messagesOf(body).map((message) => JSON.stringify(message))
+}
+
+/** The earlier request's whole message list is the start of the later one. */
+function extendsPrevious(
+  previous: ProbeChatRequest | undefined,
+  next: ProbeChatRequest | undefined,
+): boolean {
+  const before = serialized(previous)
+  const after = serialized(next)
+  return before.every((message, index) => after[index] === message)
+}
+
+/** Every assistant tool call is answered by `tool` messages that start right after it. */
+function callsAnswered(body: ProbeChatRequest | undefined): boolean {
+  const messages = messagesOf(body)
+  return messages.every((message, index) => {
+    if (message.role !== 'assistant') return true
+    const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    if (calls.length === 0) return true
+    let next = index + 1
+    const answered: unknown[] = []
+    while (messages[next]?.role === 'tool') {
+      answered.push(messages[next]?.tool_call_id)
+      next += 1
+    }
+    return calls.every((call) => isRecord(call) && answered.includes(call.id))
+  })
+}
+
+function shellCall(id: string): ProgrammableTurn {
+  return toolCallTurn(id, 'shell', {
+    command: `echo ${id}`,
+    description: 'meter probe',
+  })
+}
+
+/** A text-only turn of `agent`, twice, on one session; returns the requests of each. */
+async function twoTextTurns(host: SketcherHost, agent: string, tag: string) {
+  host.script.on(`${tag}a`, [{ text: `${tag}a-DONE` }])
+  host.script.on(`${tag}b`, [{ text: `${tag}b-DONE` }])
+  const id = await host.newSession(agent)
+  await host.runTurn(id, `@@${tag}a first`)
+  await host.runTurn(id, `@@${tag}b second`)
+  return {
+    first: host.requestsFor(`${tag}a`),
+    second: host.requestsFor(`${tag}b`),
+  }
+}
 
 if (HOST === 'v2') {
   describe.skipIf(!isOpencodeAvailable('v2'))(
@@ -565,6 +658,18 @@ if (HOST === 'v2') {
           },
           TIMEOUT_MS,
         )
+
+        test(
+          'a second turn of the same session carries no meter line',
+          async () => {
+            const { first, second } = await twoTextTurns(host, SKETCHER, 'SK13')
+            expect(first).toHaveLength(1)
+            expect(second).toHaveLength(1)
+            expect(meterLines(second[0])).toEqual([])
+            expect(JSON.stringify(second[0])).not.toContain('[harness]')
+          },
+          TIMEOUT_MS,
+        )
       })
 
       describe('sketcher on and a user overlay that changes only its model', () => {
@@ -603,6 +708,272 @@ if (HOST === 'v2') {
             expect(system).toContain(SKETCHER_PROMPT_MARKER)
             expect(system).not.toContain(BOOTSTRAP_MARKER)
             expect(chatToolNames(request ?? {})).toEqual(['shell'])
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'the second turn of the same session carries the meter line of the first step',
+          async () => {
+            const { second } = await twoTextTurns(host, SKETCHER, 'SK14')
+            const [only] = meterLines(second[0])
+            expect(meterLines(second[0])).toHaveLength(1)
+            expect(only?.turn).toBe(1)
+            expect(only?.text).toMatch(METER_LINE)
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher meter lines', () => {
+        let host: SketcherHost
+        let turnOne:
+          | Promise<{ sessionID: string; requests: ProbeChatRequest[] }>
+          | undefined
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: { sketcher: { enabled: true, tools: 'shell' } },
+            config: {
+              permissions: [
+                { action: 'shell', resource: '*', effect: 'allow' },
+              ],
+            },
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        /** Four tool steps and a closing text on one session, run once. */
+        function firstTurn() {
+          turnOne ??= (async () => {
+            host.script.on('MT1', [
+              shellCall('m1'),
+              shellCall('m2'),
+              shellCall('m3'),
+              shellCall('m4'),
+              { text: 'MT1-DONE' },
+            ])
+            const sessionID = await host.newSession(SKETCHER)
+            await host.runTurn(sessionID, '@@MT1 go')
+            return { sessionID, requests: host.requestsFor('MT1') }
+          })()
+          return turnOne
+        }
+
+        /** Asserts each line is right after the tool messages of its step, or after the final text. */
+        function expectLinesInPlace(request: ProbeChatRequest | undefined) {
+          const messages = messagesOf(request)
+          const lines = meterLines(request)
+          lines.forEach(({ index }, position) => {
+            const before = messages[index - 1]
+            expect(['tool', 'assistant']).toContain(String(before?.role))
+            if (before?.role === 'assistant') {
+              expect(
+                (before.tool_calls as unknown[] | undefined)?.length ?? 0,
+              ).toBe(0)
+            }
+            // The line is followed by the next step's assistant message, the next line never, or the end.
+            const after = messages[index + 1]
+            expect([undefined, 'assistant', 'user']).toContain(
+              after?.role as string,
+            )
+            expect(lines[position]?.turn).toBe(position + 1)
+          })
+          expect(callsAnswered(request)).toBe(true)
+        }
+
+        test(
+          'over a four-step turn each request carries one line per finished step and extends the previous request',
+          async () => {
+            const { requests } = await firstTurn()
+            expect(requests).toHaveLength(5)
+            requests.forEach((request, index) => {
+              const lines = meterLines(request)
+              expect(lines.map((line) => line.turn)).toEqual(
+                Array.from({ length: index }, (_, step) => step + 1),
+              )
+              for (const line of lines) expect(line.text).toMatch(METER_LINE)
+              expectLinesInPlace(request)
+              if (index > 0) {
+                expect(extendsPrevious(requests[index - 1], request)).toBe(true)
+              }
+            })
+            // Step N's line is the message right after the tool result that answers step N.
+            const last = requests[4]
+            const messages = messagesOf(last)
+            for (const { index } of meterLines(last)) {
+              expect(messages[index - 1]?.role).toBe('tool')
+            }
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'the scripted provider has no price, so no line has a cost part',
+          async () => {
+            const { sessionID, requests } = await firstTurn()
+            const stored = await host.client.session.context({ sessionID })
+            const costs = stored.flatMap((message) => {
+              const record = message as unknown as Entry
+              return record.type === 'assistant'
+                ? [Number(record.cost ?? 0)]
+                : []
+            })
+            expect(costs.length).toBeGreaterThan(0)
+            expect(costs.every((cost) => cost === 0)).toBe(true)
+            for (const line of meterLines(requests[4])) {
+              expect(line.text).not.toContain('$')
+            }
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'a step with two parallel tool calls gets one line, after both results',
+          async () => {
+            host.script.on('MT2', [
+              {
+                toolCalls: [
+                  {
+                    id: 'p1',
+                    name: 'shell',
+                    arguments: {
+                      command: 'echo p1',
+                      description: 'meter probe',
+                    },
+                  },
+                  {
+                    id: 'p2',
+                    name: 'shell',
+                    arguments: {
+                      command: 'echo p2',
+                      description: 'meter probe',
+                    },
+                  },
+                ],
+              },
+              { text: 'MT2-DONE' },
+            ])
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@MT2 go')
+            const requests = host.requestsFor('MT2')
+            expect(requests).toHaveLength(2)
+            const messages = messagesOf(requests[1])
+            const [line] = meterLines(requests[1])
+            expect(meterLines(requests[1])).toHaveLength(1)
+            const toolRun = messages
+              .slice(0, line?.index)
+              .map((message) => String(message.role))
+              .slice(-3)
+            expect(toolRun).toEqual(['assistant', 'tool', 'tool'])
+            expect(line?.index).toBe(messages.length - 1)
+            expectLinesInPlace(requests[1])
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'a second user turn keeps the earlier lines byte for byte and adds the closing step’s line after its answer',
+          async () => {
+            const { sessionID, requests } = await firstTurn()
+            host.script.on('MT3', [shellCall('m5'), { text: 'MT3-DONE' }])
+            await host.runTurn(sessionID, '@@MT3 again')
+            const second = host.requestsFor('MT3')
+            expect(second).toHaveLength(2)
+            const before = meterLines(requests[4])
+            const after = meterLines(second[0])
+            expect(after.map((line) => line.turn)).toEqual([1, 2, 3, 4, 5])
+            expect(after.slice(0, 4)).toEqual(before)
+            expect(extendsPrevious(requests[4], second[0])).toBe(true)
+            const messages = messagesOf(second[0])
+            expect(messages[(after[4]?.index ?? 0) - 1]?.role).toBe('assistant')
+            expect(
+              chatMessageText(messages[(after[4]?.index ?? 0) - 1]),
+            ).toContain('MT1-DONE')
+            expect(extendsPrevious(second[0], second[1])).toBe(true)
+            expect(meterLines(second[1]).map((line) => line.turn)).toEqual([
+              1, 2, 3, 4, 5, 6,
+            ])
+            expectLinesInPlace(second[1])
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'a session switched to the orchestrator has no meter lines in its request, and the lines return unchanged after switching back',
+          async () => {
+            host.script.on('MT4a', [
+              shellCall('s1'),
+              shellCall('s2'),
+              { text: 'a' },
+            ])
+            host.script.on('MT4b', [{ text: 'b' }])
+            host.script.on('MT4c', [{ text: 'c' }])
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@MT4a first')
+            const first = host.requestsFor('MT4a')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: ORCHESTRATOR,
+            })
+            await host.runTurn(id, '@@MT4b second')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: SKETCHER,
+            })
+            await host.runTurn(id, '@@MT4c third')
+            const [orchestrated] = host.requestsFor('MT4b')
+            const [back] = host.requestsFor('MT4c')
+            expect(systemText(orchestrated)).toContain(BOOTSTRAP_MARKER)
+            expect(meterLines(orchestrated)).toEqual([])
+            expect(JSON.stringify(orchestrated)).not.toContain('[harness]')
+            const kept = meterLines(first.at(-1))
+            expect(kept).toHaveLength(2)
+            for (const line of meterLines(back)) {
+              expect(line.text).toMatch(METER_LINE)
+            }
+            // The orchestrator's step is not counted: the three sketcher steps are turns 1 to 3.
+            expect(meterLines(back).map((line) => line.turn)).toEqual([1, 2, 3])
+            expect(
+              meterLines(back)
+                .slice(0, 2)
+                .map((line) => line.text),
+            ).toEqual(kept.map((line) => line.text))
+            expect(systemText(back)).not.toContain(BOOTSTRAP_MARKER)
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'after a host restart on the same session the lines are byte for byte as before',
+          async () => {
+            host.script.on('MT5a', [
+              shellCall('r1'),
+              shellCall('r2'),
+              { text: 'MT5a-DONE' },
+            ])
+            host.script.on('MT5b', [{ text: 'MT5b-DONE' }])
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@MT5a go')
+            const before = host.requestsFor('MT5a').at(-1)
+            expect(meterLines(before)).toHaveLength(2)
+            await host.restart()
+            await host.runTurn(id, '@@MT5b after the restart')
+            const [after] = host.requestsFor('MT5b')
+            const kept = meterLines(after).slice(0, 2)
+            expect(kept.map((line) => line.text)).toEqual(
+              meterLines(before).map((line) => line.text),
+            )
+            expect(kept.map((line) => line.index)).toEqual(
+              meterLines(before).map((line) => line.index),
+            )
+            expect(meterLines(after).map((line) => line.turn)).toEqual([
+              1, 2, 3,
+            ])
+            expect(extendsPrevious(before, after)).toBe(true)
           },
           TIMEOUT_MS,
         )
