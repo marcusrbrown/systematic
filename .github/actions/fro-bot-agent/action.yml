@@ -44,6 +44,10 @@ inputs:
     description: Comma-separated path prefixes the brokered push may touch beyond the defaults.
     required: false
     default: ""
+  isolate-agent:
+    description: Kept so callers on older branches still pass it; the agent step always runs isolated.
+    required: false
+    default: "true"
   agent-state-home:
     description: A directory in the checkout to use as the agent's XDG_STATE_HOME. Empty keeps the agent's own.
     required: false

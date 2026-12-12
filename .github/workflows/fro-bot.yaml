@@ -1087,6 +1087,7 @@ jobs:
               || ''
             }}
         with:
+          isolate-agent: "true"
           # The pinned action checks association and same-repository head
           # eligibility, and stages skills from the default branch.
           repo-skills: "true"

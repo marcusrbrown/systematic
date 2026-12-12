@@ -553,6 +553,7 @@ describe('Fro Bot workflow contracts', () => {
     expect(step.uses).toBe('./.github/actions/fro-bot-agent')
     expect(source).not.toMatch(/uses:\s+fro-bot\/agent@/)
     expect(asRecord(step.with, 'with')).toMatchObject({
+      'isolate-agent': 'true',
       's3-backup': 'true',
       's3-bucket': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_BUCKET }}`,
       'aws-region': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_S3_REGION }}`,
@@ -575,7 +576,6 @@ describe('Fro Bot workflow contracts', () => {
       'systematic-config': `${EXPRESSION_PREFIX}{{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}`,
     })
     expect(asRecord(step.with, 'with')).not.toHaveProperty('timeout')
-    expect(asRecord(step.with, 'with')).not.toHaveProperty('isolate-agent')
     // The keys reach the agent step through the composite's inputs, never as
     // workflow or step environment.
     expect(source).not.toMatch(/AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)/)

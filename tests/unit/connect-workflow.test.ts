@@ -493,6 +493,7 @@ const SHARED_OPTIONAL_DEFAULTS: Readonly<Record<string, string>> = {
   'repo-skills': 'true',
   'response-mode': 'github',
   'aws-region': '',
+  'isolate-agent': 'true',
   's3-access-key-id': '',
   's3-backup': 'false',
   's3-bucket': '',
@@ -538,7 +539,16 @@ describe('the shared fro-bot agent action', () => {
   it('owns the runtime settings both callers share', () => {
     const step = sharedActionStep()
     expect(asRecord(step.with, 'with').timeout).toBe(0)
+    // Declared so a caller on an older branch can still pass it; the step never
+    // reads it, so the agent always runs isolated.
+    const input = asRecord(
+      asRecord(readSharedAction().action.inputs, 'inputs')['isolate-agent'],
+      'isolate-agent',
+    )
+    expect(input.required).toBe(false)
+    expect(input.default).toBe('true')
     expect(asRecord(step.with, 'with')['isolate-agent']).toBe('true')
+    expect(readSharedAction().source).not.toContain('inputs.isolate-agent')
     expect(asRecord(step.env, 'env')).toEqual({
       OPENCODE_PROMPT_ARTIFACT: 'true',
       AWS_ACCESS_KEY_ID: '${{ inputs.s3-access-key-id }}',
@@ -587,8 +597,13 @@ describe('the shared fro-bot agent action', () => {
       asRecord(readSharedAction().action.inputs, 'inputs'),
     )
     const given = asRecord(sharedActionStep().with, 'with')
-    // The two keys go to the step's environment, and isolation is fixed on.
-    const keys = new Set(['s3-access-key-id', 's3-secret-access-key'])
+    // The two keys go to the step's environment, and isolation is fixed on
+    // rather than forwarded: the input exists only for callers on older branches.
+    const keys = new Set([
+      's3-access-key-id',
+      's3-secret-access-key',
+      'isolate-agent',
+    ])
     const forwarded = inputs.filter((name) => !keys.has(name))
     expect(Object.keys(given).sort()).toEqual(
       [...forwarded, 'isolate-agent', 'timeout'].sort(),
@@ -697,6 +712,7 @@ describe('the shared fro-bot agent action', () => {
       'output-mode': 'working-dir',
       // A repeat run is never suppressed.
       'dedup-window': '0',
+      'isolate-agent': 'true',
       // The helper's run record and ledger live in the connect layout.
       'agent-state-home': '${{ github.workspace }}/connect/state',
       // Tracing is on only when the caller passes an endpoint; the header
