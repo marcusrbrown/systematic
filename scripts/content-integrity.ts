@@ -34,7 +34,7 @@
  * 7. **Agent temperature** — bundled agents must declare an explicit `temperature:`
  * as a finite number in frontmatter. A missing, null, or non-numeric value is
  * treated as absent — there is no runtime fallback — so only a real finite
- * number satisfies this invariant.
+ * number satisfies this invariant. `sketcher` is the one exception, by name.
  *
  * 8. **Skill argument-hint** — bundled skills whose body references the literal
  *    `$ARGUMENTS` outside fenced code blocks or blockquotes must declare a non-empty
@@ -2163,6 +2163,8 @@ export function checkAgentTemperature(
 
   for (const relPath of markdownFiles) {
     if (!isAgentFile(relPath)) continue
+    // `sketcher` sets no temperature: the host and provider default applies.
+    if (path.basename(relPath, '.md') === SKETCHER_AGENT) continue
     const content = readFileSafe(path.join(rootDir, relPath))
     if (content === null) continue
     const parsed = parseFrontmatter(content)

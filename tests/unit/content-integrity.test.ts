@@ -3143,6 +3143,21 @@ describe('checkAgentTemperature', () => {
     }
   })
 
+  test('accepts the sketcher agent with no temperature field', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeFile(
+        root,
+        'agents/workflow/sketcher.md',
+        '---\nname: sketcher\nmode: primary\n---\nbody',
+      )
+      const targets = collectScanTargets(root)
+      expect(checkAgentTemperature(root, targets.markdown)).toEqual([])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test('flags an agent with no temperature field', () => {
     const root = makeFixtureRepo()
     try {

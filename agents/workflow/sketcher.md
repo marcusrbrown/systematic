@@ -2,7 +2,6 @@
 name: sketcher
 description: "Opt-in minimal primary agent for OpenCode v2: a short descriptive prompt, the host shell tool, the Code Mode `execute` tool or both, and a list of skill files to read. Off until `sketcher.enabled` is set in user config. Never the default agent."
 mode: primary
-temperature: 0.2
 steps: 1000
 permission:
   skill: deny

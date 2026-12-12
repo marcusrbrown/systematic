@@ -1650,6 +1650,7 @@ describe('buildAssetPlan: the sketcher agent', () => {
       expect(config.mode).toBe('primary')
       expect(config.steps).toBe(1000)
       expect(config).not.toHaveProperty('model')
+      expect(config.temperature).toBeUndefined()
       expect(config.description).toEndWith('(Sketcher - Systematic)')
     })
 
