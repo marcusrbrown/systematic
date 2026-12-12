@@ -15,6 +15,7 @@ import {
   type DelegateToolDetails,
   MAX_DELEGATE_TURNS,
 } from '../../src/lib/pi-delegate-tool.js'
+import { screenReviewReturn } from '../../src/lib/review-pipeline.js'
 import { createPiSearchTool } from '../../src/lib/search-tool.js'
 
 const catalog: AgentCatalogEntry[] = [
@@ -150,9 +151,29 @@ function fakeCtx(
     cwd: '/fake/cwd',
     model: hasModel ? model : undefined,
     modelRegistry,
+    ui: { notify: () => {} },
     tools: [],
     executeTool: unavailableExecuteTool,
   } as unknown as ToolExecuteContext
+}
+
+/** `fakeCtx` whose `ctx.ui.notify` records each message, for asserting what the user is shown. */
+function fakeCtxRecordingNotifications(
+  model: unknown,
+  modelRegistry: { find: (provider: string, id: string) => unknown } = {
+    find: () => undefined,
+  },
+): { ctx: ToolExecuteContext; notifications: string[] } {
+  const notifications: string[] = []
+  const ctx = {
+    ...fakeCtx(model, true, modelRegistry),
+    ui: {
+      notify: (message: string) => {
+        notifications.push(message)
+      },
+    },
+  } as unknown as ToolExecuteContext
+  return { ctx, notifications }
 }
 
 /** Fake `ctx.modelRegistry` that resolves exactly the given `provider/id` strings to distinct sentinel model objects, for asserting the delegate passed the resolved (not the inherited) model. */
@@ -344,22 +365,91 @@ describe('createPiDelegateTool: happy path', () => {
       }),
     })
 
-    const result = await execute(
+    const { ctx, notifications } = fakeCtxRecordingNotifications(
+      { provider: 'p', id: 'parent-model' },
+      fakeModelRegistry({ 'openai/flat-model': configModel }),
+    )
+    await execute(
       tool as unknown as ToolDefinition<never, DelegateToolDetails>,
       { agent: 'systematic:review:security-reviewer', task: 'x' },
       undefined,
-      fakeCtx(
-        { provider: 'p', id: 'parent-model' },
-        true,
-        fakeModelRegistry({ 'openai/flat-model': configModel }),
-      ),
+      ctx,
     )
 
-    const text = result.content
+    expect(notifications).toHaveLength(1)
+    expect(notifications[0]).toContain('"security-reviewer" routed to model')
+    expect(notifications[0]).not.toContain('systematic:review:')
+  })
+
+  test('the routing notice never enters the answer: the child text is the only content, and the notice goes to the user and the details', async () => {
+    const childText = JSON.stringify({
+      reviewer: 'correctness',
+      findings: [],
+      residual_risks: [],
+      testing_gaps: [],
+    })
+    const session = createFakeSession(1)
+    session.lastAssistantText = childText
+    const tool = createPiDelegateTool({
+      catalog,
+      createDelegateSession: async () => session,
+      overlays: overlays({ 'git-analyzer': { model: 'p/m' } }),
+    })
+    const { ctx, notifications } = fakeCtxRecordingNotifications(
+      { provider: 'parent', id: 'parent-model' },
+      fakeModelRegistry({ 'p/m': { provider: 'p', id: 'm' } }),
+    )
+
+    const result = await execute(
+      tool as unknown as ToolDefinition<never, DelegateToolDetails>,
+      { agent: 'git-analyzer', task: 'review' },
+      undefined,
+      ctx,
+    )
+
+    expect(result.content).toEqual([{ type: 'text', text: childText }])
+    expect(notifications).toHaveLength(1)
+    expect(notifications[0]).toContain(
+      '"git-analyzer" routed to model "p/m" from config',
+    )
+    expect(result.details.routingNotice).toBe(notifications[0])
+  })
+
+  test('a reviewer JSON return survives the first dispatch with a routing notice: the answer text is admitted by the review screen', async () => {
+    const childText = JSON.stringify({
+      reviewer: 'correctness',
+      findings: [],
+      residual_risks: [],
+      testing_gaps: [],
+    })
+    const session = createFakeSession(1)
+    session.lastAssistantText = childText
+    const tool = createPiDelegateTool({
+      catalog,
+      createDelegateSession: async () => session,
+      overlays: overlays({ 'git-analyzer': { model: 'p/m' } }),
+    })
+
+    const result = await execute(
+      tool as unknown as ToolDefinition<never, DelegateToolDetails>,
+      { agent: 'git-analyzer', task: 'review' },
+      undefined,
+      fakeCtx(
+        { provider: 'parent', id: 'parent-model' },
+        true,
+        fakeModelRegistry({ 'p/m': { provider: 'p', id: 'm' } }),
+      ),
+    )
+    const answer = result.content
       .map((part) => (part.type === 'text' ? part.text : ''))
-      .join('')
-    expect(text).toContain('"security-reviewer" routed to model')
-    expect(text).not.toContain('systematic:review:')
+      .join('\n\n')
+
+    const screened = screenReviewReturn({
+      expected_reviewer: 'correctness',
+      invoking_harness: 'pi',
+      raw_return: answer,
+    })
+    expect(screened.dispatch_outcome).toBe('empty')
   })
 
   test('undeclared persona tools defaults to the read-only allowlist', async () => {
@@ -1064,35 +1154,37 @@ describe('createPiDelegateTool: Pi routing (Unit 5)', () => {
       activeProfile: 'personal',
     })
 
-    const first = await execute(
-      tool as unknown as ToolDefinition<never, DelegateToolDetails>,
-      { agent: 'fixer', task: 'fix it' },
-      undefined,
-      fakeCtx({ provider: 'p', id: 'parent' }, true, modelRegistry),
-    )
-    const firstText = (first.content[0] as { text: string }).text
-    expect(firstText).toContain('fixer')
-    expect(firstText).toContain('anthropic/fixer-model')
-    expect(firstText).toContain('personal')
+    const dispatch = async (agent: string, task: string) => {
+      const { ctx, notifications } = fakeCtxRecordingNotifications(
+        { provider: 'p', id: 'parent' },
+        modelRegistry,
+      )
+      const result = await execute(
+        tool as unknown as ToolDefinition<never, DelegateToolDetails>,
+        { agent, task },
+        undefined,
+        ctx,
+      )
+      return { result, notifications }
+    }
 
-    const second = await execute(
-      tool as unknown as ToolDefinition<never, DelegateToolDetails>,
-      { agent: 'fixer', task: 'fix it again' },
-      undefined,
-      fakeCtx({ provider: 'p', id: 'parent' }, true, modelRegistry),
-    )
-    const secondText = (second.content[0] as { text: string }).text
-    expect(secondText).not.toContain('[systematic]')
+    const first = await dispatch('fixer', 'fix it')
+    expect(first.notifications).toHaveLength(1)
+    const firstNotice = first.notifications[0] ?? ''
+    expect(firstNotice).toContain('fixer')
+    expect(firstNotice).toContain('anthropic/fixer-model')
+    expect(firstNotice).toContain('personal')
+    expect(first.result.details.routingNotice).toBe(firstNotice)
 
-    const third = await execute(
-      tool as unknown as ToolDefinition<never, DelegateToolDetails>,
-      { agent: 'oracle', task: 'ask it' },
-      undefined,
-      fakeCtx({ provider: 'p', id: 'parent' }, true, modelRegistry),
-    )
-    const thirdText = (third.content[0] as { text: string }).text
-    expect(thirdText).toContain('oracle')
-    expect(thirdText).toContain('anthropic/oracle-model')
+    const second = await dispatch('fixer', 'fix it again')
+    expect(second.notifications).toEqual([])
+    expect(second.result.details.routingNotice).toBeUndefined()
+
+    const third = await dispatch('oracle', 'ask it')
+    expect(third.notifications).toHaveLength(1)
+    const thirdNotice = third.notifications[0] ?? ''
+    expect(thirdNotice).toContain('oracle')
+    expect(thirdNotice).toContain('anthropic/oracle-model')
   })
 
   // The once-per-agent R4a notice must also fire when the model is
@@ -1118,25 +1210,33 @@ describe('createPiDelegateTool: Pi routing (Unit 5)', () => {
       overlays: overlays({ fixer: { pi: { thinking: 'high' } } }),
     })
 
-    const first = await execute(
+    const first = fakeCtxRecordingNotifications({
+      provider: 'p',
+      id: 'parent-model',
+    })
+    await execute(
       tool as unknown as ToolDefinition<never, DelegateToolDetails>,
       { agent: 'fixer', task: 'fix it' },
       undefined,
-      fakeCtx({ provider: 'p', id: 'parent-model' }),
+      first.ctx,
     )
-    const firstText = (first.content[0] as { text: string }).text
-    expect(firstText).toContain('[systematic]')
-    expect(firstText).toContain('routed on the inherited model')
-    expect(firstText).toContain('thinking "high"')
+    expect(first.notifications).toHaveLength(1)
+    const firstNotice = first.notifications[0] ?? ''
+    expect(firstNotice).toContain('[systematic]')
+    expect(firstNotice).toContain('routed on the inherited model')
+    expect(firstNotice).toContain('thinking "high"')
 
-    const second = await execute(
+    const second = fakeCtxRecordingNotifications({
+      provider: 'p',
+      id: 'parent-model',
+    })
+    await execute(
       tool as unknown as ToolDefinition<never, DelegateToolDetails>,
       { agent: 'fixer', task: 'fix it again' },
       undefined,
-      fakeCtx({ provider: 'p', id: 'parent-model' }),
+      second.ctx,
     )
-    const secondText = (second.content[0] as { text: string }).text
-    expect(secondText).not.toContain('[systematic]')
+    expect(second.notifications).toEqual([])
   })
 
   test('a session-creation failure does not consume the one-time routing notice; the next successful dispatch of the same agent still gets it', async () => {
@@ -1177,16 +1277,21 @@ describe('createPiDelegateTool: Pi routing (Unit 5)', () => {
       ),
     ).rejects.toThrow()
 
-    const second = await execute(
+    const second = fakeCtxRecordingNotifications(
+      { provider: 'p', id: 'parent' },
+      modelRegistry,
+    )
+    await execute(
       tool as unknown as ToolDefinition<never, DelegateToolDetails>,
       { agent: 'fixer', task: 'fix it again' },
       undefined,
-      fakeCtx({ provider: 'p', id: 'parent' }, true, modelRegistry),
+      second.ctx,
     )
-    const secondText = (second.content[0] as { text: string }).text
-    expect(secondText).toContain('[systematic]')
-    expect(secondText).toContain('fixer')
-    expect(secondText).toContain('anthropic/fixer-model')
+    expect(second.notifications).toHaveLength(1)
+    const secondNotice = second.notifications[0] ?? ''
+    expect(secondNotice).toContain('[systematic]')
+    expect(secondNotice).toContain('fixer')
+    expect(secondNotice).toContain('anthropic/fixer-model')
     expect(attempts).toBe(2)
   })
 
@@ -1361,18 +1466,17 @@ describe('createPiDelegateTool: Pi routing (Unit 5)', () => {
       }),
     })
 
-    const result = await execute(
+    const { ctx, notifications } = fakeCtxRecordingNotifications(
+      { provider: 'p', id: 'parent' },
+      fakeModelRegistry({ 'anthropic/fixer-model': configModel }),
+    )
+    await execute(
       tool as unknown as ToolDefinition<never, DelegateToolDetails>,
       { agent: 'fixer', task: 'fix it' },
       undefined,
-      fakeCtx(
-        { provider: 'p', id: 'parent' },
-        true,
-        fakeModelRegistry({ 'anthropic/fixer-model': configModel }),
-      ),
+      ctx,
     )
 
-    const text = (result.content[0] as { text: string }).text
-    expect(text).toContain('thinking "high"')
+    expect(notifications[0]).toContain('thinking "high"')
   })
 })
