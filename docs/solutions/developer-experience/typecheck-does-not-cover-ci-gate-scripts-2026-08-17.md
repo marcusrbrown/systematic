@@ -34,9 +34,9 @@ bun run typecheck:all      # tsconfig.tests.json — src/, scripts/, docs/script
 ```
 
 `typecheck:scripts` is the one that matters for this doc's original claim:
-the eight files under `scripts/` — `content-integrity.ts`, `build-registry.ts`,
+the files under `scripts/` — `content-integrity.ts`,
 `generate-config-schema.ts`, `build-claude-code-plugin.ts`, `run-evals.ts`,
-and others — are now typechecked and gate every PR. The probe below, run
+and others (eight when this was written, more now) — are now typechecked and gate every PR. The probe below, run
 against this state, confirms it: injecting a type error and an undefined
 function into `scripts/content-integrity.ts` now fails `bun run
 typecheck:scripts` with `TS2322` and `TS2304` — it no longer passes silently.
@@ -76,7 +76,7 @@ invariants:
 | Script | Enforces |
 |---|---|
 | `content-integrity.ts` | phantom references, frontmatter contracts, dispatch identifiers, banned patterns |
-| `build-registry.ts` | OCX registry, drift detection |
+| `build-registry.ts` | OCX registry, drift detection (removed in #1688) |
 | `generate-config-schema.ts` | JSON Schema codegen + drift |
 | `build-claude-code-plugin.ts` | the entire Claude Code bundle |
 | `run-evals.ts` | the eval harness |

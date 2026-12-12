@@ -93,7 +93,7 @@ A new generated output belongs in the one list, and several gates fail until it 
 
 ## Why This Matters
 
-The registry is the source of truth for OCX component installation. A stale description means users installing via `npx ocx add frontend-design` get outdated metadata. The CI gate catches this, but discovering the failure only in CI wastes a push cycle.
+The registry was the source of truth for OCX component installation, so a stale description meant users installing via `npx ocx add frontend-design` got outdated metadata. The CI gate catches that kind of drift, but discovering the failure only in CI wastes a push cycle.
 
 ## When to Apply
 
@@ -105,24 +105,33 @@ The registry is the source of truth for OCX component installation. A stale desc
 
 ## Examples
 
-**Failure scenario:**
+The first two sequences are the original incident, kept as history. A skill description edit then reached `registry/registry.jsonc`, which #1688 removed, so such an edit no longer changes any committed output. An agent edit still does, through the Pi persona fixtures. The third sequence is the one that works today.
+
+**Failure scenario (historical):**
 
 1. Update `skills/frontend-design/SKILL.md` description to mention OKLCH and absolute bans
 2. Run `bun run build && bun run typecheck && bun run lint && bun test` — all pass
 3. Push to PR — CI's `surfaces:drift` step fails and names the registry surface
 
-**Correct sequence:**
+**Correct sequence (historical):**
 
 1. Update `skills/frontend-design/SKILL.md` description
 2. Run `bun run surfaces:affected --run` — regenerates `registry/registry.jsonc` with the new description, then checks it
 3. Commit both files together
 4. Run `bun run surfaces:drift`, then push — CI passes
 
+**Correct sequence (today, an agent edit):**
+
+1. Update the `description` in a curated agent, for example `agents/research/best-practices-researcher.md`
+2. Run `bun run surfaces:affected --run` — regenerates the Pi persona fixtures under `tests/fixtures/pi-subagents-personas/`, then checks them
+3. Commit the agent and the regenerated fixtures together
+4. Run `bun run surfaces:drift`, then push — CI passes
+
 ## Related
 
 - `scripts/generate-ce-connect-helper.ts` and `scripts/generate-ce-review-validator.ts` — the two bundle generators whose drift check compares a source digest
-- `scripts/generate-registry.ts` — the generator script
+- `scripts/generate-registry.ts` — the generator script (removed in #1688)
 - `scripts/lib/generated-surfaces.ts` — the list of generated surfaces behind `surfaces:affected`, `surfaces:regen` and `surfaces:drift`
-- `registry/registry.jsonc` — the generated output
+- `registry/registry.jsonc` — the generated output (removed in #1688)
 - PR #418 — where this gap was caught
 - [`docs/solutions/best-practices/vendor-npm-packaged-skill-as-generated-artifact-2026-07-28.md`](../best-practices/vendor-npm-packaged-skill-as-generated-artifact-2026-07-28.md) — the same generate-and-drift discipline applied to an npm-packaged vendored skill, with a second drift signal on the attribution version
