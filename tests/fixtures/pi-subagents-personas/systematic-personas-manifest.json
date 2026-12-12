@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T01:41:37.110Z",
+  "generatedAt": "2026-12-11T23:55:45.243Z",
   "entries": [
     {
       "filename": "systematic-best-practices-researcher.md",
@@ -36,6 +36,12 @@
       "status": "exported",
       "sourceRelPath": "agents/review/adversarial-reviewer.md",
       "hash": "f783caa3d51c290f7317bc2c51019fb76aa365b60148690615df3b8b0048290c"
+    },
+    {
+      "filename": "systematic-agent-native-reviewer.md",
+      "status": "exported",
+      "sourceRelPath": "agents/review/agent-native-reviewer.md",
+      "hash": "c436416b277ebf0104155363a17ad05ce83d81ac8185d5dcbf6633102ca07ad8"
     },
     {
       "filename": "systematic-api-contract-reviewer.md",
@@ -80,6 +86,12 @@
       "hash": "ff7a3fad7fabc810eeaebf1dec8556aee04106eb211ea30acc3147d0b2c6ee36"
     },
     {
+      "filename": "systematic-kieran-typescript-reviewer.md",
+      "status": "exported",
+      "sourceRelPath": "agents/review/kieran-typescript-reviewer.md",
+      "hash": "ea3603760ca6da5f0af06f5c5900f58d987473d75fe64d2156c7162d92084980"
+    },
+    {
       "filename": "systematic-maintainability-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/review/maintainability-reviewer.md",
@@ -102,6 +114,12 @@
       "status": "exported",
       "sourceRelPath": "agents/review/previous-comments-reviewer.md",
       "hash": "ea4e48b93882fb76a5a48f745ee8be8d7bc72b3e251f2328881f504c44f76f84"
+    },
+    {
+      "filename": "systematic-project-standards-reviewer.md",
+      "status": "exported",
+      "sourceRelPath": "agents/review/project-standards-reviewer.md",
+      "hash": "f1dc8aafb7fa77a537623596d6063c13ae6a9e0ac1a655c62a806cdf2e72ec80"
     },
     {
       "filename": "systematic-reliability-reviewer.md",

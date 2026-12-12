@@ -514,10 +514,6 @@ describe('CURATED_PERSONAS list', () => {
     expect(paths).not.toContain('agents/workflow/systematic-implementer.md')
     // design-iterator: requires agent-browser + skill loading
     expect(paths).not.toContain('agents/design/design-iterator.md')
-    // agent-native-reviewer: deep Systematic-specific context
-    expect(paths).not.toContain('agents/review/agent-native-reviewer.md')
-    // project-standards-reviewer: requires <standards-paths> from orchestrator
-    expect(paths).not.toContain('agents/review/project-standards-reviewer.md')
     // slack-researcher: requires Slack MCP environment
     expect(paths).not.toContain('agents/research/slack-researcher.md')
     // learnings-researcher: not curated; it reads the host project's docs/solutions/ layout
@@ -557,6 +553,13 @@ describe('CURATED_PERSONAS list', () => {
       'agents/document-review/adversarial-document-reviewer.md',
     )
     expect(paths).toContain('agents/document-review/feasibility-reviewer.md')
+  })
+
+  test('curated list includes the reviewers ce:review dispatches by name', () => {
+    const paths = CURATED_PERSONAS.map((e) => e.relPath)
+    expect(paths).toContain('agents/review/project-standards-reviewer.md')
+    expect(paths).toContain('agents/review/kieran-typescript-reviewer.md')
+    expect(paths).toContain('agents/review/agent-native-reviewer.md')
   })
 
   test('curated list includes expected review personas', () => {
