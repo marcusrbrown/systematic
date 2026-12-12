@@ -48,9 +48,6 @@ export interface ManifestEntry {
  * Exclusion rationale (not in list):
  *   - agents/workflow/systematic-implementer.md — CRITICAL: dispatched-by-parent assumption.
  *   - agents/design/design-iterator.md — CRITICAL: requires agent-browser + skill load.
- *   - agents/review/agent-native-reviewer.md — CRITICAL: Systematic/OpenCode-specific context.
- *   - agents/review/project-standards-reviewer.md — CRITICAL: requires orchestrator <standards-paths>.
- *   - agents/review/kieran-typescript-reviewer.md — WARNING: excluded by plan recommendation.
  *   - agents/research/slack-researcher.md — CRITICAL: requires Slack MCP environment.
  *   - agents/research/learnings-researcher.md — not curated: it reads the host project's docs/solutions/ layout, so curating it is a separate decision.
  *   - agents/workflow/pr-comment-resolver.md — WARNING: "Spawned by the resolve-pr-feedback skill".
@@ -95,6 +92,11 @@ export const CURATED_PERSONAS: CuratedPersonaEntry[] = [
       'Self-contained adversarial code reviewer. Fully portable — no Systematic tools or skills required.',
   },
   {
+    relPath: 'agents/review/agent-native-reviewer.md',
+    rationale:
+      'Self-contained agent-native parity reviewer, dispatched by ce:review as a conditional agent whose prose report the parent reads. Its one OpenCode-specific mention is a search hint for the reviewed codebase, not a runtime dependency.',
+  },
+  {
     relPath: 'agents/review/api-contract-reviewer.md',
     rationale:
       'Self-contained API contract reviewer. No Systematic-only coupling.',
@@ -130,6 +132,11 @@ export const CURATED_PERSONAS: CuratedPersonaEntry[] = [
       'Self-contained deployment verification persona. No Systematic-only coupling.',
   },
   {
+    relPath: 'agents/review/kieran-typescript-reviewer.md',
+    rationale:
+      'Self-contained TypeScript reviewer. No Systematic-only coupling; it was left out only on a plan recommendation that applies to standalone use.',
+  },
+  {
     relPath: 'agents/review/maintainability-reviewer.md',
     rationale:
       'Self-contained maintainability reviewer. No Systematic-only coupling.',
@@ -148,6 +155,11 @@ export const CURATED_PERSONAS: CuratedPersonaEntry[] = [
     relPath: 'agents/review/previous-comments-reviewer.md',
     rationale:
       'Self-contained previous-comments reviewer. Reviews prior feedback. No Systematic-only coupling.',
+  },
+  {
+    relPath: 'agents/review/project-standards-reviewer.md',
+    rationale:
+      'Standards reviewer. ce:review passes the `<standards-paths>` block, and the body discovers AGENTS.md files itself when the block is absent, so it runs with or without a parent.',
   },
   {
     relPath: 'agents/review/reliability-reviewer.md',

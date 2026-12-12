@@ -43,7 +43,7 @@ Installing Systematic as a Pi package is enough. The package declares a director
 - **Overlays need an export.** To apply `model`, `thinking`, `max_turns`, `tools` or `skills` from `systematic.json`, run `systematic pi-subagents export`. The exported file outranks the packaged one.
 - **Turn off one persona** with `/agents → Disable` inside Pi. A `disabled_agents` entry does not do this.
 - **Turn off every packaged persona** by setting `"packageAgents": false` in `subagents.json`. The global file is `$PI_CODING_AGENT_DIR/subagents.json` (`~/.pi/agent/subagents.json` by default); a project's `.pi/subagents.json` overrides it. Do this when the extra weight below is not worth it.
-- **Description cost.** With pi-subagents' default `toolDescriptionMode: "full"`, the 29 personas add about 6 KB of descriptions to the `Agent` tool description that every session sends. Setting `"toolDescriptionMode": "compact"` in `subagents.json` shortens it.
+- **Description cost.** With pi-subagents' default `toolDescriptionMode: "full"`, the 32 personas add about 7 KB of descriptions to the `Agent` tool description that every session sends. Setting `"toolDescriptionMode": "compact"` in `subagents.json` shortens it.
 
 ### After upgrading
 
@@ -54,7 +54,7 @@ A file you exported earlier keeps shadowing the packaged default and does not up
 - **Tools.** A packaged or exported persona gets every built-in tool, because the render leaves `tools:` out. OpenCode runs these personas with all tools too. Only `systematic_delegate` enforces a persona's declared tools.
 - **No `temperature` or `mode`.** pi-subagents frontmatter has no equivalent, so an authored `temperature: 0.1` runs at Pi's default. OpenCode still honors it.
 - **Two names for one persona.** `systematic_delegate` takes the bare name (`repo-research-analyst`); pi-subagents takes `systematic-repo-research-analyst`.
-- **29 of 37 personas.** Eight are left out because they depend on OpenCode-only machinery: `systematic-implementer`, `design-iterator`, `agent-native-reviewer`, `project-standards-reviewer`, `slack-researcher`, `learnings-researcher`, `kieran-typescript-reviewer` and `pr-comment-resolver`.
+- **32 of 37 personas.** Five are left out because they depend on OpenCode-only machinery: `systematic-implementer`, `design-iterator`, `slack-researcher`, `learnings-researcher` and `pr-comment-resolver`.
 - **A global export shadows everywhere.** An export with `--scope global` replaces the packaged persona in every project, not only the current one.
 - **Background by default.** pi-subagents runs a top-level `Agent` call in the background unless the call passes `run_in_background: false`, so the result does not come back inline. Waiting for it needs the flag, or `"backgroundByDefault": false` in `subagents.json`.
 

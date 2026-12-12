@@ -148,7 +148,7 @@ This atomically writes the plugin entry into `.pi/settings.json`. It is idempote
 
 ### Optional: use the personas with pi-subagents
 
-[pi-subagents](https://github.com/tintinweb/pi-subagents) is a separate Pi extension for parallel or multi-model delegation. Install it yourself (version 0.22 or newer); it is not part of Systematic. Once both are installed, pi-subagents offers Systematic's 29 curated personas as `systematic-<name>` agent types straight from the installed Systematic package, with no export step. A project-scope install such as the one above is read only after Pi trusts the project, and `pi -e` runs and git installs expose none of them. This is an opt-in complement — `systematic_delegate` (sequential, bounded, depth-1) stays the default.
+[pi-subagents](https://github.com/tintinweb/pi-subagents) is a separate Pi extension for parallel or multi-model delegation. Install it yourself (version 0.22 or newer); it is not part of Systematic. Once both are installed, pi-subagents offers Systematic's 32 curated personas as `systematic-<name>` agent types straight from the installed Systematic package, with no export step. A project-scope install such as the one above is read only after Pi trusts the project, and `pi -e` runs and git installs expose none of them. This is an opt-in complement — `systematic_delegate` (sequential, bounded, depth-1) stays the default.
 
 The packaged personas are plain defaults. To apply your `systematic.json` overlays (`model`, `thinking`, `max_turns`, `tools`, `skills`), or to keep your settings in one file, export them instead.
 
