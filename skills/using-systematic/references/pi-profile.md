@@ -27,11 +27,11 @@ systematic_delegate({
 
 ### Dispatch results and continuation
 
-`systematic_delegate` runs the child to completion, returns its answer in the call result and disposes the child's session, so `systematic_delegate` has no continuation. On the pi-subagents path, `Agent` returns an agent id at once; continue a child by calling `Agent` with `resume` set to that id and the follow-up as `prompt`.
+`systematic_delegate` runs the child to completion, returns its answer in the call result and disposes its session, so `systematic_delegate` has no continuation. On pi-subagents, `Agent` returns an agent id at once; continue a child by calling `Agent` with `resume` set to that id and the follow-up as `prompt`.
 
-**Dispatch path.** When a workflow calls for parallel batches or same-session follow-ups, prefer pi-subagents `Agent` for named types it provides, but only when the operator's model and tool requirements are met, including any needed export. Otherwise, where the workflow permits serial dispatch without continuation, use `systematic_delegate` to apply Systematic model overlays and the bundled persona's tool allowlist without an export.
+**Dispatch path.** When a workflow calls for parallel batches or same-session follow-ups, prefer pi-subagents `Agent` for named types it provides, but only when the operator's model and tool requirements are met, including any needed export: a packaged persona gets every tool; an exported one is restricted only by a `pi_subagents.agents.<name>.tools` overlay. Otherwise, where the workflow permits serial dispatch without continuation, use `systematic_delegate` to apply Systematic model overlays and the bundled persona's tool allowlist without an export.
 
-**Wait path.** `systematic_delegate` is foreground: it blocks until the child answers, so there is nothing to wait for. A pi-subagents `Agent` call runs in the background by default, and its completion notification reaches an idle parent as a new turn, so the parent may end its turn; `run_in_background: false` blocks and returns the result inline instead. Both modes apply to `resume`. A completion notification is a signal and a preview; act on, or validate, the answer `get_subagent_result` returns.
+**Wait path.** `systematic_delegate` is foreground: it blocks until the child answers, so there is nothing to wait for. A pi-subagents `Agent` call runs in the background by default, and its completion notification reaches an idle parent as a new turn, so the parent may end its turn; `run_in_background: false` blocks and returns inline. Both modes apply to `resume`. A completion notification is a signal and a preview; act on, or validate, the answer `get_subagent_result` returns.
 
 ### Optional: pi-subagents delegation
 
