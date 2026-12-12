@@ -63,13 +63,16 @@ if (import.meta.main) {
 }
 ```
 
-The sibling scripts already carry the guard, one with an explicit comment:
+The sibling scripts already carry the guard, one with an explicit comment (this was `scripts/generate-registry.ts` when the fix landed; #1688 removed it, and `scripts/build-claude-code-plugin.ts` shows the same guard today):
 
 ```ts
-// scripts/generate-registry.ts
+// scripts/build-claude-code-plugin.ts
 // Only run main() when this file is invoked directly (not when imported by tests).
 if (import.meta.main) {
-  main(PROJECT_ROOT)
+  main(PROJECT_ROOT).catch((err: unknown) => {
+    console.error(err instanceof Error ? `Error: ${err.message}` : err)
+    process.exitCode = 1
+  })
 }
 ```
 

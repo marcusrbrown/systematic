@@ -30,17 +30,17 @@ tags:
 
 ## Context
 
-`scripts/generate-registry.ts` reads each skill's frontmatter `description` into `registry/registry.jsonc`. The registry check (`bun run registry:drift`, which runs `bun scripts/generate-registry.ts --check`) compares the generated output against the committed file and fails if they differ. CI reaches it through its single `bun run surfaces:drift` step, which checks every generated surface and names each failure. `bun run build` does not include registry generation, so a description change that passes `build` + `typecheck` + `lint` + `test` locally will fail CI.
+Before #1688, `scripts/generate-registry.ts` read each skill's frontmatter `description` into `registry/registry.jsonc`. The registry check (`bun run registry:drift`, which ran `bun scripts/generate-registry.ts --check`) compared the generated output against the committed file and failed if they differed. CI reached it through its single `bun run surfaces:drift` step, which checks every generated surface and names each failure. `bun run build` did not include registry generation, so a description change that passed `build` + `typecheck` + `lint` + `test` locally failed CI. The same shape holds for the surfaces that remain: those four commands do not run the drift checks, so a source edit can pass all of them and still fail `surfaces:drift` in CI.
 
-**Agent descriptions reach a second generated surface.** Personas listed in `CURATED_PERSONAS` (`src/lib/pi-subagents-personas.ts`) are also exported as committed Pi fixtures under `tests/fixtures/pi-subagents-personas/`, which embed the description verbatim. That surface has its own source-side drift gate, `bun run pi-personas:drift` (`bun scripts/generate-pi-subagents-personas.ts --check`), with a matching `bun run pi-personas:generate`. `registry:drift` does not cover it, so run on its own it is the easier of the two to miss — editing one agent description turned a four-file change into eight. `surfaces:drift` lists the two as separate surfaces and checks both. The same render also produces the personas the npm package ships under `dist/pi-subagents/agents/` at build time; the tarball tests in `tests/unit/package-exports.test.ts` verify them against the fixtures, so no separate command checks that copy.
+**Agent descriptions reach the Pi fixtures.** Personas listed in `CURATED_PERSONAS` (`src/lib/pi-subagents-personas.ts`) are exported as committed Pi fixtures under `tests/fixtures/pi-subagents-personas/`, which embed the description verbatim. That surface has its own source-side drift gate, `bun run pi-personas:drift` (`bun scripts/generate-pi-subagents-personas.ts --check`), with a matching `bun run pi-personas:generate`. Before #1688, `registry:drift` did not cover it, so run on its own it was the easier of the two to miss — editing one agent description turned a four-file change into eight. `surfaces:drift` lists every surface separately and checks all of them. The same render also produces the personas the npm package ships under `dist/pi-subagents/agents/` at build time; the tarball tests in `tests/unit/package-exports.test.ts` verify them against the fixtures, so no separate command checks that copy.
 
 ### The trigger is any bundled-content edit, not only a description
 
-Descriptions are the most common cause, not the only one. Two broader triggers reach the same generated surfaces:
+Descriptions are the most common cause, not the only one. Two broader triggers reached generated surfaces:
 
 **A body edit drifts the Pi fixtures.** The Pi export embeds the full persona text, not just its metadata, and its drift gate compares a SHA-256 hash of the generated content against the committed fixture (`scripts/generate-pi-subagents-personas.ts:106-109`). Any body change alters that hash, so editing an agent's body — with frontmatter untouched — leaves the fixture stale. A branch that added a research scope to one agent's body did exactly this while every targeted test passed; it surfaced only when the full unit suite ran.
 
-**A new file under a skill's `references/` drifts the registry.** The generator calls `walkDir` on each skill directory (`scripts/generate-registry.ts:149`) and records the resulting per-component file list, so adding a reference file changes registry output even when no description moved. On the same branch this produced seven test failures plus a `registry:drift` failure, all from one added schema file.
+**A new file under a skill's `references/` drifted the registry (before #1688).** The generator called `walkDir` on each skill directory (`scripts/generate-registry.ts:149`) and recorded the resulting per-component file list, so adding a reference file changed registry output even when no description moved. On the same branch this produced seven test failures plus a `registry:drift` failure, all from one added schema file. No surface in `scripts/lib/generated-surfaces.ts` reads a skill's file list today, so that edit alone drifts nothing now.
 
 Both are invisible to targeted tests by construction: the drift is between committed generated output and source, and a test that exercises the generator does not compare its output to what is checked in.
 
@@ -67,13 +67,13 @@ bun run surfaces:drift
 
 If `affected` cannot resolve `origin/main`, for example in a shallow clone, run `bun run surfaces:regen` and then `drift`. The full local gate that matches CI is `bun run build && bun run typecheck && bun run lint && bun test tests/unit && bun run surfaces:drift`.
 
-An **agent** change of any kind — description or body — and any change to a skill's file set reaches both the registry and the Pi fixtures, so both are regenerated and checked by the sequence above without naming them. The individual scripts (`registry:generate`, `registry:drift`, `pi-personas:generate`, `pi-personas:drift`) stay callable when you want one surface alone.
+An **agent** change reaches two surfaces, and the sequence above regenerates and checks whichever apply without naming them. `pi-personas` lists `agents/**/*.md` as a trigger, and a description or body edit to a *curated* agent changes its fixture (an uncurated agent can trigger the check without changing one). `schema` also lists `agents/**/*.md` and `skills/**/SKILL.md` as triggers, but its outputs hold only names, so it changes only when an agent or skill is added, removed or renamed. `skills/agent-browser/SKILL.md` is the one skill file that is itself generated output: a hand edit there makes the `agent-browser` surface stale (`selectAffected` counts a changed output, `scripts/lib/generated-surfaces.ts:337-343`), and `affected --run` overwrites it. The individual scripts (`pi-personas:generate`, `pi-personas:drift`, `agent-browser:build`, `agent-browser:drift` and the rest named in the surface list) stay callable when you want one surface alone. Before #1688, an agent change or a skill's file set also reached the registry, with `registry:generate` and `registry:drift` callable the same way.
 
-When delegating skill or agent edits to subagents, put `bun run surfaces:affected --run` and `bun run surfaces:drift` in the verification checklist explicitly — the standard `build` + `typecheck` + `lint` + `test` gate does not cover either surface.
+When delegating skill or agent edits to subagents, put `bun run surfaces:affected --run` and `bun run surfaces:drift` in the verification checklist explicitly — the standard `build` + `typecheck` + `lint` + `test` gate does not cover the drift checks.
 
 ### A passing drift check is not proof that nothing else moved
 
-`registry:drift` proves the committed output is **fresh** relative to source. It does not prove that no identifier changed — a rename regenerates cleanly and passes just the same. For a description-only edit, inspect the regenerated diff and confirm the stronger invariant: only `description` values changed, no component `name`, `files`, or dependency entries changed, and no Pi fixture filename changed.
+A passing `*:drift` check, or `surfaces:drift`, proves the committed output is **fresh** relative to source. It does not prove that no identifier changed — a rename regenerates cleanly and passes just the same. For a description-only edit, inspect the regenerated diff and confirm the stronger invariant: only the description text changed, and no Pi fixture filename changed. Before #1688 the same check also covered the registry, where it meant no component `name`, `files` or dependency entry changed.
 
 A changed fixture filename signals an identity or sanitization change rather than ordinary description drift. That distinction matters because bundled agents reach five separate identifier namespaces with no shared alias layer, so an accidental rename is a cross-harness migration rather than a metadata edit.
 
@@ -93,7 +93,7 @@ A new generated output belongs in the one list, and several gates fail until it 
 
 ## Why This Matters
 
-The registry is the source of truth for OCX component installation. A stale description means users installing via `npx ocx add frontend-design` get outdated metadata. The CI gate catches this, but discovering the failure only in CI wastes a push cycle.
+The registry was the source of truth for OCX component installation, so a stale description meant users installing via `npx ocx add frontend-design` got outdated metadata. The CI gate catches that kind of drift, but discovering the failure only in CI wastes a push cycle.
 
 ## When to Apply
 
@@ -105,24 +105,33 @@ The registry is the source of truth for OCX component installation. A stale desc
 
 ## Examples
 
-**Failure scenario:**
+The first two sequences are the original incident, kept as history. A skill description edit then reached `registry/registry.jsonc`, which #1688 removed, so an edit to a skill such as `frontend-design` no longer changes any committed output. The exception is `skills/agent-browser/SKILL.md`, which is itself generated output. An edit to a curated agent still changes the Pi persona fixtures. The third sequence is the one that works today.
+
+**Failure scenario (historical):**
 
 1. Update `skills/frontend-design/SKILL.md` description to mention OKLCH and absolute bans
 2. Run `bun run build && bun run typecheck && bun run lint && bun test` — all pass
 3. Push to PR — CI's `surfaces:drift` step fails and names the registry surface
 
-**Correct sequence:**
+**Correct sequence (historical):**
 
 1. Update `skills/frontend-design/SKILL.md` description
 2. Run `bun run surfaces:affected --run` — regenerates `registry/registry.jsonc` with the new description, then checks it
 3. Commit both files together
 4. Run `bun run surfaces:drift`, then push — CI passes
 
+**Correct sequence (today, an agent edit):**
+
+1. Update the `description` in a curated agent, for example `agents/research/best-practices-researcher.md`
+2. Run `bun run surfaces:affected --run` — regenerates the Pi persona fixtures under `tests/fixtures/pi-subagents-personas/`, then checks them
+3. Commit the agent and the regenerated fixtures together
+4. Run `bun run surfaces:drift`, then push — CI passes
+
 ## Related
 
 - `scripts/generate-ce-connect-helper.ts` and `scripts/generate-ce-review-validator.ts` — the two bundle generators whose drift check compares a source digest
-- `scripts/generate-registry.ts` — the generator script
+- `scripts/generate-registry.ts` — the generator script (removed in #1688)
 - `scripts/lib/generated-surfaces.ts` — the list of generated surfaces behind `surfaces:affected`, `surfaces:regen` and `surfaces:drift`
-- `registry/registry.jsonc` — the generated output
+- `registry/registry.jsonc` — the generated output (removed in #1688)
 - PR #418 — where this gap was caught
 - [`docs/solutions/best-practices/vendor-npm-packaged-skill-as-generated-artifact-2026-07-28.md`](../best-practices/vendor-npm-packaged-skill-as-generated-artifact-2026-07-28.md) — the same generate-and-drift discipline applied to an npm-packaged vendored skill, with a second drift signal on the attribution version
