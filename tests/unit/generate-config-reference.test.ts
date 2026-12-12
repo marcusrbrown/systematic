@@ -225,6 +225,20 @@ describe('generateConfigReference', () => {
     expect(content).not.toContain('## orchestration')
   })
 
+  test('the sketcher section documents both sub-fields, the valid tools values and the user-only rule', () => {
+    const content = generateFn('2.11.0')
+    const start = content.indexOf('## sketcher')
+    expect(start).toBeGreaterThan(-1)
+    const rest = content.slice(start + 1)
+    const nextH2 = rest.search(/\n## /)
+    const section = nextH2 === -1 ? rest : rest.slice(0, nextH2)
+    expect(section).toContain('### enabled')
+    expect(section).toContain('### tools')
+    expect(section).toContain('**Valid values:** `shell`, `execute`, `both`')
+    expect(section).toContain('**Default:** `"shell"`')
+    expect(section).toContain('User-owned only')
+  })
+
   test('no heading carries an angle bracket outside backticks, which MDX reads as an unclosed tag', () => {
     const content = generateFn('2.11.0')
     const bare = content

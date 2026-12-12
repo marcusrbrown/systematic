@@ -19,6 +19,7 @@ import {
 import {
   PI_SUBAGENTS_PROTECTED_FIELDS,
   SECURITY_OVERLAY_FIELDS,
+  type SketcherTools,
   SystematicConfigSchema,
 } from './config-schema.js'
 import {
@@ -62,6 +63,12 @@ import {
 export interface BootstrapConfig {
   enabled: boolean
   file?: string
+}
+
+/** The resolved `sketcher` block: off by default, with the shell tool. */
+export interface SketcherConfig {
+  enabled: boolean
+  tools: SketcherTools
 }
 
 export type OverlayConfig = Record<string, unknown>
@@ -313,6 +320,13 @@ export interface SystematicConfig {
    * project config's value is stripped at load with a warning.
    */
   orchestrator_routing_file?: string
+  /**
+   * The merged `sketcher` block from user and custom config only, each field
+   * taken from the last layer that sets it. Always present: off, with the
+   * `shell` tool, when no layer sets it. A project config's value is stripped
+   * at load with a warning.
+   */
+  sketcher: SketcherConfig
 }
 
 export const DEFAULT_CONFIG: SystematicConfig = {
@@ -327,6 +341,7 @@ export const DEFAULT_CONFIG: SystematicConfig = {
   pi_subagents: { categories: {}, agents: {} },
   skills_as_commands: true,
   allow_project_profiles: false,
+  sketcher: { enabled: false, tools: 'shell' },
 }
 
 /**
@@ -351,6 +366,7 @@ interface RawSystematicConfig
     | 'searchUnreadable'
     | 'council_seats'
     | 'orchestrator_routing_file'
+    | 'sketcher'
   > {
   agents?: unknown
   categories?: unknown
@@ -360,6 +376,8 @@ interface RawSystematicConfig
   /** As the file wrote it (schema-validated for a user-level file, stripped from a project file). */
   council_seats?: Record<string, CouncilSeat>
   orchestrator_routing_file?: string
+  /** As the file wrote it: any field may be absent. */
+  sketcher?: Partial<SketcherConfig>
   profiles?: Record<string, RawProfileBundle>
   profile?: string | null
 }
@@ -498,6 +516,7 @@ const PROJECT_ALWAYS_PROTECTED_FIELDS = new Set([
   'connect',
   'council_seats',
   'orchestrator_routing_file',
+  'sketcher',
 ])
 
 /** The `search` fields only user and custom config may set. */
@@ -1357,6 +1376,15 @@ function collectProjectProtectedFields(
       ? [
           {
             fieldPath: 'orchestrator_routing_file' as const,
+            outcome: 'blocked' as const,
+            sourceKind: 'project' as const,
+          },
+        ]
+      : []),
+    ...(Object.hasOwn(rawConfig, 'sketcher')
+      ? [
+          {
+            fieldPath: 'sketcher' as const,
             outcome: 'blocked' as const,
             sourceKind: 'project' as const,
           },
@@ -2333,6 +2361,22 @@ function mergeRoutingFile(
   return file === undefined ? {} : { orchestrator_routing_file: file }
 }
 
+/**
+ * `sketcher` of the chain: each field from the last file that sets it, over the
+ * defaults. The project's value was stripped before this point.
+ */
+function mergeSketcher(sources: readonly FileConfigSource[]): {
+  sketcher: SketcherConfig
+} {
+  const merged: SketcherConfig = { ...DEFAULT_CONFIG.sketcher }
+  for (const source of sources) {
+    const block = source.config.sketcher
+    if (block?.enabled !== undefined) merged.enabled = block.enabled
+    if (block?.tools !== undefined) merged.tools = block.tools
+  }
+  return { sketcher: merged }
+}
+
 /** `bootstrap` fields spread in chain order, each file's fields over the ones before it. */
 function mergeBootstrap(sources: readonly FileConfigSource[]): BootstrapConfig {
   const merged: BootstrapConfig = { ...DEFAULT_CONFIG.bootstrap }
@@ -2542,6 +2586,15 @@ function loadConfigLayers(
     boundedProjectStrip.sink,
   )
 
+  // Same rule for `sketcher`: it decides which tools an agent is offered, so a
+  // repository cannot turn it on or pick its tools.
+  emitTopLevelProtectedFieldWarning(
+    projectSource,
+    'sketcher',
+    `\`sketcher\` in project config (%PATH%) is only valid in user config or OPENCODE_CONFIG_DIR config and has been ignored.`,
+    boundedProjectStrip.sink,
+  )
+
   emitProjectSearchProtectedWarnings(projectSource, boundedProjectStrip.sink)
 
   const suppressedStripCount = boundedProjectStrip.suppressedCount()
@@ -2673,6 +2726,7 @@ function loadConfigLayers(
     ...mergeConnect(sources),
     ...mergeCouncilSeats(sources),
     ...mergeRoutingFile(sources),
+    ...mergeSketcher(sources),
   }
 
   // Drop removed names from the effective config and warn about each one.

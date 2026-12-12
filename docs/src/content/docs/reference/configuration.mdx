@@ -1386,6 +1386,75 @@ Path to a text file whose contents are appended to the orchestrator prompt, for 
 ```
 
 
+## sketcher
+
+`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on and `tools` selects what it can reach. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.
+
+**Type:** `object`
+**Examples:**
+
+```json
+{
+  "enabled": true
+}
+```
+
+```json
+{
+  "enabled": true,
+  "tools": "both"
+}
+```
+
+```json
+{
+  "enabled": false
+}
+```
+
+
+### enabled
+
+Turns on the `sketcher` agent, an opt-in minimal primary agent for OpenCode v2. Off by default: while it is off the agent is not registered.
+
+**Type:** `boolean`
+**Default:** `false`
+
+**Examples:**
+
+```json
+true
+```
+
+```json
+false
+```
+
+
+### tools
+
+Selects what the `sketcher` agent can reach. `shell` offers the host shell tool, `execute` offers the Code Mode `execute` tool, and `both` offers both. `execute` reaches the shell only when the host has full Code Mode on.
+
+**Type:** `string`
+
+**Valid values:** `shell`, `execute`, `both`
+**Default:** `"shell"`
+
+**Examples:**
+
+```json
+shell
+```
+
+```json
+execute
+```
+
+```json
+both
+```
+
+
 ## Profile Bundle Overlay Fields
 
 Each named bundle under `profiles` may set `agents.<name>` and `categories.<name>` entries using a routing-only subset of the [Agent/Category Overlay Fields](#agentcategory-overlay-fields): `model`, `variant`, `temperature`, `top_p`, and the harness routing blocks `opencode`/`pi`. Non-routing fields (`permission`, `skills`, `mode`, `hidden`, `disable`, `steps`, `color`) are rejected.

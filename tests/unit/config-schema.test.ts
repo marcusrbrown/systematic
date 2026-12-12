@@ -512,6 +512,82 @@ describe('SystematicConfigSchema', () => {
     })
   })
 
+  describe('sketcher', () => {
+    test('is optional: an omitted field leaves no key', () => {
+      const result = SystematicConfigSchema.safeParse({})
+      expect(result.success).toBe(true)
+      if (result.success) expect(result.data).not.toHaveProperty('sketcher')
+    })
+
+    test('an empty block resolves to off with the shell tool', () => {
+      const result = SystematicConfigSchema.safeParse({ sketcher: {} })
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.sketcher).toEqual({ enabled: false, tools: 'shell' })
+      }
+    })
+
+    test('accepts the key on with tools set to both', () => {
+      const result = SystematicConfigSchema.safeParse({
+        sketcher: { enabled: true, tools: 'both' },
+      })
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.sketcher).toEqual({ enabled: true, tools: 'both' })
+      }
+    })
+
+    test('a block that sets only tools leaves the key off', () => {
+      const result = SystematicConfigSchema.safeParse({
+        sketcher: { tools: 'execute' },
+      })
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.sketcher).toEqual({
+          enabled: false,
+          tools: 'execute',
+        })
+      }
+    })
+
+    test.each(['shell', 'execute', 'both'])('accepts tools %s', (tools) => {
+      expect(
+        SystematicConfigSchema.safeParse({ sketcher: { tools } }).success,
+      ).toBe(true)
+    })
+
+    test('rejects an unknown tools value with a message naming the three values', () => {
+      const result = SystematicConfigSchema.safeParse({
+        sketcher: { tools: 'bash' },
+      })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        const issue = firstIssue(result.error.issues)
+        expect(issue.path).toEqual(['sketcher', 'tools'])
+        expect(issue.message).toContain('shell')
+        expect(issue.message).toContain('execute')
+        expect(issue.message).toContain('both')
+      }
+    })
+
+    test.each([
+      ['a string enabled', { enabled: 'yes' }],
+      ['a numeric enabled', { enabled: 1 }],
+      ['an unknown key', { enabled: true, model: 'a/b' }],
+    ])('rejects %s at the sketcher path', (_label, block) => {
+      const result = SystematicConfigSchema.safeParse({ sketcher: block })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(firstIssue(result.error.issues).path[0]).toBe('sketcher')
+      }
+    })
+
+    test('the field is tagged project-or-higher', () => {
+      const schema = unwrapForMeta(SystematicConfigSchema.shape.sketcher)
+      expect(z.globalRegistry.get(schema)?.trust).toBe('project-or-higher')
+    })
+  })
+
   describe('allow_project_profiles', () => {
     test('defaults to false when omitted', () => {
       const result = SystematicConfigSchema.safeParse({})

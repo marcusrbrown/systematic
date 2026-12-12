@@ -9196,3 +9196,140 @@ describe('council_seats and orchestrator_routing_file config fields', () => {
     })
   })
 })
+
+describe('sketcher config field', () => {
+  const tracker = createTempDirTracker()
+  afterEach(() => {
+    tracker.cleanup()
+  })
+
+  function setup() {
+    const root = tracker.track(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-sketcher-config-')),
+    )
+    const homeDir = path.join(root, 'home')
+    const projectDir = path.join(root, 'project')
+    const customDir = path.join(root, 'custom')
+    const userDir = path.join(homeDir, '.config/opencode')
+    for (const dir of [
+      userDir,
+      customDir,
+      path.join(projectDir, '.opencode'),
+    ]) {
+      fs.mkdirSync(dir, { recursive: true })
+    }
+    const write = (file: string, config: unknown) =>
+      fs.writeFileSync(file, JSON.stringify(config))
+    const warnings: string[] = []
+    return {
+      warnings,
+      user: (config: unknown) =>
+        write(path.join(userDir, 'systematic.json'), config),
+      userLocal: (config: unknown) =>
+        write(path.join(userDir, 'systematic.local.json'), config),
+      project: (config: unknown) =>
+        write(path.join(projectDir, '.opencode/systematic.json'), config),
+      custom: (config: unknown) =>
+        write(path.join(customDir, 'systematic.json'), config),
+      load: (withCustom = false) =>
+        loadConfigWithSources(projectDir, {
+          homeDir,
+          customConfigDir: withCustom ? customDir : null,
+          warningSink: (message) => warnings.push(message),
+        }),
+    }
+  }
+
+  test('an empty config resolves to off with the shell tool and no warning', () => {
+    const t = setup()
+    const { config } = t.load()
+    expect(config.sketcher).toEqual({ enabled: false, tools: 'shell' })
+    expect(DEFAULT_CONFIG.sketcher).toEqual({ enabled: false, tools: 'shell' })
+    expect(t.warnings).toEqual([])
+  })
+
+  test('user config with the key on and tools both resolves to those values', () => {
+    const t = setup()
+    t.user({ sketcher: { enabled: true, tools: 'both' } })
+    expect(t.load().config.sketcher).toEqual({ enabled: true, tools: 'both' })
+    expect(t.warnings).toEqual([])
+  })
+
+  test('a user config that sets only tools leaves the key off', () => {
+    const t = setup()
+    t.user({ sketcher: { tools: 'execute' } })
+    expect(t.load().config.sketcher).toEqual({
+      enabled: false,
+      tools: 'execute',
+    })
+  })
+
+  test('fields merge across layers, each layer over the ones before it', () => {
+    const t = setup()
+    t.user({ sketcher: { enabled: true, tools: 'both' } })
+    t.userLocal({ sketcher: { tools: 'execute' } })
+    t.custom({ sketcher: { enabled: false } })
+    expect(t.load(true).config.sketcher).toEqual({
+      enabled: false,
+      tools: 'execute',
+    })
+  })
+
+  test('CONFIG_PROTECTED_FIELD_PATHS lists the field', () => {
+    expect(CONFIG_PROTECTED_FIELD_PATHS).toContain('sketcher')
+  })
+
+  describe('project config can never set it', () => {
+    test('a project value is ignored with one named warning, and the metadata records it', () => {
+      const t = setup()
+      t.project({ sketcher: { enabled: true, tools: 'both' } })
+      const { config, metadata } = t.load()
+      expect(config.sketcher).toEqual({ enabled: false, tools: 'shell' })
+      expect(t.warnings).toHaveLength(1)
+      expect(t.warnings[0]).toContain('`sketcher`')
+      expect(t.warnings[0]).toContain('project config')
+      expect(t.warnings[0]).toContain('has been ignored')
+      expect(metadata.protectedFields).toContainEqual({
+        fieldPath: 'sketcher',
+        outcome: 'blocked',
+        sourceKind: 'project',
+      })
+    })
+
+    test('the user value is used and the project value contributes nothing', () => {
+      const t = setup()
+      t.user({ sketcher: { enabled: true, tools: 'execute' } })
+      t.project({ sketcher: { enabled: false, tools: 'both' } })
+      expect(t.load().config.sketcher).toEqual({
+        enabled: true,
+        tools: 'execute',
+      })
+      expect(t.warnings).toHaveLength(1)
+    })
+
+    test('a malformed project value is stripped before validation and never fails the load', () => {
+      const t = setup()
+      t.project({ sketcher: 'on' })
+      expect(t.load().config.sketcher).toEqual({
+        enabled: false,
+        tools: 'shell',
+      })
+      expect(t.warnings).toHaveLength(1)
+    })
+  })
+
+  describe('a malformed user value fails the load with a clear error', () => {
+    test('an unknown tools value names the field and the three values', () => {
+      const t = setup()
+      t.user({ sketcher: { tools: 'bash' } })
+      expect(() => t.load()).toThrow(/sketcher/)
+      expect(() => t.load()).toThrow(/shell.*execute.*both/s)
+    })
+
+    test('a non-boolean enabled names the field', () => {
+      const t = setup()
+      t.user({ sketcher: { enabled: 'yes' } })
+      expect(() => t.load()).toThrow(/sketcher/)
+    })
+  })
+})
