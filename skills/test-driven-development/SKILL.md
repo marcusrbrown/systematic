@@ -187,7 +187,7 @@ Confirm:
 
 **Other tests fail?** Fix now.
 
-While working, run only the test files your change touches. Run the project's wider suite once before you submit, not after every edit, and again only if it failed and you fixed something. If the project documents its own test tiers or commands (in AGENTS.md, README or package scripts), follow those.
+While working, run only the test files that cover your change. Run the project's wider suite once before you submit, not after every edit, and again only if the code changed after it last ran. If the project documents its own test tiers or commands (in AGENTS.md, README or package scripts), follow those.
 
 ### REFACTOR - Clean Up
 
@@ -339,7 +339,7 @@ Before marking work complete:
 - [ ] Watched each test fail before implementing
 - [ ] Each test failed for expected reason (feature missing, not typo)
 - [ ] Wrote minimal code to pass each test
-- [ ] All tests pass (touched files while working, the project's wider suite once before submitting)
+- [ ] All tests pass (the files that cover your change while working, the project's wider suite once before submitting)
 - [ ] Output pristine (no errors, warnings)
 - [ ] Tests use real code (mocks only if unavoidable)
 - [ ] Edge cases and errors covered
