@@ -23,7 +23,7 @@ tags:
 
 # OpenCode plugin config key is `plugin` on v1 and `plugins` on v2
 
-> **OpenCode v2 reads a different key.** The incident below is OpenCode v1. A v2 host (2.2.5 and later) reads a plural `plugins` array, and Systematic supports both hosts from one package. The key is a property of the host line, so check which line a doc or config targets before choosing it. See [OpenCode v2](#opencode-v2).
+> **OpenCode v2 uses a different key.** The incident below is OpenCode v1, which reads only the singular `plugin`. A v2 host (2.2.5 and later) reads a plural `plugins` array, and also folds a legacy singular `plugin` list into it. Systematic supports both hosts from one package. Write `plugin` for v1 and `plugins` for v2, so check which line a doc or config targets before choosing the key. See [OpenCode v2](#opencode-v2).
 
 ## Context
 
@@ -50,13 +50,13 @@ The repo's own `opencode.json` and the integration tests already used the singul
 
 ### OpenCode v2
 
-On OpenCode v2 (2.2.5 and later), the key is the plural `plugins`:
+On OpenCode v2 (2.2.5 and later), the recommended key is the plural `plugins`:
 
 ```json
 { "plugins": ["@fro.bot/systematic@latest"] }
 ```
 
-The key is `plugins` on v2 (HARNESSES.md, OpenCode v2 section). `systematic setup --harness opencode` writes only `plugin` and refuses an existing `plugins` (`src/lib/setup.ts:315-319`). With OCX 2.0.15, both the `systematic/plugin` component and the `standalone` and `omo` profiles wrote the singular `plugin` key (local `ocx@2.0.15` probe, #1245), and OCX rejected `plugins` in a component manifest. OCX against an OpenCode v2 host was never probed, and OCX support is now removed (#1688).
+The key is `plugins` on v2 (HARNESSES.md, OpenCode v2 section). A v2 host also accepts the v1 singular `plugin` and merges it into `plugins`, with the `plugin` entries first; see the source reading under [Examples](#examples). `plugins` stays the recommended v2 key because it is the key the v2 host contract in HARNESSES.md names and the one the v2 test fixtures write. `systematic setup --harness opencode` writes only `plugin` and refuses an existing `plugins` (`src/lib/setup.ts:315-319`). With OCX 2.0.15, both the `systematic/plugin` component and the `standalone` and `omo` profiles wrote the singular `plugin` key (local `ocx@2.0.15` probe, #1245), and OCX rejected `plugins` in a component manifest. OCX against an OpenCode v2 host was never probed, and OCX support is now removed (#1688).
 
 ## Why This Matters
 
@@ -76,7 +76,9 @@ Ground truth confirming the singular key on v1:
 - Systematic's setup code writes only the v1 `plugin` key and refuses an existing `plugins` entry — `src/lib/setup.ts:315-319`: *"`plugins` (plural) is the OpenCode v2 key. Setup writes only the OpenCode v1 `plugin` key and left this file unchanged."* When this doc was written the same check rejected the plural as unsupported; it now names it as the v2 key.
 - Systematic's v1 OpenCode integration tests build `{ plugin: [pluginPath] }` — `tests/integration/opencode.test.ts:327,332`.
 
-Ground truth for the plural key on v2: the install page (`docs/src/content/docs/getting-started/installation.mdx`) says v2 reads `plugins`, and the v2 test fixture writes `plugins` and moves a `plugin` list there (`withScriptedProvider` in `tests/integration/fixtures/opencode-host.ts`), as `startAgentHost` in `tests/integration/opencode-v2.test.ts` does. What a v2 host does with a `plugin` key is not recorded here.
+Ground truth for the plural key on v2: the install page (`docs/src/content/docs/getting-started/installation.mdx`) says v2 reads `plugins`, and the v2 test fixture writes `plugins` and moves a `plugin` list there (`withScriptedProvider` in `tests/integration/fixtures/opencode-host.ts`), as `startAgentHost` in `tests/integration/opencode-v2.test.ts` does.
+
+What a v2 host does with a singular `plugin` key comes from reading upstream `anomalyco/opencode` source at the tags `v2.0.0`, `v2.2.5` (`v2Floor` in `scripts/opencode-host-pins.json`), `v2.2.6`, `v2.3.0` and `v2.5.1` (`v2` in that file). It was not observed on a live host. In `packages/core/src/config/normalize.ts`, `normalize` builds `legacyPlugins` from `input.plugin` (a string, or a `[package, options]` pair) and `nativePlugins` from `input.plugins`, then sets `encoded.plugins = [...legacyPlugins, ...nativePlugins]` (lines 185-190 at v2.2.5, v2.2.6 and v2.3.0; lines 207-212 at v2.5.1). `parseInfo` in `packages/core/src/config.ts` runs `ConfigNormalize.normalize` on every config file (line 148 at v2.2.5), and the plugin loader in `packages/core/src/config/plugin/source.ts` reads only the normalised `info.plugins` (checked at v2.2.5 and v2.5.1). No deprecation or removal diagnostic names the singular key at v2.5.1. So the floor and the pin both load a plugin listed under `plugin`. At v2.0.0 only the `input.plugin` read in `normalize` was checked. Versions below 2.0.0 and tags not listed above were not read.
 
 The clinching signal: the project's own code enforced the singular key while its docs taught the plural. When your runtime already validates a shape, the docs must match the shape the code enforces. That still holds with two hosts: the code and the docs both have to name the key for the host line they describe.
 

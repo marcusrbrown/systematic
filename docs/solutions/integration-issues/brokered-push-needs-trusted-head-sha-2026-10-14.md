@@ -71,8 +71,10 @@ The action receives the anchor and the repository's content paths:
 trusted-head-sha: ${{ steps.prehead.outputs.sha }}
 # Default brokered-push paths are src/, packages/*/src/ and docs/.
 # .github, scripts, package.json and lockfiles stay denied by the action.
-brokered-push-extra-paths: skills,agents,tests,registry
+brokered-push-extra-paths: skills,agents,tests
 ```
+
+The `Run Fro Bot` step in `.github/workflows/fro-bot.yaml` passes exactly `skills,agents,tests` for `brokered-push-extra-paths`, and the "Fro Bot brokered push anchor" test in `tests/unit/fro-bot-workflow.test.ts` pins that value.
 
 Pull request events keep their existing checkout, and an empty output leaves `trusted-head-sha` empty, which is the action's default. The SHA is the same-repository head at comment time. It anchors checkout and the push base; it does not mean the code was reviewed, and that head's code runs during the job.
 
