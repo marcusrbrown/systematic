@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
-import os from 'node:os'
+
 import path from 'node:path'
 import * as yaml from 'js-yaml'
 import { GENERATED_SURFACES } from '../../scripts/lib/generated-surfaces.ts'
@@ -14,45 +14,14 @@ import {
   type HostLock,
   syncHostLock,
 } from '../../scripts/sync-host-locks.ts'
+import { copyLockDir, LOCKS, REPO_ROOT } from '../helpers/host-locks-shared.js'
 
-/**
- * OpenSSF Scorecard's Pinned-Dependencies check flags `npm install <pkg>@<ver>`
- * in a workflow, because an exact version is not a hash. It accepts `npm ci`,
- * which installs only what a committed lockfile records, integrity hash
- * included. The v2 host CLI is therefore installed from a committed lock under
- * `scripts/host-locks/`, and the lock must name the version in
- * `scripts/opencode-host-pins.json`. Renovate bumps only the pin file; the
- * `host-locks` generated surface (run by `postupgrade`) regenerates the lock
- * in the same PR. These tests keep
- * the three in agreement.
- *
- * The v1 CLI jobs launch through `bunx`, which Scorecard does not parse, and
- * install nothing through npm, so they need no lock.
- */
-
-const REPO_ROOT = path.resolve(import.meta.dir, '../..')
 const WORKFLOWS_DIR = path.join(REPO_ROOT, '.github/workflows')
 
 const pins = readOpencodeHostPins()
 
-/** `describe.each` and `test.each` take a mutable array. */
-const LOCKS: HostLock[] = [...HOST_LOCKS]
-
 function pinFor(lock: HostLock): string {
   return pins[lock.pinKey]
-}
-
-function copyLockDir(lock: HostLock): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-locks-'))
-  const target = path.join(dir, lock.dir)
-  fs.mkdirSync(target, { recursive: true })
-  for (const file of ['package.json', 'package-lock.json']) {
-    fs.copyFileSync(
-      path.join(REPO_ROOT, lock.dir, file),
-      path.join(target, file),
-    )
-  }
-  return dir
 }
 
 function readJson(file: string): Record<string, unknown> {
@@ -235,44 +204,6 @@ describe.each(LOCKS)('host lock $dir', (lock) => {
     afterEach(() => {
       if (savedPath !== undefined) process.env.PATH = savedPath
       savedPath = undefined
-    })
-
-    test('leaves the existing lock untouched when npm fails', () => {
-      const { dir } = withFakeNpm('#!/bin/bash\necho boom >&2\nexit 1\n')
-      try {
-        const before = snapshot(dir)
-
-        expect(() => syncHostLock(dir, lock, '9999.2.1')).toThrow()
-        expect(snapshot(dir)).toEqual(before)
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true })
-      }
-    })
-
-    test('leaves the existing lock untouched when npm writes a lock without the platform entry', () => {
-      // A lock that resolves the CLI but lacks the runner's platform package is
-      // the incomplete result `npm ci` would turn into a launcher fallback.
-      const { dir } = withFakeNpm(
-        [
-          '#!/bin/bash',
-          'cat > package-lock.json <<EOF',
-          '{"lockfileVersion":3,"packages":{',
-          '"":{"dependencies":{"@opencode/cli":"9999.2.1"}},',
-          `"node_modules/@opencode/cli":{"version":"9999.2.1","resolved":"https://registry.npmjs.org/x.tgz","integrity":"${digest(64)}"}`,
-          '}}',
-          'EOF',
-        ].join('\n'),
-      )
-      try {
-        const before = snapshot(dir)
-
-        expect(() => syncHostLock(dir, lock, '9999.2.1')).toThrow(
-          /cli-linux-x64/,
-        )
-        expect(snapshot(dir)).toEqual(before)
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true })
-      }
     })
 
     test('does not call npm or write anything when the lock already agrees', () => {

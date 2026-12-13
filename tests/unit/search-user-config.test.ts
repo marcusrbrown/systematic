@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test'
-import { spawn, spawnSync } from 'node:child_process'
+
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,20 +27,14 @@ import {
   writeUserLocalSearch,
   writeUserSearch,
 } from '../helpers/search-external-env.js'
-import { createTempDirTracker } from '../helpers/temp-dirs.js'
+import { createSearchUserConfigFixtures } from '../helpers/search-user-config-shared.js'
 import { withXdgConfigHome } from '../helpers/xdg-env.js'
 
-const temp = createTempDirTracker()
+const { makeTempDir, temp } = createSearchUserConfigFixtures()
 
 afterEach(() => {
   temp.cleanup()
 })
-
-function makeTempDir(label: string): string {
-  return temp.track(
-    fs.mkdtempSync(path.join(os.tmpdir(), `systematic-search-user-${label}-`)),
-  )
-}
 
 describe('SearchSettingsSchema', () => {
   test('accepts an empty block and an enabled block', () => {
@@ -1219,36 +1213,6 @@ describe('loadUserLevelSearchSettings', () => {
     expect(loaded.settings).toEqual({ enabled: false })
     expect(loaded.unreadable).toBe(true)
     expect(loaded.warnings).toHaveLength(1)
-  })
-
-  test('a FIFO or a directory at a user-level path is unreadable, not a hang', () => {
-    const { homeDir, userConfigDir } = layout()
-    const fifo = path.join(userConfigDir, 'systematic.json')
-    expect(spawnSync('mkfifo', [fifo]).status).toBe(0)
-    // A one-shot writer lets a blocking read return, so a reader that still
-    // blocks fails the assertions below instead of wedging the run.
-    const writer = spawn('sh', ['-c', 'echo "{}" > "$0"', fifo], {
-      stdio: 'ignore',
-    })
-    try {
-      const loaded = loadUserLevelSearchSettings({
-        homeDir,
-        customConfigDir: null,
-      })
-      expect(loaded.unreadable).toBe(true)
-      expect(loaded.readFailures).toHaveLength(1)
-      expect(loaded.warnings.join('\n')).toContain(fifo)
-    } finally {
-      writer.kill()
-    }
-
-    const local = path.join(userConfigDir, 'systematic.local.json')
-    fs.mkdirSync(local)
-    const withDirectory = loadUserLevelSearchSettings({
-      homeDir,
-      customConfigDir: null,
-    })
-    expect(withDirectory.readFailures.join('\n')).toContain(local)
   })
 
   test('user enabled:false survives a custom file with no search block', () => {

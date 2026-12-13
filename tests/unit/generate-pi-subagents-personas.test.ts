@@ -23,7 +23,7 @@ import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { fileURLToPath } from 'node:url'
+
 // Drift-check types and helpers live in the script (fixture management)
 import {
   checkDrift,
@@ -41,11 +41,9 @@ import {
   type ManifestEntry,
   sanitizeName,
 } from '../../src/lib/pi-subagents-personas.ts'
+import { REPO_ROOT } from '../helpers/generate-pi-subagents-personas-shared.js'
 import { ROLE_NAMES } from '../helpers/orchestration-roles.ts'
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const REPO_ROOT = path.resolve(__dirname, '../..')
 const COMMITTED_FIXTURE_DIR = path.join(
   REPO_ROOT,
   'tests',
@@ -747,65 +745,12 @@ describe('checkDrift', () => {
 // ---------------------------------------------------------------------------
 
 describe('CLI --check integration', () => {
-  const GENERATOR = path.join(
-    REPO_ROOT,
-    'scripts',
-    'generate-pi-subagents-personas.ts',
-  )
   const FIXTURE_DIR = path.join(
     REPO_ROOT,
     'tests',
     'fixtures',
     'pi-subagents-personas',
   )
-
-  test('--check exits 0 when committed fixtures match generated output', () => {
-    // The committed fixture directory must exist and contain up-to-date files.
-    // This is the source-side drift gate equivalent to registry --check.
-    expect(fs.existsSync(FIXTURE_DIR)).toBe(true)
-
-    const result = Bun.spawnSync(['bun', GENERATOR, '--check'], {
-      cwd: REPO_ROOT,
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
-    const stderr = result.stderr.toString()
-    if (result.exitCode !== 0) {
-      throw new Error(
-        `--check failed unexpectedly.\nstdout: ${result.stdout.toString()}\nstderr: ${stderr}`,
-      )
-    }
-    expect(result.exitCode).toBe(0)
-    expect(stderr).toBe('')
-  })
-
-  test('--check exits 1 naming the stale file when a fixture file is perturbed', () => {
-    expect(fs.existsSync(FIXTURE_DIR)).toBe(true)
-
-    const files = fs.readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.md'))
-    expect(files.length).toBeGreaterThan(0)
-
-    // Perturb the first file in the real fixture dir, run --check, then restore.
-    const firstFile = files[0]
-    if (firstFile === undefined) throw new Error('No fixture .md files found')
-    const target = path.join(FIXTURE_DIR, firstFile)
-    const original = fs.readFileSync(target, 'utf-8')
-    try {
-      fs.writeFileSync(target, `${original}\n<!-- perturbed -->`, 'utf-8')
-
-      const result = Bun.spawnSync(['bun', GENERATOR, '--check'], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(result.exitCode).toBe(1)
-      // stderr must name the stale file
-      const stderr = result.stderr.toString()
-      expect(stderr).toContain(firstFile)
-    } finally {
-      fs.writeFileSync(target, original, 'utf-8')
-    }
-  })
 
   test('--check exits 1 when fixture dir is missing entirely', () => {
     // The fixture dir is required for --check. If it doesn't exist, the

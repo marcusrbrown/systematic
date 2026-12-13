@@ -19,7 +19,6 @@ import {
   isSubagentReport,
   PARENT_FINAL_MARKER,
   parentResultTextOf,
-  plantDelegatedExternalFixture,
   plantDelegatedSearchFixture,
   researcherSystemMarker,
   systemTextOf,
@@ -882,34 +881,6 @@ describe('request readers and fixture', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, '---\nname: r\n---\n')
     expect(() => researcherSystemMarker(root)).toThrow('no body')
-  })
-
-  test('planting the external fixture writes the source folder and the proposing project file', () => {
-    const root = temp.track(
-      fs.mkdtempSync(path.join(os.tmpdir(), 'delegated-proof-')),
-    )
-    plantDelegatedExternalFixture(root)
-    const note = fs.readFileSync(
-      path.join(
-        root,
-        DELEGATED_EXTERNAL_FIXTURE.rootDir,
-        DELEGATED_EXTERNAL_FIXTURE.fileName,
-      ),
-      'utf8',
-    )
-    expect(note).toContain('zebra flake')
-    const config = JSON.parse(
-      fs.readFileSync(path.join(root, '.opencode/systematic.jsonc'), 'utf8'),
-    ) as { search: { sources: unknown[] } }
-    expect(config.search.sources).toEqual([
-      {
-        name: DELEGATED_EXTERNAL_FIXTURE.sourceName,
-        format: 'markdown',
-        roots: [DELEGATED_EXTERNAL_FIXTURE.rootDir],
-      },
-    ])
-    // A checkout root is what makes the project identity resolvable.
-    expect(fs.existsSync(path.join(root, '.git'))).toBe(true)
   })
 
   test('planting writes the solution and the abandoned brainstorm', () => {

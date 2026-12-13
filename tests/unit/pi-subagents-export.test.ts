@@ -16,7 +16,7 @@
  */
 
 import { afterAll, describe, expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+
 import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import os from 'node:os'
@@ -3030,35 +3030,6 @@ describe('export honors disabled personas', () => {
         expect(listing(agentsRoot)).toEqual(before)
       })
     })
-
-    // A file the user cannot unlink makes the second removal fail after the
-    // first succeeded. Only macOS lets an owner make a file immutable without
-    // privileges, so the mid-transaction rollback is proven there.
-    test.skipIf(process.platform !== 'darwin')(
-      'when a later removal fails, earlier removals are restored along with the manifest',
-      () => {
-        withProject(({ cwd, agentsRoot }) => {
-          exportProject(cwd, agentsRoot)
-          const before = listing(agentsRoot)
-          writeUserConfig({ disabled_agents: [DISABLED_KEY, SECOND_KEY] })
-          const order = (readManifest(agentsRoot)?.files ?? [])
-            .map((f) => f.filename)
-            .filter((f) => f === DISABLED_FILE || f === SECOND_FILE)
-          const locked = path.join(agentsRoot, order.at(-1) ?? '')
-          expect(order).toHaveLength(2)
-          spawnSync('chflags', ['uchg', locked])
-          try {
-            const result = refreshProject(cwd, agentsRoot)
-
-            expect(result.status).toBe('error')
-            expect(result.removed).toEqual([])
-          } finally {
-            spawnSync('chflags', ['nouchg', locked])
-          }
-          expect(listing(agentsRoot)).toEqual(before)
-        })
-      },
-    )
   })
 
   test('the committed generator output stays config-neutral', () => {

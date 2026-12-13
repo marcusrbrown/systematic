@@ -1,35 +1,14 @@
 import { describe, expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-
-function read(relativePath: string): string {
-  return fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8')
-}
+import {
+  fencedBlocks,
+  PIPELINE,
+  rawValidatorBlock,
+  read,
+} from '../helpers/ce-review-acceptance-contract-shared.js'
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
-}
-
-function fencedBlocks(text: string): string[] {
-  const blocks: string[] = []
-  let current: string[] | undefined
-  for (const line of text.split('\n')) {
-    if (line.startsWith('```')) {
-      if (current === undefined) {
-        current = []
-      } else {
-        blocks.push(current.join('\n'))
-        current = undefined
-      }
-      continue
-    }
-    current?.push(line)
-  }
-  return blocks
 }
 
 const SKILL = read('skills/ce-review/SKILL.md')
@@ -40,18 +19,10 @@ const OUTPUT = read('skills/ce-review/references/review-output-template.md')
 const OUTPUT_NORM = normalize(OUTPUT)
 const SUBAGENT = read('skills/ce-review/references/subagent-template.md')
 const SUBAGENT_NORM = normalize(SUBAGENT)
-const PIPELINE = read('skills/ce-review/references/pipeline-invocation.md')
+
 const PIPELINE_NORM = normalize(PIPELINE)
 const HARNESSES_NORM = normalize(read('HARNESSES.md'))
 const ALL_NORM = `${SKILL_NORM} ${SYNTH_NORM} ${PIPELINE_NORM} ${OUTPUT_NORM} ${SUBAGENT_NORM}`
-
-// `screen` replaced the standalone `return` invocation as the skill-level raw
-// return admission call (U6); its full block, including the fresh-delimiter
-// heredoc, now lives in the shared pipeline-invocation reference rather than
-// being duplicated at every call site.
-const rawValidatorBlock = fencedBlocks(PIPELINE).find((block) =>
-  block.includes('validate-review.mjs" screen'),
-)
 
 describe('ce:review raw-return admission contract', () => {
   test('feeds returned payloads to the skill-local validator before parsing, synthesis, or persistence', () => {
@@ -194,53 +165,6 @@ describe('ce:review raw-return admission contract', () => {
       expect(doc).toMatch(/never reuse a fixed delimiter/i)
       // The old fixed token must not be documented as the delimiter anywhere.
       expect(doc).not.toContain('SYSTEMATIC_REVIEW_RETURN_EOF')
-    }
-  })
-
-  test('a documented fixed delimiter cannot terminate an adversarial payload', () => {
-    const block = rawValidatorBlock ?? ''
-    const delimiterMatch = block.match(/<<'([^']*)'\s*\n/)
-    expect(delimiterMatch).not.toBeNull()
-    const documentedDelimiter = delimiterMatch?.[1] ?? ''
-    expect(documentedDelimiter.length).toBeGreaterThan(0)
-    expect(documentedDelimiter).toMatch(/^[A-Za-z0-9_]+$/)
-
-    const projectDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'ce-review-heredoc-'),
-    )
-    const canary = path.join(projectDir, 'heredoc-canary')
-    try {
-      const skillDir = path.join(REPO_ROOT, 'skills/ce-review')
-      // Adversarial payload: partial JSON, the long-documented fixed delimiter
-      // as a complete line, then a canary shell command. The canary and skill
-      // directory travel through the child environment so no uncontrolled
-      // absolute path is interpolated into a shell command string (CodeQL
-      // js/shell-command-injection-from-environment).
-      const payload = [
-        '{ "reviewer": "correctness",',
-        'SYSTEMATIC_REVIEW_RETURN_EOF',
-        'touch "$CANARY"',
-      ].join('\n')
-      const script = [
-        `node "$SKILL_DIR/scripts/validate-review.mjs" screen --reviewer correctness --harness opencode <<'${documentedDelimiter}'`,
-        payload,
-        documentedDelimiter,
-      ].join('\n')
-
-      const result = spawnSync('sh', [], {
-        cwd: projectDir,
-        encoding: 'utf8',
-        env: { ...process.env, CANARY: canary, SKILL_DIR: skillDir },
-        input: script,
-        timeout: 30_000,
-      })
-
-      // Safe outcome: the payload never escapes the heredoc, so the canary is
-      // never touched and the validator exits 1 on the malformed JSON.
-      expect(fs.existsSync(canary)).toBe(false)
-      expect(result.status).toBe(1)
-    } finally {
-      fs.rmSync(projectDir, { force: true, recursive: true })
     }
   })
 

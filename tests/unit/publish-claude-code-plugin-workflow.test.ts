@@ -1,75 +1,21 @@
 import { describe, expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import * as yaml from 'js-yaml'
 
-/**
- * Locks the shape of .github/workflows/publish-claude-code-plugin.yaml: the
- * Claude Code plugin publish runs on `release: published`, builds the plugin in a credential-free job, and pushes
- * the built bundle from a second job that holds the only write credential and
- * runs no repository code.
- */
-
-const WORKFLOW_PATH = path.resolve(
-  process.cwd(),
-  '.github/workflows/publish-claude-code-plugin.yaml',
-)
-
-type RecordValue = Record<string, unknown>
-
-function isRecord(value: unknown): value is RecordValue {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asRecord(value: unknown, label: string): RecordValue {
-  if (!isRecord(value)) throw new Error(`${label} must be a mapping`)
-  return value
-}
-
-function asArray(value: unknown, label: string): readonly unknown[] {
-  if (!Array.isArray(value)) throw new Error(`${label} must be a sequence`)
-  return value
-}
-
-function readSource(): string {
-  return fs.readFileSync(WORKFLOW_PATH, 'utf8')
-}
-
-function readWorkflow(): RecordValue {
-  const { CORE_SCHEMA } = yaml
-  return asRecord(yaml.load(readSource(), { schema: CORE_SCHEMA }), 'workflow')
-}
-
-function getJobs(): RecordValue {
-  return asRecord(readWorkflow().jobs, 'jobs')
-}
-
-function getJob(id: string): RecordValue {
-  return asRecord(getJobs()[id], `job ${id}`)
-}
-
-function getSteps(job: RecordValue): readonly RecordValue[] {
-  return asArray(job.steps, 'steps').map((step, i) =>
-    asRecord(step, `step ${i}`),
-  )
-}
-
-function findStep(job: RecordValue, name: string): RecordValue {
-  const step = getSteps(job).find((candidate) => candidate.name === name)
-  if (!step) throw new Error(`step not found: ${name}`)
-  return step
-}
+import {
+  asRecord,
+  findStep,
+  getJob,
+  getJobs,
+  getSteps,
+  type RecordValue,
+  readSource,
+  readWorkflow,
+  runOf,
+} from '../helpers/publish-claude-code-plugin-workflow-shared.js'
 
 function indexOfStep(job: RecordValue, name: string): number {
   const index = getSteps(job).findIndex((candidate) => candidate.name === name)
   if (index === -1) throw new Error(`step not found: ${name}`)
   return index
-}
-
-function runOf(step: RecordValue): string {
-  return String(step.run ?? '')
 }
 
 function isCheckout(step: RecordValue): boolean {
@@ -354,7 +300,6 @@ describe('publish-claude-code-plugin push job', () => {
 
   describe('archive hardening', () => {
     const PUBLISH_STEP = 'Publish bundle to claude-code-plugin branch'
-    const SHA = 'a'.repeat(40)
 
     function publishStep(): RecordValue {
       return findStep(push(), PUBLISH_STEP)
@@ -381,115 +326,6 @@ describe('publish-claude-code-plugin push job', () => {
       }
       expect(pairs['core.hooksPath']).toBe('/dev/null')
       expect(pairs['core.fsmonitor']).toBe('false')
-    })
-
-    function buildArchive(
-      dir: string,
-      pluginDir: string,
-      entries: Record<string, string>,
-    ): void {
-      const staging = path.join(dir, 'staging')
-      for (const [name, content] of Object.entries(entries)) {
-        const file = path.join(staging, name)
-        fs.mkdirSync(path.dirname(file), { recursive: true })
-        fs.writeFileSync(file, content)
-      }
-      const tar = spawnSync(
-        'tar',
-        [
-          '-cf',
-          path.join(pluginDir, 'claude-code-plugin.tar'),
-          '-C',
-          staging,
-          '.',
-        ],
-        { encoding: 'utf8' },
-      )
-      if (tar.status !== 0) throw new Error(tar.stderr)
-    }
-
-    /** Stub git: log every call; `init` creates the directory; nothing is staged. */
-    function writeGitStub(bin: string): void {
-      const lines = [
-        '#!/usr/bin/env bash',
-        'echo "git $*" >> "$STUB_LOG"',
-        'if [ "$1" = init ]; then mkdir -p "$' + '{@: -1}"; fi',
-        'exit 0',
-        '',
-      ]
-      fs.writeFileSync(path.join(bin, 'git'), lines.join('\n'), { mode: 0o755 })
-    }
-
-    function literalStepEnv(): Record<string, string> {
-      const env: Record<string, string> = {}
-      for (const [key, value] of Object.entries(
-        asRecord(publishStep().env, 'env'),
-      )) {
-        if (!String(value).includes('${{')) env[key] = String(value)
-      }
-      return env
-    }
-
-    function runPublish(entries: Record<string, string>): {
-      status: number | null
-      output: string
-      gitCalls: string
-    } {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-push-'))
-      try {
-        const bin = path.join(dir, 'bin')
-        const runner = path.join(dir, 'runner')
-        const pluginDir = path.join(runner, 'plugin')
-        for (const d of [bin, pluginDir]) fs.mkdirSync(d, { recursive: true })
-        buildArchive(dir, pluginDir, entries)
-        writeGitStub(bin)
-
-        const log = path.join(dir, 'git.log')
-        fs.writeFileSync(log, '')
-        const scriptPath = path.join(dir, 'step.sh')
-        fs.writeFileSync(scriptPath, runOf(publishStep()))
-        const result = spawnSync('bash', ['-e', scriptPath], {
-          cwd: dir,
-          encoding: 'utf8',
-          env: {
-            ...literalStepEnv(),
-            PATH: `${bin}:${process.env.PATH ?? ''}`,
-            HOME: dir,
-            RUNNER_TEMP: runner,
-            GITHUB_REPOSITORY: 'marcusrbrown/systematic',
-            GH_TOKEN: 'token',
-            SHA,
-            STUB_LOG: log,
-          },
-        })
-        return {
-          status: result.status,
-          output: result.stdout + result.stderr,
-          gitCalls: fs.readFileSync(log, 'utf8'),
-        }
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true })
-      }
-    }
-
-    test.each(['.git/hooks/pre-commit', 'nested/.git/config', '.git'])(
-      'refuses an archive containing %p and makes no git call',
-      (entry) => {
-        const result = runPublish({ [entry]: '#!/bin/sh\necho pwned\n' })
-        expect(result.status).not.toBe(0)
-        expect(result.output).toContain('::error::')
-        expect(result.gitCalls).toBe('')
-      },
-    )
-
-    test('accepts an archive whose names merely contain .git as a substring', () => {
-      const result = runPublish({
-        '.gitignore': 'x\n',
-        'docs/.github/readme.md': 'x\n',
-        'plugin.json': '{}\n',
-      })
-      expect(result.status).toBe(0)
-      expect(result.gitCalls).toContain('git init')
     })
   })
 })

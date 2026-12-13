@@ -20,30 +20,16 @@ import {
   TAG_NAME_PATTERN,
   type TagAtHead,
 } from '../../src/lib/connect-repo-identity.js'
-import { cleanupTempDirs, git, makeDir } from './git-worktree-fixtures'
+import { PIN_FILE, project } from '../helpers/connect-pins-shared.js'
+import { cleanupTempDirs } from './git-worktree-fixtures'
 
 afterEach(cleanupTempDirs)
-
-// ── Fixtures ────────────────────────────────────────────────────────────────
-
-/** A project root holding `files` (path to content). */
-function project(files: Record<string, string>): string {
-  const root = makeDir('connect-pins-')
-  for (const [rel, content] of Object.entries(files)) {
-    const full = path.join(root, rel)
-    fs.mkdirSync(path.dirname(full), { recursive: true })
-    fs.writeFileSync(full, content)
-  }
-  return root
-}
 
 function failure(
   result: ReturnType<typeof readPinValue>,
 ): PinFailureCode | 'ok' {
   return result.kind === 'ok' ? 'ok' : result.code
 }
-
-const PIN_FILE = 'pins.json'
 
 function readValue(content: string, key: string) {
   return readPinValue(project({ [PIN_FILE]: content }), PIN_FILE, key)
@@ -73,15 +59,6 @@ describe('readPinValue: reading', () => {
     expect(readValue(jsonc, 'opencode.version')).toEqual({
       kind: 'ok',
       value: 'v9999.3.2-rc.1+build',
-    })
-  })
-
-  it('reads an untracked file in a git checkout', () => {
-    const root = project({ [PIN_FILE]: '{"v":"3.0.0"}' })
-    git(root, ['init', '-q'])
-    expect(readPinValue(root, PIN_FILE, 'v')).toEqual({
-      kind: 'ok',
-      value: '3.0.0',
     })
   })
 

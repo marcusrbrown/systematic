@@ -13,8 +13,8 @@ import {
   runGateDecide,
 } from '../../scripts/release/gate-decide.ts'
 import type { Api } from '../../scripts/release/gather-publish-facts.ts'
+import { REPO } from '../helpers/release-gate-decide-shared.js'
 
-const REPO = 'marcusrbrown/systematic'
 const APP = 'systematic-release[bot]'
 const MAIN = 'b'.repeat(40)
 const HEAD = 'a'.repeat(40)
@@ -496,23 +496,5 @@ describe('runGateDecide', () => {
     expect(
       JSON.parse(fs.readFileSync(path.join(out, 'gate.json'), 'utf8')),
     ).toMatchObject({ kind: 'skip' })
-  })
-})
-
-describe('gate-decide CLI', () => {
-  test('exits 1 with an ::error:: line when GH_TOKEN is missing', () => {
-    const result = Bun.spawnSync(
-      ['bun', 'scripts/release/gate-decide.ts', '--out', os.tmpdir()],
-      {
-        env: {
-          ...process.env,
-          GH_TOKEN: '',
-          GITHUB_REPOSITORY: REPO,
-        },
-      },
-    )
-    expect(result.exitCode).toBe(1)
-    expect(result.stdout.toString()).toContain('::error::gate-decide failed:')
-    expect(result.stdout.toString()).toContain('GH_TOKEN')
   })
 })

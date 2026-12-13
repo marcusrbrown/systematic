@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8872,45 +8872,6 @@ describe('layered config files', () => {
         file: (t) => path.join(t.customDir, 'systematic.local.json'),
       },
     ]
-
-    /**
-     * A FIFO at `file`, with a one-shot writer already running. A blocking read
-     * of the FIFO therefore returns `{}` instead of hanging the test process,
-     * so a loader that still reads it blocking fails an assertion rather than
-     * wedging the run. The caller kills the writer.
-     */
-    function plantFifo(file: string): ChildProcess {
-      fs.mkdirSync(path.dirname(file), { recursive: true })
-      expect(spawnSync('mkfifo', [file]).status).toBe(0)
-      return spawn('sh', ['-c', 'echo "{}" > "$0"', file], { stdio: 'ignore' })
-    }
-
-    test.each(LAYERS)(
-      'a FIFO at the $layer path fails fast: throw mode names the file and report mode marks the kind invalid',
-      ({ kind, file }) => {
-        const t = setup()
-        const target = file(t)
-        const writer = plantFifo(target)
-        try {
-          let message = ''
-          try {
-            t.load({ withCustom: true })
-          } catch (error) {
-            message = error instanceof Error ? error.message : String(error)
-          }
-          expect(message).toContain(target)
-          expect(message).toContain('unable to read file (not a regular file)')
-
-          const reported = t.load({ withCustom: true, invalidSource: 'report' })
-          expect(
-            reported.metadata.sources.find((source) => source.kind === kind),
-          ).toEqual({ kind, presence: 'invalid', errorCode: 'read-failed' })
-          expect(t.warnings.some((entry) => entry.includes(target))).toBe(true)
-        } finally {
-          writer.kill()
-        }
-      },
-    )
 
     test.each(LAYERS)(
       'a directory at the $layer path behaves the same way',

@@ -14,7 +14,7 @@ import {
 } from '../../src/ce-connect-helper.js'
 import type { HostSupportRow } from '../../src/lib/connect-config.js'
 import { ruleIdFor } from '../../src/lib/connect-helper-core.js'
-import { cleanupTempDirs, git, makeDir } from './git-worktree-fixtures'
+import { cleanupTempDirs, git, makeDir } from '../unit/git-worktree-fixtures'
 
 afterEach(cleanupTempDirs)
 

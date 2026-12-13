@@ -2,7 +2,7 @@
  * Entry point of the `systematic-search` bin that ships in the plugin bundle.
  * `scripts/build-claude-code-plugin.ts` bundles it into one
  * self-contained file, and the foreign-directory run in
- * `tests/unit/claude-code-search.test.ts` proves that bundle runs under `node`
+ * `tests/process/claude-code-search.test.ts` proves that bundle runs under `node`
  * with no `node_modules`.
  *
  * It reads search settings from the two user-level files only (through

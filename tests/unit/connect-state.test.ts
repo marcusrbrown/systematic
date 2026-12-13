@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -37,6 +37,11 @@ import {
   rewriteRunFiles,
   writeInvocationRecord,
 } from '../../src/lib/connect-state.js'
+import {
+  expectAcquired,
+  newRoot,
+  readHolder,
+} from '../helpers/connect-state-shared.js'
 import { cleanupTempDirs, makeDir } from './git-worktree-fixtures'
 
 afterEach(cleanupTempDirs)
@@ -64,32 +69,8 @@ function fakeProcesses(initial: Record<number, string | undefined> = {}): {
   }
 }
 
-function newRoot(allowedRoots: readonly string[] = []): string {
-  const result = prepareStateRoot(
-    path.join(makeDir('connect-state-'), 'state'),
-    {
-      allowedRoots,
-    },
-  )
-  if (result.status !== 'ok') throw new Error(`state root ${result.reason}`)
-  return result.root
-}
-
-function expectAcquired(result: LockResult): LockHandle {
-  if (result.status !== 'acquired') {
-    throw new Error(`lock ${result.status}: ${JSON.stringify(result)}`)
-  }
-  return result.lock
-}
-
 function mode(target: string): number {
   return fs.lstatSync(target).mode & 0o777
-}
-
-function readHolder(root: string): Record<string, unknown> {
-  return JSON.parse(
-    fs.readFileSync(path.join(root, 'lock', 'holder.json'), 'utf8'),
-  )
 }
 
 function lockOptions(
@@ -297,25 +278,6 @@ describe('processStartTime', () => {
       expect(processStartTime(pid)).toBeUndefined()
     }
   })
-
-  const supported =
-    process.platform === 'darwin' || process.platform === 'linux'
-
-  it.skipIf(!supported)('reads a stable value for a live process', () => {
-    const first = processStartTime(process.pid)
-    expect(typeof first).toBe('string')
-    expect(first?.length).toBeGreaterThan(0)
-    expect(processStartTime(process.pid)).toBe(first)
-  })
-
-  it.skipIf(!supported)(
-    'returns undefined for a process that has exited',
-    () => {
-      const child = spawnSync('true')
-      expect(child.pid).toBeGreaterThan(0)
-      expect(processStartTime(child.pid)).toBeUndefined()
-    },
-  )
 })
 
 // ── Lock ────────────────────────────────────────────────────────────────────
@@ -628,53 +590,6 @@ describe('lock', () => {
       reason: 'not-a-directory',
     })
   })
-})
-
-describe('lock with the real process table', () => {
-  const supported =
-    process.platform === 'darwin' || process.platform === 'linux'
-
-  it.skipIf(!supported)(
-    'is busy for a second acquire in a live process',
-    () => {
-      const root = newRoot()
-      const first = expectAcquired(acquireLock(root))
-      expect(acquireLock(root)).toEqual({ status: 'busy', reason: 'held' })
-      expect(releaseLock(first)).toBe('released')
-    },
-  )
-
-  it.skipIf(!supported)(
-    'reclaims the lock a crashed process left behind',
-    () => {
-      const root = newRoot()
-      const module = path.resolve(
-        import.meta.dirname,
-        '../../src/lib/connect-state.ts',
-      )
-      const child = spawnSync(
-        process.execPath,
-        [
-          '-e',
-          `import { acquireLock } from ${JSON.stringify(module)};
-           const r = acquireLock(process.argv[1]);
-           process.exit(r.status === 'acquired' ? 0 : 3)`,
-          root,
-        ],
-        { encoding: 'utf8' },
-      )
-      expect(child.status).toBe(0)
-      // The child exited without releasing, so its lock is still on disk.
-      expect(readHolder(root).pid).toBe(child.pid)
-
-      const result = acquireLock(root)
-      const lock = expectAcquired(result)
-      expect(result).toMatchObject({
-        reclaimed: { reason: 'holder-dead', previousPid: child.pid },
-      })
-      expect(releaseLock(lock)).toBe('released')
-    },
-  )
 })
 
 // ── Run ids ─────────────────────────────────────────────────────────────────

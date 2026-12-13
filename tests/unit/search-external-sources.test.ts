@@ -4,7 +4,6 @@ import path from 'node:path'
 import { loadConfigWithSources } from '../../src/lib/config.js'
 import { loadExternalSources } from '../../src/lib/search-external.js'
 import {
-  type ActiveSource,
   type InspectedSource,
   inspectSearch,
   MAX_ACTIVE_SOURCES,
@@ -16,74 +15,17 @@ import {
   MAX_PROJECT_CONFIG_BYTES,
 } from '../../src/lib/search-user-config.js'
 import {
-  cleanupTempDirs,
-  createRepo,
-  git,
-  makeDir,
-} from './git-worktree-fixtures'
+  type Env,
+  makeEnv,
+  names,
+  projectSource,
+  userSource,
+  writeProject,
+  writeUser,
+} from '../helpers/search-external-sources-shared.js'
+import { cleanupTempDirs, makeDir } from './git-worktree-fixtures'
 
 afterEach(cleanupTempDirs)
-
-interface Env {
-  /** The checkout root: a directory holding a `.git` directory. */
-  readonly repo: string
-  readonly homeDir: string
-  readonly userConfigDir: string
-  readonly configOptions: { homeDir: string; customConfigDir: string | null }
-}
-
-function makeEnv(): Env {
-  const root = makeDir('extsrc-')
-  const repo = path.join(root, 'repo')
-  fs.mkdirSync(path.join(repo, '.git'), { recursive: true })
-  const homeDir = path.join(root, 'home')
-  const userConfigDir = path.join(homeDir, '.config/opencode')
-  fs.mkdirSync(userConfigDir, { recursive: true })
-  return {
-    repo,
-    homeDir,
-    userConfigDir,
-    configOptions: { homeDir, customConfigDir: null },
-  }
-}
-
-function writeUser(env: Env, search: unknown): void {
-  fs.writeFileSync(
-    path.join(env.userConfigDir, 'systematic.json'),
-    JSON.stringify({ search }),
-  )
-}
-
-function writeProject(
-  checkout: string,
-  search: unknown,
-  name = 'systematic.json',
-) {
-  const dir = path.join(checkout, '.opencode')
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, name), JSON.stringify({ search }))
-}
-
-const projectSource = (name: string, root = `docs/${name}`) => ({
-  name,
-  format: 'markdown' as const,
-  roots: [root],
-})
-
-const userSource = (
-  name: string,
-  projects?: string[],
-  root = `/srv/${name}`,
-) => ({
-  name,
-  format: 'markdown' as const,
-  roots: [root],
-  ...(projects !== undefined && { projects }),
-})
-
-function names(sources: readonly ActiveSource[]): string[] {
-  return sources.map((source) => source.name)
-}
 
 describe('resolveExternalSources: exclude', () => {
   test('a user source carries its validated patterns', () => {
@@ -374,75 +316,6 @@ describe('resolveExternalSources: project file problems', () => {
       'systematic.jsonc',
     )
     expect(names(resolve(env).sources)).toEqual(['mine', 'from-jsonc'])
-  })
-})
-
-describe('resolveExternalSources: worktrees', () => {
-  function worktreeOf(main: string): string {
-    const target = path.join(makeDir('extsrc-wt-'), 'wt')
-    git(main, ['worktree', 'add', '-q', '-b', 'feature', target])
-    return fs.realpathSync(target)
-  }
-
-  test('a user source mapped to the main root resolves at the repo root and at a real worktree, not at an unrelated repo', () => {
-    const repo = createRepo()
-    const unrelated = createRepo()
-    const wt = worktreeOf(repo.work)
-    const env = makeEnv()
-    writeUser(env, { sources: [userSource('agent-wiki', [repo.work])] })
-    const at = (startDir: string) =>
-      resolveExternalSources({ startDir, configOptions: env.configOptions })
-
-    expect(names(at(repo.work).sources)).toEqual(['agent-wiki'])
-    expect(names(at(wt).sources)).toEqual(['agent-wiki'])
-    expect(at(unrelated.work).sources).toEqual([])
-  })
-
-  test('a worktree matches its main root allow entry but reads its own project config copy', () => {
-    const repo = createRepo()
-    const wt = worktreeOf(repo.work)
-    const env = makeEnv()
-    writeUser(env, { allow_project_sources: [repo.work] })
-    writeProject(repo.work, { sources: [projectSource('main-copy')] })
-    writeProject(wt, { sources: [projectSource('worktree-copy')] })
-
-    const atWorktree = resolveExternalSources({
-      startDir: wt,
-      configOptions: env.configOptions,
-    })
-    expect(names(atWorktree.sources)).toEqual(['worktree-copy'])
-    expect(atWorktree.sources[0]?.roots).toEqual([
-      path.join(wt, 'docs/worktree-copy'),
-    ])
-
-    const atMain = resolveExternalSources({
-      startDir: repo.work,
-      configOptions: env.configOptions,
-    })
-    expect(names(atMain.sources)).toEqual(['main-copy'])
-  })
-
-  test('a worktree falls back to .json when .jsonc is absent and prefers .jsonc', () => {
-    const repo = createRepo()
-    const wt = worktreeOf(repo.work)
-    const env = makeEnv()
-    writeUser(env, { allow_project_sources: [repo.work] })
-    const at = () =>
-      names(
-        resolveExternalSources({
-          startDir: wt,
-          configOptions: env.configOptions,
-        }).sources,
-      )
-
-    writeProject(wt, { sources: [projectSource('json-copy')] })
-    expect(at()).toEqual(['json-copy'])
-    writeProject(
-      wt,
-      { sources: [projectSource('jsonc-copy')] },
-      'systematic.jsonc',
-    )
-    expect(at()).toEqual(['jsonc-copy'])
   })
 })
 
