@@ -159,34 +159,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Run tests
+      - name: Run unit tests
         run: bun test tests/unit
-
-  # The process tier: tests that start processes, build or pack the package,
-  # start a server, or wait on real time. Not a required check yet; see
-  # .github/settings.yml and release-gate.yaml.
-  test-process:
-    name: Test (process)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
 
       - name: Run process tests
         run: bun test tests/process
-
   # The host contract runs as a gate, three host jobs and an aggregator
   # (`Host Contract`). The gate decides whether the contract is required. The
   # v2 shards run the full contract on the pinned v2 CLI, and two v1 jobs run a
