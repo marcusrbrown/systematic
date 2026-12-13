@@ -373,12 +373,14 @@ export const installSketcher: V2Installer = async ({
   // A model's window is kept once a model list has answered; a failed list is not kept, so the next request asks again.
   const windowCache = new Map<string, number | undefined>()
 
-  // A lookup past its deadline rejects; that request goes without lines or window, which breaks the cache prefix once.
-  const lookup = async <T>(call: () => Promise<T>): Promise<T> => {
+  // A lookup past its deadline rejects and is aborted (2.2.5 ignores the signal); that request goes without lines or window, which breaks the cache prefix once.
+  const lookup = async <T>(
+    call: (options: { signal: AbortSignal }) => Promise<T>,
+  ): Promise<T> => {
     let failure: unknown
-    const result = await bounded(METER_LOOKUP_DEADLINE_MS, async () => {
+    const result = await bounded(METER_LOOKUP_DEADLINE_MS, async (signal) => {
       try {
-        return await call()
+        return await call({ signal })
       } catch (error) {
         failure = error
         throw error
@@ -402,7 +404,9 @@ export const installSketcher: V2Installer = async ({
     const missing = [...wanted].filter((key) => !windowCache.has(key))
     if (missing.length > 0) {
       try {
-        const listed = windowsOf(await lookup(() => ctx.model.list()))
+        const listed = windowsOf(
+          await lookup((options) => ctx.model.list(undefined, options)),
+        )
         for (const key of missing) windowCache.set(key, listed.get(key))
       } catch (error) {
         reportMeterOnce(
@@ -425,7 +429,7 @@ export const installSketcher: V2Installer = async ({
   ): Promise<void> => {
     try {
       const steps = readMeterSteps(
-        await lookup(() => ctx.session.context({ sessionID })),
+        await lookup((options) => ctx.session.context({ sessionID }, options)),
       )
       const lines = buildMeterLines(
         steps,

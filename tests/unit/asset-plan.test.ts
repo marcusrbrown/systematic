@@ -1669,6 +1669,16 @@ describe('buildAssetPlan: the sketcher agent', () => {
         },
       )
 
+      test.each(['opencode-v1', 'opencode-v2'] as const)(
+        'with the key off it still fails when the host has its own agent named sketcher (host %s)',
+        (host) => {
+          writeSystematicConfig({ council_seats: SEAT })
+          expect(() =>
+            buildAssetPlan({ ...planInput(['sketcher']), host }),
+          ).toThrow(/council_seats\."sketcher".*host agent "sketcher"/)
+        },
+      )
+
       test('with the key on and host v1 it still loads, because no bundled sketcher is published', () => {
         const plan = sketcherPlan({ council_seats: SEAT, ...ON }, 'opencode-v1')
         expect(agentNamed(plan, 'sketcher').config.model).toBe('a/b')

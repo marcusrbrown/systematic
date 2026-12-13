@@ -587,6 +587,11 @@ interface HostFakes {
 function createHost(refuse: boolean | string = false, fakes: HostFakes = {}) {
   const hooks: { name: string; callback: ContextHook }[] = []
   const calls = { context: 0, list: 0 }
+  /** The signal each host call received, by call. */
+  const signals: { context: AbortSignal[]; list: AbortSignal[] } = {
+    context: [],
+    list: [],
+  }
   const ctx = {
     session: {
       async hook(name: string, callback: ContextHook) {
@@ -594,19 +599,21 @@ function createHost(refuse: boolean | string = false, fakes: HostFakes = {}) {
         if (refuse === name) throw new Error(`no ${name} kind`)
         hooks.push({ name, callback })
       },
-      async context() {
+      async context(_input?: unknown, options?: { signal?: AbortSignal }) {
         calls.context += 1
+        if (options?.signal) signals.context.push(options.signal)
         return fakes.stored?.() ?? []
       },
     },
     model: {
-      async list() {
+      async list(_input?: unknown, options?: { signal?: AbortSignal }) {
         calls.list += 1
+        if (options?.signal) signals.list.push(options.signal)
         return fakes.models?.() ?? { data: [] }
       },
     },
   } as unknown as Plugin.Context
-  return { ctx, hooks, calls }
+  return { ctx, hooks, calls, signals }
 }
 
 function toolMap(keys: readonly string[]): Record<string, unknown> {
@@ -1326,6 +1333,50 @@ describe('installSketcher: the meter lines', () => {
       const next = request({ messages: turn() })
       await host.hooks[0]?.callback(next)
       expect(outline(next.messages)).toHaveLength(7)
+    })
+
+    test('the context read gets a signal that the deadline aborts', async () => {
+      const host = await install('shell', true, {
+        stored: () => never(),
+        models: () => WINDOWED,
+      })
+      const pending = host.hooks[0]?.callback(request({ messages: turn() }))
+      for (let tick = 0; tick < 50; tick++) await Promise.resolve()
+      const signal = host.signals.context[0]
+      expect(signal).toBeInstanceOf(AbortSignal)
+      expect(signal?.aborted).toBe(false)
+      await pastDeadline(pending)
+      expect(signal?.aborted).toBe(true)
+    })
+
+    test('the model list gets a signal that the deadline aborts', async () => {
+      const host = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => never(),
+      })
+      const pending = host.hooks[0]?.callback(
+        request({ messages: turn().slice(0, 3) }),
+      )
+      for (let tick = 0; tick < 50; tick++) await Promise.resolve()
+      const signal = host.signals.list[0]
+      expect(signal).toBeInstanceOf(AbortSignal)
+      expect(signal?.aborted).toBe(false)
+      await pastDeadline(pending)
+      expect(signal?.aborted).toBe(true)
+    })
+
+    test('lookups that answer in time are not aborted', async () => {
+      const host = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => WINDOWED,
+      })
+      await pastDeadline(
+        host.hooks[0]?.callback(request({ messages: turn().slice(0, 3) })),
+      )
+      expect(host.signals.context).toHaveLength(1)
+      expect(host.signals.list).toHaveLength(1)
+      expect(host.signals.context[0]?.aborted).toBe(false)
+      expect(host.signals.list[0]?.aborted).toBe(false)
     })
 
     test('a model list that never settles gives lines without the window, and the next request has it', async () => {
