@@ -9,7 +9,10 @@ This file contains the shipping workflow (Phase 3-4). Load it only when all Phas
    Always run before submitting:
 
    ```bash
-   # Run full test suite (use project's test command)
+   # Run the project's wider test suite once (use project's test command; follow any
+   # test tiers or commands documented in AGENTS.md, README or package scripts).
+   # Run it again only if the code changed after it last ran (a fix for a failure,
+   # or fixes applied by the review below), not after every edit.
    # Examples: bin/rails test, npm test, pytest, go test, etc.
 
    # Run linting (per AGENTS.md)
