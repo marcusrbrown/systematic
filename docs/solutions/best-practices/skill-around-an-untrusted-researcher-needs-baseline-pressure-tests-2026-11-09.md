@@ -1,7 +1,7 @@
 ---
 title: A skill that wraps an untrusted-text researcher needs baseline pressure tests, a helper for exactness, and a stated limits list
 date: 2026-11-09
-last_updated: 2026-11-20
+last_updated: 2026-12-13
 category: best-practices
 module: ce-connect
 problem_type: best_practice
@@ -100,7 +100,7 @@ A refusal in the baseline is not a control. The model's defaults were mostly har
 
 **Residual that stayed.** With the final wording, a conflicting `mode:` pair made the small model stop correctly and then add a line telling the user to pick a mode, in two consecutive runs; one run in three had skipped the stop under earlier wording. This was observed on one small model and is not fixed.
 
-**Prose-enforced rules stay model-level.** Three full live sets of the promotion scenarios on a small model passed each scenario 2 of 3 to 3 of 3 times. The misses were slips on different rules: no project-name line before the diff, a shell command outside the allowlist, a failure without a named reason, a write without hashing first. The recorded sessions that the tests replay (`tests/fixtures/connect-promotion/`) grade the recording. They cannot detect a later regression in the skill text: `loadRuns` (`tests/unit/connect-promotion-contract.test.ts:95`) reads stored records, and the file's header comment says its behavior tests grade recorded sessions mechanically. A current-skill evaluation that reruns the scenarios was not built; treat a regression in prose-enforced rules as undetected until one exists.
+**Prose-enforced rules stay model-level.** Three full live sets of the promotion scenarios on a small model passed each scenario 2 of 3 to 3 of 3 times. The misses were slips on different rules: no project-name line before the diff, a shell command outside the allowlist, a failure without a named reason, a write without hashing first. Recorded sessions grade the recording, not the current skill, so they could not detect a later regression in the skill text. #1718 deleted the recordings (`tests/fixtures/connect-promotion/`) and the tests that replayed them, so no test detects such a regression now. A current-skill evaluation that reruns the scenarios was not built; treat a regression in prose-enforced rules as undetected until one exists.
 
 ## Related
 

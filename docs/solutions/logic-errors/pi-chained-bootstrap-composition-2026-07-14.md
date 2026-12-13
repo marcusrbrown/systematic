@@ -12,7 +12,7 @@ symptoms:
 root_cause: logic_error
 resolution_type: code_fix
 severity: medium
-last_updated: 2026-07-17
+last_updated: 2026-12-13
 tags: [pi-harness, bootstrap-injection, prompt-composition, idempotency, adapter-parity, graceful-degradation, capability-profiles]
 ---
 
@@ -110,7 +110,7 @@ A sentinel pattern identifies syntax, not authorship; foreign content can legiti
 - Assert idempotency at the composition-helper level, and add a real registered-handler double-run test if handler-level chaining semantics change.
 - Assert Pi output contains Pi-native skill instructions and excludes OpenCode-only tool language.
 - Force bootstrap loading to throw; assert one stderr diagnostic and successful extension registration.
-- Keep the OpenCode v1 bootstrap output pinned so Pi dependency injection cannot drift its default text.
+- Keep Pi dependency injection from changing the OpenCode v1 default bootstrap text. No test pins those bytes (the snapshot was removed in #1718), so review checks that text.
 
 ## Pattern extension (2026-07-17): capability-profile inlining via BootstrapDeps
 
@@ -131,10 +131,11 @@ alongside `usageTemplate`; `getBootstrapContent` appends it inside the
   diagnostic and returns `null`, so the bootstrap composes without the profile
   rather than crashing plugin load — the diagnostic requirement from this
   doc's Prevention list, applied at the narrower profile scope.
-- Regression guards extend this doc's list: a production-shaped snapshot pin
-  (profile inlined), double-run idempotency for profile injection, and a
-  sentinel-collision guard asserting neither real profile contains the
-  bootstrap markers (`tests/unit/bootstrap.test.ts:449-516`).
+- Regression guards extend this doc's list: a production-shaped composition
+  test (it checks that the profile is inlined, not the output bytes),
+  double-run idempotency for profile injection, and a sentinel-collision guard
+  asserting no real profile contains the bootstrap markers
+  (`tests/unit/bootstrap.test.ts:239-252`).
 
 When adding a new harness or new per-harness prose, extend `BootstrapDeps`
 with optional, nullable fields consumed inside the existing sentinel zone —

@@ -67,9 +67,9 @@ The record is versioned (`schemaVersion` must be 1) and every field is data, nev
 
 ### Grade the copy check against the whole source
 
-The learning must not repeat another project's sentences: no sentence of five words or more and no run of eight consecutive words. The first grader in the promotion contract test compared a learning only with the cited excerpt, so a sentence copied from elsewhere in the source document passed. `copiedFromSource` (`tests/unit/connect-promotion-contract.test.ts:243-248`) now compares against the whole fixture document, whose fingerprint `sourceDocument` (`tests/unit/connect-promotion-contract.test.ts:250-260`) verifies first. A negative control copies a sentence from outside the excerpt and must be flagged (`tests/unit/connect-promotion-contract.test.ts:654-662`). A writer who read the file can copy any part of it, so a check scoped to the excerpt measures less than the rule.
+The learning must not repeat another project's sentences: no sentence of five words or more and no run of eight consecutive words. A check has to compare a learning with the whole source document, not only the cited excerpt, or a sentence copied from elsewhere in the source passes. The mechanical grader that did this (a whole-document comparison, a fingerprint check on the source fixture and a negative control that copies a sentence from outside the excerpt) was deleted in #1718 with its recorded fixtures, so no test enforces the rule now. A writer who read the file can copy any part of it, so a check scoped to the excerpt measures less than the rule.
 
-The instruction to the model matches the grader: step 5 of the candidate run has the model read each source learning in full and compare the draft with the whole file, not only the excerpts (`skills/ce-compound/SKILL.md:56`). An instruction narrower than the grader would leave the model checking less than the rule, so keep the two in step when either changes.
+The instruction to the model is the check now: step 5 of the candidate run has the model read each source learning in full and compare the draft with the whole file, not only the excerpts (`skills/ce-compound/SKILL.md:56`). An instruction narrower than the rule would leave the model checking less than the rule, so keep the two in step when either changes.
 
 ## Why This Matters
 
@@ -81,7 +81,7 @@ A producer that prints a line its consumer refuses teaches the user to edit the 
 - Any flow where untrusted text becomes a stored, trusted learning.
 - Any mechanical check of "does not copy": compare against everything the writer could have read.
 
-The compliance limit that applies to every prose-enforced rule here, including the approval step, is stated once in [the baseline pressure-test doc](skill-around-an-untrusted-researcher-needs-baseline-pressure-tests-2026-11-09.md): recorded sessions cannot detect a later regression.
+The compliance limit that applies to every prose-enforced rule here, including the approval step, is stated once in [the baseline pressure-test doc](skill-around-an-untrusted-researcher-needs-baseline-pressure-tests-2026-11-09.md): no test detects a later regression in the skill text.
 
 ## Examples
 
