@@ -33,7 +33,7 @@ import {
   git,
   makeDir,
   ROOT_DIR,
-} from './git-worktree-fixtures.js'
+} from '../unit/git-worktree-fixtures.js'
 
 afterEach(() => {
   cleanupTempDirs()

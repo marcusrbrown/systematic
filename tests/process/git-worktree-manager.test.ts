@@ -20,7 +20,7 @@ import {
   makeDir,
   rows,
   run,
-} from './git-worktree-fixtures'
+} from '../unit/git-worktree-fixtures'
 
 afterEach(cleanupTempDirs)
 

@@ -33,9 +33,10 @@ bun run typecheck        # Type check (strict)
 bun run typecheck:scripts  # Type check scripts + docs scripts too (required in CI)
 bun run typecheck:all    # Type check tests + scripts too (required CI gate: tests + scripts + docs scripts)
 bun run lint             # Biome linter
-bun test tests/unit      # Unit tests
-bun test tests/integration  # Integration tests
-bun test                 # All tests
+bun test tests/unit      # Fast tier: unit tests only (same as `bun run test`)
+bun run test:process     # Process tier: tests that start processes, pack, serve, or wait on real time
+bun test tests/integration  # Integration tests (host contract)
+bun test                 # All tiers
 bun test --filter "pattern"  # Filter tests
 bun run docs:dev         # Local docs site
 bun run docs:build       # Build docs (generates reference + builds Starlight)
@@ -58,6 +59,7 @@ bun run surfaces:drift   # Check every surface and name each failure (CI runs th
 - **Error handling:** Return null/empty for non-critical, throw with context for critical, early return guards
 - **Naming:** Files: kebab-case | Functions: camelCase | Types: PascalCase | Tests: `*.test.ts`
 - **Testing:** `bun:test` with `describe`/`it`. Real temp dirs for FS isolation, no mocking libraries. Integration tests skip if deps unavailable
+- **Test tiers:** A test that starts a process (`spawn`, `spawnSync`, `Bun.$`, `node`/`git`/`npm`), builds or packs the package, starts a server, or waits on real time goes in `tests/process/`; every other test goes in `tests/unit/`. `tests/integration/` is the host-contract tier and takes only files listed in `scripts/host-contract-guard.ts`. While working, run the test files you touched with `bun test <file>`, run the fast tier (`bun test tests/unit`) once before you submit, and run `bun run test:process` when you changed what it covers (the CLI, packaging, the bundled skill scripts, release scripts, git helpers). CI runs every tier.
 - **Tests must not modify tracked files:** guard script entry points with `if (import.meta.main)`, and pass a temp path to any test that reaches a writer. Check `git status` after `bun test tests/unit`. See [repo-file trap](docs/solutions/test-failures/unit-suite-rewrites-repo-file-trap-2026-07-17.md) and [unguarded generator](docs/solutions/test-failures/unguarded-generator-main-repairs-drift-when-imported-by-tests-2026-07-28.md).
 - **A check that matches zero files proves nothing:** before trusting a batch rewrite or verification grep, confirm the count you expected ([source](docs/solutions/integration-issues/zsh-for-loop-word-splitting-silent-failure-20260417.md)).
 - **Verify findings and absence claims against the exact checkout or ref that holds the code:** a worktree is not the primary checkout ([source](docs/solutions/workflow-issues/verify-reviewer-findings-against-the-real-checkout-2026-09-20.md)).

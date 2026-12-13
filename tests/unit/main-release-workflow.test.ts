@@ -226,6 +226,14 @@ describe('main workflow: no publish path', () => {
     ])
   })
 
+  test('the required Test job runs the unit tier and the process tier', () => {
+    const job = asRecord(getJobs().test, 'test')
+    expect(job.name).toBe('Test')
+    expect(getSteps(job).map(runOf)).toEqual(
+      expect.arrayContaining(['bun test tests/unit', 'bun test tests/process']),
+    )
+  })
+
   test('no job holds the release environment, an OIDC grant or the release App', () => {
     for (const [id, raw] of Object.entries(getJobs())) {
       const job = asRecord(raw, id)

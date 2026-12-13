@@ -27,7 +27,7 @@ import {
   releaseLock,
   revisionOf,
 } from '../../src/lib/connect-state.js'
-import { cleanupTempDirs, git, makeDir } from './git-worktree-fixtures'
+import { cleanupTempDirs, git, makeDir } from '../unit/git-worktree-fixtures'
 
 afterEach(cleanupTempDirs)
 
@@ -122,7 +122,7 @@ const LOCK_SOURCE = [
 const SUPPORTED: HostSupportRow = {
   host: 'opencode-v2',
   version: '9999.0.0',
-  observedBy: 'tests/unit/ce-connect-helper-ops.test.ts',
+  observedBy: 'tests/process/ce-connect-helper-ops.test.ts',
 }
 
 interface World {

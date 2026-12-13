@@ -299,7 +299,7 @@ describe('ce-review-cleanup preview: operation and argument gate', () => {
     // Unit 3 note: execute has its own strict, disjoint argument contract
     // (--root/--token/--ack-offline only, no --age). This proves it never
     // falls back to interpreting preview-style flags -- see
-    // tests/unit/ce-review-cleanup-delete.test.ts for the full execute
+    // tests/process/ce-review-cleanup-delete.test.ts for the full execute
     // contract (missing/malformed token, stale digest, etc.).
     const { projectRoot } = makeTempProject()
     try {

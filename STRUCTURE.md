@@ -25,8 +25,9 @@ systematic/
 ├── scripts/          # Build-time + CI scripts (integrity, schema codegen, CC plugin build, evals)
 ├── assets/           # Static assets (banner SVG)
 ├── tests/
-│   ├── unit/         # Unit tests
-│   └── integration/  # Integration tests
+│   ├── unit/         # Unit tests (fast tier: no processes, builds, servers or real waits)
+│   ├── process/      # Process tests (start processes, pack/build, serve, or wait on real time)
+│   └── integration/  # Host-contract tests (listed in scripts/host-contract-guard.ts)
 ├── .opencode/        # Project-specific OpenCode config (TUI theme)
 ├── .claude-plugin/   # marketplace.json — Claude Code marketplace catalog entry
 └── dist/             # Compiled output (generated, not committed); includes pi-subagents/agents/, the curated Pi personas the package declares under pi.subagents.agents
@@ -223,7 +224,13 @@ coverage, model inheritance) against a real OpenCode runtime, in both source and
 **Contains:**
 - `tests/unit/` — unit tests covering `src/lib/` modules, `scripts/` build/codegen scripts,
   `docs/scripts/` generation scripts, and bundled skill helper scripts under `skills/*/scripts/`
-  (e.g. `ce-review-cleanup-*.test.ts`, `ce-review-ensure-ignore.test.ts`)
+  that run in-process. This is the fast tier (`bun test tests/unit`). A few files still mix in-process
+  tests with tests that spawn git or Node; they stay here until they are split
+- `tests/process/` — process tests: tests that start a process (`bash`, `bun`, `node`, `git`, `npm`),
+  build or pack the package, start a server, or wait on real time. Examples are the CLI, the
+  bundled skill helper scripts run under Node (e.g. `ce-review-cleanup-*.test.ts`,
+  `ce-review-ensure-ignore.test.ts`), packaging checks, and the release scripts. Run with
+  `bun run test:process`. It needs no OpenCode host, and it is not part of the host-contract guard
 - `tests/integration/` — integration tests (skip automatically if deps unavailable locally;
   `SYSTEMATIC_REQUIRE_OPENCODE_V1=1` or `SYSTEMATIC_REQUIRE_OPENCODE_V2=1` in the host-contract CI jobs,
   behind the required `Host Contract` check, turns those skips into failures against a real, pinned OpenCode host).
@@ -315,13 +322,14 @@ branch ref. Users install via `claude plugin marketplace add marcusrbrown/system
 
 | Path | Role |
 |------|------|
-| `tests/unit/` | Unit tests |
-| `tests/integration/` | Integration tests |
+| `tests/unit/` | Unit tests (fast tier) |
+| `tests/process/` | Process tests: processes, builds or packs, servers, real waits |
+| `tests/integration/` | Host-contract tests; every file must be listed in `scripts/host-contract-guard.ts` |
 
 ## Naming Conventions
 
 - **Source files:** `kebab-case.ts` — e.g., `config-handler.ts`, `skill-loader.ts`
-- **Test files:** `<module>.test.ts` — co-located under `tests/unit/`, mirroring `src/lib/`
+- **Test files:** `<module>.test.ts` — co-located under `tests/unit/`, mirroring `src/lib/`; a test that needs a process goes under `tests/process/` instead
 - **Skill directories:** `skills/<kebab-name>/SKILL.md` — one directory per skill, fixed filename
 - **Agent files:** `agents/<category>/<kebab-name>.md` — category is the subdirectory name
 - **Functions:** `camelCase` — e.g., `findSkillsInDir`, `loadConfig`
@@ -346,8 +354,10 @@ branch ref. Users install via `claude plugin marketplace add marcusrbrown/system
   intentionally omitted from either, record it in that document's visible exclusions section
   instead. Verify both with `bun scripts/content-integrity.ts`.
 
-- **New test** → `tests/unit/<module>.test.ts` for unit tests, `tests/integration/<name>.test.ts`
-  for integration tests. Use real temp directories for filesystem isolation.
+- **New test** → `tests/unit/<module>.test.ts` for unit tests; `tests/process/<name>.test.ts` if it
+  starts a process, builds or packs the package, starts a server, or waits on real time;
+  `tests/integration/<name>.test.ts` only for host-contract tests (also list the file in
+  `scripts/host-contract-guard.ts`). Use real temp directories for filesystem isolation.
 
 - **New docs page** → `docs/src/content/docs/<section>/<name>.md` (or `.mdx`). Run
   `bun run docs:generate` first to ensure generated reference content is up to date.
