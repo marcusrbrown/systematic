@@ -18,6 +18,7 @@ import {
   buildAssetPlan,
   type PermissionRuleTriple,
   type PlannedAgent,
+  SKETCHER_DISPATCH_SKILLS,
 } from '../../src/lib/asset-plan.js'
 import { loadConfigWithSources } from '../../src/lib/config.js'
 import {
@@ -27,6 +28,7 @@ import {
 } from '../../src/lib/config-handler.js'
 import { permissionMapToTriples } from '../../src/lib/opencode-v2-permissions.js'
 import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
+import { findSkillsInDir } from '../../src/lib/skills.js'
 import { isRecord } from '../../src/lib/validation.js'
 import {
   GOLDEN_ASSET_FILES,
@@ -1918,6 +1920,54 @@ describe('buildAssetPlan: the sketcher agent', () => {
       expect(text).not.toContain('using-systematic')
       expect(text).not.toContain('skill tool')
       expect(text).toContain('- fixture-alpha:')
+    })
+
+    describe('with the real bundled skills', () => {
+      const REAL_SKILLS = path.resolve(import.meta.dir, '../../skills')
+      const listed = (plan: AssetPlan): string[] =>
+        [...prompt(plan).matchAll(/^- (.+?): /gm)].map((m) => m[1] ?? '')
+
+      test('every name in the dispatch set is a bundled skill', () => {
+        const bundled = new Set(
+          findSkillsInDir(REAL_SKILLS).map((info) => info.name),
+        )
+        for (const name of SKETCHER_DISPATCH_SKILLS) {
+          expect(bundled.has(name)).toBe(true)
+        }
+      })
+
+      test('the list leaves out the skills that need subagents and keeps the ones a shell can follow', () => {
+        writeSystematicConfig(ON)
+        const plan = buildAssetPlan({
+          ...planInput(),
+          host: 'opencode-v2',
+          bundledSkillsDir: REAL_SKILLS,
+        })
+        const names = listed(plan)
+        for (const name of SKETCHER_DISPATCH_SKILLS) {
+          expect(names).not.toContain(name)
+        }
+        expect(names).toContain('test-driven-development')
+        expect(names).toContain('git-commit')
+        expect(names).toContain('ce:work')
+      })
+
+      test('a user skill of an omitted name is left out too', () => {
+        const dir = path.join(fixture.homeDir, '.opencode/skills/ce-plan')
+        fs.mkdirSync(dir, { recursive: true })
+        fs.writeFileSync(
+          path.join(dir, 'SKILL.md'),
+          '---\nname: ce:plan\ndescription: My own plan skill\n---\n# Body\n',
+        )
+        writeSystematicConfig(ON)
+        const plan = buildAssetPlan({
+          ...planInput(),
+          host: 'opencode-v2',
+          bundledSkillsDir: REAL_SKILLS,
+        })
+        expect(listed(plan)).not.toContain('ce:plan')
+        expect(prompt(plan)).not.toContain('My own plan skill')
+      })
     })
 
     test('with project_skills off, a user skill and a project skill of one name list the user entry and nothing from the project one', () => {
