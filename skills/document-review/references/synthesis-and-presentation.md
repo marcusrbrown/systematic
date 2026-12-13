@@ -116,7 +116,7 @@ This gate holds for every branch of the tie-break: if the winning action is `App
 
 **Conflict-context surface.** When the tie-break fires (contributing personas implied different actions), record a one-line conflict-context string on the merged finding. The walk-through shows this as its conflict-context line. Example: `Coherence recommends Apply; scope-guardian recommends Skip. Agent's recommendation: Skip.`
 
-**Downstream invariant.** The walk-through and the best-judgment path never recompute the recommendation — they read `recommended_action` and render `(recommended)` on the matching option. Best-judgment (routing option A, or the last option in the walk-through) executes the `recommended_action` across the scoped finding set in bulk. This keeps best-judgment outcomes reproducible and auditable: the same review artifact always produces the same bulk plan.
+**Downstream invariant.** The walk-through and the best-judgment path never recompute the recommendation — they read `recommended_action` and render `(recommended)` on the matching option. Best-judgment (routing option A, or auto-resolve in the walk-through) executes the `recommended_action` across the scoped finding set in bulk. This keeps best-judgment outcomes reproducible and auditable: the same review artifact always produces the same bulk plan.
 
 ### 3.5c Premise-Dependency Chain Linking
 
@@ -261,7 +261,7 @@ List every applied fix in the output summary so the user can see what changed. U
 
 After safe_auto fixes apply, remaining findings split into buckets:
 
-- `gated_auto` and `manual` findings at confidence anchor `75` or `100`, including admission failures 3.7 reclassified to `gated_auto` → enter the routing question (see "Routing question and walk-through" below)
+- `gated_auto` and `manual` findings at confidence anchor `75` or `100`, including admission failures 3.7 reclassified to `gated_auto` → in interactive mode, enter the routing question (see "Routing question and walk-through" below); headless mode returns them in the envelope below
 - FYI-subsection findings → surface in the presentation only, no routing
 - Zero actionable findings remaining → skip the routing question; flow directly to Phase 5 terminal question
 
@@ -332,9 +332,11 @@ Include the Coverage table, applied fixes, FYI observations (as a distinct subse
 
 ### Routing question and walk-through (interactive mode)
 
-When proposed fixes or decisions remain after the presentation above, ask how to handle them. Show the presentation as visible text in this turn first, then ask one question with the blocking question tool (same tool and fallback rules as Phase 5). Do not ask a separate confirmation before it. Skip the question when nothing is pending.
+When proposed fixes or decisions remain after the presentation above, ask how to handle them. Show the presentation as visible text in this turn first, then ask one question with the blocking question tool (same tool and fallback rules as Phase 5). Skip the question when nothing is pending.
 
-**Stem:** name what is pending by its themes, not a bare count. For example: `Five fixes align the tier names and add two missing cross-references, and two decisions need your call. How should I handle them?`
+**Terms.** As in the vocabulary rule above, a proposed fix is a `gated_auto` finding (it always has a `suggested_fix`) and a decision is a `manual` finding, with or without a `suggested_fix`.
+
+**Stem:** name what is pending by its themes, not a bare count. Do not count dependents (3.5c). For example: `Five proposed fixes align the tier names and add two missing cross-references, and two decisions need your call. How should I handle them?`
 
 **Options** (fixed order; drop the clauses about whichever of proposed fixes or decisions is empty; no option is marked `(recommended)`):
 
@@ -345,16 +347,18 @@ C. Apply the proposed fixes and append the decisions to the doc's Open Questions
 D. Report only — change nothing further
 ```
 
-- **A** — for every pending finding, carry out its `recommended_action` from 3.5b: Apply edits the document, Defer appends to Open Questions, Skip records no action.
+- **A** — for every pending finding, carry out its `recommended_action` from 3.5b, with dependents following the cascade rule below: Apply edits the document, Defer appends to Open Questions, Skip records no action.
 - **B** — run the walk-through below over the proposed fixes, then the decisions.
-- **C** — apply every proposed fix whose `recommended_action` is Apply, and append every decision to Open Questions. A proposed fix recommended Skip (a failed admission test) is not applied.
-- **D** — change nothing. Report the proposed fixes as not applied and the decisions as open.
+- **C** — apply each proposed fix whose `recommended_action` is Apply, and append every decision to Open Questions, including a decision that has a `suggested_fix` and a recommended Apply. A proposed fix recommended Skip or Defer (for example a failed admission test) is not applied and is reported as open.
+- **D** — change nothing.
 
-**Applying and deferring.** Collect Apply choices and edit the document once, in a single pass, after the last answer, using the platform's edit tool. A Defer appends one bullet per finding (severity, section, title, and the one-sentence consequence) to a `## Deferred / Open Questions` section at the end of the document, creating it if absent; this happens at once. When the document cannot be written, drop option C, drop Defer everywhere, and treat a Defer recommendation as Skip, noting that in the report.
+**Applying and deferring.** Collect Apply choices and edit the document once, after the last answer, using the platform's edit tool and the full `suggested_fix`. A Defer appends at once, as one bullet per finding (`- [P1] Problem Frame — premise unsupported: <one-sentence consequence>`), to the document's Open Questions section, the heading that ends in "Open Questions" if there is one, otherwise a new `## Open Questions` at the end. When the document cannot be written, drop option C, drop Defer everywhere, and treat a Defer recommendation as Skip, noting that in the report.
 
-**Report.** After the choices run, close with the failures first (an edit or append that failed), then any findings carried out in bulk with their outcome (Deferred with where it landed, Skipped with a one-line reason), then one count line by action (for example `Applied 7 changes; deferred 1 to Open Questions; skipped 1.`) and one line saying whether the document is ready or what is still open. Then continue to Phase 5.
+**Cascade.** A dependent follows its root when the root's action is Skip or Defer: it takes that action whatever its own recommendation, is not presented, and is reported and recorded (R29) as Skipped or Deferred with the root as its reason. When the root's action is Apply, each dependent is handled on its own, in the 3.8 order. Under A the root's action is its `recommended_action`; in the walk-through it is the user's answer, and the root's confirmation line says the dependents followed.
 
-**Walk-through.** Take the proposed fixes first, then the decisions, each in severity order (P0 first). For each finding, print a block, then ask:
+**Report.** Close with the failures first (an edit or append that failed), then each finding carried out in bulk with its outcome and reason, then one count line by action (for example `Applied 7 changes; deferred 1 to Open Questions; skipped 1.`) and one line saying whether the document is ready or what is still open. After D the report lists only the proposed fixes not applied and the decisions open. Then continue to Phase 5.
+
+**Walk-through.** Take the proposed fixes first, then the decisions, each in the 3.8 order. For each finding, print a block, then ask:
 
 ```
 ## Finding {N} of {M} — {severity} {plain-English title}
@@ -379,11 +383,10 @@ C. Skip — don't apply, don't append
 D. Auto-resolve with best judgment on the rest
 ```
 
-Mark the option that matches the finding's `recommended_action` with `(recommended)`; D is never marked. Omit A when the finding has no `suggested_fix`, omit D for the last pending finding, and omit B when the document cannot be written. After each answer, print a one-line confirmation (for example `→ Skipped.`) before the next finding.
+Mark the option that matches the finding's `recommended_action` with `(recommended)`; D is never marked. Omit A when the finding has no `suggested_fix`, omit D for the last finding to be presented, and omit B when the document cannot be written. After each answer, print a one-line confirmation (for example `→ Skipped.`) before the next finding.
 
 - **Apply** adds the finding to the Apply set. **Defer** appends it now. **Skip** records no action.
-- **Auto-resolve with best judgment on the rest** carries out the `recommended_action` of this finding and every finding not yet presented, as in routing option A, without further questions.
-- **Cascade.** When the user picks Skip or Defer on a root that has `dependents` (3.5c), apply the same action to its dependents without presenting them one by one, and say so in the confirmation line. When the user picks Apply on a root, present its dependents as usual.
+- **Auto-resolve with best judgment on the rest** carries out the `recommended_action` of this finding and every finding not yet presented, as in routing option A (cascade included), without further questions. Apply choices already collected join the same edit pass.
 
 ### R29 Rejected-Finding Suppression (Round 2+)
 
@@ -403,6 +406,7 @@ When the orchestrator is running round 2+ on the same document (see the record d
 
 - **Matching predicate:** `normalize(section) + normalize(title)` (same fingerprint as 3.3 dedup) augmented with an evidence-substring overlap check. If any current-round persona raises a finding whose fingerprint matches a prior-round Applied finding AND shares >50% of its evidence substring with the prior-round evidence, treat it as a fix-landed regression.
 - **Section renames count as different locations.** If the section name has changed between rounds (edit introduced a heading rename), treat the new section as a different location and the current-round finding as new.
+- **Section decides.** A re-raise whose section differs from the section the fix edited is a new finding, even when its quote still appears there.
 - **On match:** flag the finding as "fix did not land" in the report rather than surfacing it as a new finding. Include the prior-round finding's title and the current-round persona's evidence so the user can see why the verification flagged it.
 
 ### Protected Artifacts
@@ -421,19 +425,21 @@ These are pipeline artifacts and must not be flagged for removal.
 
 **Interactive mode:** fire the terminal question using the platform's blocking question tool (`question` in OpenCode, `request_user_input` in Codex, `ask_user` in Gemini, `ask_user` in Pi (requires the `pi-ask-user` extension)). Fall back to numbered options in chat only when no blocking tool exists in the harness or the call errors (e.g., Codex edit modes) — not because a schema load is required. Never silently skip the question. This question is distinct from the mid-flow routing question ("Routing question and walk-through" in Phase 4) — the routing question chooses *how* to engage with findings, this one chooses *what to do next* once engagement is complete. Do not merge them.
 
-**Stem:** `Apply decisions and what next?`
+**Stem:** `What next?`
 
-**Options (three by default; two in the zero-actionable case):**
+Phase 4 has already made every edit by now, so no option applies anything. Let `fixes_applied_count` be the number of edits made to the document this session: the `safe_auto` fixes applied in Phase 4 plus the Apply choices carried out by the routing step. Appends to Open Questions do not count.
 
-When `fixes_applied_count > 0` (at least one safe_auto or Apply decision has landed this session):
+**Options (three by default; two when nothing was edited):**
+
+When `fixes_applied_count > 0`:
 
 ```
-A. Apply decisions and proceed to <next stage>
-B. Apply decisions and re-review
+A. Proceed to <next stage>
+B. Re-review
 C. Exit without further action
 ```
 
-When `fixes_applied_count == 0` (zero-actionable case, or the user took routing option D / every walk-through decision was Skip):
+When `fixes_applied_count == 0` (for example, nothing was actionable, or every choice was Skip or Defer, or the user took routing option D):
 
 ```
 A. Proceed to <next stage>
@@ -444,8 +450,6 @@ The `<next stage>` substitution uses the document type from Phase 1:
 
 - Requirements document → `ce:plan`
 - Plan document → `ce:work`
-
-**Label adaptation:** when no decisions are queued to apply, the primary option drops the `Apply decisions and` prefix — the label should match what the system is doing. `Apply decisions and proceed` when fixes are queued; `Proceed` when nothing is queued.
 
 **Caller-context handling (implicit):** the terminal question's "Proceed to <next stage>" option is interpreted contextually by the agent from the visible conversation state. When document-review is invoked from inside another skill's flow (e.g., ce:brainstorm Phase 4 re-review, ce:plan phase 5.3.8), the agent does not fire a nested `/ce:plan` or `/ce:work` dispatch — it returns control to the caller's flow which continues its own logic. When invoked standalone, "Proceed" dispatches the appropriate next skill. No explicit caller-hint argument is required; if this implicit handling proves unreliable in practice, an explicit `nested:true` flag can be added as a follow-up.
 
