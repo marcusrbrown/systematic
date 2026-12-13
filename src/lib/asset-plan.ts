@@ -994,34 +994,45 @@ function isUnder(dir: string, file: string): boolean {
   return !relative.startsWith('..') && !path.isAbsolute(relative)
 }
 
+/** The OpenCode config directories that are the user's: the home `.opencode` and `OPENCODE_CONFIG_DIR`. */
+function userOpencodeDirs(input: AssetPlanInput): string[] {
+  return [
+    path.join(input.homeDir, '.opencode'),
+    ...(input.opencodeConfigDirOverride === undefined
+      ? []
+      : [input.opencodeConfigDirOverride]),
+  ].map((dir) => path.resolve(dir))
+}
+
 /**
- * Whether a discovery root, scanned at `at`, belongs to the project. A root
- * under the home `.opencode` directory or `OPENCODE_CONFIG_DIR` is the user's,
- * and so is every root when the plan was built for the home directory itself.
+ * Whether a discovery root scanned at `dir` belongs to the project. A
+ * `.opencode` root is the user's only when it is the home `.opencode` directory
+ * or `OPENCODE_CONFIG_DIR` itself, and every root is the user's when the plan
+ * was built for the home directory.
  */
 function isProjectRoot(
   root: DiscoveredSkill['root'],
-  at: string,
+  dir: string,
   input: AssetPlanInput,
 ): boolean {
   if (path.resolve(input.directory) === path.resolve(input.homeDir))
     return false
   if (root === 'project-claude' || root === 'project-agents') return true
   if (root !== 'project-opencode') return false
-  const userDirs = [
-    path.join(input.homeDir, '.opencode'),
-    ...(input.opencodeConfigDirOverride === undefined
-      ? []
-      : [input.opencodeConfigDirOverride]),
-  ]
-  return !userDirs.some((dir) => isUnder(dir, at))
+  return !userOpencodeDirs(input).includes(path.resolve(dir))
 }
 
+/** A listed skill is the user's when it sits under a `skill` or `skills` folder of a user config directory. */
 function isProjectSkill(
   skill: DiscoveredSkill,
   input: AssetPlanInput,
 ): boolean {
-  return isProjectRoot(skill.root, skill.skillPath, input)
+  const scanned = userOpencodeDirs(input).find((dir) =>
+    ['skill', 'skills'].some((sub) =>
+      isUnder(path.join(dir, sub), skill.skillPath),
+    ),
+  )
+  return isProjectRoot(skill.root, scanned ?? skill.skillPath, input)
 }
 
 /**

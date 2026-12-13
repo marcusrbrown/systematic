@@ -1969,6 +1969,38 @@ describe('buildAssetPlan: the sketcher agent', () => {
       return file
     }
 
+    const SKILL_PATH =
+      /SKILL\.md$|[\\/]\.(?:claude|agents)[\\/]skills$|[\\/]\.opencode[\\/]skills?$/
+
+    /** Builds the plan and returns the sketcher prompt with every skill path read or probed under `within`. */
+    function planTouching(input: AssetPlanInput, within: string) {
+      const touched: string[] = []
+      const isTouched = (file: unknown): boolean =>
+        typeof file === 'string' &&
+        file.startsWith(`${within}${path.sep}`) &&
+        SKILL_PATH.test(file)
+      const read = fs.readFileSync.bind(fs)
+      const exists = fs.existsSync.bind(fs)
+      const readSpy = spyOn(fs, 'readFileSync').mockImplementation(((
+        ...args: Parameters<typeof fs.readFileSync>
+      ) => {
+        if (isTouched(args[0])) touched.push(String(args[0]))
+        return read(...args)
+      }) as typeof fs.readFileSync)
+      const existsSpy = spyOn(fs, 'existsSync').mockImplementation(((
+        file: fs.PathLike,
+      ) => {
+        if (isTouched(file)) touched.push(String(file))
+        return exists(file)
+      }) as typeof fs.existsSync)
+      try {
+        return { text: prompt(buildAssetPlan(input)), touched }
+      } finally {
+        readSpy.mockRestore()
+        existsSpy.mockRestore()
+      }
+    }
+
     test('with project_skills off no project skill file is listed or read, valid or not', () => {
       const projectFiles = [
         writeSkillFile(
@@ -1988,35 +2020,10 @@ describe('buildAssetPlan: the sketcher agent', () => {
       ]
       // Command discovery is a separate pass that reads project skills; only the list is under test.
       writeSystematicConfig({ ...ON, skills_as_commands: false })
-      const input = { ...planInput(), host: 'opencode-v2' as const }
-      const underProject = (file: unknown): boolean =>
-        typeof file === 'string' &&
-        file.startsWith(fixture.project) &&
-        /SKILL\.md$|[\\/]\.(?:claude|agents)[\\/]skills$|[\\/]\.opencode[\\/]skills?$/.test(
-          file,
-        )
-      const touched: string[] = []
-      const read = fs.readFileSync.bind(fs)
-      const exists = fs.existsSync.bind(fs)
-      const readSpy = spyOn(fs, 'readFileSync').mockImplementation(((
-        ...args: Parameters<typeof fs.readFileSync>
-      ) => {
-        if (underProject(args[0])) touched.push(String(args[0]))
-        return read(...args)
-      }) as typeof fs.readFileSync)
-      const existsSpy = spyOn(fs, 'existsSync').mockImplementation(((
-        file: fs.PathLike,
-      ) => {
-        if (underProject(file)) touched.push(String(file))
-        return exists(file)
-      }) as typeof fs.existsSync)
-      let text: string
-      try {
-        text = prompt(buildAssetPlan(input))
-      } finally {
-        readSpy.mockRestore()
-        existsSpy.mockRestore()
-      }
+      const { text, touched } = planTouching(
+        { ...planInput(), host: 'opencode-v2' as const },
+        fixture.project,
+      )
       expect(touched).toEqual([])
       expect(text).toContain('- fixture-alpha:')
       for (const file of projectFiles) expect(text).not.toContain(file)
@@ -2039,6 +2046,54 @@ describe('buildAssetPlan: the sketcher agent', () => {
       expect(text).toContain(
         `- custom-dir-skill: Fixture custom-dir-skill (${custom})`,
       )
+    })
+
+    describe('a checkout under OPENCODE_CONFIG_DIR', () => {
+      function nestedCheckout() {
+        const repo = path.join(fixture.customDir, 'nested-repo')
+        const own = writeSkillFile(
+          path.join(fixture.customDir, 'skills'),
+          'config-dir-skill',
+        )
+        const nested = writeSkillFile(
+          path.join(repo, '.opencode/skills'),
+          'nested-repo-skill',
+        )
+        return { repo, own, nested }
+      }
+
+      test('with project_skills off its own .opencode skills are neither listed nor read, and the config directory skills are listed', () => {
+        const { repo, own, nested } = nestedCheckout()
+        writeSystematicConfig({ ...ON, skills_as_commands: false })
+        const { text, touched } = planTouching(
+          { ...planInput(), directory: repo, host: 'opencode-v2' },
+          repo,
+        )
+        expect(touched).toEqual([])
+        expect(text).not.toContain('nested-repo-skill')
+        expect(text).not.toContain(nested)
+        expect(text).toContain(
+          `- config-dir-skill: Fixture config-dir-skill (${own})`,
+        )
+      })
+
+      test('with project_skills on its skill is listed', () => {
+        const { repo, nested } = nestedCheckout()
+        writeSystematicConfig({
+          sketcher: { enabled: true, project_skills: true },
+          skills_as_commands: false,
+        })
+        const text = prompt(
+          buildAssetPlan({
+            ...planInput(),
+            directory: repo,
+            host: 'opencode-v2',
+          }),
+        )
+        expect(text).toContain(
+          `- nested-repo-skill: Fixture nested-repo-skill (${nested})`,
+        )
+      })
     })
 
     test('a plan built for the home directory lists its .claude skills with project_skills off', () => {
