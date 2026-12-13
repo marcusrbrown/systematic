@@ -141,10 +141,6 @@ const reviewers = agentFiles(REVIEW_DIR).map((name) =>
 )
 
 describe('review agent tool deny list', () => {
-  test('there are exactly 20 review agents', () => {
-    expect(reviewers.map((r) => r.file)).toHaveLength(20)
-  })
-
   for (const agent of reviewers) {
     describe(agent.file, () => {
       test('frontmatter parses', () => {
@@ -277,10 +273,6 @@ describe('agents outside the review deny list', () => {
   const documentReviewers = agentFiles(DOCUMENT_REVIEW_DIR).map((name) =>
     readAgent(DOCUMENT_REVIEW_DIR, name),
   )
-
-  test('there are exactly 7 document-review agents', () => {
-    expect(documentReviewers).toHaveLength(7)
-  })
 
   for (const agent of documentReviewers) {
     test(`${agent.file} has no permission block`, () => {

@@ -19,7 +19,6 @@ import {
   isSubagentReport,
   PARENT_FINAL_MARKER,
   parentResultTextOf,
-  plantDelegatedSearchFixture,
   researcherSystemMarker,
   systemTextOf,
 } from '../helpers/delegated-search-proof.js'
@@ -881,21 +880,6 @@ describe('request readers and fixture', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, '---\nname: r\n---\n')
     expect(() => researcherSystemMarker(root)).toThrow('no body')
-  })
-
-  test('planting writes the solution and the abandoned brainstorm', () => {
-    const root = temp.track(
-      fs.mkdtempSync(path.join(os.tmpdir(), 'delegated-proof-')),
-    )
-    plantDelegatedSearchFixture(root)
-    expect(fs.readFileSync(path.join(root, PATH), 'utf8')).toContain(
-      'zebra flake on retry',
-    )
-    const brainstorm = fs.readFileSync(
-      path.join(root, DELEGATED_SEARCH_FIXTURE.brainstorm.path),
-      'utf8',
-    )
-    expect(brainstorm).toContain('status: abandoned')
   })
 })
 

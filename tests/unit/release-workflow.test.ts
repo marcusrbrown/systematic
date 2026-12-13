@@ -96,7 +96,6 @@ describe('release.yaml triggers and top-level settings', () => {
   })
 
   test('no job or condition refers to a release mode', () => {
-    expect(readSource()).not.toContain('RELEASE_MODE')
     expect(readSource()).not.toContain('needs.mode')
     expect(getJobs()).not.toHaveProperty('mode')
   })

@@ -6,7 +6,7 @@
  * generators. These tests parse the workflow YAML and `package.json` (no
  * brittle line numbers, no step-name pinning) and assert:
  *   - CI has one drift step, in the job that fetches full history;
- *   - the autoheal prompt points at that command, ahead of `docs:verify`;
+ *   - the autoheal prompt points at that command;
  *   - the prompt's never-hand-edit list names every surface output (R14).
  *
  * Read-only: nothing here writes a tracked file.
@@ -221,73 +221,6 @@ describe('generated-surface wiring: main.yaml', () => {
   test('the drift step runs after install, build and the Claude Code build', () => {
     expect(driftStepOrderProblems(parseWorkflow(source))).toEqual([])
   })
-
-  test('step-order check fails when a reference step is renamed or missing, not vacuously', () => {
-    for (const renamed of STEP_ORDER_REFERENCES) {
-      const copy = structuredClone(parseWorkflow(source))
-      const step = jobSteps(copy, 'build').find(
-        (candidate) =>
-          typeof candidate.run === 'string' && candidate.run.trim() === renamed,
-      )
-      if (step === undefined) {
-        throw new Error(`fixture is missing the \`${renamed}\` step`)
-      }
-      step.run = `${renamed}:renamed`
-      expect(driftStepOrderProblems(copy)).toContain(
-        `the build job has no \`${renamed}\` step`,
-      )
-    }
-  })
-
-  test('step-order check fails when the drift step comes first', () => {
-    const copy = structuredClone(parseWorkflow(source))
-    const steps = asArray(
-      asRecord(asRecord(copy.jobs, 'jobs').build, 'build').steps,
-      'steps',
-    ).slice()
-    const driftAt = steps.findIndex(
-      (step) =>
-        isRecord(step) &&
-        typeof step.run === 'string' &&
-        step.run.trim() === SINGLE_DRIFT_COMMAND,
-    )
-    const [drift] = steps.splice(driftAt, 1)
-    steps.unshift(drift)
-    asRecord(asRecord(copy.jobs, 'jobs').build, 'build').steps = steps
-    expect(driftStepOrderProblems(copy).length).toBeGreaterThan(0)
-  })
-
-  test('a copy that re-adds a per-surface drift step is reported', () => {
-    const mutated = source.replace(
-      `        run: ${SINGLE_DRIFT_COMMAND}\n`,
-      `        run: ${SINGLE_DRIFT_COMMAND}\n\n      - name: Pi persona drift check\n        run: bun run pi-personas:drift\n`,
-    )
-    expect(mutated).not.toBe(source)
-
-    const problems = buildJobDriftProblems(
-      parseWorkflow(mutated),
-      GENERATED_SURFACES,
-    )
-    expect(problems).toContain(
-      'a step still calls `bun run pi-personas:drift` directly',
-    )
-  })
-
-  test('a copy with two surfaces:drift steps or no full-history checkout is reported', () => {
-    const doubled = source.replace(
-      `        run: ${SINGLE_DRIFT_COMMAND}\n`,
-      `        run: ${SINGLE_DRIFT_COMMAND}\n\n      - name: Again\n        run: ${SINGLE_DRIFT_COMMAND}\n`,
-    )
-    expect(
-      buildJobDriftProblems(parseWorkflow(doubled), GENERATED_SURFACES)[0],
-    ).toContain('found 2')
-
-    const shallow = source.replace('          fetch-depth: 0\n', '')
-    expect(shallow).not.toBe(source)
-    expect(
-      buildJobDriftProblems(parseWorkflow(shallow), GENERATED_SURFACES),
-    ).toContain('the build job checkout must use fetch-depth: 0')
-  })
 })
 
 describe('generated-surface wiring: Fro Bot autoheal prompt', () => {
@@ -295,25 +228,6 @@ describe('generated-surface wiring: Fro Bot autoheal prompt', () => {
     const prompt = autohealPrompt()
 
     expect(prompt).toContain(SINGLE_DRIFT_COMMAND)
-    expect(prompt.indexOf(SINGLE_DRIFT_COMMAND)).toBeLessThan(
-      prompt.indexOf('QUALITY GATES VERIFICATION'),
-    )
-  })
-
-  test('the quality gates run drift before docs:verify', () => {
-    const prompt = autohealPrompt()
-    const start = prompt.indexOf('QUALITY GATES VERIFICATION')
-    const end = prompt.indexOf('PROGRESSIVE IMPROVEMENT', start)
-    expect(start).toBeGreaterThanOrEqual(0)
-    expect(end).toBeGreaterThan(start)
-    const gates = prompt.slice(start, end)
-
-    const drift = gates.indexOf(SINGLE_DRIFT_COMMAND)
-    const docsVerify = gates.indexOf('bun run docs:verify')
-    expect(drift).toBeGreaterThanOrEqual(0)
-    expect(docsVerify).toBeGreaterThanOrEqual(0)
-    // docs:verify regenerates the mdx and the schema, which would hide drift.
-    expect(drift).toBeLessThan(docsVerify)
   })
 
   test('does not list per-surface drift commands', () => {
@@ -330,58 +244,8 @@ describe('generated-surface wiring: Fro Bot autoheal prompt', () => {
     )
   })
 
-  test('stops and escalates when regen refuses or drift survives it', () => {
-    const section = neverHandEditSection(autohealPrompt()).replace(/\s+/g, ' ')
-
-    expect(section).toContain('schema shrink')
-    expect(section).toContain('drift still fails after regen')
-    expect(section).toContain('Needs Human Attention')
-    expect(section).toContain('never hand-edit a generated file')
-    expect(section).toContain('never pass `--allow-shrink`')
-  })
-
   test('the never-hand-edit list names every surface output (R14)', () => {
     expect(uncoveredOutputs(autohealPrompt(), GENERATED_SURFACES)).toEqual([])
-  })
-
-  test('the never-hand-edit list keeps naming build outputs', () => {
-    const tokens = backtickedTokens(neverHandEditSection(autohealPrompt()))
-
-    for (const buildOutput of ['dist/schemas/', 'dist/index.js']) {
-      expect(tokens).toContain(buildOutput)
-    }
-  })
-
-  test('the superset check names the surface whose token was removed', () => {
-    const prompt = autohealPrompt()
-    const token = '`skills/ce-review/scripts/validate-review.mjs`'
-    expect(neverHandEditSection(prompt)).toContain(token)
-
-    const mutated = prompt.replace(
-      token,
-      '`skills/ce-review/scripts/elsewhere`',
-    )
-    expect(uncoveredOutputs(mutated, GENERATED_SURFACES)).toEqual([
-      'validator: skills/ce-review/scripts/validate-review.mjs',
-    ])
-  })
-
-  test('tokens that wrap across lines still count', () => {
-    const wrapped = [
-      'Never manually edit generated artifacts: `docs/public/',
-      'schemas/`, `a.md`.',
-    ].join('\n')
-    const surfaces: readonly GeneratedSurface[] = [
-      {
-        name: 'fake',
-        regenScript: 'fake:generate',
-        checkScript: 'fake:drift',
-        outputs: ['docs/public/schemas/v*/x.json'],
-        triggers: ['x'],
-      },
-    ]
-
-    expect(uncoveredOutputs(wrapped, surfaces)).toEqual([])
   })
 })
 

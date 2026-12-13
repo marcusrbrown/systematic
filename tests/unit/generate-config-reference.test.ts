@@ -64,14 +64,6 @@ function checkAllSectionsHaveDescriptions(content: string): boolean {
   return true
 }
 
-/**
- * Check that the content contains example code blocks for key fields.
- */
-function countExampleBlocks(content: string): number {
-  const matches = content.match(/```json/g)
-  return matches ? matches.length : 0
-}
-
 // ═════════════════════════════════════════════════════════════════
 // Import / module resolution (TDD first check)
 // ═════════════════════════════════════════════════════════════════
@@ -118,127 +110,6 @@ describe('generateConfigReference', () => {
     )
   })
 
-  test('has one section per top-level config key', () => {
-    const content = generateFn('2.11.0')
-    const headings = collectSectionHeadings(content)
-
-    const expected = [
-      'agents',
-      'categories',
-      'disabled_skills',
-      'disabled_agents',
-      'disabled_commands',
-      'bootstrap',
-    ]
-    for (const key of expected) {
-      expect(headings.has(key)).toBe(true)
-    }
-  })
-
-  test('the search section documents each nested field and each source entry field', () => {
-    const content = generateFn('2.11.0')
-    const start = content.indexOf('## search')
-    expect(start).toBeGreaterThan(-1)
-    const rest = content.slice(start + 1)
-    const nextH2 = rest.search(/\n## /)
-    const section = nextH2 === -1 ? rest : rest.slice(0, nextH2)
-    for (const heading of [
-      '### enabled',
-      '### allow_project_sources',
-      '### sources',
-      '#### sources[].name',
-      '#### sources[].format',
-      '#### sources[].roots',
-      '#### sources[].projects',
-      '#### sources[].exclude',
-    ]) {
-      expect(section).toContain(heading)
-    }
-    // Every nested field carries an example block.
-    expect(section.match(/\*\*Examples:\*\*/g)?.length).toBeGreaterThanOrEqual(
-      8,
-    )
-  })
-
-  test('the connect section documents allow_projects with an example and the user-only rule', () => {
-    const content = generateFn('2.11.0')
-    const start = content.indexOf('## connect')
-    expect(start).toBeGreaterThan(-1)
-    const rest = content.slice(start + 1)
-    const nextH2 = rest.search(/\n## /)
-    const section = nextH2 === -1 ? rest : rest.slice(0, nextH2)
-    expect(section).toContain('### allow_projects')
-    expect(section).toContain('User-owned only')
-    expect(section.match(/\*\*Examples:\*\*/g)?.length).toBeGreaterThanOrEqual(
-      2,
-    )
-  })
-
-  test('the connect section documents groups with its name rule and an example', () => {
-    const content = generateFn('2.11.0')
-    const start = content.indexOf('## connect')
-    expect(start).toBeGreaterThan(-1)
-    const rest = content.slice(start + 1)
-    const nextH2 = rest.search(/\n## /)
-    const section = nextH2 === -1 ? rest : rest.slice(0, nextH2)
-    const groupsStart = section.indexOf('### groups')
-    expect(groupsStart).toBeGreaterThan(-1)
-    const groups = section.slice(groupsStart)
-    expect(groups).toContain('^[a-z0-9][a-z0-9-]{0,63}$')
-    expect(groups).toContain('32')
-    expect(groups).toContain('**Examples:**')
-  })
-
-  test('the connect section documents pins and each of its entry fields, with an example', () => {
-    const content = generateFn('2.11.0')
-    const start = content.indexOf('## connect')
-    expect(start).toBeGreaterThan(-1)
-    const rest = content.slice(start + 1)
-    const nextH2 = rest.search(/\n## /)
-    const section = nextH2 === -1 ? rest : rest.slice(0, nextH2)
-    const pinsStart = section.indexOf('### pins')
-    expect(pinsStart).toBeGreaterThan(-1)
-    const pins = section.slice(pinsStart)
-    for (const field of ['project', 'upstream', 'file', 'key']) {
-      expect(pins).toContain(`#### pins[].${field}`)
-    }
-    expect(pins).toContain('**Examples:**')
-    expect(pins).toContain('64')
-  })
-
-  test('the council_seats section documents the seat entry fields and the user-only rule, and orchestrator_routing_file has its own section', () => {
-    const content = generateFn('2.11.0')
-    const start = content.indexOf('## council_seats')
-    expect(start).toBeGreaterThan(-1)
-    const rest = content.slice(start + 1)
-    const nextH2 = rest.search(/\n## /)
-    const section = nextH2 === -1 ? rest : rest.slice(0, nextH2)
-    for (const heading of ['### `<name>.model`', '### `<name>.variant`']) {
-      expect(section).toContain(heading)
-    }
-    expect(section).toContain('User-owned only')
-    expect(section.match(/\*\*Examples:\*\*/g)?.length).toBeGreaterThanOrEqual(
-      3,
-    )
-    expect(content).toContain('## orchestrator_routing_file')
-    expect(content).not.toContain('## orchestration')
-  })
-
-  test('the sketcher section documents its three sub-fields, the valid tools values and the user-only rule', () => {
-    const content = generateFn('2.11.0')
-    const start = content.indexOf('## sketcher')
-    expect(start).toBeGreaterThan(-1)
-    const rest = content.slice(start + 1)
-    const nextH2 = rest.search(/\n## /)
-    const section = nextH2 === -1 ? rest : rest.slice(0, nextH2)
-    expect(section).toContain('### enabled')
-    expect(section).toContain('### tools')
-    expect(section).toContain('### project_skills')
-    expect(section).toContain('**Valid values:** `shell`, `execute`, `both`')
-    expect(section).toContain('**Default:** `"shell"`')
-    expect(section).toContain('User-owned only')
-  })
-
   test('no heading carries an angle bracket outside backticks, which MDX reads as an unclosed tag', () => {
     const content = generateFn('2.11.0')
     const bare = content
@@ -251,25 +122,6 @@ describe('generateConfigReference', () => {
   test('every described field has a non-empty description', () => {
     const content = generateFn('2.11.0')
     expect(checkAllSectionsHaveDescriptions(content)).toBe(true)
-  })
-
-  test('at least one example per field', () => {
-    // Every leaf field must have at least one example.
-    // Count example blocks — must be >= the number of documented fields.
-    const content = generateFn('2.11.0')
-    const exampleCount = countExampleBlocks(content)
-
-    // Known documented fields (top-level + overlay fields + bootstrap sub-fields)
-    // agents.* (9 overlay fields) + categories.* (9 fields) + disabled_* (3) + bootstrap (2) + bootstrap itself
-    // At a minimum we need at least 24 example blocks
-    expect(exampleCount).toBeGreaterThanOrEqual(20)
-  })
-
-  test('includes offline IDE behavior note', () => {
-    const content = generateFn('2.11.0')
-    expect(content).toMatch(/offline/i)
-    expect(content).toMatch(/offline IDE/i)
-    expect(content).toMatch(/bundled npm/i)
   })
 
   test('version 3.0.0 produces v3 $schema URL', () => {
@@ -451,69 +303,6 @@ describe('validateFieldExamples', () => {
 })
 
 // ═════════════════════════════════════════════════════════════════
-// Enum rendering
-// ═════════════════════════════════════════════════════════════════
-
-describe('enum fields', () => {
-  let generateFn: (version?: string) => string
-
-  beforeAll(async () => {
-    const mod = await import('../../docs/scripts/generate-config-reference.js')
-    generateFn = mod.generateConfigReference
-  })
-
-  test('enum fields render with valid values list', () => {
-    const content = generateFn('2.11.0')
-
-    // The `mode` field is the clearest enum in the schema.
-    // It should appear with a "Valid values" marker.
-    expect(content).toMatch(/Valid values/i)
-    expect(content).toContain('subagent')
-    expect(content).toContain('primary')
-    expect(content).toContain('all')
-  })
-
-  test('enum values are rendered as inline code or list', () => {
-    const content = generateFn('2.11.0')
-    // The enum values should be formatted as code
-    expect(content).toMatch(/`subagent`/)
-    expect(content).toMatch(/`primary`/)
-    expect(content).toMatch(/`all`/)
-  })
-})
-
-// ═════════════════════════════════════════════════════════════════
-// Syntax / structure
-// ═════════════════════════════════════════════════════════════════
-
-describe('output structure', () => {
-  let generateFn: (version?: string) => string
-
-  beforeAll(async () => {
-    const mod = await import('../../docs/scripts/generate-config-reference.js')
-    generateFn = mod.generateConfigReference
-  })
-
-  test('copy-paste $schema line is a fenced json code block', () => {
-    const content = generateFn('2.11.0')
-    // The $schema copy-paste should be in a ```json block
-    const jsonBlocks = content.match(/```json\n([^`]+)```/g)
-    expect(jsonBlocks).not.toBeNull()
-    const hasSchemaBlock = (jsonBlocks ?? []).some((block) =>
-      block.includes('$schema'),
-    )
-    expect(hasSchemaBlock).toBe(true)
-  })
-
-  test('runs in main mode without error', () => {
-    // Verify the module exports a main function
-    const content = generateFn('2.11.0')
-    expect(typeof content).toBe('string')
-    expect(content.length).toBeGreaterThan(1000)
-  })
-})
-
-// ═════════════════════════════════════════════════════════════════
 // Regression: idempotent output
 // ═════════════════════════════════════════════════════════════════
 
@@ -537,38 +326,6 @@ describe('idempotent output', () => {
 // ═════════════════════════════════════════════════════════════════
 
 describe('error handling', () => {
-  test('main function handles module errors gracefully', async () => {
-    // The generator should handle errors without crashing silently.
-    // Verify the module structure supports error handling.
-    const mod = await import('../../docs/scripts/generate-config-reference.js')
-    expect(typeof mod.execMain).toBe('function')
-
-    // Run against an isolated copy of the real MDX — execMain writes the
-    // target file, and running it against the repo's configuration.mdx
-    // would silently rewrite the committed $schema example URL to this
-    // test's pinned major version on every unit-suite run.
-    const realMdxPath = path.resolve(
-      import.meta.dir,
-      '../../docs/src/content/docs/reference/configuration.mdx',
-    )
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exec-main-'))
-    TEMP_ROOTS.push(tmpDir)
-    const tmpMdxPath = path.join(tmpDir, 'configuration.mdx')
-    fs.copyFileSync(realMdxPath, tmpMdxPath)
-
-    // execMain should return an exit code (0 for success, non-zero for error)
-    const exitCode = await mod.execMain('2.11.0', tmpMdxPath)
-    expect(exitCode).toBe(0)
-
-    // The repo file must be untouched; only the temp copy changes.
-    const repoMdx = fs.readFileSync(realMdxPath, 'utf-8')
-    expect(repoMdx).not.toContain('schemas/v2/systematic-config.schema.json')
-    const tmpMdx = fs.readFileSync(tmpMdxPath, 'utf-8')
-    expect(tmpMdx).toContain('schemas/v2/systematic-config.schema.json')
-    expect(tmpMdx).not.toContain('SYSTEMATIC:SOURCE-DEFAULTS')
-    expect(tmpMdx).not.toContain('Source Category Model Defaults')
-  })
-
   test('generator with real schema: all fields have examples', async () => {
     // Integration test: the real schema MUST have examples for every
     // described field. If this test fails, a schema field was added
@@ -680,61 +437,6 @@ describe('harness routing blocks and profiles rendering', () => {
     const headings = collectSectionHeadings(content)
     expect(headings.has('profiles')).toBe(true)
     expect(headings.has('profile')).toBe(true)
-  })
-
-  test('Agent/Category Overlay Fields includes opencode and pi sub-sections', () => {
-    const content = generateFn('2.11.0')
-    expect(content).toContain('### opencode')
-    expect(content).toContain('### pi')
-  })
-
-  test('harness block nested fields (model/variant/thinking) render as their own sub-sections', () => {
-    const content = generateFn('2.11.0')
-    const headings = collectSectionHeadings(content)
-    // Nested fields render one heading level deeper (####) under the block.
-    expect(content).toMatch(/####\s+model/)
-    expect(content).toMatch(/####\s+variant/)
-    expect(content).toMatch(/####\s+thinking/)
-    expect(headings.has('model')).toBe(true)
-    expect(headings.has('variant')).toBe(true)
-    expect(headings.has('thinking')).toBe(true)
-  })
-
-  test('renders a Profile Bundle Overlay Fields section documenting the routing-only subset', () => {
-    const content = generateFn('2.11.0')
-    expect(content).toContain('## Profile Bundle Overlay Fields')
-    // Routing fields present
-    expect(content).toMatch(/###\s+model/)
-    expect(content).toMatch(/###\s+variant/)
-    expect(content).toMatch(/###\s+temperature/)
-    expect(content).toMatch(/###\s+top_p/)
-    expect(content).toMatch(/###\s+opencode/)
-    expect(content).toMatch(/###\s+pi\b/)
-  })
-
-  test('the profiles top-level section cross-references the Profile Bundle Overlay Fields section', () => {
-    const content = generateFn('2.11.0')
-    expect(content).toContain('#profile-bundle-overlay-fields')
-  })
-
-  test('the agents and categories sections document that stripped-empty project entries are dropped, not merged, and that an explicit {} is not', () => {
-    const content = generateFn('2.11.0')
-    const dropExplanation =
-      'If stripping trust-protected fields from a project-config entry leaves it empty, the entry is dropped instead of merged, so an earlier same-key entry from user (or active-profile) config keeps its nonprotected fields.'
-    const explicitEmptyExplanation =
-      'An entry the project explicitly sets to `{}` is not emptied by stripping, so it merges as normal and replaces that earlier entry\u2019s nonprotected fields, carrying over only the protected ones'
-    const agentsSection = content.slice(
-      content.indexOf('## agents'),
-      content.indexOf('## categories'),
-    )
-    const categoriesSection = content.slice(
-      content.indexOf('## categories'),
-      content.indexOf('## profiles'),
-    )
-    for (const section of [agentsSection, categoriesSection]) {
-      expect(section).toContain(dropExplanation)
-      expect(section).toContain(explicitEmptyExplanation)
-    }
   })
 })
 

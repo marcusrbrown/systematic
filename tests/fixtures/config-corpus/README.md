@@ -14,7 +14,9 @@ subdirectory is one corpus entry:
   sorted recursively; `undefined` values omitted; 2-space indent; trailing
   newline) of the `config.agent` object `createConfigHandler` emits for that
   input, run against this repository's real `agents/`/`skills/` directories
-  with no project or custom config layered on top.
+  with no project or custom config layered on top. Each agent's `prompt` text
+  is left out: the corpus pins config shape and routing, not authored prompt
+  wording, so editing an agent prompt does not touch these files.
 
 `tests/unit/config-corpus.test.ts` asserts **byte-identity** of the
 canonical serialization for every entry — not deep equality — so a change

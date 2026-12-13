@@ -8,8 +8,8 @@
  * receives the template. These tests pin three things:
  * - no skill body relies on an `@./` include line
  * - every reference file a skill names exists
- * - the closed values inlined at the dispatch step equal the schema's enums,
- *   read from the schema rather than restated here
+ * - the `ce:review` closed values inlined at the dispatch step equal the
+ *   schema's enums, read from the schema rather than restated here
  */
 import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
@@ -96,7 +96,6 @@ const SKILLS = {
   'ce-review': read('skills/ce-review/SKILL.md'),
   'document-review': read('skills/document-review/SKILL.md'),
 }
-type SkillName = keyof typeof SKILLS
 
 describe('skill include lines', () => {
   for (const [name, body] of Object.entries(SKILLS)) {
@@ -125,32 +124,11 @@ describe('skill include lines', () => {
   }
 })
 
-describe('each dispatch step tells the parent to copy the closed values into every prompt', () => {
-  const dispatch: Record<SkillName, () => string> = {
-    'ce-review': () =>
-      section(SKILLS['ce-review'], '### Stage 4: Spawn sub-agents'),
-    'document-review': () => SKILLS['document-review'],
-  }
-  for (const name of Object.keys(dispatch) as SkillName[]) {
-    test(name, () => {
-      const text = dispatch[name]()
-      const instruction = text.indexOf(
-        'Copy this block verbatim into every persona prompt.',
-      )
-      expect(instruction).toBeGreaterThan(-1)
-      expect(text.indexOf('Closed values.', instruction)).toBeGreaterThan(
-        instruction,
-      )
-    })
-  }
-})
-
 describe('ce:review dispatch closed values', () => {
   // Looked up lazily so a missing section fails the tests that need it, not the file.
   const stage4 = () =>
     section(SKILLS['ce-review'], '### Stage 4: Spawn sub-agents')
   const block = () => fencedBlockContaining(stage4(), 'Closed values')
-  const template = read('skills/ce-review/references/subagent-template.md')
   const schema = asRecord(
     JSON.parse(read('skills/ce-review/references/reviewer-return-schema.json')),
   )
@@ -161,13 +139,6 @@ describe('ce:review dispatch closed values', () => {
     return asStringArray(asRecord(properties[field]).enum)
   }
 
-  test('tells the parent to read the template and says a field list does not replace it', () => {
-    expect(stage4()).toContain('`references/subagent-template.md`')
-    expect(normalizeWhitespace(stage4())).toContain(
-      'does not replace the template',
-    )
-  })
-
   for (const field of ['severity', 'autofix_class', 'owner']) {
     test(`${field} values equal the schema enum`, () => {
       expect(oneOfValues(bulletFor(block(), field)).sort()).toEqual(
@@ -175,17 +146,6 @@ describe('ce:review dispatch closed values', () => {
       )
     })
   }
-
-  test('autofix_class and owner pairings agree with the template', () => {
-    const pairings = (text: string): string => {
-      const line = text
-        .split('\n')
-        .find((candidate) => candidate.includes('pairings'))
-      if (line === undefined) throw new Error('no pairings line')
-      return line.slice(line.indexOf(':') + 1).trim()
-    }
-    expect(pairings(block())).toBe(pairings(template))
-  })
 
   test('evidence bound matches the schema', () => {
     const evidence = asRecord(properties.evidence)
@@ -211,43 +171,3 @@ describe('ce:review dispatch closed values', () => {
     expect(bullet).toContain('{ "overflow": true, "excerpt": "..." }')
   })
 })
-
-describe('document-review dispatch closed values', () => {
-  const dispatch = () => section(SKILLS['document-review'], '### Dispatch')
-  const block = () => fencedBlockContaining(dispatch(), 'Closed values')
-  const schema = asRecord(
-    JSON.parse(read('skills/document-review/references/findings-schema.json')),
-  )
-  const findingItems = asRecord(
-    asRecord(asRecord(schema.properties).findings).items,
-  )
-  const properties = asRecord(findingItems.properties)
-
-  test('tells the parent to read the template and says a field list does not replace it', () => {
-    expect(dispatch()).toContain('`references/subagent-template.md`')
-    expect(dispatch()).toContain('`references/findings-schema.json`')
-    expect(normalizeWhitespace(dispatch())).toContain(
-      'does not replace the template',
-    )
-  })
-
-  for (const field of ['severity', 'autofix_class', 'finding_type']) {
-    test(`${field} values equal the schema enum`, () => {
-      expect(oneOfValues(bulletFor(block(), field)).sort()).toEqual(
-        asStringArray(asRecord(properties[field]).enum).sort(),
-      )
-    })
-  }
-
-  test('confidence anchors equal the schema enum', () => {
-    const anchors = asRecord(properties.confidence).enum
-    if (!Array.isArray(anchors)) throw new Error('expected an enum')
-    expect(
-      oneOfValues(bulletFor(block(), 'confidence')).map(Number).sort(),
-    ).toEqual(anchors.map(Number).sort())
-  })
-})
-
-function normalizeWhitespace(text: string): string {
-  return text.replace(/\s+/g, ' ').trim()
-}

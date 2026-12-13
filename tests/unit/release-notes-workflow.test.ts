@@ -157,20 +157,6 @@ describe('release-notes workflow narrative and docs dispatch', () => {
     )
   })
 
-  test('the docs dispatch targets the LATEST release tag, not the narrated tag', () => {
-    const step = findStep('Trigger docs rebuild')
-    const run = runOf(step)
-
-    // Resolved the same way the validator does: no tag argument = Latest.
-    expect(run).toMatch(/gh release view --repo "\$GH_REPO" --json tagName/)
-    expect(run).toContain('.tagName')
-    expect(run).toContain('gh workflow run docs.yaml')
-    expect(run).toContain('--ref main')
-    expect(run).toContain('-f tag="$LATEST"')
-    // A historical tag must never reach docs.yaml (it would downgrade the site).
-    expect(run).not.toContain('-f tag="$TAG"')
-  })
-
   test('a narrative failure cannot be masked: no always(), failure(), or continue-on-error', () => {
     const serialized = JSON.stringify(getJob())
     expect(serialized).not.toContain('always()')

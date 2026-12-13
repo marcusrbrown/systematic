@@ -3,7 +3,9 @@
  * tests/fixtures/config-corpus/ pins the canonical serialization of the
  * OpenCode agent config the config hook emits for a pre-change-style user
  * config. Asserts byte-identity of the canonical JSON, not deep equality,
- * so key-order and undefined-vs-absent drift fails the test.
+ * so key-order and undefined-vs-absent drift fails the test. Each agent's
+ * `prompt` is left out of the comparison: the corpus guards config shape and
+ * routing, not authored prompt wording.
  *
  * See tests/fixtures/config-corpus/README.md for how entries were built and
  * how the pre-change/post-change parity was proven (Unit 6, plan
@@ -31,6 +33,20 @@ function canonicalize(value: unknown): unknown {
     return result
   }
   return value
+}
+
+/** The agent map with each entry's authored `prompt` text dropped. */
+function withoutPrompts(agents: Record<string, unknown>): unknown {
+  const result: Record<string, unknown> = {}
+  for (const [name, agent] of Object.entries(agents)) {
+    if (agent !== null && typeof agent === 'object' && !Array.isArray(agent)) {
+      const { prompt: _prompt, ...rest } = agent as Record<string, unknown>
+      result[name] = rest
+    } else {
+      result[name] = agent
+    }
+  }
+  return result
 }
 
 function canonicalJson(value: unknown): string {
@@ -66,7 +82,7 @@ async function runCorpusEntry(inputContent: string): Promise<string> {
     const config: Config = {}
     await handler(config)
 
-    return canonicalJson(config.agent ?? {})
+    return canonicalJson(withoutPrompts(config.agent ?? {}))
   } finally {
     os.homedir = originalHomedir
     if (originalCustomDir === undefined) {

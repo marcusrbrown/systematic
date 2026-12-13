@@ -9,7 +9,7 @@ A hand-run, pre-registered evaluation of `ce:connect`. It is not part of `bun te
 | `tests/manual/connect-eval/PRE-REGISTRATION.md` | The frozen design, thresholds, rules, stop rule and the real-use run-record template. |
 | `tests/fixtures/connect-eval/labels.json` | Opaque ids and labels only: the registered thresholds, the four probe lessons, the seeded contradictions, the controls and the fresh-set labels. |
 | `tests/fixtures/connect-eval/synthetic/` | Synthetic learnings: three seeded contradictions and three same-subject controls, with a manifest that names each pair. |
-| `tests/unit/connect-eval-fixture.test.ts` | Checks the label file, the thresholds, the synthetic documents, the frozen-file digest and the leak scan. |
+| `tests/unit/connect-eval-fixture.test.ts` | Checks that the synthetic documents give the helper a full rule, and runs the leak scan. |
 
 ## What stays outside the repository
 
@@ -17,7 +17,7 @@ The fresh project, the three probe corpora, their pinned revisions, the labeler'
 
 ## Order of work
 
-1. Commit the registration (this directory and the fixtures). The frozen-file digest in it must match the working tree.
+1. Commit the registration (this directory and the fixtures). The frozen-file digest in it must match the working tree (checked by hand; no test reads it).
 2. Run the blind labeler pass over the unseeded clones. Marcus judges each candidate. The accepted ones become the `fresh` labels, and `fresh.status` becomes `labeled` in a second commit.
 3. Plant the seeds in the scratch copy.
 4. Run the **main sweep**: one full sweep of headless `ce:connect` over the four allowed checkouts. Runs follow one another over a shared state directory until the helper reports the corpus covered, with a cap of the expected run count plus 2.
@@ -41,4 +41,4 @@ CI does not have that file, so it runs the built-in scan only. Run the scan with
 
 ## Changing the frozen files
 
-`skills/ce-connect/`, `agents/research/connections-researcher.md` and the generated helper bundle are frozen by digest. The test fails when any of them changes. After the first labeled run, such a change needs a new registration; before it, update the digest in the registration in the same commit.
+`skills/ce-connect/`, `agents/research/connections-researcher.md` and the generated helper bundle are frozen by digest. No test checks the digest. After the first labeled run, such a change needs a new registration; before it, update the digest in the registration in the same commit.

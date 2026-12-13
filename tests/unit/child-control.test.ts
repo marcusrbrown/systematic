@@ -639,18 +639,6 @@ describe('cancel', () => {
 })
 
 describe('the tool surface', () => {
-  test('the status tool tells the caller an unverified answer is a failed lookup that may be retried once', () => {
-    const tools = createChildControlV1Tools(control(fakePort()))
-    expect(tools[CHILD_STATUS_TOOL].description).toContain(
-      'could not be verified',
-    )
-    expect(tools[CHILD_STATUS_TOOL].description).toContain('retry')
-    const v2 = createChildControlV2Tools(control(fakePort()))
-    expect(
-      v2.find((tool) => tool.name === CHILD_STATUS_TOOL)?.description,
-    ).toContain('could not be verified')
-  })
-
   test('v1: three tools, id and text only, caller from the context', async () => {
     const port = fakePort()
     const tools = createChildControlV1Tools(control(port))

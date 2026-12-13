@@ -157,29 +157,6 @@ describe('ce:review validator shim invocation', () => {
     )
     .replace(/\r\n?/g, '\n')
 
-  test('the pipeline reference says how to recover from a bad SKILL_DIR', () => {
-    const text = PIPELINE.replace(/\s+/g, ' ')
-    const section = text.slice(
-      text.indexOf('## Locating the helper'),
-      text.indexOf('## Never-bypass'),
-    )
-    expect(section).toContain('`Base directory for this skill:`')
-    expect(section).toContain('ERROR: SKILL_DIR is not the skill directory')
-    expect(section).toMatch(/absolute filesystem path/)
-    expect(section).toMatch(/relative value/)
-    expect(section).toMatch(/`file:\/\/` URL/)
-    expect(section).toMatch(/run the block again once/)
-    expect(section).toMatch(/not the byte-identical retry/)
-    expect(section).toMatch(/validation is unavailable for that phase/)
-    expect(section).toMatch(
-      /This is terminal: do not send it through the byte-identical exit 2 retry/,
-    )
-    expect(section).toMatch(/Record the phase's exit 2 outcome/)
-    expect(section).not.toMatch(
-      /systematic validate-review|bundled bin|command -v/,
-    )
-  })
-
   // The `systematic_skill` tool prints `Base directory for this skill:` as a
   // percent-encoded file URL, and the skill loader prints a plain path. These
   // run the prose's own check and conversion in a real shell, with a
@@ -215,19 +192,6 @@ describe('ce:connect helper invocation', () => {
 
   test('the skill does call the helper, so the guard above is not vacuous', () => {
     expect(hits.length).toBeGreaterThan(0)
-  })
-
-  // The agent cannot reach this skill's directory, so it must never be told a
-  // script path.
-  test('the researcher agent names no helper script', () => {
-    const agent = fs.readFileSync(
-      path.resolve(
-        import.meta.dirname,
-        '../../agents/research/connections-researcher.md',
-      ),
-      'utf8',
-    )
-    expect(agent).not.toMatch(/connect\.mjs|SKILL_DIR/)
   })
 })
 

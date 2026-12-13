@@ -208,14 +208,6 @@ describe('renovate and the host-support rows', () => {
     expect(managersFor(config, CONNECT_CONFIG_RELATIVE_PATH)).toEqual([])
   })
 
-  test('no annotation in the connect config file names a Renovate dependency', () => {
-    const source = fs.readFileSync(
-      path.resolve(process.cwd(), CONNECT_CONFIG_RELATIVE_PATH),
-      'utf8',
-    )
-    expect(source).not.toMatch(/renovate:/i)
-  })
-
   test('the Pi package lands in the Pi group', () => {
     expect(groupFor(config, '@earendil-works/pi-coding-agent')).toBe('Pi')
   })

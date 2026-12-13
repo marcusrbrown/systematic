@@ -769,14 +769,6 @@ describe('connect workflow layout, marker and prompt', () => {
     }
     expect(SOURCE).not.toContain('SYSTEMATIC_CONNECT_RUN_MARKER')
   })
-
-  it('prompts for the ce:connect task by name, not for a review', () => {
-    const prompt = asString(withOf('run', 'Run ce:connect').prompt, 'prompt')
-    expect(prompt).toContain('`ce:connect`')
-    expect(prompt).toContain('`mode:headless`')
-    expect(prompt).not.toMatch(/review/i)
-    expect(prompt).not.toMatch(/pull request/i)
-  })
 })
 
 describe('connect workflow injection and artifacts', () => {

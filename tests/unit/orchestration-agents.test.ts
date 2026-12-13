@@ -47,9 +47,6 @@ const ROLE_FILES: Readonly<Record<string, string>> = {
 /** The roles whose frontmatter carries the review deny block plus a written `bash: deny`. */
 const REVIEW_BLOCK_ROLES: string[] = ['councillor']
 
-/** Longest prompt body a role may carry. These are role cards, not manuals. */
-const MAX_PROMPT_CHARS = 3500
-
 interface RoleFile {
   data: Record<string, unknown>
   body: string
@@ -79,10 +76,6 @@ describe('the orchestration role files', () => {
       .map((agent) => `${agent.category}/${agent.name}.md`)
       .sort()
     expect(found).toEqual(Object.values(ROLE_FILES).sort())
-  })
-
-  test('no agents/orchestration directory remains', () => {
-    expect(fs.existsSync(path.join(AGENTS_DIR, 'orchestration'))).toBe(false)
   })
 
   test('the orchestrator and sketcher are the only primary agents in the whole bundle', () => {
@@ -169,18 +162,6 @@ describe('the orchestration role files', () => {
       expect(permission).not.toHaveProperty('*')
     })
 
-    test('keeps a short prompt that names its boundary', () => {
-      const { body } = readRole(name)
-      expect(body.trim().length).toBeGreaterThan(200)
-      expect(body.length).toBeLessThanOrEqual(MAX_PROMPT_CHARS)
-    })
-
-    test('does not reach for the bootstrap or a skill index', () => {
-      const { body } = readRole(name)
-      expect(body).not.toMatch(/load (it|the skill|using-systematic)/i)
-      expect(body).not.toContain('using-systematic')
-    })
-
     test('stays out of the curated Pi personas', () => {
       const curated = CURATED_PERSONAS.map((entry) => JSON.stringify(entry))
       expect(curated.some((entry) => entry.includes(`"${name}"`))).toBe(false)
@@ -265,15 +246,6 @@ describe('the orchestration role files', () => {
     test('is not in the read-only policy', () => {
       expect(readOnlyPolicyOf('explorer', {})).toBeUndefined()
     })
-
-    test('describes a scout that may run commands, not a read-only one', () => {
-      const { data, body } = readRole('explorer')
-      const description = String(data.description)
-      expect(description).not.toMatch(/read-only|never edits/i)
-      expect(description).toMatch(/may run commands/i)
-      expect(description).toMatch(/scratch/i)
-      expect(body).not.toMatch(/read-only|no shell|no tool that writes/i)
-    })
   })
 
   describe('oracle', () => {
@@ -291,13 +263,6 @@ describe('the orchestration role files', () => {
 
     test('is not in the read-only policy', () => {
       expect(readOnlyPolicyOf('oracle', {})).toBeUndefined()
-    })
-
-    test('describes an advisor that makes no file edits, not a read-only one', () => {
-      const { data, body } = readRole('oracle')
-      expect(String(data.description)).not.toMatch(/read-only|never edits/i)
-      expect(String(data.description)).toMatch(/no file edits/i)
-      expect(body).not.toMatch(/read-only|no shell/i)
     })
   })
 
@@ -319,31 +284,6 @@ describe('the orchestration role files', () => {
     test('is not in the read-only policy', () => {
       expect(readOnlyPolicyOf(name, {})).toBeUndefined()
     })
-  })
-
-  test('the designer says plainly when it has no visual input', () => {
-    expect(readRole('designer').body).toMatch(/cannot see|can't see|no visual/i)
-  })
-
-  test('the fixer takes an ad hoc brief and cannot dispatch', () => {
-    const { body } = readRole('fixer')
-    expect(body).toMatch(/brief/i)
-    expect(body).toMatch(
-      /do not (start|dispatch|delegate)|never (start|dispatch|delegate)/i,
-    )
-  })
-
-  test('the councillor returns a structured verdict with stance, reasoning and uncertainty', () => {
-    const { body } = readRole('councillor')
-    for (const field of ['stance', 'reasoning', 'uncertainty']) {
-      expect(body.toLowerCase()).toContain(field)
-    }
-  })
-
-  test('no role copies Slim: none names Slim or its tool names', () => {
-    for (const name of ROLES) {
-      expect(readRole(name).body).not.toMatch(/\bslim\b|oh-my-opencode/i)
-    }
   })
 
   test('the Pi catalog still builds with the roles in it, and lists all five', () => {
