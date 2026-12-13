@@ -115,8 +115,12 @@ Vague name, tests mock not code
 
 **MANDATORY. Never skip.**
 
+Run the one test file, by name, with the project's own single-file command. Don't append the path to a script that already runs the whole suite. Examples:
+
 ```bash
-npm test path/to/test.test.ts
+npx vitest run path/to/test.test.ts
+pytest path/to/test_file.py
+go test ./path/to/pkg -run TestName
 ```
 
 Confirm:
@@ -171,17 +175,19 @@ Don't add features, refactor other code, or "improve" beyond the test.
 **MANDATORY.**
 
 ```bash
-npm test path/to/test.test.ts
+npx vitest run path/to/test.test.ts
 ```
 
 Confirm:
 - Test passes
-- Other tests still pass
+- Other tests in that file still pass
 - Output pristine (no errors, warnings)
 
 **Test fails?** Fix code, not test.
 
 **Other tests fail?** Fix now.
+
+While working, run only the test files your change touches. Run the project's wider suite once before you submit, not after every edit, and again only if it failed and you fixed something. If the project documents its own test tiers or commands (in AGENTS.md, README or package scripts), follow those.
 
 ### REFACTOR - Clean Up
 
@@ -302,7 +308,7 @@ test('rejects empty email', async () => {
 
 **Verify RED**
 ```bash
-$ npm test
+$ npx vitest run path/to/form.test.ts
 FAIL: expected 'Email required', got undefined
 ```
 
@@ -318,7 +324,7 @@ function submitForm(data: FormData) {
 
 **Verify GREEN**
 ```bash
-$ npm test
+$ npx vitest run path/to/form.test.ts
 PASS
 ```
 
@@ -333,7 +339,7 @@ Before marking work complete:
 - [ ] Watched each test fail before implementing
 - [ ] Each test failed for expected reason (feature missing, not typo)
 - [ ] Wrote minimal code to pass each test
-- [ ] All tests pass
+- [ ] All tests pass (touched files while working, the project's wider suite once before submitting)
 - [ ] Output pristine (no errors, warnings)
 - [ ] Tests use real code (mocks only if unavoidable)
 - [ ] Edge cases and errors covered

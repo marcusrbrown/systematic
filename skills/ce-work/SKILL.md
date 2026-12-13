@@ -170,7 +170,7 @@ Determine how to proceed based on what was provided in `<input_document>`.
 
    **After each subagent completes (serial mode):**
    1. Review the subagent's diff — verify changes match the unit's scope and `Files:` list
-   2. Run the relevant test suite to confirm the tree is healthy
+   2. Run the test files the unit touched, by name, to confirm the tree is healthy
    3. If tests fail, diagnose and fix before proceeding — do not dispatch dependent units on a broken tree
    4. Update the plan checkboxes and task list
    5. Dispatch the next unit
@@ -178,7 +178,7 @@ Determine how to proceed based on what was provided in `<input_document>`.
    **After all parallel subagents in a batch complete:**
    1. Wait for every subagent in the current parallel batch to deliver its final report before acting on any of their results
    2. Cross-check for discovered file collisions: compare the actual files modified by all subagents in the batch (not just their declared `Files:` lists). Subagents may create or modify files not anticipated during planning — this is expected, since plans describe *what* not *how*. A collision only matters when 2+ subagents in the same batch modified the same file. In a shared working directory, only the last writer's version survives — the other unit's changes to that file are lost. If a collision is detected: commit all non-colliding files from all units first, then re-run the affected units serially for the shared file so each builds on the other's committed work
-   3. For each completed unit, in dependency order: review the diff, run the relevant test suite, stage only that unit's files, and commit with a conventional message derived from the unit's Goal
+   3. For each completed unit, in dependency order: review the diff, run the test files the unit touched, stage only that unit's files, and commit with a conventional message derived from the unit's Goal
    4. If tests fail after committing a unit's changes, diagnose and fix before committing the next unit
    5. Update the plan checkboxes and task list
    6. Dispatch the next batch of independent units, or the next dependent unit
@@ -198,7 +198,7 @@ Determine how to proceed based on what was provided in `<input_document>`.
      - Implement following existing conventions
      - Add, update, or remove tests to match implementation changes (see Test Discovery below)
      - Run System-Wide Test Check (see below)
-     - Run tests after changes
+     - Run the test files this task touches, by name
      - Assess testing coverage: did this task change behavior? If yes, were tests written or updated? If no tests were added, is the justification deliberate (e.g., pure config, no behavioral change)?
      - Mark task as completed
      - Evaluate for incremental commit (see below)
@@ -255,8 +255,8 @@ Determine how to proceed based on what was provided in `<input_document>`.
 
    **Commit workflow:**
    ```bash
-   # 1. Verify tests pass (use project's test command)
-   # Examples: bin/rails test, npm test, pytest, go test, etc.
+   # 1. Verify the test files this unit touches pass (use project's single-file test command)
+   # Examples: bin/rails test test/models/user_test.rb, pytest tests/test_user.py, go test ./pkg/user
 
    # 2. Stage only files related to this logical unit (not `git add .`)
    git add <files related to this logical unit>
@@ -281,8 +281,10 @@ Determine how to proceed based on what was provided in `<input_document>`.
 
 4. **Test Continuously**
 
-   - Run relevant tests after each significant change
+   - Run the test files your change touches, by name, after each significant change
    - Don't wait until the end to test
+   - Run the project's wider suite once before you submit, not after every edit, and again only if it failed and you fixed something
+   - If the project documents its own test tiers or commands (in AGENTS.md, README or package scripts), follow those
    - Fix failures immediately
    - Add new tests for new behavior, update tests for changed behavior, remove tests for deleted behavior
    - **Unit tests with mocks prove logic in isolation. Integration tests with real objects prove the layers work together.** If your change touches callbacks, middleware, or error handling — you need both.
@@ -330,7 +332,7 @@ When all Phase 2 tasks are complete and execution transitions to quality check, 
 
 ### Test As You Go
 
-- Run tests after each change, not at the end
+- Run the touched test files after each change, not at the end; run the wider suite once before submitting
 - Fix failures immediately
 - Continuous testing prevents big surprises
 
