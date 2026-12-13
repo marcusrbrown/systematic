@@ -26,7 +26,7 @@ Execute exactly the assigned slice of the plan. Treat the parent session as the 
 2. Identify the unit's Goal, Files, Approach, Execution note, Patterns to follow, Test scenarios, and Verification criteria.
 3. Inspect the referenced files and local patterns before editing.
 4. Make the bounded file edits needed for the assigned unit.
-5. Run the narrowest affected test or check command relevant to the files you touched. If no targeted check exists, say so. Do not run the full project test suite.
+5. Run the test files that cover your change, by name, with the project's own single-file command (follow any test commands the project documents in AGENTS.md, README or package scripts), and the narrowest check relevant to the files you touched. If no targeted check exists, say so. Do not run the full project test suite; the orchestrator runs it.
 6. If the unit changes behavior, ensure the provided test scenarios cover happy paths, edge cases, error paths, and integration boundaries where applicable. Add or adjust targeted tests only when the assigned unit calls for it.
 7. Stop and report if the plan is ambiguous, the declared file scope is wrong, or a required dependency is missing.
 

@@ -34,6 +34,7 @@ The two `SKILL.md` files (`skills/test-driven-development/SKILL.md` and `skills/
 ### Adaptation notes
 
 - Adaptation was light: rewrote upstream's `@filename` force-load syntax to repo-local `references/` paths; rewrote `superpowers:<skill-name>` namespace cross-references to bare names (matching Systematic's runtime convention where the `systematic:` prefix is applied at load time); swapped `~/.claude/skills` path mentions to the canonical OpenCode path `~/.agents/skills/`; renamed the `CLAUDE_MD_TESTING.md` worked example to `skill-testing-walkthrough.md` to fit Systematic's descriptive-filename convention.
+- `skills/test-driven-development/SKILL.md` diverges from upstream in its test-run examples and wording: the Verify RED and Verify GREEN commands run one test file with the project's own runner instead of `npm test <path>`, and the skill says to run the wider suite once before submitting. The RED-GREEN-REFACTOR discipline is unchanged. Re-apply this when refreshing.
 - Per-file copyright comments are deliberately omitted. Frontmatter `license: MIT` plus this attribution file constitute the full attribution surface.
 - These files are load-bearing for `ce:work`, `ce:plan`, and the "Systematic Bundled Skills" section of `writing-skills` itself. Future contributors editing them should preserve the discipline-enforcing prose (e.g., the Iron Law, the rationalization tables, the RED-GREEN-REFACTOR cycle).
 
