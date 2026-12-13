@@ -4,8 +4,13 @@ import fs from 'node:fs'
 
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { makeDir, ROOT_DIR, temp } from '../helpers/main-module-shared.js'
+import {
+  createMainModuleFixtures,
+  ROOT_DIR,
+} from '../helpers/main-module-shared.js'
 import { NODE_BIN } from '../helpers/real-node.js'
+
+const { makeDir, temp } = createMainModuleFixtures()
 
 const MAIN_MODULE_SOURCE = path.join(ROOT_DIR, 'src/lib/main-module.ts')
 

@@ -9,37 +9,10 @@ import { createTempDirTracker } from './temp-dirs.js'
 
 export const ROOT_DIR = path.resolve(import.meta.dirname, '../..')
 
-export const temp = createTempDirTracker()
-
-export function makeDir(prefix: string): string {
-  return temp.track(
-    fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))),
-  )
-}
-
-export function makeProject(): string {
-  const root = makeDir('claude-code-search-')
-  fs.mkdirSync(path.join(root, '.git'))
-  const docs = path.join(root, 'docs/solutions')
-  fs.mkdirSync(docs, { recursive: true })
-  fs.writeFileSync(
-    path.join(docs, 'zebra-flake.md'),
-    '---\ntitle: Zebra crossing flake\nsymptoms:\n  - zebra flake on retry\ntags:\n  - zebra\n---\n\nThe zebra flake appears when retries overlap.\n',
-  )
-  return root
-}
-
 export interface UserDirs {
   readonly home: string
   readonly userConfigDir: string
   readonly customDir: string
-}
-
-export function makeUserDirs(): UserDirs {
-  const home = makeDir('claude-code-search-home-')
-  const userConfigDir = path.join(home, '.config/opencode')
-  fs.mkdirSync(userConfigDir, { recursive: true })
-  return { home, userConfigDir, customDir: makeDir('claude-code-search-cfg-') }
 }
 
 export async function coreText(root: string, query: string): Promise<string> {
@@ -100,4 +73,40 @@ export function allowProject(
     path.join(directory, file),
     JSON.stringify({ search: { allow_project_sources: [root] } }),
   )
+}
+
+/** One instance per test file: state held here must not be shared by the unit and process halves. */
+export function createClaudeCodeSearchFixtures() {
+  const temp = createTempDirTracker()
+
+  function makeDir(prefix: string): string {
+    return temp.track(
+      fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))),
+    )
+  }
+
+  function makeProject(): string {
+    const root = makeDir('claude-code-search-')
+    fs.mkdirSync(path.join(root, '.git'))
+    const docs = path.join(root, 'docs/solutions')
+    fs.mkdirSync(docs, { recursive: true })
+    fs.writeFileSync(
+      path.join(docs, 'zebra-flake.md'),
+      '---\ntitle: Zebra crossing flake\nsymptoms:\n  - zebra flake on retry\ntags:\n  - zebra\n---\n\nThe zebra flake appears when retries overlap.\n',
+    )
+    return root
+  }
+
+  function makeUserDirs(): UserDirs {
+    const home = makeDir('claude-code-search-home-')
+    const userConfigDir = path.join(home, '.config/opencode')
+    fs.mkdirSync(userConfigDir, { recursive: true })
+    return {
+      home,
+      userConfigDir,
+      customDir: makeDir('claude-code-search-cfg-'),
+    }
+  }
+
+  return { temp, makeDir, makeProject, makeUserDirs }
 }

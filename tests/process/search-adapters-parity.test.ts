@@ -41,34 +41,37 @@ import { NODE_BIN } from '../helpers/real-node.js'
 
 import {
   BEL,
-  builtBinHome,
   cliOutput,
-  createBinSurface,
-  createCliSurface,
+  createParityFixtures,
   createPiSurface,
-  createV1Surface,
-  createV2Surface,
   ESC,
   EXTERNAL_QUERY,
-  everySurface,
   expectIdentical,
   externalTexts,
   inDirectory,
-  isolatedHome,
-  makeExternalProject,
-  makeLocationsFixture,
-  makeMixedProject,
-  makeProject,
   PACKAGE_ROOT,
   QUERY,
   realConfigDir,
   realHomedir,
   type Surface,
-  temp,
   toArgv,
   withCustomDir,
   writeJson,
 } from '../helpers/search-adapters-parity-shared.js'
+
+const {
+  createBinSurface,
+  createCliSurface,
+  createV1Surface,
+  createV2Surface,
+  everySurface,
+  isolatedHome,
+  makeExternalProject,
+  makeLocationsFixture,
+  makeMixedProject,
+  makeProject,
+  temp,
+} = createParityFixtures()
 
 let errorSpy: Mock<typeof console.error>
 
@@ -97,6 +100,11 @@ afterEach(() => {
     force: true,
   })
 })
+
+/** Kept for the whole file (the per-test cleanup would remove it), removed in `afterAll`. */
+const builtBinHome = fs.realpathSync(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'search-bin-')),
+)
 
 let builtBinPath: Promise<string> | undefined
 

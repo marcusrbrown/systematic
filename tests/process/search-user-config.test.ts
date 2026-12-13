@@ -6,7 +6,9 @@ import path from 'node:path'
 
 import { loadUserLevelSearchSettings } from '../../src/lib/search-user-config.js'
 
-import { makeTempDir, temp } from '../helpers/search-user-config-shared.js'
+import { createSearchUserConfigFixtures } from '../helpers/search-user-config-shared.js'
+
+const { makeTempDir, temp } = createSearchUserConfigFixtures()
 
 afterEach(() => {
   temp.cleanup()

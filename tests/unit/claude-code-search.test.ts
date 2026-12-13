@@ -10,14 +10,14 @@ import { SEARCH_CLI_DISABLED_NOTICE } from '../../src/lib/search-cli.js'
 import {
   allowProject,
   coreText,
+  createClaudeCodeSearchFixtures,
   externalCoreText,
-  makeProject,
-  makeUserDirs,
   proposeDecisions,
   ROOT_DIR,
-  temp,
   type UserDirs,
 } from '../helpers/claude-code-search-shared.js'
+
+const { makeProject, makeUserDirs, temp } = createClaudeCodeSearchFixtures()
 
 afterEach(() => temp.cleanup())
 

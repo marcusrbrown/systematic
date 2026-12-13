@@ -6,10 +6,15 @@ import { createTempDirTracker } from './temp-dirs.js'
 
 export const ROOT_DIR = path.resolve(import.meta.dirname, '../..')
 
-export const temp = createTempDirTracker()
+/** One instance per test file: state held here must not be shared by the unit and process halves. */
+export function createMainModuleFixtures() {
+  const temp = createTempDirTracker()
 
-export function makeDir(): string {
-  return temp.track(
-    fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'main-module-'))),
-  )
+  function makeDir(): string {
+    return temp.track(
+      fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'main-module-'))),
+    )
+  }
+
+  return { temp, makeDir }
 }

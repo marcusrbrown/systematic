@@ -27,8 +27,10 @@ import {
   writeUserLocalSearch,
   writeUserSearch,
 } from '../helpers/search-external-env.js'
-import { makeTempDir, temp } from '../helpers/search-user-config-shared.js'
+import { createSearchUserConfigFixtures } from '../helpers/search-user-config-shared.js'
 import { withXdgConfigHome } from '../helpers/xdg-env.js'
+
+const { makeTempDir, temp } = createSearchUserConfigFixtures()
 
 afterEach(() => {
   temp.cleanup()

@@ -58,39 +58,42 @@ import type { UserLevelConfigDirOptions } from '../../src/lib/search-user-config
 import piExtension from '../../src/pi.js'
 
 import {
-  allSurfaces,
-  builtBinHome,
-  createBinSurface,
-  createCliSurface,
+  createParityFixtures,
   createPiSurface,
-  createV1Surface,
-  createV2Host,
-  createV2Surface,
   EXTERNAL_QUERY,
-  everySurface,
   expectIdentical,
   externalTexts,
   inDirectory,
   initPi,
-  isolatedHome,
   type LocationsFixture,
-  makeExternalProject,
-  makeLocationsFixture,
-  makeMixedProject,
-  makeProject,
   PACKAGE_ROOT,
   piCall,
   QUERY,
   realConfigDir,
   realHomedir,
-  temp,
   toolContext,
   withCustomDir,
   writeDoc,
   writeJson,
   writeProjectSearch,
-  writeUserConfig,
 } from '../helpers/search-adapters-parity-shared.js'
+
+const {
+  allSurfaces,
+  createBinSurface,
+  createCliSurface,
+  createV1Surface,
+  createV2Host,
+  createV2Surface,
+  everySurface,
+  isolatedHome,
+  makeExternalProject,
+  makeLocationsFixture,
+  makeMixedProject,
+  makeProject,
+  temp,
+  writeUserConfig,
+} = createParityFixtures()
 
 const NO_PROJECT_NOTE_PATTERN = /no project directory/i
 
@@ -106,7 +109,6 @@ afterAll(() => {
   if (realConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR
   else process.env.OPENCODE_CONFIG_DIR = realConfigDir
   fs.rmSync(isolatedHome, { recursive: true, force: true })
-  fs.rmSync(builtBinHome, { recursive: true, force: true })
 })
 
 beforeEach(() => {

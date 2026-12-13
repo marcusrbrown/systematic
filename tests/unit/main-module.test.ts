@@ -6,7 +6,12 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isMainModule } from '../../src/lib/main-module.js'
 
-import { makeDir, ROOT_DIR, temp } from '../helpers/main-module-shared.js'
+import {
+  createMainModuleFixtures,
+  ROOT_DIR,
+} from '../helpers/main-module-shared.js'
+
+const { makeDir, temp } = createMainModuleFixtures()
 
 afterEach(() => temp.cleanup())
 

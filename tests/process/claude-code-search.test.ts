@@ -17,15 +17,15 @@ import {
 import {
   allowProject,
   coreText,
+  createClaudeCodeSearchFixtures,
   externalCoreText,
-  makeDir,
-  makeProject,
-  makeUserDirs,
   proposeDecisions,
   ROOT_DIR,
-  temp,
 } from '../helpers/claude-code-search-shared.js'
 import { NODE_BIN } from '../helpers/real-node.js'
+
+const { makeDir, makeProject, makeUserDirs, temp } =
+  createClaudeCodeSearchFixtures()
 
 afterEach(() => temp.cleanup())
 

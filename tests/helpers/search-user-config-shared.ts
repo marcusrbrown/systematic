@@ -4,10 +4,17 @@ import path from 'node:path'
 
 import { createTempDirTracker } from './temp-dirs.js'
 
-export const temp = createTempDirTracker()
+/** One instance per test file: state held here must not be shared by the unit and process halves. */
+export function createSearchUserConfigFixtures() {
+  const temp = createTempDirTracker()
 
-export function makeTempDir(label: string): string {
-  return temp.track(
-    fs.mkdtempSync(path.join(os.tmpdir(), `systematic-search-user-${label}-`)),
-  )
+  function makeTempDir(label: string): string {
+    return temp.track(
+      fs.mkdtempSync(
+        path.join(os.tmpdir(), `systematic-search-user-${label}-`),
+      ),
+    )
+  }
+
+  return { temp, makeTempDir }
 }
