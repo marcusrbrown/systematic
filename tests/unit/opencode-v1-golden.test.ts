@@ -34,6 +34,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { INTERNAL_AGENT_SIGNATURES } from '../../src/lib/bootstrap.js'
 import { isRecord } from '../../src/lib/validation.js'
 import {
   GOLDEN_ASSET_FILES,
@@ -955,6 +956,111 @@ describe('opencode v1 goldens: system transform', () => {
       after: string[]
     }[]
     expect(skipped?.after).toEqual(skipped?.before)
+  })
+})
+
+// --- Internal-agent skip: drives the real v1 system transform -------------------
+
+const BOOTSTRAP_OPEN_MARKER = '<SYSTEMATIC_WORKFLOWS>'
+
+/** Pinned by value, so a signature removed from the constant fails loudly. */
+const KNOWN_INTERNAL_AGENT_SIGNATURES = [
+  'You are a title generator',
+  'You are a helpful AI assistant tasked with summarizing conversations',
+  'Summarize what was done in this conversation',
+]
+
+async function runSystemTransform(
+  label: string,
+  system: string[],
+): Promise<{ before: string[]; after: string[]; injected: boolean }> {
+  return withScenario(`internal-skip-${label}`, {}, async (context) => {
+    const hooks = await context.start()
+    const output = { system: [...system] }
+    const before = [...output.system]
+    await hooks['experimental.chat.system.transform']({}, output)
+    return {
+      before,
+      after: output.system,
+      injected: output.system.join('\n').includes(BOOTSTRAP_OPEN_MARKER),
+    }
+  })
+}
+
+describe('opencode v1 system transform: internal-agent skip (real hook)', () => {
+  test('the signature constant still contains the three known internal-agent prompts', () => {
+    expect(INTERNAL_AGENT_SIGNATURES).toEqual(
+      expect.arrayContaining(KNOWN_INTERNAL_AGENT_SIGNATURES),
+    )
+  })
+
+  test('control: an ordinary system prompt gets the bootstrap injected', async () => {
+    const result = await runSystemTransform('control', ['Base system prompt'])
+    expect(result.injected).toBe(true)
+    expect(result.after).not.toEqual(result.before)
+  })
+
+  for (const [index, signature] of INTERNAL_AGENT_SIGNATURES.entries()) {
+    test(`skips the bootstrap for internal-agent signature: "${signature}"`, async () => {
+      const result = await runSystemTransform(`signature-${index}`, [
+        `${signature}. Do the internal thing.`,
+      ])
+      expect(result.injected).toBe(false)
+      expect(result.after).toEqual(result.before)
+    })
+
+    test(`signature match is case-insensitive (upper and lower case): "${signature}"`, async () => {
+      for (const [variant, text] of [
+        ['upper', signature.toUpperCase()],
+        ['lower', signature.toLowerCase()],
+      ] as const) {
+        const result = await runSystemTransform(`case-${index}-${variant}`, [
+          text,
+        ])
+        expect(result.injected).toBe(false)
+        expect(result.after).toEqual(result.before)
+      }
+    })
+  }
+
+  test('a signature in a later system entry still skips (parts are joined before matching)', async () => {
+    const result = await runSystemTransform('later-entry', [
+      'Base system prompt',
+      `${KNOWN_INTERNAL_AGENT_SIGNATURES[0]}. Output a short title.`,
+    ])
+    expect(result.injected).toBe(false)
+    expect(result.after).toEqual(result.before)
+  })
+
+  test('a signature split across two system entries is NOT skipped today: parts are joined with a newline, which no signature contains', async () => {
+    // Characterization: the check joins parts with '\n', so a signature broken
+    // at a space across entries never forms. The bootstrap is injected.
+    const result = await runSystemTransform('split-across-parts', [
+      'You are a title',
+      'generator. Output a short title.',
+    ])
+    expect(result.injected).toBe(true)
+    expect(result.after).not.toEqual(result.before)
+  })
+
+  test('a user-authored system prompt that merely quotes a signature IS skipped today (known fragility: substring match anywhere in the joined prompt)', async () => {
+    // Characterization, not endorsement: the check is a substring test over the
+    // whole joined prompt, so a legitimate prompt that mentions a signature
+    // loses the bootstrap. Fixing this belongs in production, not in this test.
+    const result = await runSystemTransform('quoted-signature', [
+      'You are a careful code reviewer.',
+      `When asked for names, never say "${KNOWN_INTERNAL_AGENT_SIGNATURES[0]}" to the user.`,
+    ])
+    expect(result.injected).toBe(false)
+    expect(result.after).toEqual(result.before)
+  })
+
+  test('a long ordinary prompt with no signature gets the bootstrap', async () => {
+    const result = await runSystemTransform('ordinary-long', [
+      'You are a careful code reviewer.',
+      'Summarize findings in a table. Titles should be short.',
+    ])
+    expect(result.injected).toBe(true)
   })
 })
 
