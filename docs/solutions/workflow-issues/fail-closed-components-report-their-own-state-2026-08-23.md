@@ -111,11 +111,18 @@ that looked prohibitive describes the native binding, not the WASM runtime.
 Converting four `js-yaml` imports would have compiled but shipped a regression:
 
 ```ts
-load('')   // v4: {}   v5: throws YAMLException
+load('')      // v4: undefined   v5: throws YAMLException
+load('# c')   // v4: null        v5: throws YAMLException
+loadAll('')   // v5: []
 ```
 
-`src/lib/frontmatter.ts:64` depends on the v4 behavior and `tests/unit/frontmatter.test.ts:122-130`
-pins it. An API migration that typechecks is not a behavioral migration.
+Empty and comment-only frontmatter is valid in this repo, and `parseFrontmatter` in
+`src/lib/frontmatter.ts` coalesced the nullish v4 result to `{}`. Under v5 `load` throws on those
+inputs, so `parseFrontmatter` calls `yaml.loadAll` instead: an empty or comment-only stream yields no
+documents and the data stays `{}`, and more than one document is still a parse error. The tests
+"handles empty frontmatter" and "treats comment-only frontmatter as empty, not a parse error" in
+`tests/unit/frontmatter.test.ts` pin that. An API migration that typechecks is not a behavioral
+migration.
 
 ## Why This Matters
 
@@ -168,4 +175,4 @@ three. Enumerate the matches and check the count.
   — the same shape at the CI layer: a reported state standing in for an unverified fact.
 - [Availability guards must check executability, not PATH presence](../integration-issues/availability-guards-must-check-executability-2026-08-16.md)
   — a presence check that reports its own result rather than the underlying condition.
-- PRs: #727 fixed, #733 declined, #856 superseded bump, #857 grouping.
+- PRs: #727 fixed, #733 declined, #856 superseded bump, #857 grouping, #1644 js-yaml 5.
