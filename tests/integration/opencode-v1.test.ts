@@ -74,7 +74,7 @@ import {
 
 // This call lives here rather than in the fixture module, so importing the
 // fixture never spawns the launcher at module scope (see
-// tests/unit/opencode-host-no-spawn.test.ts).
+// tests/process/opencode-host-no-spawn.test.ts).
 requireOpencodeAvailable(getOpencodeAvailability())
 if (!isOpencodeAvailable()) {
   console.warn(

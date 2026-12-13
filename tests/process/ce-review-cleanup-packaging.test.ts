@@ -31,7 +31,7 @@ const CLEANUP_SRC = path.join(REPO_ROOT, CLEANUP_REL)
 // `process.execPath` under `bun test` points at the Bun binary, not Node, so
 // it must never be used to launch these subprocesses. Resolving once here,
 // against the unmodified environment, mirrors
-// tests/unit/ce-review-ensure-ignore.test.ts.
+// tests/process/ce-review-ensure-ignore.test.ts.
 
 const nodeProbe = spawnSync('node', ['-p', 'process.execPath'], {
   encoding: 'utf8',

@@ -18,7 +18,7 @@
  * installed dependency versions emit these exact bytes today", which breaks
  * on unrelated Bun/dependency upgrades even when the source is current.
  * Execution correctness of the committed bundle is covered separately by
- * `tests/unit/ce-review-validator-packaging.test.ts`, which runs it under
+ * `tests/process/ce-review-validator-packaging.test.ts`, which runs it under
  * real Node in three packaging layouts.
  *
  * Usage:

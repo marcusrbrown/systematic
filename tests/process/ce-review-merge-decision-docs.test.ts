@@ -28,7 +28,7 @@ import {
   type JsonRecord,
   runShippedPhase,
 } from '../helpers/ce-review-doc-contract.js'
-import { buildScreenReturn } from './review-run-fixtures.js'
+import { buildScreenReturn } from '../unit/review-run-fixtures.js'
 
 const FILE = 'src/auth/session.ts'
 /** Where a credited persona's own finding sits: outside the group. */

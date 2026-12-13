@@ -1,4 +1,4 @@
-// Shared by tests/unit/search-determinism.test.ts. It runs in-process under
+// Shared by tests/process/search-determinism.test.ts. It runs in-process under
 // Bun and, bundled with target 'node', under a real Node binary. It must stay
 // free of anything runtime-specific: the test compares what each runtime
 // computes, bit for bit.

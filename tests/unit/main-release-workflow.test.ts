@@ -222,6 +222,7 @@ describe('main workflow: no publish path', () => {
       'lint',
       'release',
       'test',
+      'test-process',
       'typecheck',
     ])
   })

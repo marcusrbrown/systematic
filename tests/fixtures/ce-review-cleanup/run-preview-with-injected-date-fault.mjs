@@ -1,7 +1,7 @@
 // Test-only fixture: verifies cleanup.mjs's runMain() error boundary against
 // a real, deterministic exception. Not a generic framework and not part of
 // the shipped package -- invoked directly by
-// tests/unit/ce-review-cleanup-preview.test.ts via spawnSync with CLI args.
+// tests/process/ce-review-cleanup-preview.test.ts via spawnSync with CLI args.
 //
 // Patches Date.prototype.toISOString to throw, then shapes process.argv so
 // cleanup.mjs's own isDirectInvocation check is true before dynamically

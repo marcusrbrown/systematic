@@ -9,8 +9,8 @@ const FIXTURE_PATH = path.resolve(
 )
 
 // Locks Unit 2's load-bearing invariant: importing this fixture must never
-// spawn bunx/opencode at module scope. `bun test tests/unit` (which the
-// required `test` job runs, with no network and no launcher on PATH)
+// spawn bunx/opencode at module scope. `bun test tests/process` (which the
+// `process` job runs, with no network and no launcher on PATH)
 // imports this fixture indirectly through `opencode-host.test.ts`.
 // The availability probe only runs behind the memoizing `isOpencodeAvailable()`
 // function, called lazily by integration modules at their own scope — never

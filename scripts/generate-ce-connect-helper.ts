@@ -19,7 +19,7 @@
  * installed dependency versions emit these exact bytes today", which breaks
  * on unrelated Bun/dependency upgrades even when the source is current.
  * Execution correctness of the committed bundle is covered separately by
- * `tests/unit/ce-connect-helper-packaging.test.ts`, which runs it under
+ * `tests/process/ce-connect-helper-packaging.test.ts`, which runs it under
  * real Node in three packaging layouts.
  *
  * Usage:

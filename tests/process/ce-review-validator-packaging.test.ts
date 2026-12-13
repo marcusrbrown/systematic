@@ -33,7 +33,7 @@ import {
   PROBE_REVIEWER,
   probeStdin,
   SCREEN_PROBES,
-} from './screen-rejection-probes.js'
+} from '../unit/screen-rejection-probes.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const VALIDATOR_REL = 'skills/ce-review/scripts/validate-review.mjs'

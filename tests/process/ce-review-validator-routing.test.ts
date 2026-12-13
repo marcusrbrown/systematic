@@ -40,12 +40,12 @@ import {
   ScreenOutputSchema,
 } from '../../src/lib/review-pipeline-contract.js'
 import { createTempDirTracker } from '../helpers/temp-dirs.js'
-import { buildScreenReturn, runPipeline } from './review-run-fixtures.js'
+import { buildScreenReturn, runPipeline } from '../unit/review-run-fixtures.js'
 import {
   PROBE_REVIEWER,
   probeStdin,
   SCREEN_PROBES,
-} from './screen-rejection-probes.js'
+} from '../unit/screen-rejection-probes.js'
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '../..')
 const VALIDATOR_ENTRY = path.join(ROOT_DIR, 'src/ce-review-validator.ts')

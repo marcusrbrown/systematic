@@ -41,7 +41,7 @@ function validResult(): Record<string, unknown> {
     normalizedClock: '2026-08-13T00:00:00.000Z',
     assertionIds: ['bootstrap-observed'],
     identity: {
-      // Unpinnable sentinel: see tests/unit/opencode-availability.test.ts
+      // Unpinnable sentinel: see tests/process/opencode-availability.test.ts
       // for why fixture identity data uses a version that can never be a
       // real published opencode-ai release.
       opencodeVersion: '9999.0.0',

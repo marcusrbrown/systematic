@@ -80,7 +80,7 @@ describe('readPackageJson error branches (via readOpencodeSdkPin)', () => {
 // against fake package.json content and never need to equal the real pin.
 // A realistic-looking literal here would collide with this very file's own
 // R1 guard the moment a Renovate bump reached it -- see
-// tests/unit/opencode-availability.test.ts for the full rationale.
+// tests/process/opencode-availability.test.ts for the full rationale.
 function writePinFile(dir: string, contents: unknown): string {
   const full = path.join(dir, 'opencode-host-pins.json')
   fs.writeFileSync(full, JSON.stringify(contents), 'utf-8')
@@ -516,7 +516,7 @@ const SENTINEL_PATTERN = /^9999\./
  * `EXPECTED_OPENCODE_VERSION`) or a real historical reference in a comment.
  */
 const ALLOWLISTED_FIXTURE_FILES = [
-  'tests/unit/opencode-availability.test.ts',
+  'tests/process/opencode-availability.test.ts',
   'tests/unit/eval-contract.test.ts',
   'tests/unit/eval-redaction.test.ts',
   'tests/unit/opencode-pin.test.ts',
