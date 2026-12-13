@@ -135,8 +135,8 @@ env:
     or directory-wide test commands in any form; dedicated CI jobs (`main.yaml`) own
     those gates for this PR. This includes aliases such as `bun run typecheck`,
     `bun run typecheck:all`, `bun run lint`, `bun test`, `bun test tests/unit`,
-    `bun run build`, `bun run surfaces:drift`, `bun run docs:build`, and
-    `bunx tsc --noEmit`, even if repository instructions list them. Inspect the
+    `bun run test:process`, `bun run build`, `bun run surfaces:drift`,
+    `bun run docs:build`, and `bunx tsc --noEmit`, even if repository instructions list them. Inspect the
     diff, relevant code, and test files; derive `### Missing tests` from that
     evidence, not by running a suite. You may run one named test file or a minimal
     empirical probe only to validate a concrete finding, not merely to show tests
@@ -419,9 +419,11 @@ env:
        code-aware agent can catch:
        - Run `bun run typecheck` and report any failures.
        - Run `bun run lint` (Biome) and report any failures.
-       - Run `TMPDIR=/var/tmp bun test tests/unit` and report any failures or
-         new flakes. The sandbox's default temp directory changes the mode of
-         new files, which fails file-mode assertions that pass in CI.
+       - Run `TMPDIR=/var/tmp bun test tests/unit` (the fast tier) and report
+         any failures or new flakes. The sandbox's default temp directory
+         changes the mode of new files, which fails file-mode assertions that
+         pass in CI. State that this run covered the fast tier only; the
+         process tier (`tests/process/`) is not run here.
        - Run `bun scripts/content-integrity.ts` and report any new phantom
          `systematic:*` refs or banned-pattern hits.
        - Run `bun run surfaces:drift` and report the failing surfaces
@@ -474,7 +476,8 @@ env:
        Verify the project's full quality gate on the default branch:
        a. `bun run typecheck` — 0 errors.
        b. `bun run lint` — 0 errors (warnings reported but acceptable).
-       c. `TMPDIR=/var/tmp bun test tests/unit` — all tests passing.
+       c. `TMPDIR=/var/tmp bun test tests/unit` — all fast-tier tests passing
+          (the process tier in `tests/process/` is not run here).
        d. `bun run build` — completes without error.
        e. `bun scripts/content-integrity.ts` — 0 violations.
        f. `bun run surfaces:drift` — 0 drift on every surface. Run this
@@ -789,7 +792,8 @@ env:
       imports, no `require()`.
     - Package manager: `bun` (not npm/yarn/pnpm).
     - Workflow YAML extension: `.yaml`, not `.yml`.
-    - Test files in `tests/unit/` and `tests/integration/`, use `bun:test`.
+    - Test files in `tests/unit/`, `tests/process/` and `tests/integration/`,
+      use `bun:test`.
     - Workflow third-party actions pinned to full SHA.
     - `src/index.ts` exports only `default` (one named export breaks OpenCode
       plugin loading — v2.5.2/v2.12.2 regression contract).
