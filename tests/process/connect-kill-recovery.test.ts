@@ -34,7 +34,7 @@ import {
   readLedger,
   releaseLock,
 } from '../../src/lib/connect-state.js'
-import { cleanupTempDirs, makeDir } from './git-worktree-fixtures'
+import { cleanupTempDirs, makeDir } from '../unit/git-worktree-fixtures'
 
 afterEach(cleanupTempDirs)
 

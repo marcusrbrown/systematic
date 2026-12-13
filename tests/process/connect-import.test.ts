@@ -23,7 +23,7 @@ import {
   readLedger,
   revisionOfCandidate,
 } from '../../src/lib/connect-state.js'
-import { cleanupTempDirs, git, makeDir } from './git-worktree-fixtures'
+import { cleanupTempDirs, git, makeDir } from '../unit/git-worktree-fixtures'
 
 afterEach(cleanupTempDirs)
 

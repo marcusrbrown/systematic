@@ -2,17 +2,14 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+
 import {
   applyVersionToAttributions,
   normalizeForCompare,
   readPinnedVersion,
   stripHiddenFromFrontmatter,
 } from '../../scripts/generate-agent-browser-skill.ts'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const REPO_ROOT = path.resolve(__dirname, '../..')
+import { REPO_ROOT } from '../helpers/generate-agent-browser-skill-shared.js'
 
 // ---------------------------------------------------------------------------
 // Temp dir helpers
@@ -389,24 +386,5 @@ describe('readPinnedVersion', () => {
     const version = readPinnedVersion(pkgPath)
     // Must be a valid semver string
     expect(version).toMatch(/^\d+\.\d+\.\d+$/)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// --check integration: real repo artifacts are in sync
-// ---------------------------------------------------------------------------
-
-describe('--check integration', () => {
-  test('drift check passes on the real repo (both artifacts up to date)', () => {
-    const result = Bun.spawnSync(
-      [
-        'bun',
-        path.join(REPO_ROOT, 'scripts/generate-agent-browser-skill.ts'),
-        '--check',
-      ],
-      { cwd: REPO_ROOT, stdout: 'pipe', stderr: 'pipe' },
-    )
-    expect(result.exitCode).toBe(0)
-    expect(result.stdout.toString()).toContain('up to date')
   })
 })

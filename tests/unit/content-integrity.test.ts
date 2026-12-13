@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+
 import * as yaml from 'js-yaml'
 import {
   type AllowlistEntry,
@@ -40,30 +40,20 @@ import {
   type SolutionLifecycleViolation,
   SUBFILE_DIRECTORY_NAMES,
 } from '../../scripts/content-integrity.ts'
-
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = path.dirname(__filename)
-const REPO_ROOT = path.resolve(__dirname, '../..')
-const SCRIPT_PATH = path.join(REPO_ROOT, 'scripts/content-integrity.ts')
-
-/**
- * Build a minimal fixture repo with the scan-target directory shape the gate
- * expects. Returns the temp root; tests create skills/agents/src files beneath.
- */
-function makeFixtureRepo(): string {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'content-integrity-'))
-  fs.mkdirSync(path.join(tmp, 'skills'), { recursive: true })
-  fs.mkdirSync(path.join(tmp, 'agents'), { recursive: true })
-  fs.mkdirSync(path.join(tmp, 'src', 'lib'), { recursive: true })
-  fs.mkdirSync(path.join(tmp, 'scripts'), { recursive: true })
-  return tmp
-}
-
-function writeFile(root: string, relPath: string, content: string): void {
-  const full = path.join(root, relPath)
-  fs.mkdirSync(path.dirname(full), { recursive: true })
-  fs.writeFileSync(full, content)
-}
+import {
+  FIXTURE_PLUGIN_HOOKS,
+  KNOWLEDGE_BASE,
+  makeFixtureRepo,
+  OPENCODE_V1_ADAPTER,
+  REPO_ROOT,
+  solutionFrontmatter,
+  writeAgent,
+  writeCompliantSkill,
+  writeFile,
+  writePluginEntryPoint,
+  writeSchemaFixture,
+  writeSkill,
+} from '../helpers/content-integrity-shared.js'
 
 function writeAllowlist(root: string, exemptions: AllowlistEntry[]): void {
   writeFile(
@@ -73,140 +63,11 @@ function writeAllowlist(root: string, exemptions: AllowlistEntry[]): void {
   )
 }
 
-function writeAgent(root: string, category: string, name: string): void {
-  // Bundled agents must omit the `model` field, declare `mode: subagent`,
-  // and declare an explicit `temperature:` per content-integrity gate invariants.
-  writeFile(
-    root,
-    `agents/${category}/${name}.md`,
-    `---\nname: ${name}\nmode: subagent\ntemperature: 0.3\n---\nagent body`,
-  )
-}
-
-function writeSkill(root: string, name: string, body: string): void {
-  writeFile(root, `skills/${name}/SKILL.md`, body)
-}
-
-function writeCompliantSkill(root: string, name: string, body: string): void {
-  writeSkill(
-    root,
-    name,
-    `---\nname: ${name}\ndescription: Test skill\n---\n${body}`,
-  )
-}
-
 function writeMigratedSkill(root: string, name: string, body: string): void {
   writeSkill(
     root,
     name,
     `---\nname: ${name}\ndescription: Test skill\nmetadata:\n  harness-portability: neutral-v1\n---\n${body}`,
-  )
-}
-
-// The hook inventory lives with the v1 adapter, not the entry point.
-const OPENCODE_V1_ADAPTER = 'src/lib/opencode-v1.ts'
-
-function writePluginEntryPoint(root: string, hooks: readonly string[]): void {
-  const properties = hooks
-    .map((hook) => {
-      const key = /^[a-z_$][a-z0-9_$]*$/i.test(hook) ? hook : `'${hook}'`
-      return `    ${key}: async () => {},`
-    })
-    .join('\n')
-  writeFile(
-    root,
-    OPENCODE_V1_ADAPTER,
-    `const REGISTERED_PLUGIN_HOOKS = [\n${hooks.map((hook) => `  '${hook}',`).join('\n')}\n] as const\n\nconst initializePlugin = async () => {\n  return {\n${properties}\n  }\n}\n`,
-  )
-}
-
-const FIXTURE_PLUGIN_HOOKS = [
-  'config',
-  'tool',
-  'tool.execute.before',
-  'tool.execute.after',
-  'event',
-  'experimental.chat.system.transform',
-] as const
-
-/**
- * Minimal ce:compound schema fixture matching the shape `loadCompoundSchema`
- * reads: tracks.{bug,knowledge}.problem_types, required_fields.{component,
- * severity,date}, track_rules.bug.required.{root_cause,resolution_type},
- * their optional `legacy_values`, and optional_fields.status.values.
- * `extraProblemType` lets a test prove the gate reads vocabulary from this
- * file at runtime rather than a hardcoded list.
- */
-function writeSchemaFixture(
-  root: string,
-  options: { extraProblemType?: string } = {},
-): void {
-  const knowledgeProblemTypes = ['best_practice', 'workflow_issue']
-  if (options.extraProblemType) {
-    knowledgeProblemTypes.push(options.extraProblemType)
-  }
-  writeFile(
-    root,
-    'skills/ce-compound/references/schema.yaml',
-    [
-      'tracks:',
-      '  bug:',
-      '    problem_types:',
-      '      - build_error',
-      '      - test_failure',
-      '  knowledge:',
-      '    problem_types:',
-      ...knowledgeProblemTypes.map((v) => `      - ${v}`),
-      'required_fields:',
-      '  module:',
-      '    type: string',
-      '  date:',
-      '    type: string',
-      "    pattern: '^\\d{4}-\\d{2}-\\d{2}$'",
-      '  problem_type:',
-      '    type: enum',
-      '  component:',
-      '    type: enum',
-      '    values:',
-      '      - tooling',
-      '      - documentation',
-      '    legacy_values:',
-      '      - rails_model',
-      '  severity:',
-      '    type: enum',
-      '    values:',
-      '      - critical',
-      '      - high',
-      '      - medium',
-      '      - low',
-      'track_rules:',
-      '  bug:',
-      '    required:',
-      '      symptoms:',
-      '        type: array[string]',
-      '      root_cause:',
-      '        type: enum',
-      '        values:',
-      '          - config_error',
-      '          - logic_error',
-      '        legacy_values:',
-      '          - missing_association',
-      '      resolution_type:',
-      '        type: enum',
-      '        values:',
-      '          - code_fix',
-      '          - documentation_update',
-      '        legacy_values:',
-      '          - seed_data_update',
-      'optional_fields:',
-      '  status:',
-      '    type: enum',
-      '    values:',
-      '      - active',
-      '      - stale',
-      '      - superseded',
-      '',
-    ].join('\n'),
   )
 }
 
@@ -675,41 +536,6 @@ describe('checkHookParity', () => {
   })
 })
 
-describe('checkContentIntegrity — hook parity wiring', () => {
-  test('surfaces hook parity violations and counts them toward the gate exit status', () => {
-    const root = makeFixtureRepo()
-    try {
-      writePluginEntryPoint(root, FIXTURE_PLUGIN_HOOKS)
-      writeFile(
-        root,
-        'ARCHITECTURE.md',
-        'The plugin registers three hooks:\n' +
-          '- **`config`**\n' +
-          '- **`tool`**\n' +
-          '- **`event`**\n',
-      )
-
-      const result = checkContentIntegrity(root)
-
-      expect(result.hookParityViolations).toHaveLength(1)
-      expect(result.hookParityViolations[0]?.missingHooks).toContain(
-        'tool.execute.before',
-      )
-
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(proc.exitCode).toBe(1)
-      expect(proc.stderr.toString()).toContain('Plugin hook parity violations')
-      expect(proc.stderr.toString()).toContain('tool.execute.before')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-})
-
 describe('checkCodemapCompleteness', () => {
   test('passes when every library module is named in the codemap', () => {
     const root = makeFixtureRepo()
@@ -789,43 +615,6 @@ describe('checkCodemapCompleteness', () => {
       expect(
         fs.readFileSync(path.join(root, 'ARCHITECTURE.md'), 'utf8'),
       ).toContain('`src/lib/internal.ts`')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('checkContentIntegrity — codemap completeness wiring', () => {
-  test('counts codemap violations and the CLI exits non-zero when an entry is removed', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeFile(root, 'src/lib/alpha.ts', 'export const alpha = true\n')
-      writePluginEntryPoint(root, FIXTURE_PLUGIN_HOOKS)
-      // The hook inventory now lives in a lib module, so register it and leave
-      // only `alpha.ts` missing from the codemap.
-      writeFile(
-        root,
-        'ARCHITECTURE.md',
-        `## Codemap\n- \`${OPENCODE_V1_ADAPTER}\` — v1 adapter\n\n## Invariants\n`,
-      )
-
-      const result = checkContentIntegrity(root)
-
-      expect(result.codemapCompletenessViolations).toHaveLength(1)
-      expect(result.codemapCompletenessViolations[0]?.module).toBe(
-        'src/lib/alpha.ts',
-      )
-
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(proc.exitCode).toBe(1)
-      expect(proc.stderr.toString()).toContain(
-        'Architecture codemap completeness violations',
-      )
-      expect(proc.stderr.toString()).toContain('src/lib/alpha.ts')
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
@@ -1407,38 +1196,6 @@ describe('checkContentIntegrity — ideation frontmatter parse wiring', () => {
         { kind: 'unparseable-frontmatter' },
       ])
       expect(result.planFrontmatterViolations).toEqual([])
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('checkContentIntegrity — library module-table completeness wiring', () => {
-  test('surfaces module-table violations in the aggregate result', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeFile(root, 'src/lib/alpha.ts', 'export const alpha = true\n')
-      writeFile(root, 'src/lib/AGENTS.md', '## Modules\n')
-
-      const result = checkContentIntegrity(root)
-
-      expect(result.libModuleTableCompletenessViolations).toMatchObject([
-        {
-          kind: 'missing-from-table',
-          module: 'alpha.ts',
-        },
-      ])
-
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(proc.exitCode).toBe(1)
-      expect(proc.stderr.toString()).toContain(
-        'Library module-table completeness violations',
-      )
-      expect(proc.stderr.toString()).toContain('alpha.ts')
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
@@ -2074,29 +1831,6 @@ describe('checkStaleSkillLoadNames', () => {
         },
       ])
     })
-  })
-
-  test('is wired into checkContentIntegrity and fails the CLI', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeCompliantSkill(root, 'foo', 'Load `ce-plan` next.\n')
-      const result = checkContentIntegrity(root)
-      expect(result.staleSkillLoadNameViolations).toHaveLength(1)
-      expect(result.phantomSkillRefs).toEqual([])
-
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(proc.exitCode).toBe(1)
-      const stderr = new TextDecoder().decode(proc.stderr)
-      expect(stderr).toContain('Stale skill load names')
-      expect(stderr).toContain('skills/foo/SKILL.md:5')
-      expect(stderr).toContain('ce:plan')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
   })
 
   test('the real tree has no stale skill load names', () => {
@@ -3315,56 +3049,6 @@ describe('checkContentIntegrity — agentTemperatureViolations wiring', () => {
       fs.rmSync(root, { recursive: true, force: true })
     }
   })
-
-  test('agentTemperatureViolations counts toward totalViolations (CLI exits 1)', () => {
-    // Proves the wiring end-to-end: agentTemperatureViolations must cause the
-    // CLI to exit 1. A result with only agentTemperatureViolations non-empty
-    // and all other arrays empty must produce a non-zero exit — deleting the
-    // agentTemperatureViolations term from totalViolations() would break this.
-    const root = makeFixtureRepo()
-    try {
-      writeFile(
-        root,
-        'agents/research/no-temp.md',
-        '---\nname: no-temp\nmode: subagent\n---\nagent body',
-      )
-
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(proc.exitCode).toBe(1)
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('printAgentTemperatureViolations — CLI print path', () => {
-  test('emits the agent-temperature-violation heading and offending file to stderr', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeFile(
-        root,
-        'agents/research/no-temp.md',
-        '---\nname: no-temp\nmode: subagent\n---\nagent body',
-      )
-
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-
-      expect(proc.exitCode).toBe(1)
-      const stderr = proc.stderr.toString()
-      expect(stderr).toContain('Agent temperature violations (1)')
-      expect(stderr).toContain('agents/research/no-temp.md')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
 })
 
 describe('checkAgentStemUniqueness', () => {
@@ -3745,49 +3429,6 @@ describe('checkDispatchIdentifiers', () => {
       expect(violations[0]?.message).toContain(
         'Did you mean `architecture-strategist`?',
       )
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('checkContentIntegrity — dispatch identifier wiring', () => {
-  test('surfaces a dispatch-only violation and counts it toward the CLI exit status', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeCompliantSkill(
-        root,
-        'foo',
-        'task({ subagent_type: "not-a-bundled-agent" })\n',
-      )
-
-      const result = checkContentIntegrity(root)
-
-      expect(result.dispatchIdentifierViolations).toHaveLength(1)
-      expect(result.dispatchIdentifierViolations[0]?.identifier).toBe(
-        'not-a-bundled-agent',
-      )
-      expect(result.phantomRefs).toEqual([])
-      expect(result.phantomSkillRefs).toEqual([])
-      expect(result.brokenSubfileRefs).toEqual([])
-      expect(result.bannedPatterns).toEqual([])
-      expect(result.frontmatterViolations).toEqual([])
-      expect(result.parseSafetyViolations).toEqual([])
-      expect(result.agentModelViolations).toEqual([])
-      expect(result.agentModeViolations).toEqual([])
-      expect(result.agentColorViolations).toEqual([])
-      expect(result.agentStemViolations).toEqual([])
-      expect(result.agentTemperatureViolations).toEqual([])
-      expect(result.argumentHintViolations).toEqual([])
-      expect(result.migratedSkillIdentifierViolations).toEqual([])
-      expect(result.removedNamesOverlapViolations).toEqual([])
-
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(proc.exitCode).toBe(1)
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
@@ -5043,18 +4684,6 @@ const REAL_SCHEMA_PATH = path.join(
   'skills/ce-compound/references/schema.yaml',
 )
 
-function solutionFrontmatter(...lines: string[]): string {
-  return ['---', ...lines, '---', 'body'].join('\n')
-}
-
-const KNOWLEDGE_BASE = [
-  'module: foo',
-  'date: 2026-01-01',
-  'problem_type: best_practice',
-  'component: tooling',
-  'severity: low',
-] as const
-
 describe('checkSolutionSchema — real schema: legacy vocabulary and status', () => {
   /** Validates one doc against a temp-root copy of the real canonical schema. */
   function validateAgainstRealSchema(doc: string) {
@@ -5994,61 +5623,6 @@ describe('checkContentIntegrity — solution lifecycle wiring', () => {
       fs.rmSync(root, { recursive: true, force: true })
     }
   })
-
-  test('the CLI exits 1 and prints the lifecycle violation for a dangling superseded_by', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeDocs(root, ['status: superseded', `superseded_by: ${GHOST}`])
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(result.exitCode).toBe(1)
-      const stderr = result.stderr.toString()
-      expect(stderr).toContain('Solution lifecycle violations (1)')
-      expect(stderr).toContain(OLD)
-      expect(stderr).toContain(GHOST)
-      expect(stderr).toContain('dangling-superseded-by')
-      expect(result.stdout.toString()).not.toContain('content-integrity: clean')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('the CLI exits 0 for a resolvable supersession (valid control)', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeDocs(root, ['status: superseded', `superseded_by: ${NEW}`])
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(result.stderr.toString()).toBe('')
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout.toString()).toContain('content-integrity: clean')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('the verbose CLI output counts lifecycle violations', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeDocs(root, ['status: superseded', `superseded_by: ${GHOST}`])
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, '--verbose', root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(result.stdout.toString()).toContain(
-        'solutionLifecycleViolations: 1',
-      )
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
 })
 
 // ---------------------------------------------------------------------------
@@ -6605,20 +6179,6 @@ describe('checkContentIntegrity (sub-file refs)', () => {
       fs.rmSync(root, { recursive: true, force: true })
     }
   })
-
-  test('CLI exits 1 when a broken sub-file ref is present', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeSkill(root, 'foo', '# foo\n\nRead `references/ghost.md`.\n')
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root])
-      expect(proc.exitCode).toBe(1)
-      const stderr = proc.stderr.toString()
-      expect(stderr).toContain('Broken sub-file references (1)')
-      expect(stderr).toContain('references/ghost.md')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
 })
 
 /**
@@ -6756,182 +6316,6 @@ describe('integration: real repo', () => {
     expect(result.hookParityViolations).toEqual([])
     expect(result.codemapCompletenessViolations).toEqual([])
     expect(result.scanStats.rootDocuments).toBeGreaterThan(0)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// CLI smoke: the script exits 0 on a clean repo.
-// ---------------------------------------------------------------------------
-
-describe('CLI', () => {
-  test('exits 0 when a solution doc cites a line that no longer holds', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeFile(root, 'src/lib/cited.ts', 'export const citedValue = 1\n')
-      writeFile(
-        root,
-        'docs/solutions/note.md',
-        '`citedValue` was at src/lib/cited.ts:99 and is at src/lib/cited.ts:1.\n',
-      )
-
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout.toString()).toContain('content-integrity: clean')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('exits 0 against a clean fixture repo', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeAgent(root, 'research', 'a')
-      writeCompliantSkill(root, 'foo', 'Clean skill. systematic:research:a\n')
-
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout.toString()).toContain('content-integrity: clean')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('exits 1 when phantom references exist', () => {
-    const root = makeFixtureRepo()
-    try {
-      // At least one agents/ category must exist for the reference regex to build.
-      fs.mkdirSync(path.join(root, 'agents', 'research'), { recursive: true })
-      writeCompliantSkill(root, 'foo', 'systematic:research:ghost\n')
-
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-
-      expect(result.exitCode).toBe(1)
-      expect(result.stderr.toString()).toContain('Phantom references')
-      expect(result.stderr.toString()).toContain('ghost')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('exits 1 when banned patterns are outside the allowlist', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeCompliantSkill(
-        root,
-        'foo',
-        'Reintroduced TaskCreate accidentally.\n',
-      )
-
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-
-      expect(result.exitCode).toBe(1)
-      expect(result.stderr.toString()).toContain(
-        'Banned patterns outside allowlist',
-      )
-      expect(result.stderr.toString()).toContain('TaskCreate')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('exits 1 when a parse-safety violation exists in docs/solutions/', () => {
-    // A docs/solutions/ file with a truncating frontmatter value must cause
-    // the CLI to exit 1 and report the violation path and rule.
-    const root = makeFixtureRepo()
-    try {
-      writeFile(
-        root,
-        'docs/solutions/truncating.md',
-        [
-          '---',
-          'problem: cache miss # under load',
-          'date: 2026-01-01',
-          '---',
-          'body',
-        ].join('\n'),
-      )
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(result.exitCode).toBe(1)
-      const stderr = result.stderr.toString()
-      expect(stderr).toContain('Parse-safety violations')
-      expect(stderr).toContain('truncating.md')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('exits 1 when the allowlist file contains malformed JSON', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeFile(root, 'scripts/.drift-allowlist.json', '{ invalid json }')
-
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-
-      expect(result.exitCode).toBe(1)
-      expect(result.stderr.toString()).toContain('content-integrity:')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('exits 1 when enforced frontmatter and agent-model violations exist', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeSkill(
-        root,
-        'foo',
-        '---\nname: foo\ndescription: Test skill\npreconditions: before use\n---\nbody',
-      )
-      writeFile(
-        root,
-        'agents/research/a.md',
-        '---\nname: a\nmodel: inherit\n---\nagent',
-      )
-
-      const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-
-      expect(result.exitCode).toBe(1)
-      const stderr = result.stderr.toString()
-      expect(stderr).toContain('Frontmatter violations (1)')
-      expect(stderr).toContain('Agent model violations (1)')
-      expect(stderr).toContain('preconditions')
-      expect(stderr).toContain(
-        'fix: Update frontmatter to match systematic:writing-skills',
-      )
-      expect(stderr).toContain('agents/research/a.md')
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
   })
 })
 
@@ -7164,64 +6548,6 @@ describe('checkContentIntegrity -- argumentHintViolations wiring', () => {
       expect(result.argumentHintViolations[0]?.file).toBe(
         'skills/needs-hint/SKILL.md',
       )
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('argumentHintViolations counts toward totalViolations (CLI exits 1)', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeSkill(
-        root,
-        'needs-hint',
-        [
-          '---',
-          'name: needs-hint',
-          'description: A skill',
-          '---',
-          'Run with $ARGUMENTS.',
-        ].join('\n'),
-      )
-
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      expect(proc.exitCode).toBe(1)
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('printArgumentHintViolations -- CLI print path', () => {
-  test('emits the argument-hint-violation heading and offending file to stderr', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeSkill(
-        root,
-        'needs-hint',
-        [
-          '---',
-          'name: needs-hint',
-          'description: A skill',
-          '---',
-          'Run with $ARGUMENTS.',
-        ].join('\n'),
-      )
-
-      const proc = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
-        cwd: REPO_ROOT,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-
-      expect(proc.exitCode).toBe(1)
-      const stderr = proc.stderr.toString()
-      expect(stderr).toContain('Argument-hint violations')
-      expect(stderr).toContain('skills/needs-hint/SKILL.md')
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }

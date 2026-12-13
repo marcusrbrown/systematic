@@ -1,19 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
-import path from 'node:path'
 
-// Key terms only. These pin the safety and routing rules an agent must keep
-// reading from the skill, not its wording.
-
-const ROOT = path.resolve(import.meta.dirname, '../..')
-const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
-
-const SKILL = read('skills/git-worktree/SKILL.md')
-const SCRIPT = path.join(
-  ROOT,
-  'skills/git-worktree/scripts/worktree-manager.sh',
-)
+import { read, SKILL } from '../helpers/git-worktree-skills-contract-shared.js'
 
 function fencedBlocks(text: string): string[] {
   const blocks: string[] = []
@@ -82,23 +69,6 @@ describe('git-worktree SKILL.md', () => {
     for (const block of calling) {
       expect(block).toMatch(/SKILL_DIR="[^"]*";/)
       expect(block).toContain('"$SKILL_DIR/scripts/worktree-manager.sh"')
-    }
-  })
-
-  test('documents every command and flag the script help lists', () => {
-    const help = spawnSync('bash', [SCRIPT, 'help'], { encoding: 'utf8' })
-    expect(help.status).toBe(0)
-    for (const token of [
-      'create',
-      'list',
-      'switch',
-      'copy-env',
-      'cleanup',
-      '--base',
-      '--remove',
-    ]) {
-      expect(help.stdout).toContain(token)
-      expect(SKILL).toContain(token)
     }
   })
 })

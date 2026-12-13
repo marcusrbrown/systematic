@@ -224,13 +224,16 @@ coverage, model inheritance) against a real OpenCode runtime, in both source and
 **Contains:**
 - `tests/unit/` — unit tests covering `src/lib/` modules, `scripts/` build/codegen scripts,
   `docs/scripts/` generation scripts, and bundled skill helper scripts under `skills/*/scripts/`
-  that run in-process. This is the fast tier (`bun test tests/unit`). A few files still mix in-process
-  tests with tests that spawn git or Node; they stay here until they are split
+  that run in-process. This is the fast tier (`bun test tests/unit`): no test in it starts a process,
+  builds or packs the package, starts a server, or waits on real time beyond a short
+  event-loop settle
 - `tests/process/` — process tests: tests that start a process (`bash`, `bun`, `node`, `git`, `npm`),
   build or pack the package, start a server, or wait on real time. Examples are the CLI, the
   bundled skill helper scripts run under Node (e.g. `ce-review-cleanup-*.test.ts`,
   `ce-review-ensure-ignore.test.ts`), packaging checks, and the release scripts. Run with
-  `bun run test:process`. It needs no OpenCode host, and it is not part of the host-contract guard
+  `bun run test:process`. It needs no OpenCode host, and it is not part of the host-contract guard.
+  A file that has both kinds of test is split: the in-process tests stay in `tests/unit/<name>.test.ts`, the others
+  go to `tests/process/<name>.test.ts`, and fixtures both halves need live in `tests/helpers/<name>-shared.ts`
 - `tests/integration/` — integration tests (skip automatically if deps unavailable locally;
   `SYSTEMATIC_REQUIRE_OPENCODE_V1=1` or `SYSTEMATIC_REQUIRE_OPENCODE_V2=1` in the host-contract CI jobs,
   behind the required `Host Contract` check, turns those skips into failures against a real, pinned OpenCode host).

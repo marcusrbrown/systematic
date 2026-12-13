@@ -16,7 +16,7 @@ import {
   createSubmoduleRepo,
   git,
   makeDir,
-} from './git-worktree-fixtures'
+} from '../unit/git-worktree-fixtures'
 
 afterEach(cleanupTempDirs)
 

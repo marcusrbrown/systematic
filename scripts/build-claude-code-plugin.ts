@@ -708,7 +708,7 @@ export interface SearchBundleBuild {
  * `jsonc-parser` is aliased to its ESM build. Its default entry is a UMD file
  * whose runtime `require` of its own parts crashes once bundled and run from a
  * directory with no `node_modules` (reproduced). The foreign-directory bin run
- * in `tests/unit/claude-code-search.test.ts` is also the guard that the bin
+ * in `tests/process/claude-code-search.test.ts` is also the guard that the bin
  * never pulls in `config.ts`, whose UMD copy would crash that run.
  *
  * The output is an ES module in an extensionless file, exactly like the

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { execFileSync } from 'node:child_process'
+
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,8 +17,14 @@ import {
   validateCandidateFile,
   validateCandidateText,
 } from '../../scripts/release-notes-candidate.ts'
-
-const SECRET_BODY = 'SECRET-CANDIDATE-BODY-MARKER'
+import {
+  body,
+  COMPARE_LINK,
+  REPO,
+  SECRET_BODY,
+  TAG,
+  VALID,
+} from '../helpers/release-notes-candidate-shared.js'
 
 let root: string
 let workspace: string
@@ -316,26 +322,6 @@ describe('runCli stage', () => {
     expect(result.stderr).toContain('stage')
   })
 })
-
-const REPO = 'marcusrbrown/systematic'
-const TAG = 'v1.2.3'
-const COMPARE_LINK =
-  '[v1.2.2...v1.2.3](https://github.com/marcusrbrown/systematic/compare/v1.2.2...v1.2.3)'
-
-/** The skill's render contract: a bucket, the tail section, and the Compare link. */
-function body(...parts: string[]): string {
-  return `${parts.join('\n\n')}\n`
-}
-
-const VALID = body(
-  "## What's new",
-  '### Bug Fixes',
-  'The config command now refuses a symlinked file. ([#1](https://github.com/marcusrbrown/systematic/pull/1))',
-  '### Also in this release',
-  '- **deps:** Updated `@biomejs/biome` to v2.6.9.',
-  '### Compare',
-  COMPARE_LINK,
-)
 
 function ruleOf(text: string, tag: string | undefined = TAG): string {
   const result = validateCandidateText(text, { repo: REPO, tag })
@@ -1068,16 +1054,6 @@ describe('runCli validate', () => {
     )
   })
 
-  it('rejects a FIFO as not a regular file without blocking on it', async () => {
-    execFileSync('mkfifo', [file])
-
-    const result = await runCli(validateArgs(), env)
-
-    expect(result.stdout + result.stderr).toContain(
-      'candidate-invalid: not-a-regular-file',
-    )
-  })
-
   it('rejects bytes that are not UTF-8', async () => {
     fs.writeFileSync(file, Buffer.from([0xff, 0xfe, 0xfd]))
 
@@ -1348,27 +1324,6 @@ describe('runCli apply', () => {
     expect(viewResult.stdout).toBe('::error::verify-failed\n')
   })
 
-  it('classifies the stderr of the real gh process without echoing it', async () => {
-    fs.writeFileSync(file, VALID)
-    const bin = path.join(root, 'fake-gh-401.sh')
-    fs.writeFileSync(
-      bin,
-      [
-        '#!/bin/sh',
-        `echo 'gh: HTTP 401: Bad credentials ${SECRET_BODY}' >&2`,
-        'exit 1',
-        '',
-      ].join('\n'),
-      { mode: 0o755 },
-    )
-
-    const result = await runCli(applyArgs(), { ...env, GH_BIN: bin })
-
-    expect(result.exitCode).toBe(1)
-    expect(result.stdout).toBe('::error::auth-failed\n')
-    expect(result.stderr).toBe('')
-  })
-
   it('never calls gh for an invalid candidate', async () => {
     fs.writeFileSync(file, VALID.replace('The config', '@octocat The config'))
     const { gh, calls } = fakeGh({})
@@ -1422,34 +1377,6 @@ describe('runCli apply', () => {
     expect(result.exitCode).toBe(2)
     expect(result.stderr).toContain('Usage:')
     expect(calls).toEqual([])
-  })
-
-  it('runs the program named by GH_BIN when no runner is injected', async () => {
-    fs.writeFileSync(file, VALID)
-    const log = path.join(root, 'gh-log')
-    const sent = path.join(root, 'gh-notes-copy')
-    const bin = path.join(root, 'fake-gh.sh')
-    fs.writeFileSync(
-      bin,
-      [
-        '#!/bin/sh',
-        `printf '%s\\n' "$*" >> '${log}'`,
-        `if [ "$2" = view ]; then cat '${file}'; fi`,
-        `if [ "$2" = edit ]; then cp "$7" '${sent}'; fi`,
-        '',
-      ].join('\n'),
-      { mode: 0o755 },
-    )
-
-    const result = await runCli(applyArgs(), { ...env, GH_BIN: bin })
-
-    expect(result.exitCode).toBe(0)
-    const lines = fs.readFileSync(log, 'utf8').trim().split('\n')
-    expect(lines[0]).toStartWith(`release edit ${TAG} -R ${REPO} --notes-file `)
-    expect(lines[0]).not.toEndWith(file)
-    expect(lines[1]).toBe(`release view ${TAG} -R ${REPO} --json body -q .body`)
-    expect(lines).toHaveLength(2)
-    expect(fs.readFileSync(sent, 'utf8')).toBe(VALID)
   })
 })
 

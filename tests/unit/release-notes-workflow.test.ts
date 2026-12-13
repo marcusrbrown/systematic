@@ -1,82 +1,25 @@
 import { describe, expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+
 import fs from 'node:fs'
-import os from 'node:os'
+
 import path from 'node:path'
-import * as yaml from 'js-yaml'
 
-/**
- * Locks the shape of .github/workflows/release-notes.yaml: the release-notes
- * narrative runs in its own workflow on `release: published` (not inside
- * semantic-release's publish job), holds no secrets, and only triggers the docs
- * rebuild after the narrative step has verified the release body.
- */
+import {
+  asRecord,
+  findStep,
+  getJob,
+  getSteps,
+  readSource,
+  readWorkflow,
+  runOf,
+} from '../helpers/release-notes-workflow-shared.js'
 
-const WORKFLOW_PATH = path.resolve(
-  process.cwd(),
-  '.github/workflows/release-notes.yaml',
-)
 const RELEASERC_PATH = path.resolve(process.cwd(), '.releaserc.yaml')
-// Each executed-step case spawns bash and a freshly written stub executable.
-// On a loaded macOS machine one case can exceed the default 5 s test timeout.
-const TEST_TIMEOUT_MS = 30_000
-
-type RecordValue = Record<string, unknown>
-
-function isRecord(value: unknown): value is RecordValue {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asRecord(value: unknown, label: string): RecordValue {
-  if (!isRecord(value)) throw new Error(`${label} must be a mapping`)
-  return value
-}
-
-function asArray(value: unknown, label: string): readonly unknown[] {
-  if (!Array.isArray(value)) throw new Error(`${label} must be a sequence`)
-  return value
-}
-
-function readSource(): string {
-  return fs.readFileSync(WORKFLOW_PATH, 'utf8')
-}
-
-function readWorkflow(): RecordValue {
-  const { CORE_SCHEMA } = yaml
-  return asRecord(yaml.load(readSource(), { schema: CORE_SCHEMA }), 'workflow')
-}
-
-function getJobs(): RecordValue {
-  return asRecord(readWorkflow().jobs, 'jobs')
-}
-
-/** The workflow has a single job; tests address it without hard-coding its id. */
-function getJob(): RecordValue {
-  const entries = Object.entries(getJobs())
-  expect(entries).toHaveLength(1)
-  return asRecord(entries[0]?.[1], 'job')
-}
-
-function getSteps(): readonly RecordValue[] {
-  return asArray(getJob().steps, 'steps').map((step, i) =>
-    asRecord(step, `step ${i}`),
-  )
-}
-
-function findStep(name: string): RecordValue {
-  const step = getSteps().find((candidate) => candidate.name === name)
-  if (!step) throw new Error(`step not found: ${name}`)
-  return step
-}
 
 function indexOfStep(name: string): number {
   const index = getSteps().findIndex((candidate) => candidate.name === name)
   if (index === -1) throw new Error(`step not found: ${name}`)
   return index
-}
-
-function runOf(step: RecordValue): string {
-  return String(step.run ?? '')
 }
 
 // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal workflow expression
@@ -244,92 +187,6 @@ describe('release-notes workflow narrative and docs dispatch', () => {
       expect(runOf(step)).not.toContain('${{')
     }
   })
-})
-
-describe('release-notes workflow Trigger docs rebuild (executed)', () => {
-  const GH_STUB = `#!/usr/bin/env bash
-echo "gh $*" >> "$STUB_LOG"
-if [ "\${1:-}" = release ] && [ "\${2:-}" = view ]; then
-  [ -z "\${STUB_LATEST_FAIL:-}" ] || exit 1
-  printf '%s\\n' "\${STUB_LATEST-}"
-  exit 0
-fi
-exit 0
-`
-
-  function runTrigger(latest: { value?: string; fail?: boolean }) {
-    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'release-notes-'))
-    try {
-      const bin = path.join(cwd, 'bin')
-      fs.mkdirSync(bin)
-      fs.writeFileSync(path.join(bin, 'gh'), GH_STUB, { mode: 0o755 })
-      const log = path.join(cwd, 'stub.log')
-      fs.writeFileSync(log, '')
-
-      const result = spawnSync(
-        'bash',
-        ['-e', '-c', runOf(findStep('Trigger docs rebuild'))],
-        {
-          cwd,
-          encoding: 'utf8',
-          env: {
-            PATH: `${bin}:${process.env.PATH ?? ''}`,
-            HOME: cwd,
-            STUB_LOG: log,
-            STUB_LATEST: latest.value ?? '',
-            ...(latest.fail ? { STUB_LATEST_FAIL: '1' } : {}),
-            TAG: 'v1.0.0',
-            GH_TOKEN: 'token',
-            GH_REPO: 'marcusrbrown/systematic',
-          },
-        },
-      )
-      const calls = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean)
-      return {
-        status: result.status,
-        output: `${result.stdout}${result.stderr}`,
-        dispatches: calls.filter((c) => c.startsWith('gh workflow run')),
-      }
-    } finally {
-      fs.rmSync(cwd, { recursive: true, force: true })
-    }
-  }
-
-  test(
-    'narrating v1.0.0 while v2.0.0 is Latest dispatches docs for v2.0.0',
-    () => {
-      const r = runTrigger({ value: 'v2.0.0' })
-
-      expect(r.status).toBe(0)
-      expect(r.dispatches).toEqual([
-        'gh workflow run docs.yaml --ref main -f tag=v2.0.0',
-      ])
-    },
-    TEST_TIMEOUT_MS,
-  )
-
-  test(
-    'a failed latest lookup dispatches nothing and fails',
-    () => {
-      const r = runTrigger({ fail: true })
-
-      expect(r.status).not.toBe(0)
-      expect(r.dispatches).toEqual([])
-    },
-    TEST_TIMEOUT_MS,
-  )
-
-  test.each(['latest', '', 'v2.0', 'v2.0.0-rc.1', 'v2.0.0 --ref evil'])(
-    'a malformed latest value (%j) dispatches nothing and fails',
-    (value) => {
-      const r = runTrigger({ value })
-
-      expect(r.status).not.toBe(0)
-      expect(r.output).toContain('::error::')
-      expect(r.dispatches).toEqual([])
-    },
-    TEST_TIMEOUT_MS,
-  )
 })
 
 describe('release-notes workflow structure', () => {

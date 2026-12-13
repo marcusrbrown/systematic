@@ -11,14 +11,15 @@ import {
   formatSlimWarning,
   SLIM_PACKAGE_NAME,
 } from '../../src/lib/slim-preflight.js'
-
-const PACKAGE_ROOT = path.resolve(import.meta.dir, '../..')
+import {
+  ORIGINAL_CONFIG_DIR,
+  ORIGINAL_HOMEDIR,
+  PACKAGE_ROOT,
+} from '../helpers/slim-preflight-shared.js'
 
 let tempRoot: string
 let projectDir: string
 let homeDir: string
-const ORIGINAL_CONFIG_DIR = process.env.OPENCODE_CONFIG_DIR
-const ORIGINAL_HOMEDIR = os.homedir
 
 beforeEach(() => {
   tempRoot = fs.mkdtempSync(
@@ -307,25 +308,6 @@ describe('the local package.json read is bounded', () => {
     fs.mkdirSync(path.join(asDir, 'package.json'), { recursive: true })
     expect(() => find([asDir])).not.toThrow()
     expect(find([asDir])).toBeUndefined()
-  })
-
-  test('a FIFO planted as package.json cannot hang the check', () => {
-    const dir = path.join(tempRoot, 'fifo-plugin')
-    fs.mkdirSync(dir, { recursive: true })
-    const made = Bun.spawnSync(['mkfifo', path.join(dir, 'package.json')])
-    if (made.exitCode !== 0) return
-    // Run in a child so a blocking read fails this test instead of hanging the run.
-    const run = Bun.spawnSync(
-      [
-        process.execPath,
-        '-e',
-        `import { findSlimDeclaration } from ${JSON.stringify(path.join(PACKAGE_ROOT, 'src/lib/slim-preflight.ts'))};
-console.log(String(findSlimDeclaration([${JSON.stringify(dir)}], { directory: ${JSON.stringify(projectDir)}, homeDir: ${JSON.stringify(homeDir)} })))`,
-      ],
-      { timeout: 5000 },
-    )
-    expect(run.exitCode).toBe(0)
-    expect(run.stdout.toString().trim()).toBe('undefined')
   })
 
   test('a normal package.json that names Slim still matches', () => {

@@ -8,7 +8,7 @@
  * real host is.
  */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,10 +20,8 @@ import {
   permissionMapToTriples,
   translatePermissionRules,
 } from '../../src/lib/opencode-v2-permissions.js'
-import {
-  parseDenyBlock,
-  readShippedDefinition,
-} from '../helpers/connect-delegated-proof.js'
+import { parseDenyBlock } from '../helpers/connect-delegated-proof.js'
+import { definition } from '../helpers/connect-host-isolation-shared.js'
 
 const tempDirs: string[] = []
 
@@ -36,8 +34,6 @@ function makeTempDir(): string {
   tempDirs.push(dir)
   return dir
 }
-
-const definition = readShippedDefinition()
 
 describe('OpenCode loaders', () => {
   const parsed = extractAgentFrontmatter(definition)
@@ -109,8 +105,6 @@ describe('Pi and Claude Code tool lines', () => {
 })
 
 describe('Claude Code definition', () => {
-  const claude = Bun.which('claude')
-
   test('the build moves the definition across unchanged', () => {
     const root = makeTempDir()
     fs.mkdirSync(path.join(root, 'agents/research'), { recursive: true })
@@ -126,34 +120,4 @@ describe('Claude Code definition', () => {
     ])
     expect(flattened[0]?.content.toString('utf8')).toBe(definition)
   })
-
-  // `claude plugin validate` needs no login and never starts a model run. It
-  // is a parse check: an agent whose frontmatter fails to parse does not load
-  // at all, so tools and disallowedTools would never apply.
-  test.skipIf(claude === null)(
-    'claude plugin validate accepts the definition and rejects one that does not parse',
-    () => {
-      const run = (agentsDir: string) =>
-        spawnSync(
-          claude ?? 'claude',
-          ['plugin', 'validate', agentsDir, '--json', '--strict'],
-          { encoding: 'utf8' },
-        )
-      // The validator checks a directory of agents only when it is named
-      // `agents`; any other name is read as a plugin root.
-      const good = path.join(makeTempDir(), 'agents')
-      fs.mkdirSync(good)
-      fs.writeFileSync(path.join(good, 'connections-researcher.md'), definition)
-      const bad = path.join(makeTempDir(), 'agents')
-      fs.mkdirSync(bad)
-      fs.writeFileSync(
-        path.join(bad, 'connections-researcher.md'),
-        '---\nname: [broken\n  : : :\n---\nbody\n',
-      )
-
-      expect(run(good).status).toBe(0)
-      expect(run(bad).status).not.toBe(0)
-    },
-    60_000,
-  )
 })

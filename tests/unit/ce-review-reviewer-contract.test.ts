@@ -8,24 +8,21 @@
  * `screen` accepts. They also pin the contrast with a parent-owned payload.
  */
 import { describe, expect, test } from 'bun:test'
-import { spawnSync } from 'node:child_process'
+
 import fs from 'node:fs'
 import path from 'node:path'
-import {
-  generateReviewerReturnSchemaContent,
-  REVIEWER_RETURN_SCHEMA_RELATIVE_PATH,
-} from '../../scripts/generate-review-artifact-schema.js'
-import { screenReviewReturn } from '../../src/lib/review-pipeline.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-const VALIDATOR = path.join(
+import {
+  asRecord,
+  firstFinding,
+  inProcessScreen,
+  type JsonRecord,
   REPO_ROOT,
-  'skills/ce-review/scripts/validate-review.mjs',
-)
-const TEMPLATE = fs.readFileSync(
-  path.join(REPO_ROOT, 'skills/ce-review/references/subagent-template.md'),
-  'utf8',
-)
+  TEMPLATE,
+  templateExample,
+  VIEW_PATH,
+} from '../helpers/ce-review-reviewer-contract-shared.js'
+
 const SKILL = fs.readFileSync(
   path.join(REPO_ROOT, 'skills/ce-review/SKILL.md'),
   'utf8',
@@ -33,56 +30,9 @@ const SKILL = fs.readFileSync(
 function read(relativePath: string): string {
   return fs.readFileSync(path.join(REPO_ROOT, relativePath), 'utf8')
 }
-const VIEW_PATH = path.join(REPO_ROOT, REVIEWER_RETURN_SCHEMA_RELATIVE_PATH)
-
-const REVIEWER = 'correctness'
-
-type JsonRecord = Record<string, unknown>
-
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function asRecord(value: unknown): JsonRecord {
-  if (!isRecord(value)) throw new Error('expected an object')
-  return value
-}
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
-}
-
-/** The populated example, with the `{reviewer_name}` slot filled the way a spawn fills it. */
-function templateExample(): JsonRecord {
-  const match = /<example-return>\s*([\s\S]*?)\s*<\/example-return>/.exec(
-    TEMPLATE,
-  )
-  if (!match?.[1]) throw new Error('template has no <example-return> block')
-  const filled = match[1].replaceAll('{reviewer_name}', REVIEWER)
-  return asRecord(JSON.parse(filled))
-}
-
-function packagedScreen(payload: unknown): { status: number; stdout: string } {
-  const result = spawnSync(
-    'node',
-    [VALIDATOR, 'screen', '--reviewer', REVIEWER, '--harness', 'opencode'],
-    { input: JSON.stringify(payload), encoding: 'utf8', timeout: 30_000 },
-  )
-  return { status: result.status ?? -1, stdout: result.stdout ?? '' }
-}
-
-function inProcessScreen(payload: unknown) {
-  return screenReviewReturn({
-    expected_reviewer: REVIEWER,
-    invoking_harness: 'opencode',
-    raw_return: JSON.stringify(payload),
-  })
-}
-
-function firstFinding(example: JsonRecord): JsonRecord {
-  const findings = example.findings
-  if (!Array.isArray(findings)) throw new Error('example has no findings')
-  return asRecord(findings[0])
 }
 
 describe('reviewer schema view', () => {
@@ -98,12 +48,6 @@ describe('reviewer schema view', () => {
       ),
     ),
   )
-
-  test('the committed view is the generator output', () => {
-    expect(fs.readFileSync(VIEW_PATH, 'utf8')).toBe(
-      generateReviewerReturnSchemaContent(),
-    )
-  })
 
   test('the view is rooted at the reviewer return, not the parent record', () => {
     expect(view.$ref).toBe('#/definitions/subAgentReturn')
@@ -121,15 +65,6 @@ describe('reviewer schema view', () => {
 describe('reviewer template example', () => {
   const view = asRecord(JSON.parse(fs.readFileSync(VIEW_PATH, 'utf8')))
   const definitions = asRecord(view.definitions)
-
-  test('exits 0 through the packaged screen and admits one finding', () => {
-    const result = packagedScreen(templateExample())
-
-    expect(result.status, result.stdout).toBe(0)
-    const output = asRecord(JSON.parse(result.stdout))
-    expect(output.dispatch_outcome).toBe('findings')
-    expect(output.admitted_findings).toHaveLength(1)
-  })
 
   test('is admitted by screenReviewReturn', () => {
     expect(inProcessScreen(templateExample()).dispatch_outcome).toBe('findings')
@@ -160,50 +95,12 @@ describe('reviewer template example', () => {
     expect((example.testing_gaps as unknown[]).length).toBeGreaterThan(0)
   })
 
-  test('fails when a schema bound is violated instead of passing silently', () => {
-    const finding = firstFinding(templateExample())
-    const broken = {
-      ...templateExample(),
-      findings: [{ ...finding, line: 0 }],
-    }
-
-    expect(packagedScreen(broken).status).toBe(1)
-    expect(inProcessScreen(broken).dispatch_outcome).toBe('malformed')
-  })
-
   test('echoes the reviewer name slot instead of a fixed persona', () => {
     expect(TEMPLATE).toContain('"reviewer": "{reviewer_name}"')
   })
 })
 
 describe('deleted-file finding', () => {
-  function deletedFileReturn(): JsonRecord {
-    const example = templateExample()
-    const finding = firstFinding(example)
-    return {
-      ...example,
-      findings: [
-        {
-          ...finding,
-          file: 'src/auth/guard.ts',
-          line: 12,
-          evidence: [
-            'Deleted file: base-side path and line, src/auth/guard.ts:12 no longer exists at head.',
-            'The removed guard at src/auth/guard.ts:12 rejected unauthenticated callers.',
-          ],
-        },
-      ],
-    }
-  }
-
-  test('a base-side path and line, stated in the first evidence entry, exits 0 through the packaged screen', () => {
-    const result = packagedScreen(deletedFileReturn())
-
-    expect(result.status, result.stdout).toBe(0)
-    const output = asRecord(JSON.parse(result.stdout))
-    expect(output.dispatch_outcome).toBe('findings')
-  })
-
   test('the template tells the reviewer to cite the base side and say so first', () => {
     const text = normalize(TEMPLATE)
 
@@ -214,30 +111,6 @@ describe('deleted-file finding', () => {
 })
 
 describe('parent-owned fields', () => {
-  const parentOwned: readonly (readonly [
-    string,
-    (p: JsonRecord) => JsonRecord,
-  ])[] = [
-    ['harness', (p) => ({ ...p, harness: 'opencode' })],
-    ['dispatch_outcome', (p) => ({ ...p, dispatch_outcome: 'findings' })],
-    [
-      'a finding disposition',
-      (p) => ({
-        ...p,
-        findings: [{ ...firstFinding(p), disposition: 'surviving' }],
-      }),
-    ],
-  ]
-
-  for (const [label, mutate] of parentOwned) {
-    test(`screen rejects a payload with ${label}`, () => {
-      const payload = mutate(templateExample())
-
-      expect(packagedScreen(payload).status).toBe(1)
-      expect(inProcessScreen(payload).dispatch_outcome).toBe('malformed')
-    })
-  }
-
   test('the template names them as parent-owned next to the schema', () => {
     const text = normalize(TEMPLATE)
 
@@ -585,32 +458,6 @@ describe('screen exit 1 needs the rejection envelope', () => {
         'an exit 1 from `screen` with the rejection envelope follows the [re-ask policy](#re-ask-after-a-screen-rejection) instead, and one without it is validation unavailable, handled as exit 2',
       )
     })
-  })
-
-  test('the envelope the prose names is what the helper prints on a rejection', () => {
-    const result = spawnSync(
-      'node',
-      [VALIDATOR, 'screen', '--reviewer', REVIEWER, '--harness', 'opencode'],
-      { input: '{not json', encoding: 'utf8', timeout: 30_000 },
-    )
-    expect(result.status).toBe(1)
-    const out = asRecord(JSON.parse(result.stdout))
-    expect(asRecord(out.screen).dispatch_outcome).toBe('malformed')
-    expect(typeof asRecord(out.rejection).code).toBe('string')
-  })
-
-  test('a missing helper also exits 1, with no envelope on stdout', () => {
-    const result = spawnSync(
-      'node',
-      [
-        path.join(REPO_ROOT, 'skills/ce-review/scripts/does-not-exist.mjs'),
-        'screen',
-      ],
-      { encoding: 'utf8', timeout: 30_000 },
-    )
-    expect(result.status).toBe(1)
-    expect(result.stdout).toBe('')
-    expect(result.stderr).toContain('MODULE_NOT_FOUND')
   })
 })
 
