@@ -603,6 +603,58 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## microsoft/FreeHand — MIT
+
+**Source repository:** [`microsoft/FreeHand`](https://github.com/microsoft/FreeHand)
+**Pinned commit:** `50ffa8842478ff61982d1b2b543fe8486412566c` (tag `v0.1.5`)
+**License:** MIT
+**Copyright:** Copyright (c) Microsoft Corporation.
+
+### Files derived
+
+- `agents/workflow/sketcher.md`: the body is adapted from `src/freehand/prompt.md` and from the interactive-session note (`INTERACTIVE_NOTE`) in `src/freehand/session.py`.
+- `src/lib/sketcher.ts`: the shape of the `<skills>` block follows the one in `session.context_block()` in `src/freehand/session.py`.
+- `src/lib/sketcher-meter.ts`: the meter line follows the format of `status_line()` in `src/freehand/runtime/agent.py`.
+
+### Adaptation notes
+
+- Prompt: the line `Tool: bash.` became a placeholder that Systematic fills with the tool line of the `sketcher.tools` setting (`Tool: shell.`, `Tool: execute.` or `Tools: shell and execute.`). The paragraph about the editable transcript file and image parts was removed, because Systematic does not keep a model-editable transcript. The remaining paragraphs are unchanged. The interactive-session note is added as the last paragraph.
+- Skills block: the entry format `- name: description (path)` and the opening of the explanatory sentence are kept. The sentence now says to read a file "with the shell". Descriptions are collapsed to one line and cut at 500 characters. Entries are sorted by name. FreeHand's project-instruction and MCP parts of the context block are not carried over.
+- Meter line: the text layout is the same. The code is rewritten in TypeScript and reads stored OpenCode step data. The context window part, the cost part and the elapsed part are left out when unknown. The line is inserted into each request and is not stored.
+- Per-file copyright comments are not used. This file is the attribution surface for the derived files above.
+
+### Future refresh discipline
+
+A refresh from FreeHand is an explicit human-reviewed event, not an automatic sync. Diff the pinned commit above against the new upstream commit and apply that diff onto Systematic's files. Do not copy upstream files over Systematic's. Record the new pinned commit here.
+
+### Upstream MIT license text
+
+The following is the full MIT license text from `microsoft/FreeHand@v0.1.5`, reproduced here in compliance with the license's notice requirements:
+
+```
+MIT License
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Anthropic — CC-BY-4.0
 
 **Source page:** [Skill authoring best practices](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/best-practices)

@@ -22,6 +22,7 @@ import {
   translatePermissionRules,
   type V2PermissionRule,
 } from './opencode-v2-permissions.js'
+import { installSketcher } from './opencode-v2-sketcher.js'
 import { installSkills } from './opencode-v2-skills.js'
 import {
   guardedAgentNames,
@@ -30,6 +31,7 @@ import {
 } from './opencode-v2-tool-guard.js'
 import { composeOrchestratorPrompt } from './orchestrator.js'
 import { installSearch } from './search-tool.js'
+import { SKETCHER_AGENT } from './sketcher.js'
 import { isRecord } from './validation.js'
 
 /**
@@ -146,6 +148,7 @@ export interface V2Installers {
   skills: V2Installer
   search: V2Installer
   childControl: V2Installer
+  sketcher: V2Installer
   commands: V2Installer
   bootstrap: V2Installer
 }
@@ -465,6 +468,7 @@ const DEFAULT_INSTALLERS: V2Installers = {
   skills: installSkills,
   search: installSearch,
   childControl: installChildControl,
+  sketcher: installSketcher,
   commands: installCommands,
   bootstrap: installBootstrap,
 }
@@ -474,13 +478,16 @@ const DEFAULT_INSTALLERS: V2Installers = {
  * protects are exposed only after it has registered. Child control comes
  * before the agents: a registration that fails withholds the orchestrator, so
  * the outcome has to be known before the agent transform is installed. Skills
- * and search stay ahead of it, so the tool transforms keep their order.
+ * and search stay ahead of it, so the tool transforms keep their order. The
+ * sketcher hook comes before the agents too: its registration decides whether
+ * `sketcher` is published.
  */
 const INSTALLER_ORDER = [
   'toolGuard',
   'skills',
   'search',
   'childControl',
+  'sketcher',
   'agents',
   'commands',
   'bootstrap',
@@ -649,6 +656,15 @@ export async function setupOpenCodeV2(
       }
       continue
     }
+    if (slot === 'sketcher') {
+      snapshot = await installSketcherOrWithhold(installers.sketcher, {
+        ctx,
+        snapshot,
+        guard,
+        report,
+      })
+      continue
+    }
     const install = guard.async(`${slot} installer`, installers[slot])
     await install({ ctx, snapshot, guard, report })
   }
@@ -696,6 +712,31 @@ function withoutGuardedAgents(snapshot: V2Snapshot): V2Snapshot {
         !withheld.includes(defaultAgent) && { defaultAgent }),
     },
   })
+}
+
+/**
+ * Runs the sketcher installer outside the never-throw guard: a rejected
+ * registration is reported and takes `sketcher` out of the plan.
+ */
+async function installSketcherOrWithhold(
+  install: V2Installer,
+  input: V2InstallInput,
+): Promise<V2Snapshot> {
+  try {
+    await install(input)
+    return input.snapshot
+  } catch (error) {
+    input.report(
+      `sketcher context hook registration failed: ${messageOf(error)}; the sketcher agent is not installed`,
+    )
+    return withoutSketcher(input.snapshot)
+  }
+}
+
+/** The snapshot with `sketcher` taken out of the plan. */
+function withoutSketcher(snapshot: V2Snapshot): V2Snapshot {
+  const { [SKETCHER_AGENT]: _removed, ...agents } = snapshot.plan.agents
+  return Object.freeze({ ...snapshot, plan: { ...snapshot.plan, agents } })
 }
 
 /** The snapshot with the orchestrator and the default designation taken out of the plan. */

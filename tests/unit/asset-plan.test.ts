@@ -7,7 +7,7 @@
  * into today's object map. These tests pin the plan against the v1 handler
  * output (the v1 golden tests pin the bytes; this file pins the seam).
  */
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -1605,5 +1605,623 @@ describe('buildAssetPlan: the composed orchestrator prompt', () => {
     const plan = buildAssetPlan(planInput())
     expect(plan.agents).not.toHaveProperty('orchestrator')
     expect(plan).not.toHaveProperty('orchestratorBase')
+  })
+})
+
+describe('buildAssetPlan: the sketcher agent', () => {
+  const SKETCHER_FILE = fs.readFileSync(
+    path.resolve(import.meta.dir, '../../agents/workflow/sketcher.md'),
+    'utf8',
+  )
+
+  beforeEach(() => {
+    writeTree(fixture.bundledRoot, {
+      ...ORCHESTRATION_FIXTURE_FILES,
+      'agents/workflow/sketcher.md': SKETCHER_FILE,
+    })
+  })
+
+  function sketcherPlan(
+    config: Record<string, unknown> | undefined,
+    host?: 'opencode-v1' | 'opencode-v2',
+  ): AssetPlan {
+    if (config !== undefined) writeSystematicConfig(config)
+    return buildAssetPlan({
+      ...planInput(),
+      ...(host !== undefined && { host }),
+    })
+  }
+
+  const ON = { sketcher: { enabled: true } }
+
+  function prompt(plan: AssetPlan): string {
+    const text = agentNamed(plan, 'sketcher').config.prompt
+    if (text === undefined) throw new Error('sketcher has no prompt')
+    return text
+  }
+
+  function occurrences(text: string, part: string): number {
+    return text.split(part).length - 1
+  }
+
+  describe('emission', () => {
+    test('host v2 with the key on plans a primary sketcher with a step limit of 1000', () => {
+      const { config } = agentNamed(sketcherPlan(ON, 'opencode-v2'), 'sketcher')
+      expect(config.mode).toBe('primary')
+      expect(config.steps).toBe(1000)
+      expect(config).not.toHaveProperty('model')
+      expect(config.temperature).toBeUndefined()
+      expect(config.description).toEndWith('(Sketcher - Systematic)')
+    })
+
+    test.each(['opencode-v1', 'opencode-v2'] as const)(
+      'the key off plans no sketcher (host %s)',
+      (host) => {
+        expect(sketcherPlan(undefined, host).agents).not.toHaveProperty(
+          'sketcher',
+        )
+      },
+    )
+
+    test('the key explicitly off plans no sketcher', () => {
+      const plan = sketcherPlan({ sketcher: { enabled: false } }, 'opencode-v2')
+      expect(plan.agents).not.toHaveProperty('sketcher')
+    })
+
+    test('the key on with host v1, or no host given, plans no sketcher', () => {
+      expect(sketcherPlan(ON, 'opencode-v1').agents).not.toHaveProperty(
+        'sketcher',
+      )
+      expect(sketcherPlan(ON).agents).not.toHaveProperty('sketcher')
+    })
+
+    test('the v1 handler never emits sketcher, even with the key on', async () => {
+      writeSystematicConfig(ON)
+      const config = await runV1Handler()
+      expect(config.agent).not.toHaveProperty('sketcher')
+      expect(config.agent).toHaveProperty('orchestrator')
+    })
+
+    test('disabled_agents and a native agent of the name drop it', () => {
+      writeSystematicConfig({ ...ON, disabled_agents: ['sketcher'] })
+      expect(
+        buildAssetPlan({ ...planInput(), host: 'opencode-v2' }).agents,
+      ).not.toHaveProperty('sketcher')
+
+      writeSystematicConfig(ON)
+      expect(
+        buildAssetPlan({ ...planInput(['sketcher']), host: 'opencode-v2' })
+          .agents,
+      ).not.toHaveProperty('sketcher')
+    })
+
+    test('turning the key on changes nothing about the other agents or the default', () => {
+      const off = sketcherPlan(undefined, 'opencode-v2')
+      const on = sketcherPlan(ON, 'opencode-v2')
+      const { sketcher: _planned, ...others } = on.agents
+
+      expect(others).toEqual(off.agents)
+      expect(agentNamed(on, 'orchestrator')).toEqual(
+        agentNamed(off, 'orchestrator'),
+      )
+      expect(on.defaultAgent).toBe('orchestrator')
+      expect(on.defaultAgent).toBe(off.defaultAgent)
+      expect(on.orchestratorBase).toBe(off.orchestratorBase)
+    })
+
+    test('sketcher is never the default, even with the orchestrator disabled', () => {
+      const plan = sketcherPlan(
+        { ...ON, disabled_agents: ['orchestrator'] },
+        'opencode-v2',
+      )
+      expect(plan.agents).toHaveProperty('sketcher')
+      expect(plan.defaultAgent).toBeUndefined()
+    })
+  })
+
+  describe('overlays', () => {
+    test.each(['subagent', 'all'] as const)(
+      'an agents.sketcher overlay with mode %s still plans a primary sketcher',
+      (mode) => {
+        const plan = sketcherPlan(
+          { ...ON, agents: { sketcher: { mode } } },
+          'opencode-v2',
+        )
+        expect(agentNamed(plan, 'sketcher').config.mode).toBe('primary')
+      },
+    )
+
+    test('a categories.workflow overlay with mode subagent still plans a primary sketcher', () => {
+      const plan = sketcherPlan(
+        { ...ON, categories: { workflow: { mode: 'subagent' } } },
+        'opencode-v2',
+      )
+      expect(agentNamed(plan, 'sketcher').config.mode).toBe('primary')
+    })
+
+    test('another workflow agent still takes the category mode', () => {
+      const plan = sketcherPlan(
+        { ...ON, categories: { workflow: { mode: 'all' } } },
+        'opencode-v2',
+      )
+      expect(agentNamed(plan, 'fixer').config.mode).toBe('all')
+      expect(agentNamed(plan, 'sketcher').config.mode).toBe('primary')
+    })
+
+    // The loader checks every bundled workflow agent, so each needs a file here.
+    const OTHER_WORKFLOW_AGENTS = [
+      'bug-reproduction-validator',
+      'pr-comment-resolver',
+      'spec-flow-analyzer',
+      'systematic-implementer',
+    ]
+
+    function writeOtherWorkflowAgents(): void {
+      writeTree(
+        fixture.bundledRoot,
+        Object.fromEntries(
+          OTHER_WORKFLOW_AGENTS.map((name) => [
+            `agents/workflow/${name}.md`,
+            `---\nname: ${name}\ndescription: "Fixture ${name}."\nmode: subagent\n---\n\nFIXTURE-${name}\n`,
+          ]),
+        ),
+      )
+    }
+
+    test('a workflow-wide model and variant reach other workflow agents but not sketcher', () => {
+      const plan = sketcherPlan(
+        {
+          ...ON,
+          categories: { workflow: { model: 'a/c', variant: 'high' } },
+        },
+        'opencode-v2',
+      )
+      const { config } = agentNamed(plan, 'sketcher')
+      expect(config).not.toHaveProperty('model')
+      expect(config).not.toHaveProperty('variant')
+      expect(agentNamed(plan, 'fixer').config).toMatchObject({
+        model: 'a/c',
+        variant: 'high',
+      })
+    })
+
+    test('a workflow-wide variant with a model on every other workflow agent loads and plans a bare sketcher', () => {
+      writeOtherWorkflowAgents()
+      const plan = sketcherPlan(
+        {
+          ...ON,
+          categories: { workflow: { variant: 'high' } },
+          agents: {
+            'bug-reproduction-validator': { model: 'a/a' },
+            fixer: { model: 'a/x' },
+            orchestrator: { model: 'a/y' },
+            'pr-comment-resolver': { model: 'a/b' },
+            'spec-flow-analyzer': { model: 'a/c' },
+            'systematic-implementer': { model: 'a/d' },
+          },
+        },
+        'opencode-v2',
+      )
+      const { config } = agentNamed(plan, 'sketcher')
+      expect(config).not.toHaveProperty('model')
+      expect(config).not.toHaveProperty('variant')
+      expect(agentNamed(plan, 'fixer').config).toMatchObject({ model: 'a/x' })
+    })
+
+    test('agents.sketcher carries its own model and variant', () => {
+      writeOtherWorkflowAgents()
+      const plan = sketcherPlan(
+        {
+          ...ON,
+          categories: { workflow: { variant: 'high' } },
+          agents: {
+            sketcher: { model: 'a/s', variant: 'low' },
+            'bug-reproduction-validator': { model: 'a/a' },
+            fixer: { model: 'a/x' },
+            orchestrator: { model: 'a/y' },
+            'pr-comment-resolver': { model: 'a/b' },
+            'spec-flow-analyzer': { model: 'a/c' },
+            'systematic-implementer': { model: 'a/d' },
+          },
+        },
+        'opencode-v2',
+      )
+      expect(agentNamed(plan, 'sketcher').config).toMatchObject({
+        model: 'a/s',
+        variant: 'low',
+      })
+    })
+  })
+
+  describe('permissions', () => {
+    test('the planned set is the skill deny and the three child-control denies, and nothing else', () => {
+      const planned = agentNamed(sketcherPlan(ON, 'opencode-v2'), 'sketcher')
+      expect(planned.permission).toEqual({ kind: 'unmanaged' })
+      expect(permissionMapToTriples(planned.config.permission)).toEqual([
+        { permission: 'skill', pattern: '*', setting: 'deny' },
+        {
+          permission: 'systematic_task_message',
+          pattern: '*',
+          setting: 'deny',
+        },
+        { permission: 'systematic_task_status', pattern: '*', setting: 'deny' },
+        { permission: 'systematic_task_cancel', pattern: '*', setting: 'deny' },
+      ])
+    })
+
+    test('the child-control denies are the last word under a permission overlay, as for any non-orchestrator agent', () => {
+      const plan = sketcherPlan(
+        {
+          ...ON,
+          agents: { sketcher: { permission: { '*': 'allow' } } },
+        },
+        'opencode-v2',
+      )
+      const rules = rawManagedRules(plan, 'sketcher')
+      expect(rules.slice(-3).map((rule) => rule.permission)).toEqual([
+        ...CHILD_CONTROL_TOOL_NAMES,
+      ])
+      expect(rules.slice(-3).every((rule) => rule.setting === 'deny')).toBe(
+        true,
+      )
+    })
+  })
+
+  describe('the composed text', () => {
+    test.each([
+      ['shell', 'Tool: shell.'],
+      ['execute', 'Tool: execute.'],
+      ['both', 'Tools: shell and execute.'],
+    ] as const)('the %s setting names its tools', (tools, line) => {
+      const text = prompt(
+        sketcherPlan({ sketcher: { enabled: true, tools } }, 'opencode-v2'),
+      )
+      expect(text).toContain(line)
+      expect(text).not.toContain('{tool_line}')
+    })
+
+    test('lists each enabled bundled skill once with its name, description and path', () => {
+      const text = prompt(sketcherPlan(ON, 'opencode-v2'))
+      const alpha = path.join(
+        fixture.bundledRoot,
+        'skills/fixture-alpha/SKILL.md',
+      )
+      expect(
+        occurrences(text, `- fixture-alpha: Alpha fixture skill (${alpha})`),
+      ).toBe(1)
+      expect(occurrences(text, '- fixture-beta: Beta fixture skill (')).toBe(1)
+    })
+
+    test('leaves out a disabled skill and a skill that opts out of model invocation', () => {
+      const text = prompt(
+        sketcherPlan(
+          { ...ON, disabled_skills: ['git-worktree'] },
+          'opencode-v2',
+        ),
+      )
+      expect(text).not.toContain('git-worktree')
+      expect(text).not.toContain('fixture-manual')
+      expect(text).toContain('- fixture-alpha:')
+      expect(prompt(sketcherPlan(ON, 'opencode-v2'))).toContain(
+        '- git-worktree: Synthetic worktree skill (',
+      )
+    })
+
+    test('leaves out the bootstrap skill', () => {
+      const dir = path.join(fixture.bundledRoot, 'skills/using-systematic')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(
+        path.join(dir, 'SKILL.md'),
+        '---\nname: using-systematic\ndescription: Requires skill tool invocation\n---\n# Body\n',
+      )
+      const text = prompt(sketcherPlan(ON, 'opencode-v2'))
+      expect(text).not.toContain('using-systematic')
+      expect(text).not.toContain('skill tool')
+      expect(text).toContain('- fixture-alpha:')
+    })
+
+    test('with project_skills off, a user skill and a project skill of one name list the user entry and nothing from the project one', () => {
+      const write = (root: string, description: string): string => {
+        const dir = path.join(root, '.claude/skills/shared-name')
+        fs.mkdirSync(dir, { recursive: true })
+        const file = path.join(dir, 'SKILL.md')
+        fs.writeFileSync(
+          file,
+          `---\nname: shared-name\ndescription: ${description}\n---\n# Body\n`,
+        )
+        return file
+      }
+      const userFile = write(fixture.homeDir, 'User version')
+      const projectFile = write(fixture.project, 'Project version')
+
+      const off = prompt(sketcherPlan(ON, 'opencode-v2'))
+      expect(off).toContain(`- shared-name: User version (${userFile})`)
+      expect(off).not.toContain('Project version')
+      expect(off).not.toContain(projectFile)
+
+      const on = prompt(
+        sketcherPlan(
+          { sketcher: { enabled: true, project_skills: true } },
+          'opencode-v2',
+        ),
+      )
+      expect(on).toContain(`- shared-name: Project version (${projectFile})`)
+      expect(on).not.toContain('User version')
+    })
+
+    test('with project_skills off a project skill is absent and a bundled skill is present', () => {
+      const text = prompt(sketcherPlan(ON, 'opencode-v2'))
+      expect(text).not.toContain('fixture-discovered')
+      expect(text).not.toContain('Discovered fixture skill')
+      expect(text).not.toContain(fixture.project)
+      expect(text).toContain('- fixture-alpha:')
+    })
+
+    function writeSkillFile(root: string, name: string, content?: string) {
+      const dir = path.join(root, name)
+      fs.mkdirSync(dir, { recursive: true })
+      const file = path.join(dir, 'SKILL.md')
+      fs.writeFileSync(
+        file,
+        content ??
+          `---\nname: ${path.basename(dir)}\ndescription: Fixture ${name}\n---\n# Body\n`,
+      )
+      return file
+    }
+
+    const SKILL_PATH =
+      /SKILL\.md$|[\\/]\.(?:claude|agents)[\\/]skills$|[\\/]\.opencode[\\/]skills?$/
+
+    /** Builds the plan and returns the sketcher prompt with every skill path read or probed under `within`. */
+    function planTouching(input: AssetPlanInput, within: string) {
+      const touched: string[] = []
+      const isTouched = (file: unknown): boolean =>
+        typeof file === 'string' &&
+        file.startsWith(`${within}${path.sep}`) &&
+        SKILL_PATH.test(file)
+      const read = fs.readFileSync.bind(fs)
+      const exists = fs.existsSync.bind(fs)
+      const readSpy = spyOn(fs, 'readFileSync').mockImplementation(((
+        ...args: Parameters<typeof fs.readFileSync>
+      ) => {
+        if (isTouched(args[0])) touched.push(String(args[0]))
+        return read(...args)
+      }) as typeof fs.readFileSync)
+      const existsSpy = spyOn(fs, 'existsSync').mockImplementation(((
+        file: fs.PathLike,
+      ) => {
+        if (isTouched(file)) touched.push(String(file))
+        return exists(file)
+      }) as typeof fs.existsSync)
+      try {
+        return { text: prompt(buildAssetPlan(input)), touched }
+      } finally {
+        readSpy.mockRestore()
+        existsSpy.mockRestore()
+      }
+    }
+
+    test('with project_skills off no project skill file is listed or read, valid or not', () => {
+      const projectFiles = [
+        writeSkillFile(
+          path.join(fixture.project, '.claude/skills'),
+          'broken-claude',
+          '---\nname: [unclosed\n---\n',
+        ),
+        writeSkillFile(
+          path.join(fixture.project, '.agents/skills'),
+          'broken-agents',
+          '---\nname: [unclosed\n---\n',
+        ),
+        writeSkillFile(
+          path.join(fixture.project, '.opencode/skills'),
+          'project-opencode-skill',
+        ),
+      ]
+      // Command discovery is a separate pass that reads project skills; only the list is under test.
+      writeSystematicConfig({ ...ON, skills_as_commands: false })
+      const { text, touched } = planTouching(
+        { ...planInput(), host: 'opencode-v2' as const },
+        fixture.project,
+      )
+      expect(touched).toEqual([])
+      expect(text).toContain('- fixture-alpha:')
+      for (const file of projectFiles) expect(text).not.toContain(file)
+      expect(text).not.toContain('project-opencode-skill')
+    })
+
+    test('with project_skills off the user .opencode and OPENCODE_CONFIG_DIR skills are still listed', () => {
+      const home = writeSkillFile(
+        path.join(fixture.homeDir, '.opencode/skills'),
+        'home-opencode-skill',
+      )
+      const custom = writeSkillFile(
+        path.join(fixture.customDir, 'skills'),
+        'custom-dir-skill',
+      )
+      const text = prompt(sketcherPlan(ON, 'opencode-v2'))
+      expect(text).toContain(
+        `- home-opencode-skill: Fixture home-opencode-skill (${home})`,
+      )
+      expect(text).toContain(
+        `- custom-dir-skill: Fixture custom-dir-skill (${custom})`,
+      )
+    })
+
+    describe('a checkout under OPENCODE_CONFIG_DIR', () => {
+      function nestedCheckout() {
+        const repo = path.join(fixture.customDir, 'nested-repo')
+        const own = writeSkillFile(
+          path.join(fixture.customDir, 'skills'),
+          'config-dir-skill',
+        )
+        const nested = writeSkillFile(
+          path.join(repo, '.opencode/skills'),
+          'nested-repo-skill',
+        )
+        return { repo, own, nested }
+      }
+
+      test('with project_skills off its own .opencode skills are neither listed nor read, and the config directory skills are listed', () => {
+        const { repo, own, nested } = nestedCheckout()
+        writeSystematicConfig({ ...ON, skills_as_commands: false })
+        const { text, touched } = planTouching(
+          { ...planInput(), directory: repo, host: 'opencode-v2' },
+          repo,
+        )
+        expect(touched).toEqual([])
+        expect(text).not.toContain('nested-repo-skill')
+        expect(text).not.toContain(nested)
+        expect(text).toContain(
+          `- config-dir-skill: Fixture config-dir-skill (${own})`,
+        )
+      })
+
+      test('with project_skills on its skill is listed', () => {
+        const { repo, nested } = nestedCheckout()
+        writeSystematicConfig({
+          sketcher: { enabled: true, project_skills: true },
+          skills_as_commands: false,
+        })
+        const text = prompt(
+          buildAssetPlan({
+            ...planInput(),
+            directory: repo,
+            host: 'opencode-v2',
+          }),
+        )
+        expect(text).toContain(
+          `- nested-repo-skill: Fixture nested-repo-skill (${nested})`,
+        )
+      })
+    })
+
+    test('a plan built for the home directory lists its .claude skills with project_skills off', () => {
+      const file = writeSkillFile(
+        path.join(fixture.homeDir, '.claude/skills'),
+        'home-claude-skill',
+      )
+      writeSystematicConfig(ON)
+      const plan = buildAssetPlan({
+        ...planInput(),
+        directory: fixture.homeDir,
+        host: 'opencode-v2',
+      })
+      expect(prompt(plan)).toContain(
+        `- home-claude-skill: Fixture home-claude-skill (${file})`,
+      )
+    })
+
+    test('a skill named using-systematic is left out whatever its source', () => {
+      writeSkillFile(
+        path.join(fixture.homeDir, '.claude/skills'),
+        'using-systematic',
+      )
+      writeSkillFile(
+        path.join(fixture.project, '.claude/skills'),
+        'using-systematic',
+      )
+      for (const config of [
+        ON,
+        { sketcher: { enabled: true, project_skills: true } },
+      ]) {
+        const text = prompt(sketcherPlan(config, 'opencode-v2'))
+        expect(text).not.toContain('using-systematic')
+        expect(text).toContain('- fixture-alpha:')
+      }
+    })
+
+    test('with project_skills on the project skill is listed with its path', () => {
+      const text = prompt(
+        sketcherPlan(
+          { sketcher: { enabled: true, project_skills: true } },
+          'opencode-v2',
+        ),
+      )
+      expect(text).toContain(
+        `- fixture-discovered: Discovered fixture skill (${path.join(
+          fixture.project,
+          '.claude/skills/fixture-discovered/SKILL.md',
+        )})`,
+      )
+    })
+
+    test('a user skill from the home directory is listed whatever project_skills says', () => {
+      const dir = path.join(fixture.homeDir, '.claude/skills/my-own')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(
+        path.join(dir, 'SKILL.md'),
+        '---\nname: my-own\ndescription: Mine\n---\n# Mine\n',
+      )
+      const text = prompt(sketcherPlan(ON, 'opencode-v2'))
+      expect(text).toContain(`- my-own: Mine (${path.join(dir, 'SKILL.md')})`)
+    })
+
+    test('with project_skills on, a project skill the user’s rules deny is absent and a bundled skill is present', () => {
+      const text = prompt(
+        sketcherPlan(
+          {
+            sketcher: { enabled: true, project_skills: true },
+            agents: {
+              sketcher: {
+                permission: { skill: { 'fixture-discovered': 'deny' } },
+              },
+            },
+          },
+          'opencode-v2',
+        ),
+      )
+      expect(text).not.toContain('fixture-discovered')
+      expect(text).toContain('- fixture-alpha:')
+    })
+
+    test('the plugin’s own skill deny does not empty the list', () => {
+      const text = prompt(
+        sketcherPlan(
+          {
+            ...ON,
+            agents: { sketcher: { permission: { edit: 'deny' } } },
+          },
+          'opencode-v2',
+        ),
+      )
+      expect(text).toContain('- fixture-alpha:')
+    })
+
+    test('a skills list on the overlay narrows the list to those skills', () => {
+      const text = prompt(
+        sketcherPlan(
+          { ...ON, agents: { sketcher: { skills: ['fixture-alpha'] } } },
+          'opencode-v2',
+        ),
+      )
+      expect(text).toContain('- fixture-alpha:')
+      expect(text).not.toContain('- fixture-beta:')
+    })
+
+    test('with no skills at all the text has no skills block', () => {
+      fs.rmSync(path.join(fixture.bundledRoot, 'skills'), { recursive: true })
+      fs.rmSync(path.join(fixture.project, '.claude'), { recursive: true })
+      const text = prompt(
+        sketcherPlan(
+          { sketcher: { enabled: true, project_skills: true } },
+          'opencode-v2',
+        ),
+      )
+      expect(text).not.toContain('<skills>')
+    })
+
+    test('carries none of the bootstrap text and no mention of systematic_skill', () => {
+      const text = prompt(sketcherPlan(ON, 'opencode-v2'))
+      expect(text).not.toContain('Synthetic bootstrap body')
+      expect(text).not.toContain('SYSTEMATIC')
+      expect(text).not.toContain('systematic_skill')
+    })
+
+    test('is built once: a second plan from the same config has the same bytes', () => {
+      const first = prompt(sketcherPlan(ON, 'opencode-v2'))
+      const second = prompt(sketcherPlan(undefined, 'opencode-v2'))
+      expect(second).toBe(first)
+    })
   })
 })

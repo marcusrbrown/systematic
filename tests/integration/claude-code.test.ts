@@ -245,10 +245,10 @@ describe('claude-code bundle — shared-core content fidelity', () => {
 
   test('generated agent set matches flattened source agents/**/*.md 1:1 by stem, globally unique', () => {
     const sourceStems = listSourceAgentStems(true)
-    // The orchestrator is the one primary agent; it is not a Claude Code agent.
+    // The two primary agents are not Claude Code agents.
     expect(
       listSourceAgentStems().filter((s) => !sourceStems.includes(s)),
-    ).toEqual(['orchestrator'])
+    ).toEqual(['orchestrator', 'sketcher'])
     // Global uniqueness: no duplicate stems across categories.
     expect(new Set(sourceStems).size).toBe(sourceStems.length)
 

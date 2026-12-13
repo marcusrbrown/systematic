@@ -32,26 +32,29 @@
     "orchestrator_routing_file": {
       "$ref": "#/definitions/__schema102"
     },
-    "disabled_skills": {
+    "sketcher": {
       "$ref": "#/definitions/__schema103"
     },
+    "disabled_skills": {
+      "$ref": "#/definitions/__schema110"
+    },
     "disabled_agents": {
-      "$ref": "#/definitions/__schema105"
+      "$ref": "#/definitions/__schema112"
     },
     "disabled_commands": {
-      "$ref": "#/definitions/__schema107"
+      "$ref": "#/definitions/__schema114"
     },
     "bootstrap": {
-      "$ref": "#/definitions/__schema109"
+      "$ref": "#/definitions/__schema116"
     },
     "workflow_guard": {
-      "$ref": "#/definitions/__schema115"
+      "$ref": "#/definitions/__schema122"
     },
     "pi_subagents": {
-      "$ref": "#/definitions/__schema117"
+      "$ref": "#/definitions/__schema124"
     },
     "skills_as_commands": {
-      "$ref": "#/definitions/__schema128"
+      "$ref": "#/definitions/__schema135"
     }
   },
   "additionalProperties": false,
@@ -386,6 +389,13 @@
             }
           ]
         },
+        "sketcher": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
         "slack-researcher": {
           "allOf": [
             {
@@ -702,6 +712,13 @@
           ]
         },
         "workflow/pr-comment-resolver": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "workflow/sketcher": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema4"
@@ -1631,6 +1648,13 @@
             }
           ]
         },
+        "sketcher": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
         "slack-researcher": {
           "allOf": [
             {
@@ -1947,6 +1971,13 @@
           ]
         },
         "workflow/pr-comment-resolver": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema60"
+            }
+          ]
+        },
+        "workflow/sketcher": {
           "allOf": [
             {
               "$ref": "#/definitions/__schema60"
@@ -2492,16 +2523,89 @@
       "trust": "project-or-higher"
     },
     "__schema103": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "$ref": "#/definitions/__schema104"
+        },
+        "tools": {
+          "$ref": "#/definitions/__schema106"
+        },
+        "project_skills": {
+          "$ref": "#/definitions/__schema108"
+        }
+      },
+      "additionalProperties": false,
+      "description": "`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on, `tools` selects what it can reach and `project_skills` adds the project's own skills to its skills list. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.",
+      "examples": [
+        {
+          "enabled": true
+        },
+        {
+          "enabled": true,
+          "tools": "both"
+        },
+        {
+          "enabled": true,
+          "project_skills": true
+        },
+        {
+          "enabled": false
+        }
+      ],
+      "trust": "project-or-higher"
+    },
+    "__schema104": {
+      "default": false,
+      "description": "Turns on the `sketcher` agent, an opt-in minimal primary agent for OpenCode v2. Off by default: while it is off the agent is not registered.",
+      "examples": [true, false],
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema105"
+        }
+      ]
+    },
+    "__schema105": {
+      "type": "boolean"
+    },
+    "__schema106": {
+      "default": "shell",
+      "description": "Selects what the `sketcher` agent can reach. `shell` offers the host shell tool, `execute` offers the Code Mode `execute` tool, and `both` offers both. `execute` reaches the shell only when the host has full Code Mode on.",
+      "examples": ["shell", "execute", "both"],
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema107"
+        }
+      ]
+    },
+    "__schema107": {
+      "type": "string",
+      "enum": ["shell", "execute", "both"]
+    },
+    "__schema108": {
+      "default": false,
+      "description": "When on, the `sketcher` agent's skills list also includes the project's own skills. When off, the list holds bundled and user skills only.",
+      "examples": [true, false],
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema109"
+        }
+      ]
+    },
+    "__schema109": {
+      "type": "boolean"
+    },
+    "__schema110": {
       "default": [],
       "description": "Array of bundled skill names to disable globally. Unknown skill names are rejected at parse time.",
       "examples": [["ce:plan", "ce:review"]],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema104"
+          "$ref": "#/definitions/__schema111"
         }
       ]
     },
-    "__schema104": {
+    "__schema111": {
       "type": "array",
       "items": {
         "type": "string",
@@ -2561,7 +2665,7 @@
         ]
       }
     },
-    "__schema105": {
+    "__schema112": {
       "default": [],
       "description": "Array of bundled agent names (bare or qualified category/name) to disable globally. Unknown agent names are rejected at parse time.",
       "examples": [
@@ -2570,11 +2674,11 @@
       ],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema106"
+          "$ref": "#/definitions/__schema113"
         }
       ]
     },
-    "__schema106": {
+    "__schema113": {
       "type": "array",
       "items": {
         "type": "string",
@@ -2619,6 +2723,7 @@
           "scope-guardian-reviewer",
           "security-lens-reviewer",
           "security-reviewer",
+          "sketcher",
           "slack-researcher",
           "spec-flow-analyzer",
           "systematic-implementer",
@@ -2665,6 +2770,7 @@
           "workflow/fixer",
           "workflow/orchestrator",
           "workflow/pr-comment-resolver",
+          "workflow/sketcher",
           "workflow/spec-flow-analyzer",
           "workflow/systematic-implementer",
           "ankane-readme-writer",
@@ -2698,23 +2804,23 @@
         ]
       }
     },
-    "__schema107": {
+    "__schema114": {
       "default": [],
       "description": "Array of command names to disable globally",
       "examples": [["deprecated-migration-helper"]],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema108"
+          "$ref": "#/definitions/__schema115"
         }
       ]
     },
-    "__schema108": {
+    "__schema115": {
       "type": "array",
       "items": {
         "type": "string"
       }
     },
-    "__schema109": {
+    "__schema116": {
       "default": {
         "enabled": true
       },
@@ -2729,18 +2835,18 @@
       ],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema110"
+          "$ref": "#/definitions/__schema117"
         }
       ]
     },
-    "__schema110": {
+    "__schema117": {
       "type": "object",
       "properties": {
         "enabled": {
-          "$ref": "#/definitions/__schema111"
+          "$ref": "#/definitions/__schema118"
         },
         "file": {
-          "$ref": "#/definitions/__schema113"
+          "$ref": "#/definitions/__schema120"
         }
       },
       "additionalProperties": false,
@@ -2754,42 +2860,42 @@
         }
       ]
     },
-    "__schema111": {
+    "__schema118": {
       "default": true,
       "description": "Enable bootstrap prompt injection into every conversation",
       "examples": [true, false],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema112"
+          "$ref": "#/definitions/__schema119"
         }
       ]
     },
-    "__schema112": {
+    "__schema119": {
       "type": "boolean"
     },
-    "__schema113": {
+    "__schema120": {
       "description": "Path to a custom bootstrap prompt file",
       "examples": ["~/.config/opencode/bootstrap.md"],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema114"
+          "$ref": "#/definitions/__schema121"
         }
       ]
     },
-    "__schema114": {
+    "__schema121": {
       "type": "string"
     },
-    "__schema115": {
+    "__schema122": {
       "description": "Removed. The workflow guard no longer exists, so this setting has no effect and is ignored. Delete it from your config to silence the warning it triggers.",
       "deprecated": true,
       "allOf": [
         {
-          "$ref": "#/definitions/__schema116"
+          "$ref": "#/definitions/__schema123"
         }
       ]
     },
-    "__schema116": {},
-    "__schema117": {
+    "__schema123": {},
+    "__schema124": {
       "default": {
         "categories": {},
         "agents": {}
@@ -2811,11 +2917,11 @@
       ],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema118"
+          "$ref": "#/definitions/__schema125"
         }
       ]
     },
-    "__schema118": {
+    "__schema125": {
       "type": "object",
       "properties": {
         "categories": {
@@ -2831,7 +2937,7 @@
           ],
           "allOf": [
             {
-              "$ref": "#/definitions/__schema119"
+              "$ref": "#/definitions/__schema126"
             }
           ]
         },
@@ -2848,14 +2954,14 @@
           ],
           "allOf": [
             {
-              "$ref": "#/definitions/__schema127"
+              "$ref": "#/definitions/__schema134"
             }
           ]
         }
       },
       "additionalProperties": false
     },
-    "__schema119": {
+    "__schema126": {
       "type": "object",
       "propertyNames": {
         "type": "string"
@@ -2869,12 +2975,12 @@
         ],
         "allOf": [
           {
-            "$ref": "#/definitions/__schema126"
+            "$ref": "#/definitions/__schema133"
           }
         ]
       }
     },
-    "__schema120": {
+    "__schema127": {
       "trust": "project-or-higher",
       "allOf": [
         {
@@ -2882,7 +2988,7 @@
         }
       ]
     },
-    "__schema121": {
+    "__schema128": {
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991,
@@ -2890,48 +2996,48 @@
       "examples": [0, 10, 25],
       "trust": "any"
     },
-    "__schema122": {
+    "__schema129": {
       "type": "string",
       "minLength": 1,
       "description": "pi-subagents comma-selector tool string (built-ins, */all/none, or extension selectors)",
       "examples": ["*", "read,grep,glob", "none"],
       "trust": "project-or-higher"
     },
-    "__schema123": {
+    "__schema130": {
       "anyOf": [
         {
-          "$ref": "#/definitions/__schema124"
+          "$ref": "#/definitions/__schema131"
         },
         {
-          "$ref": "#/definitions/__schema125"
+          "$ref": "#/definitions/__schema132"
         }
       ],
       "description": "pi-subagents skills selector: true (all) or a comma-separated list of skill names",
       "examples": [true, "ce:plan,ce:review"],
       "trust": "project-or-higher"
     },
-    "__schema124": {
+    "__schema131": {
       "type": "boolean",
       "const": true
     },
-    "__schema125": {
+    "__schema132": {
       "type": "string",
       "minLength": 1
     },
-    "__schema126": {
+    "__schema133": {
       "type": "object",
       "properties": {
         "thinking": {
-          "$ref": "#/definitions/__schema120"
+          "$ref": "#/definitions/__schema127"
         },
         "max_turns": {
-          "$ref": "#/definitions/__schema121"
+          "$ref": "#/definitions/__schema128"
         },
         "tools": {
-          "$ref": "#/definitions/__schema122"
+          "$ref": "#/definitions/__schema129"
         },
         "skills": {
-          "$ref": "#/definitions/__schema123"
+          "$ref": "#/definitions/__schema130"
         }
       },
       "additionalProperties": false,
@@ -2943,26 +3049,26 @@
         }
       ]
     },
-    "__schema127": {
+    "__schema134": {
       "type": "object",
       "propertyNames": {
         "type": "string"
       },
       "additionalProperties": {
-        "$ref": "#/definitions/__schema126"
+        "$ref": "#/definitions/__schema133"
       }
     },
-    "__schema128": {
+    "__schema135": {
       "default": true,
       "description": "Register skills discovered from user/project skill directories (OpenCode config and other agent-harness-standard locations) as slash commands. Default true.",
       "examples": [true, false],
       "allOf": [
         {
-          "$ref": "#/definitions/__schema129"
+          "$ref": "#/definitions/__schema136"
         }
       ]
     },
-    "__schema129": {
+    "__schema136": {
       "type": "boolean"
     }
   }
