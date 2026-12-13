@@ -278,6 +278,93 @@ description: Test skill
       expect(result.map((s) => s.name)).toEqual(['direct'])
     })
 
+    test('a deep alias does not hide a skill on a shallower direct path', () => {
+      // Eight independent pairs, so that in at least one the deep route is
+      // listed before the direct path whatever order the filesystem lists in.
+      const base = path.join(testDir, 'root')
+      const pairs = Array.from({ length: 8 }, (_, i) => i)
+      for (const i of pairs) {
+        const direct = path.join(base, `p${i}-direct`)
+        fs.mkdirSync(path.join(base, `p${i}-deep`, 'x'), { recursive: true })
+        // Via the link `mid` is reached with one level to spare but `leaf` is
+        // one level too deep for maxDepth 3.
+        fs.symlinkSync(
+          direct,
+          path.join(base, `p${i}-deep`, 'x', 'link'),
+          'dir',
+        )
+        fs.mkdirSync(path.join(direct, 'mid/leaf'), { recursive: true })
+        fs.writeFileSync(
+          path.join(direct, 'mid/leaf/SKILL.md'),
+          '---\nname: leaf\ndescription: Leaf\n---\n# Leaf',
+        )
+      }
+
+      const found = skills.findSkillsInDir(base).map((s) => s.path)
+
+      for (const i of pairs) {
+        expect(found).toContain(path.join(base, `p${i}-direct`, 'mid/leaf'))
+      }
+    })
+
+    test('a skill without a frontmatter name keeps the direct path name and path', () => {
+      // Several aliases at different names, so at least one is listed before
+      // the direct path whatever order the filesystem lists in.
+      const root = path.join(testDir, 'root')
+      const direct = path.join(root, 'm-direct')
+      fs.mkdirSync(root)
+      for (const alias of ['a-alias', 'g-alias', 's-alias', 'z-alias']) {
+        fs.symlinkSync(direct, path.join(root, alias), 'dir')
+      }
+      fs.mkdirSync(direct)
+      fs.writeFileSync(path.join(direct, 'SKILL.md'), '# No name')
+
+      const result = skills.findSkillsInDir(root)
+
+      expect(result.map((s) => s.name)).toEqual(['m-direct'])
+      expect(result[0]?.path).toBe(direct)
+      expect(result[0]?.skillFile).toBe(path.join(direct, 'SKILL.md'))
+    })
+
+    test('does not list a directory whose SKILL.md is a link to a directory; a plain directory named SKILL.md is unchanged', () => {
+      const root = path.join(testDir, 'root')
+      fs.mkdirSync(path.join(root, 'dir-skill', 'SKILL.md'), {
+        recursive: true,
+      })
+      fs.mkdirSync(path.join(root, 'link-skill'))
+      fs.mkdirSync(path.join(testDir, 'a-dir'))
+      fs.symlinkSync(
+        path.join(testDir, 'a-dir'),
+        path.join(root, 'link-skill', 'SKILL.md'),
+        'dir',
+      )
+
+      expect(skills.findSkillsInDir(root).map((s) => s.name)).toEqual([
+        'dir-skill',
+      ])
+    })
+
+    test('an unreadable linked directory is skipped and the other skills are still found', () => {
+      if (process.getuid?.() === 0) return // root ignores directory permissions
+      const root = path.join(testDir, 'root')
+      const locked = path.join(testDir, 'locked-target')
+      fs.mkdirSync(path.join(root, 'good'), { recursive: true })
+      fs.writeFileSync(
+        path.join(root, 'good', 'SKILL.md'),
+        '---\nname: good\ndescription: Good\n---\n# Good',
+      )
+      fs.mkdirSync(locked)
+      fs.symlinkSync(locked, path.join(root, 'bad'), 'dir')
+      fs.chmodSync(locked, 0o111)
+      try {
+        expect(skills.findSkillsInDir(root).map((s) => s.name)).toEqual([
+          'good',
+        ])
+      } finally {
+        fs.chmodSync(locked, 0o755)
+      }
+    })
+
     test('skips a broken link', () => {
       const root = path.join(testDir, 'root')
       fs.mkdirSync(root)

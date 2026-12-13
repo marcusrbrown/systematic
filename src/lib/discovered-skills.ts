@@ -6,7 +6,7 @@ import {
   extractFrontmatterFromContent,
   type SkillFrontmatter,
 } from './skills.js'
-import { walkDir } from './walk-dir.js'
+import { dedupeRoutes, realPathOrUndefined, walkDir } from './walk-dir.js'
 
 /**
  * Provenance ids for discovered skills. When the same skill `name` is found
@@ -176,13 +176,19 @@ function globSkillFiles(rootDir: string, subdirNames: string[]): string[] {
       const entries = walkDir(scanRoot, {
         maxDepth: 10,
         followSymlinks: true,
-        // Match OpenCode's skill scan: a SKILL.md that is a link is accepted
-        // only when it resolves to a regular file (not a directory).
+        // Match OpenCode's skill scan: SKILL.md counts only when it resolves
+        // to a regular file (a link to a directory, socket or FIFO does not).
+        // A plain directory named SKILL.md is kept so that it still reports
+        // `read-failed`.
         filter: (entry) =>
           entry.name === 'SKILL.md' &&
-          !(entry.isSymbolicLink && entry.isDirectory),
+          (entry.isFile || (entry.isDirectory && !entry.isSymbolicLink)),
       })
-      for (const entry of entries) {
+      // One skill directory reached by several routes is listed once, by its
+      // direct path when it has one.
+      for (const entry of dedupeRoutes(entries, (e) =>
+        realPathOrUndefined(path.dirname(e.path)),
+      )) {
         results.push(entry.path)
       }
     } catch {

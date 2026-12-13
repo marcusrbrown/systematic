@@ -7,7 +7,7 @@ import {
   extractString,
   isRecord,
 } from './validation.js'
-import { walkDir } from './walk-dir.js'
+import { dedupeRoutes, realPathOrUndefined, walkDir } from './walk-dir.js'
 
 export interface SkillFrontmatter {
   name: string
@@ -123,6 +123,21 @@ export function extractFrontmatter(filePath: string): SkillFrontmatter {
   }
 }
 
+/**
+ * Whether a `SKILL.md` path counts: it resolves to a regular file (a link takes
+ * its target's type). A plain directory named `SKILL.md` is kept as before;
+ * a link to a directory, socket or FIFO, and a broken link, are not.
+ */
+function isSkillFile(filePath: string): boolean {
+  try {
+    return (
+      fs.lstatSync(filePath).isDirectory() || fs.statSync(filePath).isFile()
+    )
+  } catch {
+    return false
+  }
+}
+
 export function findSkillsInDir(dir: string, maxDepth = 3): SkillInfo[] {
   const skills: SkillInfo[] = []
 
@@ -132,27 +147,32 @@ export function findSkillsInDir(dir: string, maxDepth = 3): SkillInfo[] {
     filter: (e) => e.isDirectory,
   })
 
-  for (const entry of entries) {
+  // One skill directory reached by several routes is listed once, by its
+  // direct path when it has one.
+  const skillEntries = dedupeRoutes(
+    entries.filter((entry) => isSkillFile(path.join(entry.path, 'SKILL.md'))),
+    (entry) => realPathOrUndefined(entry.path),
+  )
+
+  for (const entry of skillEntries) {
     const skillFile = path.join(entry.path, 'SKILL.md')
-    if (fs.existsSync(skillFile)) {
-      const frontmatter = extractFrontmatter(skillFile)
-      skills.push({
-        path: entry.path,
-        skillFile,
-        name: frontmatter.name || entry.name,
-        description: frontmatter.description || '',
-        license: frontmatter.license,
-        compatibility: frontmatter.compatibility,
-        metadata: frontmatter.metadata,
-        disableModelInvocation: frontmatter.disableModelInvocation,
-        userInvocable: frontmatter.userInvocable,
-        subtask: frontmatter.subtask,
-        agent: frontmatter.agent,
-        model: frontmatter.model,
-        argumentHint: frontmatter.argumentHint,
-        allowedTools: frontmatter.allowedTools,
-      })
-    }
+    const frontmatter = extractFrontmatter(skillFile)
+    skills.push({
+      path: entry.path,
+      skillFile,
+      name: frontmatter.name || entry.name,
+      description: frontmatter.description || '',
+      license: frontmatter.license,
+      compatibility: frontmatter.compatibility,
+      metadata: frontmatter.metadata,
+      disableModelInvocation: frontmatter.disableModelInvocation,
+      userInvocable: frontmatter.userInvocable,
+      subtask: frontmatter.subtask,
+      agent: frontmatter.agent,
+      model: frontmatter.model,
+      argumentHint: frontmatter.argumentHint,
+      allowedTools: frontmatter.allowedTools,
+    })
   }
 
   return skills

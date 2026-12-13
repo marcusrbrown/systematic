@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { discoverSkills } from '../../src/lib/discovered-skills.ts'
@@ -543,6 +544,121 @@ describe('discoverSkills', () => {
 
       expect(result.map((s) => s.name)).toEqual(['direct'])
       expect(skillPaths).toHaveLength(1)
+    })
+
+    test('keeps the direct path when a skill is reachable through a link too', () => {
+      // Several aliases at different names, so at least one is listed before
+      // the direct path whatever order the filesystem lists in.
+      const direct = path.join(userSkills, 'm-direct')
+      for (const alias of ['a-alias', 'g-alias', 's-alias', 'z-alias']) {
+        fs.symlinkSync(direct, path.join(userSkills, alias), 'dir')
+      }
+      writeSkill(direct, 'm-direct')
+
+      const result = discoverSkills({ startDir: projectDir, homeDir })
+
+      expect(result.map((s) => s.skillPath)).toEqual([
+        path.join(direct, 'SKILL.md'),
+      ])
+    })
+
+    test('a deep alias does not hide a skill on a shallower direct path', () => {
+      // Through a link at depth 8 `mid` is listed with depth to spare, but the
+      // skill's SKILL.md would be at depth 11, past the limit of 10. Eight
+      // independent pairs, so that in at least one the deep route is listed
+      // before the direct path whatever order the filesystem lists in.
+      const pairs = Array.from({ length: 8 }, (_, i) => i)
+      for (const i of pairs) {
+        const direct = path.join(userSkills, `p${i}-direct`)
+        const deepDir = path.join(
+          userSkills,
+          `p${i}-deep`,
+          ...Array(7).fill('d'),
+        )
+        fs.mkdirSync(deepDir, { recursive: true })
+        fs.symlinkSync(direct, path.join(deepDir, 'link'), 'dir')
+        writeSkill(path.join(direct, 'mid', 'skill'), `hidden-${i}`)
+      }
+
+      const result = discoverSkills({ startDir: projectDir, homeDir })
+
+      expect(result.map((s) => s.name).sort()).toEqual(
+        pairs.map((i) => `hidden-${i}`).sort(),
+      )
+    })
+
+    test('a linked directory whose listing throws does not drop the skills of the root (injected EACCES)', () => {
+      writeSkill(path.join(userSkills, 'good'), 'good')
+      fs.mkdirSync(path.join(store, 'target'))
+      fs.symlinkSync(
+        path.join(store, 'target'),
+        path.join(userSkills, 'bad'),
+        'dir',
+      )
+      const real = fs.readdirSync
+      const spy = spyOn(fs, 'readdirSync').mockImplementation(((
+        dir: fs.PathLike,
+        options?: unknown,
+      ) => {
+        if (String(dir) === path.join(userSkills, 'bad')) {
+          throw Object.assign(new Error('EACCES: permission denied'), {
+            code: 'EACCES',
+          })
+        }
+        return (real as (d: fs.PathLike, o?: unknown) => unknown)(dir, options)
+      }) as unknown as typeof fs.readdirSync)
+      try {
+        const result = discoverSkills({ startDir: projectDir, homeDir })
+        expect(result.map((s) => s.name)).toEqual(['good'])
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
+    test.skipIf(process.getuid?.() === 0)(
+      'an unreadable linked directory does not drop the skills of the root',
+      () => {
+        writeSkill(path.join(userSkills, 'good'), 'good')
+        const locked = path.join(store, 'locked-target')
+        fs.mkdirSync(locked)
+        fs.symlinkSync(locked, path.join(userSkills, 'bad'), 'dir')
+        fs.chmodSync(locked, 0o111)
+        try {
+          const result = discoverSkills({ startDir: projectDir, homeDir })
+          expect(result.map((s) => s.name)).toEqual(['good'])
+        } finally {
+          fs.chmodSync(locked, 0o755)
+        }
+      },
+    )
+
+    test('rejects a SKILL.md link that resolves to a socket', async () => {
+      // Socket paths are limited to about 100 bytes, so bind in a short dir.
+      const sockDir = fs.mkdtempSync(path.join(os.tmpdir(), 's-'))
+      const sockPath = path.join(sockDir, 'k')
+      const server = net.createServer()
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(sockPath, resolve)
+      })
+      try {
+        writeSkill(path.join(userSkills, 'good'), 'good')
+        fs.mkdirSync(path.join(userSkills, 'odd'))
+        fs.symlinkSync(sockPath, path.join(userSkills, 'odd', 'SKILL.md'))
+        const issues: string[] = []
+
+        const result = discoverSkills({
+          startDir: projectDir,
+          homeDir,
+          onIssue: (issue) => issues.push(issue),
+        })
+
+        expect(result.map((s) => s.name)).toEqual(['good'])
+        expect(issues).toEqual([])
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()))
+        fs.rmSync(sockDir, { recursive: true, force: true })
+      }
     })
   })
 })
