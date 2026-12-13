@@ -980,6 +980,24 @@ function composeOrchestrator(
 /** The bootstrap's own skill, left out of the list from every source: its text is what `sketcher` is kept free of. */
 const SKETCHER_OMITTED_SKILL = 'using-systematic'
 
+/** Bundled skills whose work needs subagent dispatch, which `sketcher`'s one shell cannot do, so its list leaves them out. */
+export const SKETCHER_DISPATCH_SKILLS: ReadonlySet<string> = new Set([
+  'ce:connect',
+  'ce:ideate',
+  'ce:plan',
+  'ce:review',
+  'deepen-plan',
+  'document-review',
+  'orchestrating-subagents',
+  'resolve-pr-feedback',
+  'writing-skills',
+])
+
+/** Left out of `sketcher`'s list from every source, a same-named user or project skill included. */
+function isOmittedFromSketcher(name: string): boolean {
+  return name === SKETCHER_OMITTED_SKILL || SKETCHER_DISPATCH_SKILLS.has(name)
+}
+
 /** The rules the user's overlays wrote, which follow the agent file's own rules in a managed list. */
 function userSkillRules(planned: PlannedAgent): PermissionRuleTriple[] {
   if (planned.permission.kind !== 'managed') return []
@@ -1052,7 +1070,7 @@ function collectSketcherCandidates(
   const enabled = new Set(enabledSkills)
   const bundled = findSkillsInDir(input.bundledSkillsDir)
     .filter(
-      (info) => enabled.has(info.name) && info.name !== SKETCHER_OMITTED_SKILL,
+      (info) => enabled.has(info.name) && !isOmittedFromSketcher(info.name),
     )
     .map((info) => ({
       name: info.name,
@@ -1076,7 +1094,7 @@ function collectSketcherCandidates(
     // Plan code must not throw: a failed discovery lists no discovered skills.
   }
   for (const skill of discovered) {
-    if (skill.name === SKETCHER_OMITTED_SKILL) continue
+    if (isOmittedFromSketcher(skill.name)) continue
     const candidate = {
       name: skill.name,
       description: skill.description,
