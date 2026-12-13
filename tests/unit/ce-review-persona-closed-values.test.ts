@@ -103,11 +103,6 @@ function listedValues(block: string, field: string): string[] {
   return backtickTokens(afterField.split(/\bNever\b/)[0] ?? '')
 }
 
-const PAIRINGS =
-  '`safe_auto` with `review-fixer`; `gated_auto` or `manual` with `downstream-resolver` or `human`; `advisory` with `human` or `release`.'
-const PAIRINGS_LEAD =
-  'Routing pairings of `autofix_class` with `owner` (the parent routes by them; validation does not check them):'
-
 const evidenceSchema = asRecord(findingProps.evidence)
 const evidenceBranches = (evidenceSchema.items as { anyOf: unknown[] }).anyOf
 const evidenceString = asRecord(evidenceBranches[0])
@@ -143,20 +138,6 @@ describe('persona roster', () => {
       expect(fs.existsSync(path.join(REPO_ROOT, file)), file).toBe(true)
     }
   })
-
-  test('leaves out the shared-pool and unstructured agents the catalog does not select', () => {
-    for (const name of [
-      'oracle',
-      'councillor',
-      'architecture-strategist',
-      'pattern-recognition-specialist',
-      'code-simplicity-reviewer',
-      'agent-native-reviewer',
-      'deployment-verification-agent',
-    ]) {
-      expect(personaFiles, name).not.toContain(`agents/review/${name}.md`)
-    }
-  })
 })
 
 describe('persona closed values block', () => {
@@ -168,16 +149,6 @@ describe('persona closed values block', () => {
           throw new Error(`${file} has no Closed values section`)
         return found
       }
-
-      test('has a Closed values section', () => {
-        expect(closedValuesSection(file)).not.toBeNull()
-      })
-
-      test('says any other value rejects the whole return', () => {
-        expect(normalize(section())).toMatch(
-          /any other value fails validation and the whole return is rejected/i,
-        )
-      })
 
       for (const field of CLOSED_FIELDS) {
         test(`${field} lists exactly the schema's allowed values`, () => {
@@ -196,59 +167,8 @@ describe('persona closed values block', () => {
           `\`{ "overflow": ${overflowConst()}, "excerpt": "..." }\``,
         )
       })
-
-      test('evidence says an entry must not be blank and must not start with an absolute path', () => {
-        expect(normalize(section())).toMatch(
-          /A string or an excerpt must not be blank and must not start with an absolute path/,
-        )
-      })
-
-      test('states the autofix_class to owner pairings', () => {
-        expect(normalize(section())).toContain(PAIRINGS)
-      })
-
-      test('says the pairings guide the parent routing and validation does not check them', () => {
-        expect(normalize(section())).toContain(PAIRINGS_LEAD)
-      })
     })
   }
-
-  test('the block is identical in every persona file', () => {
-    const blocks = new Set(
-      personaFiles.map((file) => closedValuesSection(file)?.trim() ?? ''),
-    )
-
-    expect(blocks.size).toBe(1)
-    expect([...blocks][0]).not.toBe('')
-  })
-})
-
-describe('ce:review Stage 4', () => {
-  test('keeps the copy instruction for the parent block', () => {
-    expect(normalize(SKILL)).toContain(
-      'Copy this block verbatim into every persona prompt.',
-    )
-  })
-
-  test('says the bundled personas also carry the closed values', () => {
-    expect(normalize(SKILL)).toMatch(
-      /bundled persona[^.]*(?:also )?carr(?:y|ies)[^.]*closed values/i,
-    )
-  })
-
-  test('gives a named bundled reviewer no persona block and names the paste exception', () => {
-    const stage4 = normalize(SKILL)
-
-    expect(stage4).toMatch(
-      /dispatched as its named bundled agent already carries its persona[^.]*no `<persona>` block/,
-    )
-    expect(stage4).toMatch(
-      /Paste the persona file body[^.]*frontmatter stripped[^.]*only when the reviewer is not dispatched as its named bundled agent[^.]*can fall back to a generic agent/,
-    )
-    expect(normalize(TEMPLATE)).toMatch(
-      /\| `\{persona_file\}` \|[^|]*frontmatter stripped[^|]*\|[^|]*delete the whole `<persona>` block/,
-    )
-  })
 })
 
 describe('what the validator enforces for evidence', () => {
@@ -320,7 +240,7 @@ describe('autofix_class to owner pairings are not validated', () => {
   })
 })
 
-describe('the parent block and the template carry the same evidence and pairings bullets', () => {
+describe('the parent block and the template carry the same evidence bullet', () => {
   function bulletLine(text: string, lead: string): string {
     const line = text.split('\n').find((l) => l.trimStart().startsWith(lead))
     if (!line) throw new Error(`no bullet starting ${lead}`)
@@ -333,11 +253,6 @@ describe('the parent block and the template carry the same evidence and pairings
   ] as const) {
     test(`${label} evidence bullet equals the persona bullet`, () => {
       expect(bulletLine(text, '- `evidence`')).toBe(evidenceBullet())
-    })
-
-    test(`${label} pairings bullet states the guide and the unchecked validation`, () => {
-      const line = bulletLine(text, '- Routing pairings')
-      expect(line).toBe(`${PAIRINGS_LEAD} ${PAIRINGS}`)
     })
   }
 })

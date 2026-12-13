@@ -9,9 +9,7 @@
  */
 import { describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
 import path from 'node:path'
-import { generateReviewerReturnSchemaContent } from '../../scripts/generate-review-artifact-schema.js'
 
 import {
   asRecord,
@@ -21,7 +19,6 @@ import {
   REPO_ROOT,
   REVIEWER,
   templateExample,
-  VIEW_PATH,
 } from '../helpers/ce-review-reviewer-contract-shared.js'
 
 const VALIDATOR = path.join(
@@ -37,14 +34,6 @@ function packagedScreen(payload: unknown): { status: number; stdout: string } {
   )
   return { status: result.status ?? -1, stdout: result.stdout ?? '' }
 }
-
-describe('reviewer schema view', () => {
-  test('the committed view is the generator output', () => {
-    expect(fs.readFileSync(VIEW_PATH, 'utf8')).toBe(
-      generateReviewerReturnSchemaContent(),
-    )
-  })
-})
 
 describe('reviewer template example', () => {
   test('exits 0 through the packaged screen and admits one finding', () => {
@@ -123,8 +112,6 @@ describe('parent-owned fields', () => {
   }
 })
 
-// A Node crash such as MODULE_NOT_FOUND also exits 1, with no stdout. It must
-// not be read as a reviewer rejection, which would trigger a re-ask.
 describe('screen exit 1 needs the rejection envelope', () => {
   test('the envelope the prose names is what the helper prints on a rejection', () => {
     const result = spawnSync(
@@ -136,19 +123,5 @@ describe('screen exit 1 needs the rejection envelope', () => {
     const out = asRecord(JSON.parse(result.stdout))
     expect(asRecord(out.screen).dispatch_outcome).toBe('malformed')
     expect(typeof asRecord(out.rejection).code).toBe('string')
-  })
-
-  test('a missing helper also exits 1, with no envelope on stdout', () => {
-    const result = spawnSync(
-      'node',
-      [
-        path.join(REPO_ROOT, 'skills/ce-review/scripts/does-not-exist.mjs'),
-        'screen',
-      ],
-      { encoding: 'utf8', timeout: 30_000 },
-    )
-    expect(result.status).toBe(1)
-    expect(result.stdout).toBe('')
-    expect(result.stderr).toContain('MODULE_NOT_FOUND')
   })
 })

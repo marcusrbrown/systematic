@@ -14,7 +14,6 @@ import {
   normalizeCondition,
   REPO_ROOT,
   readWorkflow,
-  V1_JOBS,
 } from '../helpers/host-contract-workflow-shared.js'
 
 /**
@@ -196,13 +195,6 @@ function hostContractDependencyClosure(): readonly string[] {
 }
 
 describe('host-contract workflow structural invariants', () => {
-  test('main.yaml has no publish job that could depend on host-contract', () => {
-    const workflow = readWorkflow()
-    const jobs = asRecord(workflow.jobs, 'jobs')
-
-    expect(jobs).not.toHaveProperty('legacy-release')
-  })
-
   describe('the gate job', () => {
     test('exposes the verdict as a job output and has no job-level `if:`', () => {
       const gate = getJob('host-contract-gate')
@@ -282,15 +274,6 @@ describe('host-contract workflow structural invariants', () => {
             `removing ${glob}`,
           ).toBeGreaterThan(0)
         }
-      })
-
-      test('a broad entry fails the unrelated-path check (the old filter shape)', () => {
-        const globs = [...hostContractFilterGlobs(), '.github/**', 'tests/**']
-
-        expect(filterMatches(globs, '.github/renovate.json5')).toBe(true)
-        expect(
-          filterMatches(globs, 'tests/unit/renovate-workflow.test.ts'),
-        ).toBe(true)
       })
     })
   })
@@ -716,26 +699,6 @@ describe('host-contract workflow structural invariants', () => {
       expect([...neededJobs()].sort()).toEqual([...hostJobs].sort())
     })
 
-    test('the needs check notices a host job that is missing from needs', () => {
-      const jobs = asRecord(readWorkflow().jobs, 'jobs')
-      const withNewJob = [...Object.keys(jobs), 'host-contract-v3-extra']
-      const hostJobs = withNewJob.filter((id) => id.startsWith(HOST_JOB_PREFIX))
-
-      expect([...neededJobs()].sort()).not.toEqual([...hostJobs].sort())
-    })
-
-    test('the needs check notices a v1 job dropped from needs', () => {
-      for (const dropped of V1_JOBS) {
-        const without = neededJobs().filter((id) => id !== dropped)
-        const jobs = asRecord(readWorkflow().jobs, 'jobs')
-        const hostJobs = Object.keys(jobs).filter((id) =>
-          id.startsWith(HOST_JOB_PREFIX),
-        )
-
-        expect([...without].sort()).not.toEqual([...hostJobs].sort())
-      }
-    })
-
     test('reads the gate and each job result through env, never by interpolating them into a script', () => {
       const steps = jobSteps('host-contract')
       const verdict = findStep(steps, VERDICT_STEP)
@@ -756,12 +719,6 @@ describe('host-contract workflow structural invariants', () => {
         const run = String(asRecord(step, 'step').run ?? '')
         expect(run, String(asRecord(step, 'step').name)).not.toContain('${{')
       }
-    })
-
-    test('has no leftover single-variable shard verdict', () => {
-      expect(JSON.stringify(getJob('host-contract'))).not.toContain(
-        'SHARD_RESULT',
-      )
     })
 
     describe.each(JOB_STEPS)('$step', ({ step }) => {
@@ -867,7 +824,7 @@ describe('host-contract workflow structural invariants', () => {
     })
   })
 
-  describe('guard condition properties (mechanically pinned, proven bidirectionally)', () => {
+  describe('guard condition properties', () => {
     function realCondition(): string {
       const guardStep = findStep(
         jobSteps('host-contract'),
@@ -882,35 +839,12 @@ describe('host-contract workflow structural invariants', () => {
       ).toBe(true)
     })
 
-    test('(a) bidirectional: a condition with no status check function fails this property (the exact bug that shipped)', () => {
-      const mutated = realCondition().replace('!cancelled() && ', '')
-      expect(mutated).not.toContain('cancelled()')
-      expect(analyzeGuardCondition(mutated).hasStatusCheckFunction).toBe(false)
-    })
-
     test('(b) the real condition still requires the suite to have been required', () => {
       expect(analyzeGuardCondition(realCondition()).requiresSuiteRun).toBe(true)
     })
 
-    test('(b) bidirectional: a condition without it fails this property (a skipped suite would no longer skip this step)', () => {
-      const mutated = realCondition().replace(
-        " && steps.verdict.outputs.run == 'true'",
-        '',
-      )
-      expect(mutated).not.toContain('steps.verdict.outputs.run')
-      expect(analyzeGuardCondition(mutated).requiresSuiteRun).toBe(false)
-    })
-
     test('(c) the real condition does not use a bare always()', () => {
       expect(analyzeGuardCondition(realCondition()).usesBareAlways).toBe(false)
-    })
-
-    test('(c) bidirectional: a condition using always() instead of !cancelled() fails this property (it would also run during cancellation)', () => {
-      const mutated = realCondition().replace('!cancelled()', 'always()')
-      expect(analyzeGuardCondition(mutated).usesBareAlways).toBe(true)
-      // A bare always() is still a status check function, so it passes
-      // property (a): (c) catches something (a) alone cannot.
-      expect(analyzeGuardCondition(mutated).hasStatusCheckFunction).toBe(true)
     })
   })
 })

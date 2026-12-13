@@ -37,7 +37,7 @@ What is exercised:
 
 Frozen files digest: sha256:a189dd1e24cb892cf1adae455467434d557c7776a5c41532613d9bd40b2791a4
 
-- The digest is `sha256` over one line per file, `path NUL sha256-of-file LF`, in path order. `tests/unit/connect-eval-fixture.test.ts` recomputes it and fails when a frozen file changes.
+- The digest is `sha256` over one line per file, `path NUL sha256-of-file LF`, in path order. No test recomputes it; the in-repo digest check was removed when the evaluation ended.
 
 How each repetition runs:
 

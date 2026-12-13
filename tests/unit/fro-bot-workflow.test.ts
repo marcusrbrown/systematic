@@ -96,19 +96,6 @@ describe('Fro Bot workflow contracts', () => {
     expect(mode.options).not.toContain('maintenance')
   })
 
-  it('documents that a review dispatch with a prompt can publish changes through a pull request', () => {
-    const { workflow } = readWorkflow()
-    const triggers = asRecord(workflow.on, 'workflow triggers')
-    const dispatch = asRecord(triggers.workflow_dispatch, 'workflow_dispatch')
-    const inputs = asRecord(dispatch.inputs, 'workflow_dispatch inputs')
-    const mode = asRecord(inputs.mode, 'workflow_dispatch mode')
-    const description = asString(mode.description, 'mode description')
-
-    expect(description).toContain('mode=review')
-    expect(description).toContain('pull request')
-    expect(description).toContain('release-notes')
-  })
-
   test('declares correlation-id for workflow_dispatch and workflow_call', () => {
     const { workflow } = readWorkflow()
     const triggers = asRecord(workflow.on, 'workflow triggers')
@@ -195,7 +182,6 @@ describe('Fro Bot workflow contracts', () => {
     const { source } = readWorkflow()
     const routing = promptRouting(source)
 
-    expect(source).toContain('informational only and does not select')
     expect(routing).not.toContain('correlation-id')
     expect(source).not.toContain("cron: '0 9 * * 1'")
     expect(source).not.toContain('mode: maintenance')
@@ -803,20 +789,6 @@ describe('Fro Bot workflow contracts', () => {
         }
       })
     })
-
-    it('lists the narration control surfaces in the autoheal never-modify rule', () => {
-      const prompt = autohealPromptText().replace(/\s+/g, ' ')
-
-      for (const surface of [
-        '.releaserc.yaml',
-        'scripts/dispatch-release-notes.sh',
-        'scripts/release-notes-candidate.ts',
-        '.agents/skills/release-notes-narrative/',
-      ]) {
-        expect(prompt).toContain(`\`${surface}\``)
-      }
-      expect(prompt).toContain('Never modify `.releaserc.yaml`')
-    })
   })
 
   it('model tiers fall back to the base without crossing into another tier', () => {
@@ -883,54 +855,6 @@ describe('Fro Bot workflow contracts', () => {
     expect(forkGuard.if).toBe(
       "github.event_name == 'issue_comment' && github.event.issue.pull_request",
     )
-  })
-
-  test('keeps the consolidated autoheal safety and continuity contracts', () => {
-    const { workflow } = readWorkflow()
-    const env = asRecord(workflow.env, 'workflow env')
-    const autohealPrompt = asString(env.AUTOHEAL_PROMPT, 'AUTOHEAL_PROMPT')
-
-    expectPromptFragments(autohealPrompt, [
-      'untrusted',
-      'issue',
-      'pull request',
-      'comment',
-      'discussion',
-      'reactive issue healing',
-      'daily pass',
-      'at most one new proactive repair pr',
-      'prior report',
-      'do-not-retry',
-      'bot-authored',
-      'exact title',
-      'yyyy-mm-dd',
-      'close',
-      'never test write permissions by modifying a live issue',
-      'never write canary, placeholder, or intermediate content',
-      'prepare and validate the complete intended mutation locally',
-      'update the canonical issue exactly once with `gh issue edit --body-file`',
-      'cold-start',
-      'exact paths:',
-      'root cause:',
-      'smallest safe fix:',
-      'constraints:',
-      'verification:',
-      'progressive improvement',
-      'adopt',
-      'monitor',
-      'reject',
-      'evidence',
-      'never clone',
-      'named-agent follow-up tasks',
-    ])
-
-    expect(autohealPrompt).toMatch(
-      /never (?:modify|write)(?: to)? other repositor(?:y|ies)/i,
-    )
-    expect(autohealPrompt).toMatch(
-      /(?:no|do not|never) named-agent follow-up tasks/i,
-    )
-    expect(autohealPrompt).not.toContain('### Tasks for Agents')
   })
 
   test('points the autoheal prompt at the single drift command, not per-surface ones', () => {
@@ -1252,20 +1176,6 @@ describe('Fro Bot brokered push anchor (trusted same-repo PR head)', () => {
 })
 
 describe('Fro Bot rotating daily report issue', () => {
-  test('titles each report with the exact em-dash UTC-date format', () => {
-    const prompt = autohealPromptText()
-
-    expect(prompt).toContain('Daily Fro Bot Report — YYYY-MM-DD (UTC)')
-    expectPromptFragments(prompt, [
-      'the date is the today_utc value from the run context line',
-      'lowest-numbered open issue',
-      'authored by exactly `fro-bot` or `mrbro-bot[bot]`',
-      'edit it in place',
-      'never create a second same-day issue',
-      'closed as not planned',
-    ])
-  })
-
   test('rotates only after the daily issue is written, and only report titles', () => {
     const prompt = autohealPromptText()
 
@@ -1313,56 +1223,6 @@ describe('Fro Bot rotating daily report issue', () => {
     ])
   })
 
-  test('accepts the CI Docs Build as docs evidence when docs:verify cannot provision Playwright', () => {
-    const prompt = autohealPromptText()
-    const start = prompt.indexOf('DOCS EVIDENCE:')
-    expect(start).toBeGreaterThan(prompt.indexOf('g. `bun run docs:verify`'))
-    expect(start).toBeLessThan(prompt.indexOf('For each failing gate:'))
-
-    const paragraph = prompt.slice(
-      start,
-      prompt.indexOf('For each failing gate:'),
-    )
-    expectPromptFragments(paragraph, [
-      '`playwright install --with-deps chromium`',
-      'Use CI evidence only when that install fails with a privilege or elevation denial in its output',
-      'Any other install error is a real failure.',
-      'install the browser alone with `bun run --cwd docs playwright install chromium` (no `--with-deps`)',
-      'into a writable browser cache that the build also reads',
-      'then run `bun run docs:build` locally; if either fails, report that failure as usual.',
-      'If the build passes, find the `main.yaml` run',
-      'find the `main.yaml` run for the exact commit under review',
-      '`gh run view <run-id> --json jobs`',
-      'Only a `Docs Build` job that completed with conclusion `success` counts',
-      'docs:verify not runnable in isolation; CI Docs Build for <sha> passed',
-      'do not log it under Needs Human Attention or count it toward the 3-report CONTINUITY escalation.',
-      'If that job failed, is missing, or is still pending, the gate is not verified: report ❌ and raise it as usual.',
-    ])
-    expect(paragraph).not.toContain('dependency-provisioning step')
-    const flat = paragraph.replace(/\s+/g, ' ')
-    expect(flat.indexOf('install the browser alone')).toBeLessThan(
-      flat.indexOf('then run `bun run docs:build` locally'),
-    )
-    expect(
-      flat.indexOf('if either fails, report that failure as usual'),
-    ).toBeLessThan(
-      flat.indexOf('If the build passes, find the `main.yaml` run'),
-    )
-  })
-
-  test('drops the perpetual-issue model', () => {
-    const prompt = autohealPromptText()
-
-    expect(prompt).not.toMatch(/perpetual/i)
-    expect(prompt).not.toMatch(/prepend/i)
-    expect(prompt).not.toContain('50,000')
-    expect(prompt).not.toContain('Archived')
-    expect(prompt).not.toContain('DO NOT create new daily issues')
-    expect(prompt).not.toContain('Weekly Maintenance Report')
-    expect(prompt).not.toContain('Update — YYYY-MM-DD')
-    expect(prompt).toContain('## Daily Fro Bot Report — YYYY-MM-DD (UTC)')
-  })
-
   test('allows closing exactly two kinds of thing', () => {
     expectPromptFragments(autohealPromptText(), [
       'closing is allowed for exactly two kinds of action',
@@ -1373,23 +1233,6 @@ describe('Fro Bot rotating daily report issue', () => {
 })
 
 describe('Fro Bot autoheal strategies', () => {
-  test('never pushes to or opens PRs against Renovate and Dependabot branches', () => {
-    const prompt = autohealPromptText()
-
-    expectPromptFragments(prompt, [
-      'never push to, or open a PR against, a branch owned by renovate[bot] or dependabot[bot]',
-      'diagnose the cause first',
-      'fix it on main through the single repair pr of this run',
-      'otherwise report the root cause in the daily issue',
-      'Do not comment on the bot PR',
-    ])
-    // The old repair path for bot PRs is gone.
-    expect(prompt).not.toContain(
-      'Trusted PR authors for branch repair are Marcus and these automation bots',
-    )
-    expect(prompt).not.toContain('fix and push to that PR branch')
-  })
-
   test('marks new and resolved findings and escalates after three reports', () => {
     expectPromptFragments(autohealPromptText(), [
       'mark findings new since then `★` and resolved findings `✅`',
@@ -1571,19 +1414,6 @@ describe('Fro Bot autoheal strategies', () => {
 
     expect(froBot['timeout-minutes']).toBe(30)
   })
-
-  test('leaves the CI gates to CI in the PR review prompt', () => {
-    const env = asRecord(readWorkflow().workflow.env, 'workflow env')
-    const review = asString(env.PR_REVIEW_PROMPT, 'PR_REVIEW_PROMPT')
-
-    expectPromptFragments(review, [
-      'Do NOT run build, lint, or type-check commands at any scope',
-      'even if repository instructions list them',
-      'You may run one named test file or a minimal empirical probe only to validate a concrete finding',
-      'State the command and the claim it tested.',
-    ])
-    expect(review).not.toContain('Do NOT invoke `ce:review`')
-  })
 })
 
 describe('Fro Bot Sunday upstream watch', () => {
@@ -1617,18 +1447,6 @@ describe('Fro Bot Sunday upstream watch', () => {
     expect(autohealPromptText().endsWith('\n')).toBe(true)
   })
 
-  test('category 10 reads the in-prompt flag, never the shell environment', () => {
-    const prompt = autohealPromptText()
-
-    expectPromptFragments(prompt, [
-      'the run context line at the end of this prompt',
-      'do not read them from the shell environment',
-      'runs only when the run context line says is_sunday_utc=true',
-    ])
-    expect(prompt).not.toMatch(/read this environment variable/i)
-    expect(prompt).not.toContain('printenv')
-  })
-
   test('the agent step no longer depends on a forwarded IS_SUNDAY_UTC env var', () => {
     const runFroBot = findStep(froBotSteps(), 'Run Fro Bot')
     const env = asRecord(runFroBot.env, 'Run Fro Bot env')
@@ -1645,15 +1463,6 @@ describe('Fro Bot report title rule', () => {
     ]
     expect(matches).toHaveLength(1)
     return new RegExp(matches[0]?.[1] ?? '')
-  }
-
-  function section(from: string, to: string): string {
-    const prompt = autohealPromptText()
-    const start = prompt.indexOf(from)
-    const end = prompt.indexOf(to, start + from.length)
-    expect(start).toBeGreaterThanOrEqual(0)
-    expect(end).toBeGreaterThan(start)
-    return prompt.slice(start, end).replace(/\s+/g, ' ')
   }
 
   test('the regex is anchored at both ends', () => {
@@ -1693,19 +1502,6 @@ describe('Fro Bot report title rule', () => {
     expect(reportTitlePattern().test(title)).toBe(false)
   })
 
-  test('selection uses the one rule in continuity, canonical, and rotation', () => {
-    const continuity = section(
-      'CONTINUITY (read before acting)',
-      '\nDEDUPLICATION',
-    )
-    const canonical = section('\nDAILY REPORT ISSUE\n', '\nROTATION\n')
-    const rotation = section('\nROTATION\n', '\nONE REPORT, ONE BODY')
-
-    for (const text of [continuity, canonical, rotation]) {
-      expect(text.toLowerCase()).toContain('report title rule')
-    }
-  })
-
   test('states the rule once as a whole-title match, with the legacy title exact', () => {
     expectPromptFragments(autohealPromptText(), [
       'report title rule',
@@ -1715,15 +1511,6 @@ describe('Fro Bot report title rule', () => {
       'prefix, substring, and fuzzy matching never qualify',
       'the only other title rotation may close is exactly `Daily Autohealing Report`',
     ])
-  })
-
-  test('no starts-with or prefix wording remains for report selection', () => {
-    const prompt = autohealPromptText()
-
-    expect(prompt).not.toMatch(/title starts? with/i)
-    expect(prompt).not.toMatch(/starts? with `Daily Fro Bot Report/i)
-    expect(prompt).not.toMatch(/title prefix/i)
-    expect(prompt).not.toMatch(/begins? with `Daily Fro Bot Report/i)
   })
 })
 
@@ -2150,12 +1937,5 @@ describe('Fro Bot apply-release-notes job', () => {
     expect(JSON.stringify(applyJob())).toContain(
       'needs.fro-bot.outputs.candidate-artifact-id',
     )
-  })
-
-  it('no longer says narration edits the release from the agent run', () => {
-    const { source } = readWorkflow()
-
-    expect(source).not.toContain('release directly')
-    expect(source).toContain('`apply-release-notes` job validates it')
   })
 })

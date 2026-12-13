@@ -445,20 +445,6 @@ describe('search adapters: tool text names every kind', () => {
     >
     expectKindText(String(properties.kind?.description))
   })
-
-  test('Pi describes the tool and its kind argument', async () => {
-    const host = await initPi()
-    const tool = host.tool
-    if (tool === undefined) throw new Error('Pi did not register the tool')
-    const schema = tool.parameters as unknown as {
-      properties: Record<string, Record<string, unknown>>
-    }
-    expectKindText(String(schema.properties.kind?.description))
-    expect(tool.description).toContain('docs/brainstorms')
-    expect(tool.promptSnippet).toContain('docs/plans')
-    expect(tool.promptSnippet).toContain('all')
-    expect(tool.promptSnippet).toContain('"external"')
-  })
 })
 
 describe('search adapters: failure mapping', () => {

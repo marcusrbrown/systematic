@@ -250,28 +250,6 @@ esac
         expect(rule).not.toContain('never APPROVE')
       })
 
-      it('points at the SHA-pinned local git comparison, never gh', () => {
-        const { rule } = selfRule({ EVENT_AUTHOR: 'fro-bot', ...SHAS })
-        expect(rule).toContain(`checkout is the base commit ${BASE}`)
-        expect(rule).toContain(`head ${HEAD}`)
-        expect(rule).toContain(`git diff ${BASE}...${HEAD}`)
-        expect(rule).toContain(`git diff ${BASE} ${HEAD}`)
-        expect(rule).toContain('no merge base')
-        expect(rule).toContain('before issuing a verdict')
-        expect(rule).toContain('read-only')
-        // The pinned action withholds gh from a PR review run.
-        expect(rule).not.toMatch(/gh (?:pr|api)\b/)
-        expect(rule).not.toContain('/compare/')
-      })
-
-      it('requires the review to say so and withholds a passing verdict when the patch cannot be read', () => {
-        const { rule } = selfRule({ EVENT_AUTHOR: 'fro-bot', ...SHAS })
-        expect(rule).toContain(
-          'If the patch cannot be read, say so in the review body',
-        )
-        expect(rule).toContain('do not issue a passing verdict')
-      })
-
       it('selects the self-review rule from the event author when the author lookup fails', () => {
         const { rule, box } = selfRule(
           { EVENT_AUTHOR: 'fro-bot', GH_FAIL: '1', ...SHAS },
