@@ -66,11 +66,13 @@ After each completed step, the model sees one line:
 
 | Part | Meaning |
 |---|---|
-| `turn N` | The count of `sketcher` model steps in the session so far. |
+| `turn N` | The count of `sketcher` model steps since the last compaction, or since the session began if there has been none. |
 | `context C / W tokens` | The step's whole prompt (input plus cache reads and writes) and the model's context window. |
 | `total in I (cached K) out O` | Tokens over all counted steps. `in` includes cached tokens. `out` includes reasoning tokens. |
 | `$X.XX` | Running cost over all counted steps. |
 | `M.M min elapsed` | Time from the start of the first counted step to the end of this step. |
+
+`turn`, the totals, the cost and the elapsed time count the steps the host still stores, so they start again after the host compacts the session. `context` is always the step's whole prompt.
 
 The window part (` / W`) is left out when the host does not report the model's window. The cost part is left out while the running cost is zero, which is what the host stores for a model it has no price for. The elapsed part is left out when the step has no times.
 
@@ -84,6 +86,8 @@ The line is built from the step data the host already stores and is inserted int
 - With the `shell` setting, the host's Code Mode catalog text. A later update to that catalog is not cut.
 
 Only those entries are cut, each by its exact text. The host's environment block and any other plugin's system text stay.
+
+The request the host makes to write a compaction summary gets the same tool and instruction limits, and no usage line.
 
 The agent's prompt replaces the host's base prompt. The agent stops after 1,000 steps for one user message, and at that limit the host makes the last step text-only.
 

@@ -8,9 +8,11 @@ import { isRecord } from './validation.js'
  *   [harness] turn N | context C / W tokens | total in I (cached K) out O | $X.XX | M.M min elapsed
  *
  * Context is the step's whole prompt (input plus cache reads and writes). The
- * window, the cost and the elapsed time are left out when unknown. Cost counts
- * as unknown while the running total is zero: the host stores 0 for a model it
- * has no price for.
+ * turn, the totals, the cost and the elapsed time count the steps the host
+ * still stores, so after a compaction they start again at the first step after
+ * it. The window, the cost and the elapsed time are left out when unknown.
+ * Cost counts as unknown while the running total is zero: the host stores 0
+ * for a model it has no price for.
  */
 
 /** Prefix of the id on an inserted line message. */

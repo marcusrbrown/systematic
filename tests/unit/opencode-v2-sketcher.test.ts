@@ -484,13 +484,14 @@ interface HostFakes {
   models?: () => unknown
 }
 
-function createHost(refuse = false, fakes: HostFakes = {}) {
+function createHost(refuse: boolean | string = false, fakes: HostFakes = {}) {
   const hooks: { name: string; callback: ContextHook }[] = []
   const calls = { context: 0, list: 0 }
   const ctx = {
     session: {
       async hook(name: string, callback: ContextHook) {
-        if (refuse) throw new Error('hook registry unavailable')
+        if (refuse === true) throw new Error('hook registry unavailable')
+        if (refuse === name) throw new Error(`no ${name} kind`)
         hooks.push({ name, callback })
       },
       async context() {
@@ -563,9 +564,52 @@ describe('installSketcher', () => {
     expect(host.hooks).toEqual([])
   })
 
-  test('registers one context hook', async () => {
+  test('registers the context hook and the compaction hook', async () => {
     const host = await install('shell')
-    expect(host.hooks.map((hook) => hook.name)).toEqual(['context'])
+    expect(host.hooks.map((hook) => hook.name)).toEqual([
+      'context',
+      'compaction',
+    ])
+  })
+
+  test('the compaction hook limits a sketcher summary request like a step', async () => {
+    const host = await install('shell')
+    const event = request()
+    await host.hooks[1]?.callback(event)
+    expect(Object.keys(event.tools)).toEqual(['shell'])
+    const text = event.system[1]?.text ?? ''
+    expect(text).not.toContain('SYSTEMATIC_WORKFLOWS')
+    expect(text).not.toContain('Code Mode')
+    expect(event.system[0]?.text).toBe(COMPOSED)
+  })
+
+  test('the compaction hook leaves another agent and a user sketcher alone', async () => {
+    const host = await install('shell')
+    const other = request({ agent: 'orchestrator' })
+    const own = request({
+      system: [
+        { type: 'text', text: 'My own sketcher prompt.' },
+        ...standardSystem().slice(1),
+      ],
+    })
+    const before = structuredClone([other.system, own.system])
+    await host.hooks[1]?.callback(other)
+    await host.hooks[1]?.callback(own)
+    expect(Object.keys(other.tools)).toEqual(['shell', 'execute', 'read'])
+    expect(Object.keys(own.tools)).toEqual(['shell', 'execute', 'read'])
+    expect([other.system, own.system]).toEqual(before)
+  })
+
+  test('lets a failed compaction registration reject too', async () => {
+    const host = createHost('compaction')
+    await expect(
+      installSketcher({
+        ctx: host.ctx,
+        snapshot: snapshotWith('shell'),
+        guard: createSafeGuard(),
+        report: (message) => messages.push(message),
+      }),
+    ).rejects.toThrow('no compaction kind')
   })
 
   test('lets a failed registration reject, so the caller can withhold the agent', async () => {
@@ -833,6 +877,30 @@ describe('installSketcher: the meter lines', () => {
     expect(messages).toEqual([])
   })
 
+  test('the compaction hook adds no line and reads nothing; the context hook still does', async () => {
+    const host = await install('shell', true, {
+      stored: () => [storedStep(1), storedStep(2)],
+      models: () => WINDOWED,
+    })
+    const summary = request({ messages: turn() })
+    await host.hooks[1]?.callback(summary)
+    expect(outline(summary.messages)).toEqual([
+      'u1',
+      'a1',
+      'tool',
+      'a2',
+      'tool',
+    ])
+    expect(host.calls.context).toBe(0)
+    expect(host.calls.list).toBe(0)
+    // The same limits apply to it as to a step.
+    expect(Object.keys(summary.tools)).toEqual(['shell'])
+    const step = request({ messages: turn() })
+    await host.hooks[0]?.callback(step)
+    expect(outline(step.messages)).toHaveLength(7)
+    expect(host.calls.context).toBe(1)
+  })
+
   test('the same stored steps give the same bytes on every request', async () => {
     const host = await install('shell', true, {
       stored: () => [storedStep(1), storedStep(2)],
@@ -1041,7 +1109,7 @@ describe('setupOpenCodeV2 and the sketcher hook', () => {
     fs.rmSync(tempRoot, { recursive: true, force: true })
   })
 
-  function hostWith(hookRefused: boolean) {
+  function hostWith(hookRefused: boolean | string) {
     const base = createHost(hookRefused)
     const ctx = {
       location: { directory: path.join(tempRoot, 'project') },
@@ -1059,7 +1127,7 @@ describe('setupOpenCodeV2 and the sketcher hook', () => {
     return { ctx, hooks: base.hooks }
   }
 
-  async function plannedAgents(hookRefused: boolean) {
+  async function plannedAgents(hookRefused: boolean | string) {
     const host = hostWith(hookRefused)
     const seen: string[][] = []
     await setupOpenCodeV2(host.ctx, {
@@ -1083,7 +1151,10 @@ describe('setupOpenCodeV2 and the sketcher hook', () => {
 
   test('publishes sketcher after its hook registered', async () => {
     const { seen, host } = await plannedAgents(false)
-    expect(host.hooks.map((hook) => hook.name)).toEqual(['context'])
+    expect(host.hooks.map((hook) => hook.name)).toEqual([
+      'context',
+      'compaction',
+    ])
     expect(seen[0]).toContain('sketcher')
   })
 
@@ -1121,6 +1192,28 @@ describe('setupOpenCodeV2 and the sketcher hook', () => {
     expect(line).toContain('systematic:')
     expect(line).toContain('hook registry unavailable')
     expect(line).toContain('not installed')
+  })
+
+  test('does not publish sketcher when only the compaction hook is refused, and the report names it', async () => {
+    const { seen, host } = await plannedAgents('compaction')
+    // The context hook registered before the compaction one was refused.
+    expect(host.hooks.map((hook) => hook.name)).toEqual(['context'])
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).not.toContain('sketcher')
+    const reported = errorSpy.mock.calls.map((call) => String(call[0]))
+    const line = reported.find((message) => message.includes('sketcher'))
+    expect(line).toContain('the compaction hook did not register')
+    expect(line).toContain('no compaction kind')
+    expect(line).not.toContain('context hook')
+    expect(line).toContain('not installed')
+  })
+
+  test('a refused context hook is named as the context hook', async () => {
+    const { seen } = await plannedAgents('context')
+    expect(seen[0]).not.toContain('sketcher')
+    const reported = errorSpy.mock.calls.map((call) => String(call[0]))
+    const line = reported.find((message) => message.includes('sketcher'))
+    expect(line).toContain('the context hook did not register')
   })
 
   test('a sketcher installer that throws also withholds the agent', async () => {

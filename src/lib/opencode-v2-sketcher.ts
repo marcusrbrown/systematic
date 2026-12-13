@@ -13,22 +13,32 @@ import { isRecord } from './validation.js'
 /**
  * The request limits for the `sketcher` agent on OpenCode v2.
  *
- * One `context` hook acts on a request only when its agent is `sketcher` and
- * its system text holds the bundled agent's composed prompt. A request whose
- * agent has another name, or a `sketcher` with a prompt of the user's own, is
- * left completely alone. For a bundled `sketcher` request the hook keeps only
- * the tool keys the configured setting selects, cuts Systematic's bootstrap
- * entry and the host's skills entry from the system text, and, for `shell`,
- * cuts the Code Mode catalog entry too. Entries are cut by their exact text, so nothing another plugin or
- * the host put in the same part is touched. The skills and bootstrap paragraphs of the
- * host's own update messages are cut from the message list the same way.
+ * One request hook, registered for the host's `context` and `compaction` request
+ * kinds, acts on a request only when its agent is `sketcher` and its system
+ * text holds the bundled agent's composed prompt. A request whose agent has
+ * another name, or a `sketcher` with a prompt of the user's own, is left
+ * completely alone. For a bundled `sketcher` request the hook keeps only the
+ * tool keys the configured setting selects, cuts Systematic's bootstrap entry
+ * and the host's skills entry from the system text, and, for `shell`, cuts the
+ * Code Mode catalog entry too. Entries are cut by their exact text, so nothing
+ * another plugin or the host put in the same part is touched. The skills and
+ * bootstrap paragraphs of the host's own update messages are cut from the
+ * message list the same way.
+ *
+ * The `compaction` kind is the host's summary request, built with the session's
+ * agent, system text, tools and messages. It gets those cuts and no meter lines:
+ * the host's text fallback for a summary groups the transcript by `user`
+ * message and keeps only the newest group whole, so a line standing alone as
+ * the newest group could take the place of the user's task, and a provider's
+ * native compaction could replay the lines. The request therefore continues
+ * the request before it only up to the first line.
  *
  * A setting the host cannot offer is reported once per session and nothing
  * stands in for it. The one exception is `both` where the shell lives inside
  * `execute`: that is `execute` alone, with no report.
  *
- * The same hook inserts one meter line per finished `sketcher` step into the
- * request's messages, built from the stored steps and never written to the
+ * On a `context` request the hook also inserts one meter line per finished
+ * `sketcher` step into the request's messages, built from the stored steps and never written to the
  * session. A failure there leaves the messages as they were and is reported
  * once per session.
  *
@@ -396,34 +406,53 @@ export const installSketcher: V2Installer = async ({
     }
   }
 
+  /** Limits a bundled `sketcher` request in place; false when the request is not one. */
+  const limit = (event: Record<string, unknown>): boolean => {
+    if (typeof event.agent !== 'string') return false
+    const toolMap = isRecord(event.tools) ? event.tools : undefined
+    if (toolMap === undefined) return false
+    const decision = decideSketcherRequest({
+      agent: event.agent,
+      systemTexts: systemTextsOf(event.system),
+      toolKeys: Object.keys(toolMap),
+      tools,
+      composed,
+    })
+    if (decision === undefined) return false
+    keepOnly(toolMap, decision.keep)
+    cutInstructionEntries(event.system, decision.cutKeys)
+    cutHostUpdateMessages(event.messages)
+    if (decision.diagnostic !== undefined) {
+      const sessionID =
+        typeof event.sessionID === 'string' ? event.sessionID : ''
+      reportOnce(sessionID, decision.diagnostic)
+    }
+    return true
+  }
+
   // A request with no meter work returns synchronously, so the host waits only when a line may be added.
-  const onContext = guard.sync(
-    'sketcher context hook',
+  // `meter` is false for the host's summary request: it gets the limits and no lines (see the module comment).
+  const limitRequest =
+    (meter: boolean) =>
     (event: unknown): Promise<void> | undefined => {
-      if (!isRecord(event) || typeof event.agent !== 'string') return
-      const toolMap = isRecord(event.tools) ? event.tools : undefined
-      if (toolMap === undefined) return
-      const decision = decideSketcherRequest({
-        agent: event.agent,
-        systemTexts: systemTextsOf(event.system),
-        toolKeys: Object.keys(toolMap),
-        tools,
-        composed,
-      })
-      if (decision === undefined) return
-      keepOnly(toolMap, decision.keep)
-      cutInstructionEntries(event.system, decision.cutKeys)
-      cutHostUpdateMessages(event.messages)
-      if (decision.diagnostic !== undefined) {
-        const sessionID =
-          typeof event.sessionID === 'string' ? event.sessionID : ''
-        reportOnce(sessionID, decision.diagnostic)
-      }
+      if (!isRecord(event) || !limit(event) || !meter) return
       const target = meterTarget(event)
       return target && addMeterLines(target.sessionID, target.messages)
-    },
-  )
+    }
 
   // Not run through the never-throw guard: a rejected registration withholds the agent.
-  await ctx.session.hook('context', onContext)
+  const register = async (
+    kind: 'context' | 'compaction',
+    handler: (event: unknown) => Promise<void> | undefined,
+  ): Promise<void> => {
+    try {
+      await ctx.session.hook(kind, guard.sync(`sketcher ${kind} hook`, handler))
+    } catch (error) {
+      throw new Error(`the ${kind} hook did not register: ${reasonOf(error)}`, {
+        cause: error,
+      })
+    }
+  }
+  await register('context', limitRequest(true))
+  await register('compaction', limitRequest(false))
 }

@@ -400,6 +400,8 @@ export interface ScriptedToolCall {
 export interface ScriptedResponse {
   text?: string
   toolCalls?: ScriptedToolCall[]
+  /** Reported in a closing chunk of the chat stream. Unset: the stream reports no usage. */
+  usage?: { prompt: number; completion: number; cached?: number }
 }
 
 export interface ScriptedModelServer {
@@ -412,6 +414,32 @@ function sseChunk(value: unknown): string {
 }
 
 export function scriptedResponseChunks(
+  response: ScriptedResponse,
+  requestId: string,
+  created: number,
+): Record<string, unknown>[] {
+  const chunks = scriptedContentChunks(response, requestId, created)
+  const { usage } = response
+  if (usage === undefined) return chunks
+  return [
+    ...chunks,
+    {
+      id: requestId,
+      object: 'chat.completion.chunk',
+      created,
+      model: SCRIPTED_MODEL_ID,
+      choices: [],
+      usage: {
+        prompt_tokens: usage.prompt,
+        completion_tokens: usage.completion,
+        total_tokens: usage.prompt + usage.completion,
+        prompt_tokens_details: { cached_tokens: usage.cached ?? 0 },
+      },
+    },
+  ]
+}
+
+function scriptedContentChunks(
   response: ScriptedResponse,
   requestId: string,
   created: number,

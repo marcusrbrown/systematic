@@ -165,6 +165,27 @@ interface HostOptions {
   systematic: Record<string, unknown>
   /** Merged over the host config. */
   config?: Record<string, unknown>
+  /** Set on the scripted model: a price (USD per million tokens) and a context window. */
+  model?: {
+    cost?: { input: number; output: number }
+    limit?: { context: number }
+  }
+}
+
+/** The host config with the scripted model's price and window set. */
+function withModelSettings(
+  config: string,
+  settings: HostOptions['model'],
+): string {
+  if (settings === undefined) return config
+  const parsed: unknown = JSON.parse(config)
+  if (!isRecord(parsed) || !isRecord(parsed.providers)) return config
+  const provider = parsed.providers[SCRIPTED_PROVIDER_ID]
+  if (!isRecord(provider) || !isRecord(provider.models)) return config
+  const model = provider.models[SCRIPTED_MODEL_ID]
+  if (!isRecord(model)) return config
+  Object.assign(model, settings)
+  return JSON.stringify(parsed)
 }
 
 async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
@@ -181,10 +202,13 @@ async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
   const launch = async () => {
     const started = await startOpencodeServer(
       fixture,
-      withScriptedProvider(
-        JSON.stringify({ plugins: [pluginSpec], ...options.config }),
-        model.url,
-        'v2',
+      withModelSettings(
+        withScriptedProvider(
+          JSON.stringify({ plugins: [pluginSpec], ...options.config }),
+          model.url,
+          'v2',
+        ),
+        options.model,
       ),
       undefined,
       'v2',
@@ -259,6 +283,24 @@ async function firstRequest(
   return host.requestsFor(directive)[0]
 }
 
+/** A text turn by `agent`, then the host's manual compaction; returns the requests of the directive: the step, then the summary request. */
+async function compactedRequests(
+  host: SketcherHost,
+  agent: string,
+  tag: string,
+) {
+  host.script.on(tag, [
+    { text: `${tag}-DONE` },
+    { text: '## Objective\n- scripted summary\n\n## Next Move\n1. (none)' },
+  ])
+  const id = await host.newSession(agent)
+  await host.runTurn(id, `@@${tag} first`)
+  await host.client.session.compact({ sessionID: id })
+  await host.client.session.wait({ sessionID: id })
+  await Bun.sleep(500)
+  return host.requestsFor(tag)
+}
+
 const NAMES_INSIDE_EXECUTE = [
   'systematic_skill',
   'systematic_search',
@@ -325,6 +367,29 @@ function extendsPrevious(
   const before = serialized(previous)
   const after = serialized(next)
   return before.every((message, index) => after[index] === message)
+}
+
+/** How many messages from the start two requests share byte for byte. */
+function sharedPrefix(
+  a: ProbeChatRequest | undefined,
+  b: ProbeChatRequest | undefined,
+): number {
+  const left = serialized(a)
+  const right = serialized(b)
+  let shared = 0
+  while (shared < left.length && left[shared] === right[shared]) shared += 1
+  return shared
+}
+
+/** The text of each meter line of a request, in order. */
+
+function lineTexts(body: ProbeChatRequest | undefined): string[] {
+  return meterLines(body).map((line) => line.text)
+}
+
+/** The role of each message of a request, in order. */
+function roles(body: ProbeChatRequest | undefined): string[] {
+  return messagesOf(body).map((message) => String(message.role))
 }
 
 /** Every assistant tool call is answered by `tool` messages that start right after it. */
@@ -597,6 +662,25 @@ if (HOST === 'v2') {
           },
           TIMEOUT_MS,
         )
+
+        test(
+          'the summary request of an orchestrator session is not touched: bootstrap, every tool, no meter line',
+          async () => {
+            const requests = await compactedRequests(host, ORCHESTRATOR, 'SK20')
+            expect(requests).toHaveLength(2)
+            const summary = requests[1]
+            expect(systemText(summary)).toContain(BOOTSTRAP_MARKER)
+            expect(chatToolNames(summary ?? {}).length).toBeGreaterThan(10)
+            expect(JSON.stringify(summary?.tools)).toBe(
+              JSON.stringify(requests[0]?.tools),
+            )
+            expect(JSON.stringify(summary)).not.toContain('[harness]')
+            expect(chatMessageText(messagesOf(summary).at(-1))).toStartWith(
+              'You MUST summarize the conversation above',
+            )
+          },
+          TIMEOUT_MS,
+        )
       })
 
       describe('sketcher on with the both setting', () => {
@@ -742,6 +826,23 @@ if (HOST === 'v2') {
             expect(second).toHaveLength(1)
             expect(meterLines(second[0])).toEqual([])
             expect(JSON.stringify(second[0])).not.toContain('[harness]')
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'the summary request of the user’s own sketcher is not touched: its prompt, the bootstrap, every tool, no meter line',
+          async () => {
+            const requests = await compactedRequests(host, SKETCHER, 'SK21')
+            expect(requests).toHaveLength(2)
+            const summary = requests[1]
+            expect(systemText(summary)).toContain(USER_PROMPT)
+            expect(systemText(summary)).toContain(BOOTSTRAP_MARKER)
+            expect(chatToolNames(summary ?? {}).length).toBeGreaterThan(10)
+            expect(JSON.stringify(summary)).not.toContain('[harness]')
+            expect(chatMessageText(messagesOf(summary).at(-1))).toStartWith(
+              'You MUST summarize the conversation above',
+            )
           },
           TIMEOUT_MS,
         )
@@ -1049,6 +1150,570 @@ if (HOST === 'v2') {
               1, 2, 3,
             ])
             expect(extendsPrevious(before, after)).toBe(true)
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher after a host compaction', () => {
+        // The scripted model reports usage `usage(n)` for its n-th answer, so a
+        // line's figures say which steps it counted. Price: 1,000 USD per
+        // million input tokens and 2,000 per million output tokens; cached
+        // tokens are free, so step n costs 0.92 n.
+        const usage = (n: number) => ({
+          prompt: 1000 * n,
+          completion: 10 * n,
+          cached: 100 * n,
+        })
+        const SUMMARY =
+          '## Objective\n- scripted summary\n\n## Next Move\n1. (none)'
+        const SUMMARY_PROMPT_START =
+          'You MUST summarize the conversation above into a structured summary'
+
+        let host: SketcherHost
+        let scenario:
+          | Promise<{
+              sessionID: string
+              before: Entry[]
+              compacted: Entry[]
+              after: Entry[]
+              hostTotals: Entry
+            }>
+          | undefined
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: { sketcher: { enabled: true, tools: 'shell' } },
+            config: {
+              permissions: [
+                { action: 'shell', resource: '*', effect: 'allow' },
+              ],
+              // The summary is written in the foreground, by the one request a manual compaction makes.
+              compaction: { background: false },
+            },
+            model: {
+              cost: { input: 1000, output: 2000 },
+              limit: { context: 200_000 },
+            },
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        async function stored(sessionID: string): Promise<Entry[]> {
+          const listed = await host.client.session.context({ sessionID })
+          return listed.map((message) => message as unknown as Entry)
+        }
+
+        /**
+         * Five sketcher steps over two user turns, then `session.compact`
+         * (the host's own manual compaction, the `/compact` command), then three
+         * more steps over two user turns. The session carries a `skill` allow
+         * rule so the host's skills block is part of its instructions.
+         */
+        function run() {
+          scenario ??= (async () => {
+            host.script.on('CK1', [
+              { ...shellCall('k1'), usage: usage(1) },
+              { ...shellCall('k2'), usage: usage(2) },
+              { text: 'CK1-DONE', usage: usage(3) },
+            ])
+            // The third answer of this directive is the summary: the compaction request still carries `@@CK2`.
+            host.script.on('CK2', [
+              { ...shellCall('k3'), usage: usage(4) },
+              { text: 'CK2-DONE', usage: usage(5) },
+              { text: SUMMARY, usage: usage(6) },
+            ])
+            host.script.on('CK3', [
+              { ...shellCall('k4'), usage: usage(7) },
+              { text: 'CK3-DONE', usage: usage(8) },
+            ])
+            host.script.on('CK4', [{ text: 'CK4-DONE', usage: usage(9) }])
+            host.script.on('CK5', [{ text: 'CK5-DONE', usage: usage(10) }])
+            const sessionID = await host.newSession(SKETCHER, [
+              { action: 'skill', resource: '*', effect: 'allow' },
+            ])
+            await host.runTurn(sessionID, '@@CK1 go')
+            await host.runTurn(sessionID, '@@CK2 more')
+            const before = await stored(sessionID)
+            const requestsBefore = host.model.requests.length
+            await host.client.session.compact({ sessionID })
+            await host.client.session.wait({ sessionID })
+            await Bun.sleep(500)
+            // One request: the summary. Nothing else ran.
+            expect(host.model.requests.length).toBe(requestsBefore + 1)
+            const compacted = await stored(sessionID)
+            await host.runTurn(sessionID, '@@CK3 after')
+            await host.runTurn(sessionID, '@@CK4 again')
+            const after = await stored(sessionID)
+            const hostTotals = (await host.client.session.get({
+              sessionID,
+            })) as unknown as Entry
+            return { sessionID, before, compacted, after, hostTotals }
+          })()
+          return scenario
+        }
+
+        const text = (message: Entry | undefined) => chatMessageText(message)
+
+        test(
+          'the host compacts on session.compact with one summary request, and the sketcher requests stay limited around it',
+          async () => {
+            await run()
+            const before = host.requestsFor('CK2')
+            const after = host.requestsFor('CK3')
+            // CK2: two sketcher steps, then the summary request (three requests with `@@CK2`).
+            expect(before).toHaveLength(3)
+            expect(chatToolNames(before[0] ?? {})).toEqual(['shell'])
+            expect(chatToolNames(before[1] ?? {})).toEqual(['shell'])
+            // The host's own compaction message: a completed manual compaction that kept the latest exchange as text.
+            const { compacted } = await run()
+            const [message] = compacted
+            expect(message?.type).toBe('compaction')
+            expect(message?.status).toBe('completed')
+            expect(String(message?.summary)).toContain('scripted summary')
+            expect(Object.keys(message?.metadata as Entry)).toContain('keepID')
+            // After it, the sketcher is limited again.
+            expect(chatToolNames(after[0] ?? {})).toEqual(['shell'])
+            expect(systemText(after[0])).not.toContain(BOOTSTRAP_MARKER)
+            expect(systemText(after[0])).toContain(SKETCHER_PROMPT_MARKER)
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'the summary request has the sketcher’s tool and instruction limits and no meter line: the same system text and tools as the request before it, and the same messages up to that request’s first line',
+          async () => {
+            await run()
+            const requests = host.requestsFor('CK2')
+            const [, before, summary] = requests
+            // The host builds the summary under the `compaction` hook kind with the same agent and system parts.
+            expect(chatToolNames(summary ?? {})).toEqual(['shell'])
+            const system = systemText(summary)
+            expect(system).toContain(SKETCHER_PROMPT_MARKER)
+            expect(system).toContain('<skills>')
+            expect(system).not.toContain(BOOTSTRAP_MARKER)
+            expect(system).not.toContain('available_skills')
+            expect(system).not.toContain('# Code Mode')
+            expect(system).toBe(systemText(before))
+            expect(JSON.stringify(summary?.tools)).toBe(
+              JSON.stringify(before?.tools),
+            )
+            // No line: a standalone `user` message would be a group of its own in the host's text fallback.
+            expect(meterLines(summary)).toEqual([])
+            expect(JSON.stringify(summary)).not.toContain('[harness]')
+            expect(roles(summary)).toEqual([
+              'system',
+              'user',
+              'assistant',
+              'tool',
+              'assistant',
+              'tool',
+              'assistant',
+              'user',
+              'assistant',
+              'tool',
+              'assistant',
+              'user',
+            ])
+            const messages = messagesOf(summary)
+            expect(text(messages.at(-1))).toStartWith(SUMMARY_PROMPT_START)
+            expect(callsAnswered(summary)).toBe(true)
+            // The request before it has its first line at index 4, right after the first tool result; the summary
+            // request is the same up to there (system, user, the first step, its tool result) and no further.
+            expect(meterLines(before)[0]?.index).toBe(4)
+            expect(sharedPrefix(before, summary)).toBe(4)
+            expect(extendsPrevious(before, summary)).toBe(false)
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'the first request after compaction is the system text, the summary as one user message, then the new user message, with no earlier step',
+          async () => {
+            await run()
+            const [first] = host.requestsFor('CK3')
+            expect(roles(first)).toEqual(['system', 'user', 'user'])
+            const messages = messagesOf(first)
+            const checkpoint = text(messages[1])
+            expect(checkpoint).toStartWith('<conversation-checkpoint>')
+            expect(checkpoint).toContain('<summary>')
+            expect(checkpoint).toContain('scripted summary')
+            // The kept exchange is text in the same message, not messages of their own.
+            expect(checkpoint).toContain('<recent-context>')
+            expect(checkpoint).toContain('[User]: @@CK2 more')
+            expect(checkpoint).toContain('[Assistant]: CK2-DONE')
+            expect(text(messages[2])).toBe('@@CK3 after')
+            // Nothing of the older turns is a message any more, and no line is left.
+            expect(toolResults(first)).toEqual([])
+            expect(meterLines(first)).toEqual([])
+            expect(text(messages[0])).toContain(SKETCHER_PROMPT_MARKER)
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'after compaction the stored context holds no earlier step, so turn, totals, cost and elapsed time count from the first step after it, and the context figure stays the step’s own prompt',
+          async () => {
+            const { before, compacted, after, hostTotals } = await run()
+            const steps = (list: Entry[]) =>
+              list.filter((message) => message.type === 'assistant')
+            // Five finished sketcher steps before; the compaction replaced them in the stored context.
+            expect(steps(before)).toHaveLength(5)
+            expect(steps(compacted)).toHaveLength(0)
+            expect(compacted[0]?.type).toBe('compaction')
+            // The three steps after it are all the context holds.
+            expect(steps(after)).toHaveLength(3)
+            const earlier = new Set(steps(before).map((message) => message.id))
+            for (const step of steps(after)) {
+              expect(earlier.has(step.id)).toBe(false)
+            }
+            // Before: line N of the last request of CK2 counted N steps.
+            const last = host.requestsFor('CK2')[1]
+            expect(lineTexts(last)).toEqual([
+              '[harness] turn 1 | context 1,000 / 200,000 tokens | total in 1,000 (cached 100) out 10 | $0.92 | 0.0 min elapsed',
+              '[harness] turn 2 | context 2,000 / 200,000 tokens | total in 3,000 (cached 300) out 30 | $2.76 | 0.0 min elapsed',
+              '[harness] turn 3 | context 3,000 / 200,000 tokens | total in 6,000 (cached 600) out 60 | $5.52 | 0.0 min elapsed',
+              '[harness] turn 4 | context 4,000 / 200,000 tokens | total in 10,000 (cached 1,000) out 100 | $9.20 | 0.0 min elapsed',
+            ])
+            // After: the first counted step is the fourth sketcher step of the session (answer 7), and it is turn 1.
+            const [afterFirst, afterSecond] = host.requestsFor('CK3')
+            expect(lineTexts(afterFirst)).toEqual([])
+            expect(lineTexts(afterSecond)).toEqual([
+              '[harness] turn 1 | context 7,000 / 200,000 tokens | total in 7,000 (cached 700) out 70 | $6.44 | 0.0 min elapsed',
+            ])
+            const [next] = host.requestsFor('CK4')
+            expect(lineTexts(next)).toEqual([
+              '[harness] turn 1 | context 7,000 / 200,000 tokens | total in 7,000 (cached 700) out 70 | $6.44 | 0.0 min elapsed',
+              '[harness] turn 2 | context 8,000 / 200,000 tokens | total in 15,000 (cached 1,500) out 150 | $13.80 | 0.0 min elapsed',
+            ])
+            // The context figure is each step's own prompt, so it stays right. The summary call's own usage is on the
+            // compaction message, which is not a step, so it is in no total.
+            const summaryCall = compacted[0]?.tokens as Entry
+            expect(summaryCall.input).toBe(5400)
+            expect(Number(compacted[0]?.cost)).toBeCloseTo(5.52, 2)
+            // The host's own session totals still hold every call, the compacted steps and the summary call too: nine
+            // answers of 1,000 n prompt tokens, at 0.92 n.
+            expect(hostTotals.cost).toBeCloseTo(41.4, 2)
+            expect(
+              Number((hostTotals.tokens as Entry).input) +
+                Number(((hostTotals.tokens as Entry).cache as Entry).read),
+            ).toBe(1000 * (1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9))
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'after compaction each request is the previous request plus appended messages; the break at the compaction is one request, and the lines are byte for byte after a host restart',
+          async () => {
+            const { sessionID } = await run()
+            const [summary, firstAfter] = [
+              host.requestsFor('CK2')[2],
+              host.requestsFor('CK3')[0],
+            ]
+            const secondAfter = host.requestsFor('CK3')[1]
+            const [third] = host.requestsFor('CK4')
+            const lastBefore = host.requestsFor('CK2')[1]
+            // The one break: the first request after the compaction does not continue anything before it.
+            expect(extendsPrevious(lastBefore, firstAfter)).toBe(false)
+            expect(extendsPrevious(summary, firstAfter)).toBe(false)
+            // From there on every request is the previous one plus appended messages.
+            expect(extendsPrevious(firstAfter, secondAfter)).toBe(true)
+            expect(extendsPrevious(secondAfter, third)).toBe(true)
+            for (const request of [secondAfter, third]) {
+              expect(callsAnswered(request)).toBe(true)
+            }
+            // Restart the host process on the same data; the session carries over.
+            await host.restart()
+            await host.runTurn(sessionID, '@@CK5 after the restart')
+            const [restarted] = host.requestsFor('CK5')
+            expect(extendsPrevious(third, restarted)).toBe(true)
+            expect(lineTexts(restarted).slice(0, 2)).toEqual(lineTexts(third))
+            expect(lineTexts(restarted)).toHaveLength(3)
+            expect(
+              meterLines(restarted)
+                .slice(0, 2)
+                .map((line) => line.index),
+            ).toEqual(meterLines(third).map((line) => line.index))
+            // The host's own checkpoint message is the same bytes too.
+            expect(serialized(restarted).slice(0, 3)).toEqual(
+              serialized(third).slice(0, 3),
+            )
+            expect(lineTexts(restarted).at(-1)).toBe(
+              '[harness] turn 3 | context 9,000 / 200,000 tokens | total in 24,000 (cached 2,400) out 240 | $22.08 | 0.0 min elapsed',
+            )
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'after compaction the host adds no skills or bootstrap text to the sketcher requests, and the summary message holds only the summary and the kept exchange',
+          async () => {
+            await run()
+            const requests = [
+              ...host.requestsFor('CK3'),
+              ...host.requestsFor('CK4'),
+            ]
+            expect(requests.length).toBeGreaterThanOrEqual(3)
+            for (const request of requests) {
+              const whole = [
+                systemText(request),
+                ...messagesOf(request).map((message) =>
+                  chatMessageText(message),
+                ),
+              ].join('\n')
+              expect(
+                roles(request).filter((role) => role === 'system'),
+              ).toEqual(['system'])
+              expect(whole).toContain('<skills>')
+              expect(whole).not.toContain('available_skills')
+              expect(whole).not.toContain('Skills provide specialized')
+              expect(whole).not.toContain('Use the skill tool')
+              expect(whole).not.toContain('<system-update>')
+              expect(whole).not.toContain(BOOTSTRAP_MARKER)
+              expect(whole).not.toContain('# Code Mode')
+              expect(chatToolNames(request)).toEqual(['shell'])
+            }
+            // What the model reads of the old turns is the host's checkpoint. It has no instruction text and no line,
+            // because lines are never stored and the summary request carried none; the summary itself is the
+            // model's, so what a live model writes into it is not covered here.
+            const checkpoint = chatMessageText(messagesOf(requests[0])[1])
+            expect(checkpoint).not.toContain('[harness]')
+            expect(checkpoint).not.toContain(BOOTSTRAP_MARKER)
+            expect(checkpoint).not.toContain('available_skills')
+            expect(checkpoint).not.toContain('<skills>')
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher automatic compaction in the middle of a turn', () => {
+        let host: SketcherHost
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: { sketcher: { enabled: true, tools: 'shell' } },
+            config: {
+              permissions: [
+                { action: 'shell', resource: '*', effect: 'allow' },
+              ],
+              compaction: { background: false },
+              // The bundled agent's limit is 1,000 steps; four makes the cap reachable. The hook still acts: a changed
+              // limit is not a different prompt.
+              agents: { [SKETCHER]: { steps: 4 } },
+            },
+            // The compaction threshold is the window less 15%: 17,000 tokens.
+            model: {
+              cost: { input: 1000, output: 2000 },
+              limit: { context: 20_000 },
+            },
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        test(
+          'a step that reports a prompt past the threshold makes the host compact before the next step; the summary request is not a step, the step cap runs on across it, and the lines restart',
+          async () => {
+            // The marker `@@AU1` is repeated in the summary: the one user message is summarised away, and the
+            // scripted model finds its directive in the checkpoint.
+            host.script.on('AU1', [
+              { ...shellCall('a1'), usage: { prompt: 5000, completion: 10 } },
+              { ...shellCall('a2'), usage: { prompt: 18_000, completion: 10 } },
+              {
+                text: '## Objective\n- scripted summary @@AU1\n\n## Next Move\n1. (none)',
+                usage: { prompt: 3000, completion: 50 },
+              },
+              { ...shellCall('a3'), usage: { prompt: 4000, completion: 10 } },
+              { ...shellCall('a4'), usage: { prompt: 5000, completion: 10 } },
+              { text: 'AU1-DONE' },
+            ])
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@AU1 go')
+            const requests = host.requestsFor('AU1')
+            // Four sketcher steps and one summary request.
+            expect(requests).toHaveLength(5)
+            const toolChoice = (request: ProbeChatRequest | undefined) =>
+              (request as unknown as Entry | undefined)?.tool_choice
+            expect(requests.map((request) => chatToolNames(request))).toEqual([
+              ['shell'],
+              ['shell'],
+              ['shell'],
+              ['shell'],
+              ['shell'],
+            ])
+            // The summary request: limited like the steps, with no line; it shares the first four messages with the
+            // step before it (system, user, the first step, its tool result) and no more.
+            const summary = requests[2]
+            expect(systemText(summary)).not.toContain(BOOTSTRAP_MARKER)
+            expect(systemText(summary)).toBe(systemText(requests[1]))
+            expect(JSON.stringify(summary?.tools)).toBe(
+              JSON.stringify(requests[1]?.tools),
+            )
+            expect(lineTexts(summary)).toEqual([])
+            expect(JSON.stringify(summary)).not.toContain('[harness]')
+            expect(sharedPrefix(requests[1], summary)).toBe(4)
+            expect(roles(summary)).toEqual([
+              'system',
+              'user',
+              'assistant',
+              'tool',
+              'assistant',
+              'tool',
+              'user',
+            ])
+            expect(chatMessageText(messagesOf(summary).at(-1))).toStartWith(
+              'You MUST summarize the conversation above',
+            )
+            // After it the whole turn is the host's checkpoint; the user message is not kept as a message.
+            const resumed = requests[3]
+            expect(messagesOf(resumed).map((message) => message.role)).toEqual([
+              'system',
+              'user',
+            ])
+            expect(chatMessageText(messagesOf(resumed)[1])).toContain(
+              '<conversation-checkpoint>',
+            )
+            expect(meterLines(resumed)).toEqual([])
+            // The cap counts the steps across the compaction: steps 1 and 2, then 3 and 4 after it. Step 4 is the
+            // last, so the host sends no tool choice but `none` and the closing text; the summary was no step.
+            expect(requests.map(toolChoice)).toEqual([
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              'none',
+            ])
+            const last = requests[4]
+            expect(chatMessageText(messagesOf(last).at(-1))).toContain(
+              'MAXIMUM STEPS REACHED',
+            )
+            // The first step after the compaction is turn 1 again, and its context figure is the shorter prompt.
+            expect(lineTexts(last)).toEqual([
+              '[harness] turn 1 | context 4,000 / 20,000 tokens | total in 4,000 (cached 0) out 10 | $4.02 | 0.0 min elapsed',
+            ])
+            expect(extendsPrevious(resumed, last)).toBe(true)
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher with the host’s default, background, compaction', () => {
+        let host: SketcherHost
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: { sketcher: { enabled: true, tools: 'shell' } },
+            // No `compaction` setting: background summaries are on, as they are by default.
+            config: {
+              permissions: [
+                { action: 'shell', resource: '*', effect: 'allow' },
+              ],
+            },
+            model: {
+              cost: { input: 1000, output: 2000 },
+              limit: { context: 20_000 },
+            },
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        // The summary request and the next step run side by side, so the model answers from the request's content
+        // and not from the order its requests arrive in.
+        const answer = (body: ProbeChatRequest): ProgrammableTurn => {
+          const messages = messagesOf(body)
+          const last = chatMessageText(messages.at(-1))
+          if (last.startsWith('You MUST summarize the conversation above')) {
+            return {
+              text: '## Objective\n- scripted summary @@BG1\n\n## Next Move\n1. (none)',
+              usage: { prompt: 3000, completion: 50 },
+            }
+          }
+          const resumed = messages.some((message) =>
+            chatMessageText(message).includes('<conversation-checkpoint>'),
+          )
+          const steps = messages.filter(
+            (message) => message.role === 'assistant',
+          ).length
+          if (!resumed) {
+            const prompts = [1000, 10_000, 18_000]
+            return {
+              ...shellCall(`b${steps + 1}`),
+              usage: { prompt: prompts[steps] ?? 18_000, completion: 10 },
+            }
+          }
+          return steps === 0
+            ? { ...shellCall('b4'), usage: { prompt: 4000, completion: 10 } }
+            : { text: 'BG1-DONE', usage: { prompt: 5000, completion: 10 } }
+        }
+
+        test(
+          'a summary written in the background is limited like any sketcher request, is installed, and leaves the next step and its lines as in the foreground case',
+          async () => {
+            host.script.on(
+              'BG1',
+              Array.from({ length: 12 }, () => answer),
+            )
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@BG1 go')
+            const requests = host.requestsFor('BG1')
+            const isSummary = (request: ProbeChatRequest) =>
+              chatMessageText(messagesOf(request).at(-1)).startsWith(
+                'You MUST summarize the conversation above',
+              )
+            const summaries = requests.filter(isSummary)
+            // Three steps, one background summary, then the steps after the swap.
+            expect(summaries).toHaveLength(1)
+            const [summary] = summaries
+            expect(chatToolNames(summary ?? {})).toEqual(['shell'])
+            expect(systemText(summary)).not.toContain(BOOTSTRAP_MARKER)
+            expect(systemText(summary)).toContain(SKETCHER_PROMPT_MARKER)
+            expect(JSON.stringify(summary)).not.toContain('[harness]')
+            expect(roles(summary)).toEqual([
+              'system',
+              'user',
+              'assistant',
+              'tool',
+              'user',
+            ])
+            const steps = requests.filter((request) => !isSummary(request))
+            // The summary installed: one completed compaction, written by the scripted answer, from the background call.
+            const stored = await host.client.session.context({ sessionID: id })
+            const [compaction] = stored.map(
+              (message) => message as unknown as Entry,
+            )
+            expect(compaction?.type).toBe('compaction')
+            expect(compaction?.status).toBe('completed')
+            expect(String(compaction?.summary)).toContain('scripted summary')
+            const resumed = steps.filter((request) =>
+              messagesOf(request).some((message) =>
+                chatMessageText(message).includes('<conversation-checkpoint>'),
+              ),
+            )
+            expect(resumed).toHaveLength(2)
+            expect(roles(resumed[0])).toEqual(['system', 'user'])
+            expect(chatToolNames(resumed[0] ?? {})).toEqual(['shell'])
+            expect(lineTexts(resumed[0])).toEqual([])
+            expect(lineTexts(resumed[1])).toEqual([
+              '[harness] turn 1 | context 4,000 / 20,000 tokens | total in 4,000 (cached 0) out 10 | $4.02 | 0.0 min elapsed',
+            ])
+            expect(extendsPrevious(resumed[0], resumed[1])).toBe(true)
+            // Before the swap the steps were the usual steps.
+            const before = steps.filter((request) => !resumed.includes(request))
+            expect(before).toHaveLength(3)
+            expect(
+              before.map((request) => chatToolNames(request).join(',')),
+            ).toEqual(['shell', 'shell', 'shell'])
+            expect(before.map((request) => lineTexts(request).length)).toEqual([
+              0, 1, 2,
+            ])
           },
           TIMEOUT_MS,
         )
