@@ -727,7 +727,7 @@ async function installSketcherOrWithhold(
     return input.snapshot
   } catch (error) {
     input.report(
-      `sketcher context hook registration failed: ${messageOf(error)}; the sketcher agent is not installed`,
+      `sketcher setup failed: ${messageOf(error)}; the sketcher agent is not installed`,
     )
     return withoutSketcher(input.snapshot)
   }

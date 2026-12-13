@@ -369,7 +369,20 @@ function extendsPrevious(
   return before.every((message, index) => after[index] === message)
 }
 
+/** How many messages from the start two requests share byte for byte. */
+function sharedPrefix(
+  a: ProbeChatRequest | undefined,
+  b: ProbeChatRequest | undefined,
+): number {
+  const left = serialized(a)
+  const right = serialized(b)
+  let shared = 0
+  while (shared < left.length && left[shared] === right[shared]) shared += 1
+  return shared
+}
+
 /** The text of each meter line of a request, in order. */
+
 function lineTexts(body: ProbeChatRequest | undefined): string[] {
   return meterLines(body).map((line) => line.text)
 }
@@ -1271,7 +1284,7 @@ if (HOST === 'v2') {
         )
 
         test(
-          'the summary request is limited like the sketcher request before it, and continues it: the same system text and tools, the same lines, then the summary prompt',
+          'the summary request has the sketcher’s tool and instruction limits and no meter line: the same system text and tools as the request before it, and the same messages up to that request’s first line',
           async () => {
             await run()
             const requests = host.requestsFor('CK2')
@@ -1288,17 +1301,31 @@ if (HOST === 'v2') {
             expect(JSON.stringify(summary?.tools)).toBe(
               JSON.stringify(before?.tools),
             )
-            // The lines are in it, so the prefix matches: the earlier four, then the closing step's.
-            expect(lineTexts(before)).toHaveLength(4)
-            expect(lineTexts(summary)).toHaveLength(5)
-            expect(lineTexts(summary).slice(0, 4)).toEqual(lineTexts(before))
-            expect(extendsPrevious(before, summary)).toBe(true)
+            // No line: a standalone `user` message would be a group of its own in the host's text fallback.
+            expect(meterLines(summary)).toEqual([])
+            expect(JSON.stringify(summary)).not.toContain('[harness]')
+            expect(roles(summary)).toEqual([
+              'system',
+              'user',
+              'assistant',
+              'tool',
+              'assistant',
+              'tool',
+              'assistant',
+              'user',
+              'assistant',
+              'tool',
+              'assistant',
+              'user',
+            ])
             const messages = messagesOf(summary)
             expect(text(messages.at(-1))).toStartWith(SUMMARY_PROMPT_START)
-            expect(roles(summary).slice(0, messagesOf(before).length)).toEqual(
-              roles(before),
-            )
             expect(callsAnswered(summary)).toBe(true)
+            // The request before it has its first line at index 4, right after the first tool result; the summary
+            // request is the same up to there (system, user, the first step, its tool result) and no further.
+            expect(meterLines(before)[0]?.index).toBe(4)
+            expect(sharedPrefix(before, summary)).toBe(4)
+            expect(extendsPrevious(before, summary)).toBe(false)
           },
           TIMEOUT_MS,
         )
@@ -1519,20 +1546,24 @@ if (HOST === 'v2') {
               ['shell'],
               ['shell'],
             ])
-            // The summary request: limited like the steps, and the step before it plus a line, then the summary prompt.
+            // The summary request: limited like the steps, with no line; it shares the first four messages with the
+            // step before it (system, user, the first step, its tool result) and no more.
             const summary = requests[2]
             expect(systemText(summary)).not.toContain(BOOTSTRAP_MARKER)
-            expect(lineTexts(summary)).toHaveLength(2)
-            expect(extendsPrevious(requests[1], summary)).toBe(true)
+            expect(systemText(summary)).toBe(systemText(requests[1]))
+            expect(JSON.stringify(summary?.tools)).toBe(
+              JSON.stringify(requests[1]?.tools),
+            )
+            expect(lineTexts(summary)).toEqual([])
+            expect(JSON.stringify(summary)).not.toContain('[harness]')
+            expect(sharedPrefix(requests[1], summary)).toBe(4)
             expect(roles(summary)).toEqual([
               'system',
               'user',
               'assistant',
               'tool',
-              'user',
               'assistant',
               'tool',
-              'user',
               'user',
             ])
             expect(chatMessageText(messagesOf(summary).at(-1))).toStartWith(
@@ -1566,6 +1597,123 @@ if (HOST === 'v2') {
               '[harness] turn 1 | context 4,000 / 20,000 tokens | total in 4,000 (cached 0) out 10 | $4.02 | 0.0 min elapsed',
             ])
             expect(extendsPrevious(resumed, last)).toBe(true)
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher with the host’s default, background, compaction', () => {
+        let host: SketcherHost
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: { sketcher: { enabled: true, tools: 'shell' } },
+            // No `compaction` setting: background summaries are on, as they are by default.
+            config: {
+              permissions: [
+                { action: 'shell', resource: '*', effect: 'allow' },
+              ],
+            },
+            model: {
+              cost: { input: 1000, output: 2000 },
+              limit: { context: 20_000 },
+            },
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        // The summary request and the next step run side by side, so the model answers from the request's content
+        // and not from the order its requests arrive in.
+        const answer = (body: ProbeChatRequest): ProgrammableTurn => {
+          const messages = messagesOf(body)
+          const last = chatMessageText(messages.at(-1))
+          if (last.startsWith('You MUST summarize the conversation above')) {
+            return {
+              text: '## Objective\n- scripted summary @@BG1\n\n## Next Move\n1. (none)',
+              usage: { prompt: 3000, completion: 50 },
+            }
+          }
+          const resumed = messages.some((message) =>
+            chatMessageText(message).includes('<conversation-checkpoint>'),
+          )
+          const steps = messages.filter(
+            (message) => message.role === 'assistant',
+          ).length
+          if (!resumed) {
+            const prompts = [1000, 10_000, 18_000]
+            return {
+              ...shellCall(`b${steps + 1}`),
+              usage: { prompt: prompts[steps] ?? 18_000, completion: 10 },
+            }
+          }
+          return steps === 0
+            ? { ...shellCall('b4'), usage: { prompt: 4000, completion: 10 } }
+            : { text: 'BG1-DONE', usage: { prompt: 5000, completion: 10 } }
+        }
+
+        test(
+          'a summary written in the background is limited like any sketcher request, is installed, and leaves the next step and its lines as in the foreground case',
+          async () => {
+            host.script.on(
+              'BG1',
+              Array.from({ length: 12 }, () => answer),
+            )
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@BG1 go')
+            const requests = host.requestsFor('BG1')
+            const isSummary = (request: ProbeChatRequest) =>
+              chatMessageText(messagesOf(request).at(-1)).startsWith(
+                'You MUST summarize the conversation above',
+              )
+            const summaries = requests.filter(isSummary)
+            // Three steps, one background summary, then the steps after the swap.
+            expect(summaries).toHaveLength(1)
+            const [summary] = summaries
+            expect(chatToolNames(summary ?? {})).toEqual(['shell'])
+            expect(systemText(summary)).not.toContain(BOOTSTRAP_MARKER)
+            expect(systemText(summary)).toContain(SKETCHER_PROMPT_MARKER)
+            expect(JSON.stringify(summary)).not.toContain('[harness]')
+            expect(roles(summary)).toEqual([
+              'system',
+              'user',
+              'assistant',
+              'tool',
+              'user',
+            ])
+            const steps = requests.filter((request) => !isSummary(request))
+            // The summary installed: one completed compaction, written by the scripted answer, from the background call.
+            const stored = await host.client.session.context({ sessionID: id })
+            const [compaction] = stored.map(
+              (message) => message as unknown as Entry,
+            )
+            expect(compaction?.type).toBe('compaction')
+            expect(compaction?.status).toBe('completed')
+            expect(String(compaction?.summary)).toContain('scripted summary')
+            const resumed = steps.filter((request) =>
+              messagesOf(request).some((message) =>
+                chatMessageText(message).includes('<conversation-checkpoint>'),
+              ),
+            )
+            expect(resumed).toHaveLength(2)
+            expect(roles(resumed[0])).toEqual(['system', 'user'])
+            expect(chatToolNames(resumed[0] ?? {})).toEqual(['shell'])
+            expect(lineTexts(resumed[0])).toEqual([])
+            expect(lineTexts(resumed[1])).toEqual([
+              '[harness] turn 1 | context 4,000 / 20,000 tokens | total in 4,000 (cached 0) out 10 | $4.02 | 0.0 min elapsed',
+            ])
+            expect(extendsPrevious(resumed[0], resumed[1])).toBe(true)
+            // Before the swap the steps were the usual steps.
+            const before = steps.filter((request) => !resumed.includes(request))
+            expect(before).toHaveLength(3)
+            expect(
+              before.map((request) => chatToolNames(request).join(',')),
+            ).toEqual(['shell', 'shell', 'shell'])
+            expect(before.map((request) => lineTexts(request).length)).toEqual([
+              0, 1, 2,
+            ])
           },
           TIMEOUT_MS,
         )
