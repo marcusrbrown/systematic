@@ -3,6 +3,7 @@ import {
   beforeEach,
   describe,
   expect,
+  jest,
   type Mock,
   spyOn,
   test,
@@ -663,6 +664,21 @@ describe('installSketcher', () => {
     expect(host.hooks).toEqual([])
   })
 
+  test('registers nothing when the key is off, even for an agent named sketcher', async () => {
+    const host = createHost()
+    const snapshot = snapshotWith('shell')
+    await installSketcher({
+      ctx: host.ctx,
+      snapshot: {
+        ...snapshot,
+        config: { ...snapshot.config, sketcher: { enabled: false } },
+      } as unknown as V2Snapshot,
+      guard: createSafeGuard(),
+      report: (message) => messages.push(message),
+    })
+    expect(host.hooks).toEqual([])
+  })
+
   test('registers the context hook and the compaction hook', async () => {
     const host = await install('shell')
     expect(host.hooks.map((hook) => hook.name)).toEqual([
@@ -1211,6 +1227,128 @@ describe('installSketcher: the meter lines', () => {
       .content[0]?.text
     expect(text).toContain('| context 1,100 tokens |')
     expect(messages).toEqual([])
+  })
+
+  describe('the model list across requests', () => {
+    const WINDOW = '| context 1,100 / 200,000 tokens |'
+    const NO_WINDOW = '| context 1,100 tokens |'
+    const lineAt = (event: { messages: unknown[] }, index: number) =>
+      (event.messages[index] as { content: { text: string }[] }).content[0]
+        ?.text
+
+    test('a failed list is not kept: the next request asks again and the window appears', async () => {
+      let models: () => unknown = () => {
+        throw new Error('no catalog')
+      }
+      const host = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => models(),
+      })
+      const before = request({ messages: turn().slice(0, 3) })
+      await host.hooks[0]?.callback(before)
+      expect(lineAt(before, 3)).toContain(NO_WINDOW)
+
+      models = () => WINDOWED
+      const after = request({ messages: turn().slice(0, 3) })
+      await host.hooks[0]?.callback(after)
+      expect(lineAt(after, 3)).toContain(WINDOW)
+      expect(host.calls.list).toBe(2)
+
+      // A restart renders the same bytes as the process that recovered.
+      const restarted = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => WINDOWED,
+      })
+      const fresh = request({ messages: turn().slice(0, 3) })
+      await restarted.hooks[0]?.callback(fresh)
+      expect(fresh.messages).toEqual(after.messages)
+    })
+
+    test('a window once known stays when the list later fails, and a new model gets none', async () => {
+      let models: () => unknown = () => WINDOWED
+      let stored: unknown[] = [storedStep(1)]
+      const host = await install('shell', true, {
+        stored: () => stored,
+        models: () => models(),
+      })
+      const first = request({ messages: turn().slice(0, 3) })
+      await host.hooks[0]?.callback(first)
+      expect(lineAt(first, 3)).toContain(WINDOW)
+
+      models = () => {
+        throw new Error('no catalog')
+      }
+      stored = [
+        storedStep(1),
+        { ...storedStep(2), model: { providerID: 'prov', id: 'model-2' } },
+      ]
+      const second = request({ messages: turn() })
+      await host.hooks[0]?.callback(second)
+      expect(lineAt(second, 3)).toBe(lineAt(first, 3))
+      expect(lineAt(second, 6)).toContain('| context 2,200 tokens |')
+      expect(host.calls.list).toBe(2)
+    })
+  })
+
+  describe('a lookup the host never answers', () => {
+    const never = () => new Promise<never>(() => {})
+
+    /** Lets every lookup that can answer do so, then moves the fake clock past the deadline. */
+    async function pastDeadline(pending: unknown): Promise<void> {
+      for (let i = 0; i < 2; i++) {
+        for (let tick = 0; tick < 50; tick++) await Promise.resolve()
+        jest.advanceTimersByTime(2000)
+      }
+      await pending
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+    })
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    test('a context read that never settles lets the request through without lines, and the next request has them', async () => {
+      let stored: () => unknown = never
+      const host = await install('shell', true, {
+        stored: () => stored(),
+        models: () => WINDOWED,
+      })
+      const stuck = request({ messages: turn() })
+      await pastDeadline(host.hooks[0]?.callback(stuck))
+      expect(outline(stuck.messages)).toEqual(outline(turn()))
+      expect(Object.keys(stuck.tools)).toEqual(['shell'])
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toContain('did not answer')
+
+      stored = () => [storedStep(1), storedStep(2)]
+      const next = request({ messages: turn() })
+      await host.hooks[0]?.callback(next)
+      expect(outline(next.messages)).toHaveLength(7)
+    })
+
+    test('a model list that never settles gives lines without the window, and the next request has it', async () => {
+      let models: () => unknown = never
+      const host = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => models(),
+      })
+      const stuck = request({ messages: turn().slice(0, 3) })
+      await pastDeadline(host.hooks[0]?.callback(stuck))
+      const stuckLine = (stuck.messages[3] as { content: { text: string }[] })
+        .content[0]?.text
+      expect(stuckLine).toContain('| context 1,100 tokens |')
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toContain('did not answer')
+
+      models = () => WINDOWED
+      const next = request({ messages: turn().slice(0, 3) })
+      await host.hooks[0]?.callback(next)
+      const nextLine = (next.messages[3] as { content: { text: string }[] })
+        .content[0]?.text
+      expect(nextLine).toContain('| context 1,100 / 200,000 tokens |')
+    })
   })
 })
 

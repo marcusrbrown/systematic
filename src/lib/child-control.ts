@@ -170,7 +170,7 @@ type Bounded<T> =
  * Runs one host call under a deadline. A throw, a rejection and a deadline all
  * read as `{ ok: false }`; `timedOut` tells the deadline from the other two.
  */
-async function bounded<T>(
+export async function bounded<T>(
   deadlineMs: number,
   run: (signal: AbortSignal) => Promise<T>,
 ): Promise<Bounded<T>> {
