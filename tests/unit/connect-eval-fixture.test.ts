@@ -91,6 +91,33 @@ describe('synthetic corpora', () => {
 })
 
 describe('leak check', () => {
+  test('a planted private corpus string fails', () => {
+    const hits = findLeaks(
+      { 'tests/fixtures/connect-eval/labels.json': 'see PLANTED-PRIVATE-SLUG' },
+      ['PLANTED-PRIVATE-SLUG'],
+    )
+    expect(hits).toEqual([
+      'tests/fixtures/connect-eval/labels.json: PLANTED-PRIVATE-SLUG',
+    ])
+  })
+
+  test('a clean file passes', () => {
+    expect(findLeaks({ 'a.md': 'nothing private here' }, ['PLANTED'])).toEqual(
+      [],
+    )
+  })
+
+  test('the built-in patterns catch a home path and a scratch path', () => {
+    const hits = findLeaks(
+      {
+        'a.md': 'checkout at /Users/someone/src/project',
+        'b.md': 'kept in .cache/systematic-scratch/anything',
+      },
+      [],
+    )
+    expect(hits).toHaveLength(2)
+  })
+
   test('no committed evaluation file carries a private string, a home path or a scratch path', () => {
     const terms = readPrivateTerms(process.env.CONNECT_EVAL_PRIVATE_TERMS_FILE)
     expect(findLeaks(committedEvalFiles(), terms)).toEqual([])

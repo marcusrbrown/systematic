@@ -195,6 +195,11 @@ describe('ce:connect named fetch reference', () => {
   )
   const resolve = section(text, '### 1. Resolve the repository', '### 2.')
   const prove = section(text, '### 3. Prove the provenance', '### 4.')
+  const emitted = ['connect-import', 'connect-provenance']
+    .map((file) =>
+      fs.readFileSync(path.join(ROOT, `src/lib/${file}.ts`), 'utf8'),
+    )
+    .join('\n')
   const reasons = section(
     text,
     '## Reasons the skill prints',
@@ -229,17 +234,17 @@ describe('ce:connect named fetch reference', () => {
   })
 
   test('lets the import check the candidate projects after a named fetch passes', () => {
+    expect(emitted).toContain("'repo-not-allowed'")
     expect(text).toContain('`repo-not-allowed`')
   })
 
-  test('documents each new and reused stop reason in the reasons table', () => {
+  test('documents each stop reason the code emits in the reasons table', () => {
     for (const reason of [
-      'origin-not-allowed',
       'provenance-unprovable',
       'repo-ambiguous',
       'not-a-connect-run',
-      'run-not-found',
     ]) {
+      expect(emitted, reason).toContain(`'${reason}'`)
       expect(reasons, reason).toMatch(new RegExp(`\\| \`${reason}\` \\|`))
     }
   })

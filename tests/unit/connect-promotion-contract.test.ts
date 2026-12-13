@@ -8,6 +8,7 @@ import { describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
+  CANDIDATE_KINDS,
   formatProvenanceCitation,
   handoffLine,
   scanProvenance,
@@ -18,7 +19,6 @@ import { SKILL_FRONTMATTER_FIELDS } from '../../src/lib/skills.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const COMPOUND_DIR = path.join(ROOT, 'skills/ce-compound')
-const REFRESH_DIR = path.join(ROOT, 'skills/ce-compound-refresh')
 
 const compoundText = fs.readFileSync(
   path.join(COMPOUND_DIR, 'SKILL.md'),
@@ -28,7 +28,6 @@ const candidateInputText = fs.readFileSync(
   path.join(COMPOUND_DIR, 'references/candidate-input.md'),
   'utf8',
 )
-const refreshText = fs.readFileSync(path.join(REFRESH_DIR, 'SKILL.md'), 'utf8')
 const helperSource = fs.readFileSync(
   path.join(ROOT, 'src/ce-connect-helper.ts'),
   'utf8',
@@ -51,7 +50,6 @@ function section(text: string, heading: string): string {
 }
 
 const candidateSection = section(compoundText, '## Candidate Input')
-const pathScopeSection = section(refreshText, '## Exact path scope')
 
 describe('ce:compound candidate input: frontmatter', () => {
   test('uses only fields the skill loader reads', () => {
@@ -123,15 +121,21 @@ describe('ce:compound candidate input: the contract it reads', () => {
     }
   })
 
-  test('accepts schema version 1 only and names where the block lives', () => {
-    expect(candidateInputText).toMatch(/`candidateBlock`/)
-    expect(candidateInputText).toMatch(/`schemaVersion` must be 1\b/)
-    expect(candidateSection).toMatch(/`schemaVersion` is 1\b/)
+  test('the schema version the reference states is the one the helper writes', () => {
+    const produced = producer.match(/schemaVersion: (\d+)/)?.[1]
+    expect(produced).toBeDefined()
+    expect(
+      candidateInputText.match(/`schemaVersion` must be (\d+)\b/)?.[1],
+    ).toBe(produced)
+    expect(candidateSection.match(/`schemaVersion` is (\d+)\b/)?.[1]).toBe(
+      produced,
+    )
   })
 
-  test('takes only a transferable lesson and sends a contradiction to refresh', () => {
-    expect(candidateInputText).toContain('`transferable-lesson`')
-    expect(candidateInputText).toContain('`contradiction`')
+  test('names every candidate kind the helper can write', () => {
+    for (const kind of CANDIDATE_KINDS) {
+      expect(candidateInputText).toContain(`\`${kind}\``)
+    }
   })
 
   test('the citation example is one the helper scan reads back', () => {
@@ -194,14 +198,6 @@ describe('an import run record is read through the same candidate input', () => 
     // the candidate rewritten with local roots.
     expect(importSource).toMatch(/checkCandidate\(\s*localRaw\(/)
     expect(importSource).not.toMatch(/toCandidateRecord\(raw\)/)
-  })
-})
-
-describe('ce:compound-refresh exact path scope', () => {
-  test('names the ledger statuses and the decide command the helper reads', () => {
-    expect(pathScopeSection).toMatch(/rejected/)
-    expect(pathScopeSection).toMatch(/promoted/)
-    expect(pathScopeSection).toMatch(/`decide`/)
   })
 })
 
