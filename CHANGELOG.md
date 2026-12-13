@@ -4,6 +4,33 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.43.0](https://github.com/marcusrbrown/systematic/compare/v3.42.0...v3.43.0) (2026-12-13)
+
+### Features
+
+* **agents:** add sketcher, an opt-in minimal primary agent for OpenCode v2 ([#1707](https://github.com/marcusrbrown/systematic/issues/1707)) ([15efefe](https://github.com/marcusrbrown/systematic/commit/15efefed2ad030648768b9a5a28aa95cafb1fb30))
+
+### Bug Fixes
+
+* **skills:** tell agents to run the test files they touched, not the whole suite ([#1716](https://github.com/marcusrbrown/systematic/issues/1716)) ([be2eb41](https://github.com/marcusrbrown/systematic/commit/be2eb41e88711a055cf2ffaaa2a95dceb89c1f40))
+
+### Build System
+
+* **dev:** update OpenCode v2 to v2.5.0 ([#1704](https://github.com/marcusrbrown/systematic/issues/1704)) ([884d4c6](https://github.com/marcusrbrown/systematic/commit/884d4c68d8b89ce53253724d44dbd2a81dfa7560))
+
+### Tests
+
+* move tests that start processes out of the unit tier ([#1711](https://github.com/marcusrbrown/systematic/issues/1711)) ([09f9327](https://github.com/marcusrbrown/systematic/commit/09f9327295c364216178655a8f19e30ea2c85a7a))
+* move the remaining process tests out of the unit tier ([#1714](https://github.com/marcusrbrown/systematic/issues/1714)) ([53d664d](https://github.com/marcusrbrown/systematic/commit/53d664dae56fc1a0d7e71e21b359fe2b3fc5f61c))
+
+### Continuous Integration
+
+* **fro-bot:** name the test tiers in the agent prompts ([#1715](https://github.com/marcusrbrown/systematic/issues/1715)) ([2fa10d0](https://github.com/marcusrbrown/systematic/commit/2fa10d023c9a40ad4eb4300167aef5335b60bee5))
+
+### Miscellaneous Chores
+
+* **deps:** update fro-bot/agent to v0.165.1 ([#1713](https://github.com/marcusrbrown/systematic/issues/1713)) ([e0286d0](https://github.com/marcusrbrown/systematic/commit/e0286d017c8381eb20046962892af523731bd816))
+
 ## [3.42.0](https://github.com/marcusrbrown/systematic/compare/v3.41.3...v3.42.0) (2026-12-12)
 
 ### Features
