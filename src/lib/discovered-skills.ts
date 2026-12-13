@@ -175,7 +175,12 @@ function globSkillFiles(rootDir: string, subdirNames: string[]): string[] {
       if (!fs.existsSync(scanRoot)) continue
       const entries = walkDir(scanRoot, {
         maxDepth: 10,
-        filter: (entry) => entry.name === 'SKILL.md',
+        followSymlinks: true,
+        // Match OpenCode's skill scan: a SKILL.md that is a link is accepted
+        // only when it resolves to a regular file (not a directory).
+        filter: (entry) =>
+          entry.name === 'SKILL.md' &&
+          !(entry.isSymbolicLink && entry.isDirectory),
       })
       for (const entry of entries) {
         results.push(entry.path)

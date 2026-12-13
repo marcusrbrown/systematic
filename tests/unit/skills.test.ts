@@ -244,6 +244,51 @@ description: Test skill
       expect(result).toHaveLength(1)
       expect(result[0]?.name).toBe('unnamed-skill')
     })
+
+    test('follows a symlinked skill directory', () => {
+      const store = path.join(testDir, 'store')
+      const root = path.join(testDir, 'root')
+      fs.mkdirSync(path.join(store, 'linked'), { recursive: true })
+      fs.mkdirSync(root)
+      fs.writeFileSync(
+        path.join(store, 'linked', 'SKILL.md'),
+        '---\nname: linked\ndescription: Linked skill\n---\n# Linked',
+      )
+      fs.symlinkSync(
+        path.join(store, 'linked'),
+        path.join(root, 'linked'),
+        'dir',
+      )
+
+      const result = skills.findSkillsInDir(root)
+      expect(result.map((s) => s.name)).toEqual(['linked'])
+    })
+
+    test('lists a skill reachable directly and through a link once, and survives a cycle', () => {
+      const root = path.join(testDir, 'root')
+      fs.mkdirSync(path.join(root, 'direct'), { recursive: true })
+      fs.writeFileSync(
+        path.join(root, 'direct', 'SKILL.md'),
+        '---\nname: direct\ndescription: Direct\n---\n# Direct',
+      )
+      fs.symlinkSync(path.join(root, 'direct'), path.join(root, 'alias'), 'dir')
+      fs.symlinkSync(root, path.join(root, 'direct', 'loop'), 'dir')
+
+      const result = skills.findSkillsInDir(root)
+      expect(result.map((s) => s.name)).toEqual(['direct'])
+    })
+
+    test('skips a broken link', () => {
+      const root = path.join(testDir, 'root')
+      fs.mkdirSync(root)
+      fs.symlinkSync(
+        path.join(testDir, 'missing'),
+        path.join(root, 'gone'),
+        'dir',
+      )
+
+      expect(skills.findSkillsInDir(root)).toEqual([])
+    })
   })
 })
 
@@ -328,6 +373,17 @@ description: Test command
       const result = commands.findCommandsInDir(testDir)
       expect(result).toHaveLength(1)
       expect(result[0]?.name).toBe('/other-cmd')
+    })
+
+    test('does not follow a symlinked directory', () => {
+      const store = path.join(testDir, 'store')
+      const root = path.join(testDir, 'root')
+      fs.mkdirSync(store)
+      fs.mkdirSync(root)
+      fs.writeFileSync(path.join(store, 'linked-cmd.md'), '# Linked')
+      fs.symlinkSync(store, path.join(root, 'group'), 'dir')
+
+      expect(commands.findCommandsInDir(root)).toEqual([])
     })
   })
 })

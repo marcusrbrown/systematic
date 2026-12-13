@@ -417,4 +417,132 @@ describe('discoverSkills', () => {
     })
     expect(issues).toEqual([])
   })
+
+  describe('symlinks', () => {
+    let userSkills: string
+    let store: string
+
+    beforeEach(() => {
+      userSkills = path.join(homeDir, '.agents/skills')
+      store = path.join(root, 'store')
+      fs.mkdirSync(userSkills, { recursive: true })
+      fs.mkdirSync(store, { recursive: true })
+    })
+
+    test('follows a symlinked skill directory in a user root', () => {
+      writeSkill(path.join(store, 'brand-voice'), 'brand-voice')
+      fs.symlinkSync(
+        path.join(store, 'brand-voice'),
+        path.join(userSkills, 'brand-voice'),
+        'dir',
+      )
+
+      const result = discoverSkills({ startDir: projectDir, homeDir })
+
+      expect(result.map((s) => s.name)).toEqual(['brand-voice'])
+      expect(result[0]?.skillPath).toBe(
+        path.join(userSkills, 'brand-voice', 'SKILL.md'),
+      )
+      expect(result[0]?.root).toBe('global-agents')
+    })
+
+    test('accepts a symlinked SKILL.md that resolves to a regular file', () => {
+      writeSkill(path.join(store, 'real'), 'linked-file')
+      fs.mkdirSync(path.join(userSkills, 'linked-file'))
+      fs.symlinkSync(
+        path.join(store, 'real', 'SKILL.md'),
+        path.join(userSkills, 'linked-file', 'SKILL.md'),
+        'file',
+      )
+
+      const result = discoverSkills({ startDir: projectDir, homeDir })
+
+      expect(result.map((s) => s.name)).toEqual(['linked-file'])
+    })
+
+    test('skips a broken link without an issue and still finds other skills', () => {
+      writeSkill(path.join(userSkills, 'good'), 'good')
+      fs.symlinkSync(
+        path.join(store, 'missing'),
+        path.join(userSkills, 'dangling'),
+        'dir',
+      )
+      fs.mkdirSync(path.join(userSkills, 'broken-file'))
+      fs.symlinkSync(
+        path.join(store, 'missing', 'SKILL.md'),
+        path.join(userSkills, 'broken-file', 'SKILL.md'),
+        'file',
+      )
+      const issues: string[] = []
+
+      const result = discoverSkills({
+        startDir: projectDir,
+        homeDir,
+        onIssue: (issue) => issues.push(issue),
+      })
+
+      expect(result.map((s) => s.name)).toEqual(['good'])
+      expect(issues).toEqual([])
+    })
+
+    test('does not accept a SKILL.md link that resolves to a directory', () => {
+      fs.mkdirSync(path.join(store, 'a-dir'))
+      fs.mkdirSync(path.join(userSkills, 'odd'))
+      fs.symlinkSync(
+        path.join(store, 'a-dir'),
+        path.join(userSkills, 'odd', 'SKILL.md'),
+        'dir',
+      )
+      const issues: string[] = []
+
+      const result = discoverSkills({
+        startDir: projectDir,
+        homeDir,
+        onIssue: (issue) => issues.push(issue),
+      })
+
+      expect(result).toEqual([])
+      expect(issues).toEqual([])
+    })
+
+    test('terminates on a self-referential link and lists each skill once', () => {
+      writeSkill(path.join(userSkills, 'solo'), 'solo')
+      // A link to the root's own ancestor, and a link to itself via the root.
+      fs.symlinkSync(userSkills, path.join(userSkills, 'loop'), 'dir')
+      fs.symlinkSync(homeDir, path.join(userSkills, 'solo', 'up'), 'dir')
+
+      const result = discoverSkills({ startDir: projectDir, homeDir })
+
+      expect(result.map((s) => s.name)).toEqual(['solo'])
+    })
+
+    test('two links that point at each other terminate', () => {
+      fs.mkdirSync(path.join(store, 'a'))
+      fs.mkdirSync(path.join(store, 'b'))
+      fs.symlinkSync(path.join(store, 'b'), path.join(store, 'a', 'to-b'))
+      fs.symlinkSync(path.join(store, 'a'), path.join(store, 'b', 'to-a'))
+      writeSkill(path.join(store, 'a', 'skill-a'), 'skill-a')
+      fs.symlinkSync(path.join(store, 'a'), path.join(userSkills, 'a'), 'dir')
+
+      const result = discoverSkills({ startDir: projectDir, homeDir })
+
+      expect(result.map((s) => s.name)).toEqual(['skill-a'])
+    })
+
+    test('lists a skill reachable directly and through a link once', () => {
+      writeSkill(path.join(userSkills, 'direct'), 'direct')
+      fs.symlinkSync(
+        path.join(userSkills, 'direct'),
+        path.join(userSkills, 'alias'),
+        'dir',
+      )
+      const skillPaths: string[] = []
+
+      const result = discoverSkills({ startDir: projectDir, homeDir })
+      for (const skill of result) skillPaths.push(skill.skillPath)
+
+      expect(result.map((s) => s.name)).toEqual(['direct'])
+      expect(skillPaths).toHaveLength(1)
+    })
+  })
 })

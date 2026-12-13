@@ -128,6 +128,7 @@ export function findSkillsInDir(dir: string, maxDepth = 3): SkillInfo[] {
 
   const entries = walkDir(dir, {
     maxDepth,
+    followSymlinks: true,
     filter: (e) => e.isDirectory,
   })
 
