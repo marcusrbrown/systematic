@@ -46,6 +46,12 @@ import {
   withScriptedProvider,
 } from './fixtures/opencode-host.js'
 
+// The host's Code Mode agents guide, as its source writes it: the heading of the
+// full guide or of the `llm()`-only one, and the sentence that follows.
+const AGENTS_GUIDE_HEADING =
+  /## (?:agent\(\), agent\.start\(\) and )?llm\(\) in Code Mode/
+const AGENTS_GUIDE_SENTENCE = 'Scripts you run with `execute` also have'
+
 const MCP_FIXTURE_PATH = path.resolve(
   import.meta.dir,
   'fixtures/mcp-instructions-server.ts',
@@ -782,6 +788,64 @@ if (HOST === 'v2') {
           TIMEOUT_MS,
         )
       })
+
+      for (const tools of ['shell', 'both'] as const) {
+        describe(`sketcher on with the ${tools} setting and the host's Code Mode agents flag on`, () => {
+          let host: SketcherHost
+
+          beforeAll(async () => {
+            host = await startSketcherHost({
+              systematic: { sketcher: { enabled: true, tools } },
+              config: { experimental: { codemode_agents: true } },
+            })
+          }, 300_000)
+
+          afterAll(async () => {
+            await host.stop()
+          }, TIMEOUT_MS)
+
+          /** The host's own text, from its Code Mode agents guide: a heading with the `execute` scripts it describes. */
+          const hasGuide = (text: string) => AGENTS_GUIDE_HEADING.test(text)
+
+          test(
+            tools === 'shell'
+              ? "the orchestrator request has the host's Code Mode agents guide and the sketcher request has none"
+              : "the orchestrator and the sketcher requests both have the host's Code Mode agents guide",
+            async () => {
+              const orchestrator = await firstRequest(
+                host,
+                ORCHESTRATOR,
+                'SK32o',
+              )
+              expect(hasGuide(systemText(orchestrator))).toBe(true)
+              expect(systemText(orchestrator)).toContain(AGENTS_GUIDE_SENTENCE)
+
+              const sketcher = await firstRequest(host, SKETCHER, 'SK32s')
+              const whole = [
+                systemText(sketcher),
+                ...messagesOf(sketcher).map((message) =>
+                  chatMessageText(message),
+                ),
+              ].join('\n')
+              expect(whole).toContain(SKETCHER_PROMPT_MARKER)
+              if (tools === 'shell') {
+                expect(chatToolNames(sketcher ?? {})).toEqual(['shell'])
+                expect(hasGuide(whole)).toBe(false)
+                expect(whole).not.toContain(AGENTS_GUIDE_SENTENCE)
+                expect(whole).not.toContain('agent.start()')
+              } else {
+                expect(chatToolNames(sketcher ?? {}).sort()).toEqual([
+                  'execute',
+                  'shell',
+                ])
+                expect(hasGuide(systemText(sketcher))).toBe(true)
+                expect(systemText(sketcher)).toContain(AGENTS_GUIDE_SENTENCE)
+              }
+            },
+            TIMEOUT_MS,
+          )
+        })
+      }
 
       describe('sketcher on with the both setting', () => {
         let host: SketcherHost
