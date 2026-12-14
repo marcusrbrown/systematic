@@ -373,14 +373,27 @@ export const installSketcher: V2Installer = async ({
   // A model's window is kept once a model list has answered; a failed list is not kept, so the next request asks again.
   const windowCache = new Map<string, number | undefined>()
 
+  // One host read per slot (the model list, or one session's context) is pending at a time: a request that finds it busy goes without lines or window, and the slot frees when the host promise settles.
+  const pending = new Set<string>()
+
   // A lookup past its deadline rejects and is aborted (2.2.5 ignores the signal); that request goes without lines or window, which breaks the cache prefix once.
   const lookup = async <T>(
+    slot: string,
     call: (options: { signal: AbortSignal }) => Promise<T>,
   ): Promise<T> => {
+    if (pending.has(slot)) {
+      throw new Error('an earlier read of the host has not answered yet')
+    }
+    pending.add(slot)
     let failure: unknown
     const result = await bounded(METER_LOOKUP_DEADLINE_MS, async (signal) => {
+      const read = Promise.resolve().then(() => call({ signal }))
+      const release = (): void => {
+        pending.delete(slot)
+      }
+      read.then(release, release)
       try {
-        return await call({ signal })
+        return await read
       } catch (error) {
         failure = error
         throw error
@@ -405,7 +418,9 @@ export const installSketcher: V2Installer = async ({
     if (missing.length > 0) {
       try {
         const listed = windowsOf(
-          await lookup((options) => ctx.model.list(undefined, options)),
+          await lookup('model-list', (options) =>
+            ctx.model.list(undefined, options),
+          ),
         )
         for (const key of missing) windowCache.set(key, listed.get(key))
       } catch (error) {
@@ -429,7 +444,9 @@ export const installSketcher: V2Installer = async ({
   ): Promise<void> => {
     try {
       const steps = readMeterSteps(
-        await lookup((options) => ctx.session.context({ sessionID }, options)),
+        await lookup(`context:${sessionID}`, (options) =>
+          ctx.session.context({ sessionID }, options),
+        ),
       )
       const lines = buildMeterLines(
         steps,
