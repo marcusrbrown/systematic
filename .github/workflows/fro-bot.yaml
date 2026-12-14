@@ -287,14 +287,20 @@ env:
       (engine.io-client `~8.21.0`), both beneath the dev `@opencode/sdk`;
       dev-only toolchain, not shipped. The other ws copies are 8.23.1, outside
       the range. The fix is ws 8.23.0 or later, which those pins block.
-    - GHSA-3g3m-2fjr-6pw4 (glob 13.0.5) and GHSA-g3hv-75wg-m249
-      (minimatch 10.2.5 and 10.2.6): only the copies under two dev chains.
-      One is npm 11.21.3 and its tooling (`npm/*`, `@npmcli/*`, `cacache`,
-      `@tufjs/models`), which semantic-release uses on the release runner. The
-      other is `@opencode/util`, reached through the dev `@opencode/sdk` and the
-      optional `@opencode/plugin` host peer, which pin it exactly. The minimatch
-      copy under markdownlint-cli is dev-only lint. The fixes are glob 14.x and
-      minimatch 11.x, majors that these parents' ranges block.
+    - GHSA-3g3m-2fjr-6pw4 (glob below 13.0.7): only the copy under
+      `@opencode/util`, reached through the dev `@opencode/sdk` and the optional
+      `@opencode/plugin` host peer, which pin it exactly, and the copy bundled
+      inside npm 11.21.3, which semantic-release uses on the release runner. The
+      fix is glob 13.0.7, which the `^13` ranges of `@npmcli/*` and `cacache`
+      allow, so any other copy gets normal triage and moves with a lockfile
+      refresh.
+    - GHSA-g3hv-75wg-m249 (minimatch 10.2.5 and 10.2.6): only the copies under
+      two dev chains. One is npm 11.21.3 and its tooling (`npm/*`, `@npmcli/*`,
+      `cacache`, `@tufjs/models`), which semantic-release uses on the release
+      runner. The other is `@opencode/util`, reached through the dev
+      `@opencode/sdk` and the optional `@opencode/plugin` host peer, which pin it
+      exactly. The copy under markdownlint-cli is dev-only lint. The fix is
+      minimatch 11.x, a major that these parents' ranges block.
     - GHSA-r3ph-w7gj-g6xm (js-yaml 5.2.3): only the copy under markdownlint-cli,
       pinned `~5.2.1`; dev-only lint. The shipped js-yaml is 5.6.0, outside the
       range.
