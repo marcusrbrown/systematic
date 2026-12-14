@@ -36,13 +36,13 @@ After the base resolves, the parent pins the scope: the checkout path, the base 
 
 The pin prints `FINGERPRINT`, the output of `git diff --binary --no-ext-diff --no-textconv <base_sha> | git hash-object --stdin` (`skills/ce-review/SKILL.md:340`). Stage 6 recomputes it before `finalize` and compares it with the pinned value, along with the head commit and the head kind (`skills/ce-review/SKILL.md:633-642`).
 
-Line counts and the head commit pass after some edits. Tests pin three cases, each with the head commit, the dirty state and the line counts unchanged: a same-count edit to an already-edited line, a binary file replaced by other bytes of the same size, and a mode change (`tests/unit/ce-review-diff-handoff-contract.test.ts:764-826`).
+Line counts and the head commit pass after some edits. Tests pin three cases, each with the head commit, the dirty state and the line counts unchanged: a same-count edit to an already-edited line, a binary file replaced by other bytes of the same size, and a mode change (`tests/process/ce-review-diff-handoff-contract.test.ts:418-481`).
 
 The fingerprint covers tracked content, binary and mode changes. It does not cover untracked files, so those stay outside the scope and are listed for the user (`skills/ce-review/SKILL.md:356`, `UNTRACKED`).
 
 ### Fail closed on what the pin cannot represent
 
-`git diff --name-status <base>` reports an unmerged path as `M`, so a status filter alone lets it through. On git 2.56.0, a conflicted merge printed `M f` from `git diff --name-status -M <base>`, while `git ls-files --unmerged` listed three stages for the same path. The pin therefore also requires `git ls-files --unmerged` to be empty (`skills/ce-review/SKILL.md:339`), and a test builds a real conflicted merge to prove it (`tests/unit/ce-review-diff-handoff-contract.test.ts:841-872`).
+`git diff --name-status <base>` reports an unmerged path as `M`, so a status filter alone lets it through. On git 2.56.0, a conflicted merge printed `M f` from `git diff --name-status -M <base>`, while `git ls-files --unmerged` listed three stages for the same path. The pin therefore also requires `git ls-files --unmerged` to be empty (`skills/ce-review/SKILL.md:339`), and a test builds a real conflicted merge to prove it (`tests/process/ce-review-diff-handoff-contract.test.ts:495-527`).
 
 If the base, the head or the manifest cannot be produced, the scope is not pinned. The run ends visibly incomplete before any dispatch and never claims full coverage (`skills/ce-review/SKILL.md:352`).
 

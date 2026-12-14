@@ -30,7 +30,7 @@ On a re-review, ce:review continued the previous pass's reviewer sessions by the
 
 - **Banning ids "from an earlier conversation turn".** On a host with background dispatch, a reviewer's return arrives in a new parent turn. A turn-keyed ban blocks the one legitimate continuation, the re-ask after a `screen` rejection in the same pass.
 - **Repeating the rule in `orchestrator.md` or the harness profile.** Both defer to the workflow's own dispatch rules; a copy would drift.
-- **A live-dispatch regression test.** No harness drives real dispatch, so the testable contract is the skill wording.
+- **A live-dispatch regression test.** No harness drives real dispatch, so the skill wording is the whole contract.
 
 ## Solution
 
@@ -42,7 +42,7 @@ On a re-review, ce:review continued the previous pass's reviewer sessions by the
 
 > Only a persona this pass dispatched is re-asked; an id from an earlier review pass is never a continuation target. The id recorded at this pass's dispatch stays valid when the return arrives in a later turn.
 
-`tests/unit/ce-review-reask-contract.test.ts` pins both sentences and asserts the Spawning text no longer mentions a conversation turn.
+No test pins these sentences; review checks them. `tests/process/ce-review-reask-contract.test.ts` covers the helper behind them: a rejected return, a corrected return and a return with no continuation each run through the real `screen`, `prepare` and `finalize` phases.
 
 ## Why This Works
 

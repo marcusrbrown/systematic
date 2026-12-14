@@ -1,7 +1,7 @@
 ---
 title: Evaluate a model-driven tool with a pre-registered protocol, and drop any outcome label that every run trips
 date: 2026-11-09
-last_updated: 2026-11-20
+last_updated: 2026-12-13
 category: best-practices
 module: ce-connect
 problem_type: best_practice
@@ -41,11 +41,11 @@ tags:
 Commit these before the first labeled run (`tests/manual/connect-eval/PRE-REGISTRATION.md:3-23`):
 
 - **The claim and what it does not cover.** Two thresholds: precision of at least 0.7 over a full sweep, and every planted defect found in 3 of 3 repetitions with no control reported. The registration also says recall is claimed only for planted cases and labeled connections, and that a run that proposes nothing is not evidence that nothing is there.
-- **A digest over the files a run executes.** One line per file, `path NUL sha256-of-file LF`, in path order (`tests/manual/connect-eval/PRE-REGISTRATION.md:40`). A test recomputes it and fails when a frozen file changes (`frozenDigest`, `tests/helpers/connect-eval-fixture.ts:205`; the check at `tests/unit/connect-eval-fixture.test.ts:423-435`). A pins digest covers the revisions of the corpora, kept outside the repository, and an informational digest covers the evaluation scripts.
+- **A digest over the files a run executes.** One line per file, `path NUL sha256-of-file LF`, in path order (`tests/manual/connect-eval/PRE-REGISTRATION.md:40`). The digest is checked by hand; the in-repo test that recomputed it was removed (#1718), and `tests/manual/connect-eval/README.md` says so. A pins digest covers the revisions of the corpora, kept outside the repository, and an informational digest covers the evaluation scripts.
 - **One repetition per sweep, with a stop rule and a hard cap.** A sweep ends when the tool says no runs are left. The cap is the expected run count plus two, and every attempt counts, including one lost to transport (`tests/manual/connect-eval/PRE-REGISTRATION.md:89-97`).
 - **No re-run to improve a result, and a miss stops the work** for a human decision (`tests/manual/connect-eval/PRE-REGISTRATION.md:153` and `tests/manual/connect-eval/PRE-REGISTRATION.md:181`).
 - **A deviations log** for anything outside the frozen files, each entry with the evaluation scripts' digest before and after (`tests/manual/connect-eval/PRE-REGISTRATION.md:189-205`).
-- **Evidence outside the repository.** The corpora are other people's projects, so the committed record has aggregate figures only, corpora are named by opaque ids, and a test scans committed files for private terms (`leak check`, `tests/unit/connect-eval-fixture.test.ts:486`).
+- **Evidence outside the repository.** The corpora are other people's projects, so the committed record has aggregate figures only, corpora are named by opaque ids, and a test scans committed files for private terms (`leak check`, `tests/unit/connect-eval-fixture.test.ts:93-145`).
 - **Labels before runs.** A read-only labeler on a different model family, with no access to the tool under test, labels the corpora first, and a person judges those labels before any run (`tests/manual/connect-eval/PRE-REGISTRATION.md:131-135`).
 
 ### Design the planted-defect check to fit one slice
@@ -83,7 +83,7 @@ The frozen digest then blocked the fix: the file that classified the outcome was
 
 1. Score and record the results as they happened, including the nine degraded runs.
 2. Make the change after scoring. Reaching the cap became a reported fact: `scanGaps` (`src/ce-connect-helper.ts:948-987`) lists it under what was not read and adds no degrade reason, and the run record keeps per-project `citationsChecked` and `citationsTruncated` (`src/ce-connect-helper.ts:505-516`). A project with another gap still ends `degraded` and still reports the cap (`tests/unit/ce-connect-helper-ops.test.ts:1341-1399`).
-3. Split the frozen-digest test in two: the registered digest never changes, and the last digest line must match the tree (`tests/unit/connect-eval-fixture.test.ts:415-435`).
+3. Split the frozen-digest check in two: the registered digest never changes, and the last digest line must match the tree. The test that enforced both is gone (#1718); `tests/manual/connect-eval/PRE-REGISTRATION.md` records the digests.
 4. Append each later change as a new digest line under the results, with a statement that no earlier figure is re-measured for the new files (`tests/manual/connect-eval/PRE-REGISTRATION.md:283-305`).
 
 The check to run before freezing is cheap: run the tool once on a realistic input and ask, for every outcome label, whether a run could end differently. A constant result implicates the instrument; see [a perfect measurement is evidence about the instrument](a-perfect-measurement-means-a-broken-instrument-2026-08-16.md).
