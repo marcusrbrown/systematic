@@ -15,6 +15,10 @@ import path from 'node:path'
 
 import { requireOpencodeAvailable } from '../../scripts/lib/opencode-availability.js'
 import {
+  MCP_FIXTURE_INSTRUCTIONS,
+  MCP_FIXTURE_SERVER,
+} from './fixtures/mcp-instructions-server.js'
+import {
   chatMessagesWithRole,
   chatMessageText,
   chatToolNames,
@@ -41,6 +45,11 @@ import {
   toolCallTurn,
   withScriptedProvider,
 } from './fixtures/opencode-host.js'
+
+const MCP_FIXTURE_PATH = path.resolve(
+  import.meta.dir,
+  'fixtures/mcp-instructions-server.ts',
+)
 
 const HOST = TARGET_OPENCODE_HOST
 
@@ -678,6 +687,97 @@ if (HOST === 'v2') {
             expect(chatMessageText(messagesOf(summary).at(-1))).toStartWith(
               'You MUST summarize the conversation above',
             )
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher on with the shell setting and a host MCP server that has instructions', () => {
+        let host: SketcherHost
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: { sketcher: { enabled: true, tools: 'shell' } },
+            config: {
+              mcp: {
+                [MCP_FIXTURE_SERVER]: {
+                  type: 'local',
+                  command: [process.execPath, MCP_FIXTURE_PATH],
+                },
+              },
+            },
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        /** The whole text a request sends: system messages and every other message. */
+        const wholeText = (request: ProbeChatRequest | undefined) =>
+          [
+            systemText(request),
+            ...messagesOf(request).map((message) => chatMessageText(message)),
+          ].join('\n')
+
+        /** The orchestrator's first request once the host has connected the MCP server. */
+        async function orchestratorWithMcp(tag: string) {
+          let request: ProbeChatRequest | undefined
+          for (let attempt = 0; attempt < 20; attempt += 1) {
+            request = await firstRequest(host, ORCHESTRATOR, `${tag}${attempt}`)
+            if (systemText(request).includes(MCP_FIXTURE_INSTRUCTIONS)) break
+            await Bun.sleep(500)
+          }
+          return request
+        }
+
+        test(
+          'the orchestrator request has the MCP instructions block and the sketcher request has no MCP text',
+          async () => {
+            const orchestrator = await orchestratorWithMcp('SK30o')
+            expect(systemText(orchestrator)).toContain('<mcp_instructions>')
+            expect(systemText(orchestrator)).toContain(MCP_FIXTURE_INSTRUCTIONS)
+
+            const sketcher = await firstRequest(host, SKETCHER, 'SK30s')
+            expect(chatToolNames(sketcher ?? {})).toEqual(['shell'])
+            const whole = wholeText(sketcher)
+            expect(whole).toContain(SKETCHER_PROMPT_MARKER)
+            expect(whole).not.toContain('mcp_instructions')
+            expect(whole).not.toContain(MCP_FIXTURE_INSTRUCTIONS)
+            expect(whole).not.toContain(MCP_FIXTURE_SERVER)
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'a session switched orchestrator, sketcher, orchestrator has no MCP text in the sketcher request and has it again in the last one',
+          async () => {
+            await orchestratorWithMcp('SK31w')
+            for (const name of ['SK31a', 'SK31b', 'SK31c']) {
+              host.script.on(name, [{ text: `${name}-DONE` }])
+            }
+            const id = await host.newSession(ORCHESTRATOR)
+            await host.runTurn(id, '@@SK31a first, orchestrator')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: SKETCHER,
+            })
+            await host.runTurn(id, '@@SK31b second, sketcher')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: ORCHESTRATOR,
+            })
+            await host.runTurn(id, '@@SK31c third, orchestrator again')
+            const [first] = host.requestsFor('SK31a')
+            const [second] = host.requestsFor('SK31b')
+            const [third] = host.requestsFor('SK31c')
+            expect(wholeText(first)).toContain(MCP_FIXTURE_INSTRUCTIONS)
+            expect(chatToolNames(second ?? {})).toEqual(['shell'])
+            const whole = wholeText(second)
+            expect(whole).toContain(SKETCHER_PROMPT_MARKER)
+            expect(whole).not.toContain('mcp_instructions')
+            expect(whole).not.toContain(MCP_FIXTURE_INSTRUCTIONS)
+            expect(wholeText(third)).toContain(MCP_FIXTURE_INSTRUCTIONS)
           },
           TIMEOUT_MS,
         )

@@ -20,12 +20,14 @@ import {
 } from '../../src/lib/opencode-v2.js'
 import { BOOTSTRAP_ENTRY_KEY } from '../../src/lib/opencode-v2-bootstrap.js'
 import {
+  CODEMODE_AGENTS_INSTRUCTION_KEY,
   CODEMODE_INSTRUCTION_KEY,
   cutHostUpdateMessages,
   cutHostUpdates,
   cutInstructionEntries,
   decideSketcherRequest,
   installSketcher,
+  MCP_GUIDANCE_INSTRUCTION_KEY,
   SKETCHER_BOOTSTRAP_INSTRUCTION_KEY,
   SKILL_GUIDANCE_INSTRUCTION_KEY,
 } from '../../src/lib/opencode-v2-sketcher.js'
@@ -60,6 +62,46 @@ function standardSystem(): Part[] {
     { type: 'text', text: COMPOSED },
     instructionPart([
       { key: CODEMODE_INSTRUCTION_KEY, text: CODEMODE_TEXT },
+      { key: 'core/date', text: DATE_TEXT },
+      { key: 'api/other-plugin.entry', text: OTHER_TEXT },
+      { key: SKETCHER_BOOTSTRAP_INSTRUCTION_KEY, text: BOOTSTRAP_TEXT },
+    ]),
+  ]
+}
+
+// The host's text for the two entries a shell-only agent cannot use (the pinned OpenCode host,
+// `mcp/instructions.ts` and `codemode/agents.ts`).
+const MCP_TEXT = [
+  '<mcp_instructions>',
+  '  <server name="context7">',
+  '    Use tools from this server through `execute` under `tools["context7"]`.',
+  '    Call Context7 for current docs.',
+  '    ',
+  '    Skip it for concepts.',
+  '  </server>',
+  '</mcp_instructions>',
+].join('\n')
+const CODEMODE_AGENTS_TEXT = [
+  '## agent(), agent.start() and llm() in Code Mode',
+  '',
+  'Scripts you run with `execute` also have these globals:',
+  '- `await agent(prompt, { schema?, agent?, model?, label?, retries? })` starts a subagent (default `"general"`, use `"explore"` for read-only work) in its own child session, waits for it, returns its final text or a value checked against `schema` (a JSON Schema object), and stops anything it left running.',
+  '- `await agent.start({ agent?, model?, label? })` starts a reusable worker handle (`id`, `await ask(message, { schema?, retries? })`, `await jobs()`, `await stop()`, `await close()`). Handles close automatically when `execute` returns — put multi-turn `w.ask()` calls in the same `execute` script; closed workers stay readable in history, not promptable.',
+  "- `await llm(prompt, { schema?, system?, model?, label?, retries? })` makes one fast model call with no tools and no history (defaults to the model's low variant). Use it whenever the script already has the text to classify, extract, summarize or verify.",
+  '',
+  'For speed, put scouting, per-item pipelining (`Promise.all(items.map(async (item) => { const a = await ...; const b = a.flagged ? await ... : null; return ... }))`), and writing final files in ONE `execute` call instead of bouncing intermediate results back to the main session between turns. Read small shared files once in the script and include them in prompts instead of having every worker re-read them. `model` is `"providerID/modelID"` or `"providerID/modelID#variant"` (for example a `#low` variant for mechanical stages); omit it to inherit. Look ids and variants up with `tools.opencode.models`. After any usage/rate limit, no more calls start.',
+  '',
+  'Each `agent()` or `agent.start()` worker is a full subagent run. Start agents only when the user asks for parallel agents, multi-agent work or a workflow; otherwise describe what a script would do and ask. Load the `codemode-agents` skill only if you need advanced multi-stage patterns.',
+].join('\n')
+
+/** The standard system parts with the host's MCP and Code Mode agents entries added. */
+function guidanceSystem(): Part[] {
+  return [
+    { type: 'text', text: COMPOSED },
+    instructionPart([
+      { key: CODEMODE_INSTRUCTION_KEY, text: CODEMODE_TEXT },
+      { key: CODEMODE_AGENTS_INSTRUCTION_KEY, text: CODEMODE_AGENTS_TEXT },
+      { key: MCP_GUIDANCE_INSTRUCTION_KEY, text: MCP_TEXT },
       { key: 'core/date', text: DATE_TEXT },
       { key: 'api/other-plugin.entry', text: OTHER_TEXT },
       { key: SKETCHER_BOOTSTRAP_INSTRUCTION_KEY, text: BOOTSTRAP_TEXT },
@@ -191,6 +233,63 @@ describe('decideSketcherRequest: the instruction entries cut', () => {
     expect(decide('both', ['shell', 'execute'])?.cutKeys).not.toContain(
       CODEMODE_INSTRUCTION_KEY,
     )
+  })
+
+  test('the MCP and Code Mode agents entries are the host keys', () => {
+    expect(MCP_GUIDANCE_INSTRUCTION_KEY).toBe('core/mcp-guidance')
+    expect(CODEMODE_AGENTS_INSTRUCTION_KEY).toBe('core/codemode-agents')
+  })
+
+  test('cuts the MCP and Code Mode agents entries with shell and keeps them with execute or both', () => {
+    const shell = decide('shell', ['shell'])?.cutKeys
+    expect(shell).toContain(MCP_GUIDANCE_INSTRUCTION_KEY)
+    expect(shell).toContain(CODEMODE_AGENTS_INSTRUCTION_KEY)
+    for (const [tools, toolKeys] of [
+      ['execute', ['execute']],
+      ['both', ['shell', 'execute']],
+    ] as const) {
+      const cutKeys = decide(tools, toolKeys)?.cutKeys
+      expect(cutKeys).not.toContain(MCP_GUIDANCE_INSTRUCTION_KEY)
+      expect(cutKeys).not.toContain(CODEMODE_AGENTS_INSTRUCTION_KEY)
+    }
+  })
+})
+
+describe('cutInstructionEntries: the MCP and Code Mode agents entries', () => {
+  test('with shell both entries go and every other entry stays byte for byte', () => {
+    const system = guidanceSystem()
+    const cutKeys = decide('shell', ['shell'], { system })?.cutKeys ?? []
+    cutInstructionEntries(system, cutKeys)
+    const after = system[1]?.text ?? ''
+    expect(after).not.toContain('mcp_instructions')
+    expect(after).not.toContain('context7')
+    expect(after).not.toContain('agent.start()')
+    expect(after).toContain(DATE_TEXT)
+    expect(after).toContain(OTHER_TEXT)
+  })
+
+  test.each([
+    ['execute', ['execute']],
+    ['both', ['shell', 'execute']],
+  ] as const)('with %s both entries stay', (tools, toolKeys) => {
+    const system = guidanceSystem()
+    const before = structuredClone(system)
+    const cutKeys = decide(tools, toolKeys, { system })?.cutKeys ?? []
+    cutInstructionEntries(system, cutKeys)
+    expect(system[1]?.text).toContain(MCP_TEXT)
+    expect(system[1]?.text).toContain(CODEMODE_AGENTS_TEXT)
+    expect(system[1]?.text).not.toContain('SYSTEMATIC_WORKFLOWS')
+    expect(before[1]?.text).toContain(MCP_TEXT)
+  })
+
+  test('a host without the entries is not affected', () => {
+    const system = standardSystem()
+    const before = structuredClone(system)
+    cutInstructionEntries(system, [
+      MCP_GUIDANCE_INSTRUCTION_KEY,
+      CODEMODE_AGENTS_INSTRUCTION_KEY,
+    ])
+    expect(system).toEqual(before)
   })
 })
 
@@ -658,6 +757,36 @@ describe('installSketcher', () => {
     expect(text).not.toContain('Code Mode')
     expect(text).toContain(OTHER_TEXT)
     expect(event.system[0]?.text).toBe(COMPOSED)
+  })
+
+  test('the hook cuts the MCP and Code Mode agents guidance for shell only', async () => {
+    const shell = await install('shell')
+    const shellEvent = request({ system: guidanceSystem() })
+    await shell.hooks[0]?.callback(shellEvent)
+    const text = shellEvent.system[1]?.text ?? ''
+    for (const gone of ['mcp_instructions', 'context7', 'agent.start()']) {
+      expect(text).not.toContain(gone)
+    }
+    expect(text).toContain(DATE_TEXT)
+    expect(text).toContain(OTHER_TEXT)
+
+    for (const tools of ['execute', 'both'] as const) {
+      const host = await install(tools)
+      const event = request({ system: guidanceSystem() })
+      await host.hooks[0]?.callback(event)
+      expect(event.system[1]?.text).toContain(MCP_TEXT)
+      expect(event.system[1]?.text).toContain(CODEMODE_AGENTS_TEXT)
+    }
+  })
+
+  test('the hook leaves the MCP and Code Mode agents guidance of a user sketcher alone', async () => {
+    const host = await install('shell')
+    const system = guidanceSystem()
+    system[0] = { type: 'text', text: 'My own sketcher prompt.' }
+    const event = request({ system })
+    const before = structuredClone(system)
+    await host.hooks[0]?.callback(event)
+    expect(event.system).toEqual(before)
   })
 
   test('the hook cuts the skills and bootstrap update messages and keeps the rest', async () => {

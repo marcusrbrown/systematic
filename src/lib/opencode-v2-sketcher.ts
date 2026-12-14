@@ -20,10 +20,11 @@ import { isRecord } from './validation.js'
  * completely alone. For a bundled `sketcher` request the hook keeps only the
  * tool keys the configured setting selects, cuts Systematic's bootstrap entry
  * and the host's skills entry from the system text, and, for `shell`, cuts the
- * Code Mode catalog entry too. Entries are cut by their exact text, so nothing
- * another plugin or the host put in the same part is touched. The skills and
- * bootstrap paragraphs of the host's own update messages are cut from the
- * message list the same way.
+ * Code Mode catalog, the Code Mode agents guide and the MCP server instructions
+ * too, which that agent cannot use; their update messages are not cut. Entries
+ * are cut by their exact text, so nothing another plugin or the host put in the
+ * same part is touched. The skills and bootstrap paragraphs of the host's own
+ * update messages are cut from the message list the same way.
  *
  * The `compaction` kind is the host's summary request, built with the session's
  * agent, system text, tools and messages. It gets those cuts and no meter lines:
@@ -55,6 +56,12 @@ export const CODEMODE_INSTRUCTION_KEY = 'core/codemode'
 
 /** The host's own skills list and skill-tool instruction entry. */
 export const SKILL_GUIDANCE_INSTRUCTION_KEY = 'core/skill-guidance'
+
+/** The host's MCP server instructions entry (`<mcp_instructions>`); the host has it from 2.2.5. */
+export const MCP_GUIDANCE_INSTRUCTION_KEY = 'core/mcp-guidance'
+
+/** The host's guide to `agent()` and `llm()` in Code Mode scripts; the host has it from a version after 2.2.5. */
+export const CODEMODE_AGENTS_INSTRUCTION_KEY = 'core/codemode-agents'
 
 const SHELL_TOOL = 'shell'
 const EXECUTE_TOOL = 'execute'
@@ -139,10 +146,15 @@ export function decideSketcherRequest(
     SKETCHER_BOOTSTRAP_INSTRUCTION_KEY,
     SKILL_GUIDANCE_INSTRUCTION_KEY,
   ]
+  // Only `execute` reaches a Code Mode script or an MCP tool.
+  const shellOnly = [
+    CODEMODE_INSTRUCTION_KEY,
+    CODEMODE_AGENTS_INSTRUCTION_KEY,
+    MCP_GUIDANCE_INSTRUCTION_KEY,
+  ]
   return {
     ...selected,
-    cutKeys:
-      facts.tools === 'shell' ? [...always, CODEMODE_INSTRUCTION_KEY] : always,
+    cutKeys: facts.tools === 'shell' ? [...always, ...shellOnly] : always,
   }
 }
 
