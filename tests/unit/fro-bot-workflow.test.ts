@@ -1293,6 +1293,8 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-37g9-w4hg-h9qr',
       // npm-bundled glob and minimatch
       'GHSA-3g3m-2fjr-6pw4',
+      'GHSA-c6wh-w8c3-cv3g',
+      'GHSA-qxr8-q827-836c',
       'GHSA-g3hv-75wg-m249',
       // dev-only js-yaml, docs-only katex, optional-peer effect
       'GHSA-r3ph-w7gj-g6xm',
