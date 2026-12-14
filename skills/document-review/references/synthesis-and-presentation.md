@@ -89,7 +89,7 @@ Specific conflict patterns:
 
 ### 3.5b Deterministic Recommended-Action Tie-Break
 
-Every merged finding carries exactly one `recommended_action` field consumed by the walk-through (`references/walkthrough.md`) to mark the `(recommended)` option, by the best-judgment path (`references/bulk-preview.md`) to choose what to execute in bulk, and by the stem's yes/no framing. When a merged finding was flagged by multiple personas who implied different actions, synthesis picks the recommended action deterministically so identical review artifacts produce identical walk-through and best-judgment behavior across runs.
+Every merged finding carries exactly one `recommended_action` field consumed by the per-finding walk-through (see "Routing question and walk-through" in Phase 4) to mark the `(recommended)` option, and by the best-judgment path to choose what to execute in bulk. When a merged finding was flagged by multiple personas who implied different actions, synthesis picks the recommended action deterministically so identical review artifacts produce identical walk-through and best-judgment behavior across runs.
 
 **Admission test.** Before choosing an action, apply this to every finding whose fix adds a mitigation (a new mechanism, unit, requirement or test), whatever its autofix class: Admit a hazard only if it bites at the current pin and no existing backstop covers it; otherwise decline it and name the backstop. On failed admission, record the covering backstop or `not established at the current pin`, set `recommended_action: Skip`, and bypass the persona tie-break. Later routing must preserve this recommendation. Mechanical fixes, such as wrong counts or stale references, are not hazards. An explicit user choice still wins.
 
@@ -112,11 +112,11 @@ If the contributing personas are all silent on action (e.g., a merged `manual` f
 - `suggested_fix` present → `recommended_action: Apply` as the pragmatic default.
 - `suggested_fix` absent → `recommended_action: Defer` (the walk-through and best-judgment path cannot execute Apply without a fix; routing an actionless finding to Defer surfaces it in Open Questions where the user can decide what to do with it).
 
-This gate holds for every branch of the tie-break: if the winning action is `Apply` but the merged finding has no `suggested_fix` after 3.6 (Promote) and 3.7 (Route) have run, downgrade to `Defer`. The walk-through still lets the user pick any of the four options; this rule only governs the agent's default recommendation so the best-judgment path and bulk-preview never schedule a non-executable Apply.
+This gate holds for every branch of the tie-break: if the winning action is `Apply` but the merged finding has no `suggested_fix` after 3.6 (Promote) and 3.7 (Route) have run, downgrade to `Defer`. The walk-through offers Apply only for a finding that has a `suggested_fix`; this rule keeps the best-judgment path from scheduling a non-executable Apply.
 
-**Conflict-context surface.** When the tie-break fires (contributing personas implied different actions), record a one-line conflict-context string on the merged finding. The walk-through renders this on the R15 conflict-context line (see `references/walkthrough.md`). Example: `Coherence recommends Apply; scope-guardian recommends Skip. Agent's recommendation: Skip.`
+**Conflict-context surface.** When the tie-break fires (contributing personas implied different actions), record a one-line conflict-context string on the merged finding. The walk-through shows this as its conflict-context line. Example: `Coherence recommends Apply; scope-guardian recommends Skip. Agent's recommendation: Skip.`
 
-**Downstream invariant.** The walk-through and bulk-preview never recompute the recommendation — they read `recommended_action` and render `(recommended)` on the matching option. Best-judgment-the-rest and routing option B execute the `recommended_action` across the scoped finding set in bulk. This keeps best-judgment outcomes reproducible and auditable: the same review artifact always produces the same bulk plan.
+**Downstream invariant.** The walk-through and the best-judgment path never recompute the recommendation — they read `recommended_action` and render `(recommended)` on the matching option. Best-judgment (routing option A, or auto-resolve in the walk-through) executes the `recommended_action` across the scoped finding set in bulk. This keeps best-judgment outcomes reproducible and auditable: the same review artifact always produces the same bulk plan.
 
 ### 3.5c Premise-Dependency Chain Linking
 
@@ -143,7 +143,7 @@ If none match, skip the rest of this step — no chains exist.
 
 **Dependent assignment under multiple roots.** When multiple roots exist and a candidate dependent could plausibly link to more than one, assign it to the root whose rejection most directly dissolves the dependent's concern. If ambiguity remains, assign to the root with the higher confidence anchor; if anchors tie, assign to the root appearing first in document order. A dependent never links to more than one root — a single `depends_on` value.
 
-**Step 2: Identify dependents.** For each candidate root, scan the remaining findings for dependents. The predicate must match the cascade trigger in `references/walkthrough.md` — dependents cascade when the user rejects (Skip/Defer) the root, so dependency is defined on the rejection branch, not the acceptance branch. A finding is a dependent of a root when:
+**Step 2: Identify dependents.** For each candidate root, scan the remaining findings for dependents. The predicate must match the cascade rule in the walk-through (see Phase 4) — dependents cascade when the user rejects (Skip/Defer) the root, so dependency is defined on the rejection branch, not the acceptance branch. A finding is a dependent of a root when:
 
 - The root challenges a foundational premise about a named component — questioning whether it should exist, whether the proposed approach is correct, or whether the work is justified. Shapes to recognize (not a vocabulary list — map to whatever the document's domain actually uses): a compatibility layer whose necessity is challenged, a planned feature whose justification is in doubt, an abstraction whose warrant is questioned, a proposed change whose scope is disputed, a migration target whose choice is contested, an architectural commitment whose basis is unsupported
 - The candidate's `suggested_fix` modifies, adds detail to, or constrains that same component
@@ -199,7 +199,9 @@ Scan `manual` findings for promotion to `safe_auto` or `gated_auto`. Promote whe
 
 Do not promote if the finding involves scope or priority changes where the author may have weighed tradeoffs invisible to the reviewer.
 
-**Strawman-downgrade safeguard.** If a `safe_auto` finding names dismissed alternatives in `why_it_matters` (per the subagent template's strawman rule), verify the alternatives are genuinely strawmen. If any alternative is a plausible design choice that the persona dismissed too aggressively, downgrade to `gated_auto` so the user sees the tradeoff before the fix applies.
+A finding with `depends_on` set (3.5c) is promoted at most to `gated_auto`, never `safe_auto`: it must not enter the silent-apply queue before its root is resolved, so the routing step handles it after its root.
+
+**Strawman-downgrade safeguard.** If a `safe_auto` finding names dismissed alternatives in `why_it_matters`, verify the alternatives are genuinely strawmen. If any alternative is a plausible design choice that the persona dismissed too aggressively, downgrade to `gated_auto` so the user sees the tradeoff before the fix applies.
 
 ### 3.7 Route by Autofix Class
 
@@ -261,7 +263,7 @@ List every applied fix in the output summary so the user can see what changed. U
 
 After safe_auto fixes apply, remaining findings split into buckets:
 
-- `gated_auto` and `manual` findings at confidence anchor `75` or `100`, including admission failures 3.7 reclassified to `gated_auto` → enter the routing question (see Unit 5 / `references/walkthrough.md`)
+- `gated_auto` and `manual` findings at confidence anchor `75` or `100`, including admission failures 3.7 reclassified to `gated_auto` → in interactive mode, enter the routing question (see "Routing question and walk-through" below); headless mode returns them in the envelope below
 - FYI-subsection findings → surface in the presentation only, no routing
 - Zero actionable findings remaining → skip the routing question; flow directly to Phase 5 terminal question
 
@@ -330,24 +332,83 @@ Include the Coverage table, applied fixes, FYI observations (as a distinct subse
 
 **All tables MUST be pipe-delimited markdown (`| col | col |`). Do NOT use ASCII box-drawing characters (`┌ ┬ ┐ ├ ┼ ┤ └ ┴ ┘ │ ─`) under any circumstances, including for the Coverage table.** This rule restates the template's formatting requirement at the point of rendering so it cannot drift. Pipe-delimited tables render correctly across all target harnesses; box-drawing characters break rendering in some and violate the repo convention documented in root `AGENTS.md`.
 
+### Routing question and walk-through (interactive mode)
+
+When proposed fixes or decisions remain after the presentation above, ask how to handle them. Show the presentation as visible text in this turn first, then ask one question with the blocking question tool (same tool and fallback rules as Phase 5). Skip the question when nothing is pending.
+
+**Terms.** As in the vocabulary rule above, a proposed fix is a `gated_auto` finding (it always has a `suggested_fix`) and a decision is a `manual` finding, with or without a `suggested_fix`.
+
+**Stem:** name what is pending by its themes, not a bare count. Do not count dependents (3.5c). For example: `Five proposed fixes align the tier names and add two missing cross-references, and two decisions need your call. How should I handle them?`
+
+**Options** (fixed order; drop the clauses about whichever of proposed fixes or decisions is empty; no option is marked `(recommended)`):
+
+```
+A. Auto-resolve with best judgment — carry out the recommended action on each finding
+B. Review each finding one by one — accept the recommendation or choose another action
+C. Apply the proposed fixes and append the decisions to the doc's Open Questions section
+D. Report only — change nothing further
+```
+
+- **A** — for every pending finding, carry out its `recommended_action` from 3.5b, with dependents following the cascade rule below: Apply edits the document, Defer appends to Open Questions, Skip records no action.
+- **B** — run the walk-through below over the proposed fixes, then the decisions.
+- **C** — append every decision to Open Questions, including a decision that has a `suggested_fix` and a recommended Apply, and apply each proposed fix whose `recommended_action` is Apply, except a dependent of a decision, which follows its root's Defer and is appended with it. A proposed fix recommended Skip or Defer (for example a failed admission test) is not applied and is reported as open.
+- **D** — change nothing.
+
+**Applying and deferring.** Collect Apply choices and edit the document once, after the last answer, using the platform's edit tool and the full `suggested_fix`. A Defer appends at once, as one bullet per finding (`- [P1] Problem Frame — premise unsupported: <one-sentence consequence>`), to the document's Open Questions section, the heading that ends in "Open Questions" if there is one, otherwise a new `## Open Questions` at the end. When the document cannot be written, drop option C, drop Defer everywhere, and treat a Defer recommendation as Skip, noting that in the report.
+
+**Cascade.** Every path resolves a root before its dependents (see the walk-through order). A dependent follows its root when the root's action is Skip or Defer: it takes that action whatever its own recommendation, is not presented, and is reported and recorded (R29) as Skipped or Deferred with the root as its reason. When the root's action is Apply, each dependent is handled on its own, in the 3.8 order. Under A the root's action is its `recommended_action`; in the walk-through it is the user's answer, and the root's confirmation line says the dependents followed.
+
+**Report.** Close with the failures first (an edit or append that failed), then each finding carried out in bulk with its outcome and reason, then one count line by action (for example `Applied 7 changes; deferred 1 to Open Questions; skipped 1.`) and one line saying whether the document is ready or what is still open. After D the report lists only the proposed fixes not applied and the decisions open. Then continue to Phase 5.
+
+**Walk-through.** Take the proposed fixes first, then the decisions, each in the 3.8 order, except that a root comes before its dependents wherever they would sort. For each finding, print a block, then ask:
+
+```
+## Finding {N} of {M} — {severity} {plain-English title}
+
+Section: {section}
+
+**What's wrong** — the consequence first, from `why_it_matters`; give any document ID a short plain-language gloss at first mention
+
+**Proposed fix** — one sentence of intent from `suggested_fix`, not raw markup or a diff; `none` when absent
+
+**If this is left as-is** — one sentence naming the concrete cost
+
+{the conflict-context line from 3.5b, when one was recorded}
+```
+
+Drop `N of M` when exactly one finding is pending. The question string repeats the three fields, one sentence each, so it reads on its own in a modal dialog. Its options:
+
+```
+A. Apply the proposed fix
+B. Defer — append to the doc's Open Questions section
+C. Skip — don't apply, don't append
+D. Auto-resolve with best judgment on the rest
+```
+
+Mark the option that matches the finding's `recommended_action` with `(recommended)`; D is never marked. Omit A when the finding has no `suggested_fix`, omit D for the last finding to be presented, and omit B when the document cannot be written. After each answer, print a one-line confirmation (for example `→ Skipped.`) before the next finding.
+
+- **Apply** adds the finding to the Apply set. **Defer** appends it now. **Skip** records no action.
+- **Auto-resolve with best judgment on the rest** carries out the `recommended_action` of this finding and every finding not yet presented or settled by a cascade, roots first, as in routing option A (cascade included), without further questions. Apply choices already collected join the same edit pass.
+
 ### R29 Rejected-Finding Suppression (Round 2+)
 
-When the orchestrator is running round 2+ on the same document in the same session, the decision primer (see `SKILL.md` — Decision primer) carries forward every prior-round Skipped, Deferred, and Acknowledged finding. Synthesis suppresses re-raised rejected findings rather than re-surfacing them to the user. Acknowledged is treated as a rejected-class decision here: the user saw the finding, chose not to act on it (no Apply, no Defer append), and wants it on record — equivalent to Skip for suppression purposes.
+When the orchestrator is running round 2+ on the same document in the same session, it keeps a record of what each earlier round decided: the Applied, Skipped, and Deferred findings, with each finding's section, title, and evidence. Synthesis suppresses re-raised Skipped and Deferred findings rather than re-surfacing them to the user.
 
-For each current-round finding, compare against the primer's rejected list:
+For each current-round finding, compare against the Skipped and Deferred findings in that record:
 
 - **Matching predicate:** same as R30 — `normalize(section) + normalize(title)` fingerprint augmented with evidence-substring overlap check (>50%). If a current-round finding matches a prior-round rejected finding on fingerprint AND evidence overlap, drop the current-round finding.
 - **Materially-different exception:** if the current document state has changed around the finding's section since the prior round (e.g., the section was edited and the evidence quote no longer appears in the current text), treat the finding as new — the underlying context shifted and the concern may be genuinely different now. The persona's evidence itself reveals this: a quote that doesn't appear in the current document is a signal the prior-round rejection no longer applies.
 - **On suppression:** record the drop in Coverage with a "previously rejected, re-raised this round" note so the user can see what was suppressed. The user can explicitly escalate by invoking the review again on a different context if they believe the suppression was wrong.
 
-This rule runs at synthesis time, not at the persona level. Personas have a soft instruction via the subagent template's `{decision_primer}` variable to avoid re-raising rejected findings, but the orchestrator is the authoritative gate — if a persona re-raises despite the primer, synthesis drops the finding.
+This rule runs at synthesis time, not at the persona level. Personas are not told what earlier rounds decided, so the orchestrator is the only gate — when a persona re-raises a rejected finding, synthesis drops it.
 
 ### R30 Fix-Landed Matching Predicate
 
-When the orchestrator is running round 2+ on the same document (see Unit 7 multi-round memory), synthesis verifies that prior-round Applied findings actually landed. For each prior-round Applied finding:
+When the orchestrator is running round 2+ on the same document (see the record described in R29), synthesis verifies that prior-round Applied findings actually landed. For each prior-round Applied finding:
 
 - **Matching predicate:** `normalize(section) + normalize(title)` (same fingerprint as 3.3 dedup) augmented with an evidence-substring overlap check. If any current-round persona raises a finding whose fingerprint matches a prior-round Applied finding AND shares >50% of its evidence substring with the prior-round evidence, treat it as a fix-landed regression.
 - **Section renames count as different locations.** If the section name has changed between rounds (edit introduced a heading rename), treat the new section as a different location and the current-round finding as new.
+- **Section decides.** A re-raise whose section differs from the section the fix edited is a new finding, even when its quote still appears there.
 - **On match:** flag the finding as "fix did not land" in the report rather than surfacing it as a new finding. Include the prior-round finding's title and the current-round persona's evidence so the user can see why the verification flagged it.
 
 ### Protected Artifacts
@@ -364,21 +425,23 @@ These are pipeline artifacts and must not be flagged for removal.
 
 **Headless mode:** Return "Review complete" immediately. Do not ask questions. The caller receives the text envelope from Phase 4 and handles any remaining findings.
 
-**Interactive mode:** fire the terminal question using the platform's blocking question tool (`question` in OpenCode, `request_user_input` in Codex, `ask_user` in Gemini, `ask_user` in Pi (requires the `pi-ask-user` extension)). In OpenCode the tool should already be loaded from the Interactive-mode pre-load step in `SKILL.md` — if it isn't, call `ToolSearch` with `select:question` now. Fall back to numbered options in chat only when no blocking tool exists in the harness or the call errors (e.g., Codex edit modes) — not because a schema load is required. Never silently skip the question. This question is distinct from the mid-flow routing question (`references/walkthrough.md`) — the routing question chooses *how* to engage with findings, this one chooses *what to do next* once engagement is complete. Do not merge them.
+**Interactive mode:** fire the terminal question using the platform's blocking question tool (`question` in OpenCode, `request_user_input` in Codex, `ask_user` in Gemini, `ask_user` in Pi (requires the `pi-ask-user` extension)). Fall back to numbered options in chat only when no blocking tool exists in the harness or the call errors (e.g., Codex edit modes) — not because a schema load is required. Never silently skip the question. This question is distinct from the mid-flow routing question ("Routing question and walk-through" in Phase 4) — the routing question chooses *how* to engage with findings, this one chooses *what to do next* once engagement is complete. Do not merge them.
 
-**Stem:** `Apply decisions and what next?`
+**Stem:** `What next?`
 
-**Options (three by default; two in the zero-actionable case):**
+Phase 4 has already made every change by now, so no option applies anything. The document has changed when this session made any edit or any append to Open Questions: a `safe_auto` fix applied in Phase 4, an Apply choice carried out by the routing step, or a Defer.
 
-When `fixes_applied_count > 0` (at least one safe_auto or Apply decision has landed this session):
+**Options (three by default; two when the document has not changed):**
+
+When the document has changed:
 
 ```
-A. Apply decisions and proceed to <next stage>
-B. Apply decisions and re-review
+A. Proceed to <next stage>
+B. Re-review
 C. Exit without further action
 ```
 
-When `fixes_applied_count == 0` (zero-actionable case, or the user took routing option D / every walk-through decision was Skip):
+When the document has not changed (for example, nothing was actionable, or every choice was Skip, or the user took routing option D with no `safe_auto` fix applied):
 
 ```
 A. Proceed to <next stage>
@@ -390,13 +453,11 @@ The `<next stage>` substitution uses the document type from Phase 1:
 - Requirements document → `ce:plan`
 - Plan document → `ce:work`
 
-**Label adaptation:** when no decisions are queued to apply, the primary option drops the `Apply decisions and` prefix — the label should match what the system is doing. `Apply decisions and proceed` when fixes are queued; `Proceed` when nothing is queued.
-
 **Caller-context handling (implicit):** the terminal question's "Proceed to <next stage>" option is interpreted contextually by the agent from the visible conversation state. When document-review is invoked from inside another skill's flow (e.g., ce:brainstorm Phase 4 re-review, ce:plan phase 5.3.8), the agent does not fire a nested `/ce:plan` or `/ce:work` dispatch — it returns control to the caller's flow which continues its own logic. When invoked standalone, "Proceed" dispatches the appropriate next skill. No explicit caller-hint argument is required; if this implicit handling proves unreliable in practice, an explicit `nested:true` flag can be added as a follow-up.
 
 ### Iteration limit
 
-After 2 refinement passes, recommend completion — diminishing returns are likely. But if the user wants to continue, allow it; the primer carries all prior-round decisions so later rounds suppress repeat findings cleanly.
+After 2 refinement passes, recommend completion — diminishing returns are likely. But if the user wants to continue, allow it; the orchestrator's record of prior-round decisions lets later rounds suppress repeat findings cleanly.
 
 Return "Review complete" as the terminal signal for callers, regardless of which option the user picked.
 
@@ -410,4 +471,4 @@ Return "Review complete" as the terminal signal for callers, regardless of which
 
 ## Iteration Guidance
 
-On subsequent passes, re-dispatch personas with the multi-round decision primer (see Unit 7) and re-synthesize. Fixed findings self-suppress because their evidence is gone from the current doc; rejected findings are handled by the R29 pattern-match suppression rule; applied-fix verification uses the R30 matching predicate above. If findings are repetitive across passes after these mechanisms run, recommend completion.
+On subsequent passes, re-dispatch the personas and re-synthesize against the record of prior-round decisions (see R29). Fixed findings self-suppress because their evidence is gone from the current doc; rejected findings are handled by the R29 pattern-match suppression rule; applied-fix verification uses the R30 matching predicate above. If findings are repetitive across passes after these mechanisms run, recommend completion.
