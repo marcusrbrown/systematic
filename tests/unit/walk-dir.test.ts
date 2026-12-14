@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { walkDir } from '../../src/lib/walk-dir.ts'
+import { dedupeRoutes, walkDir } from '../../src/lib/walk-dir.ts'
+import { interceptListings } from '../helpers/listing-intercept.ts'
 
 describe('walkDir followSymlinks', () => {
   let root: string
@@ -29,50 +30,87 @@ describe('walkDir followSymlinks', () => {
     expect(relPaths(entries)).toEqual(['a', 'a/b'])
   })
 
-  test('visits one real directory under every name that reaches it, flagging link routes', () => {
+  test('lists an alias of a directory that was already walked, but does not walk it again', () => {
     fs.mkdirSync(path.join(root, 'real/inner'), { recursive: true })
     fs.symlinkSync(path.join(root, 'real'), path.join(root, 'alias'), 'dir')
 
     const entries = walkDir(root, { maxDepth: 3, followSymlinks: true })
 
-    expect(relPaths(entries)).toEqual([
-      'alias',
-      'alias/inner',
-      'real',
-      'real/inner',
-    ])
+    expect(relPaths(entries)).toEqual(['alias', 'real', 'real/inner'])
     const via = Object.fromEntries(
       entries.map((e) => [path.relative(root, e.path), e.viaSymlink === true]),
     )
-    expect(via).toEqual({
-      real: false,
-      'real/inner': false,
-      alias: true,
-      'alias/inner': true,
-    })
+    expect(via).toEqual({ real: false, 'real/inner': false, alias: true })
   })
 
-  test('a deeper link encountered first does not hide a shallower direct path', () => {
-    // Eight independent pairs, so that in at least one the deep route is
-    // listed before the direct path whatever order the filesystem lists in.
-    const pairs = Array.from({ length: 8 }, (_, i) => i)
-    for (const i of pairs) {
-      fs.mkdirSync(path.join(root, `p${i}-deep`, 'x'), { recursive: true })
-      // Through the link (depth 2) `mid` is listed at depth 3, but `leaf`
-      // (depth 4) is past maxDepth 3. The direct route reaches `leaf` at depth 2.
+  test('walks a link that reaches deeper than the direct route can', () => {
+    // Direct: x(0) t(1) leaf(2), past maxDepth 1. Through the link: leaf is at 1.
+    fs.mkdirSync(path.join(root, 'x/t/leaf'), { recursive: true })
+    fs.symlinkSync(path.join(root, 'x/t'), path.join(root, 'link'), 'dir')
+
+    const found = relPaths(walkDir(root, { maxDepth: 1, followSymlinks: true }))
+
+    expect(found).toContain('link/leaf')
+  })
+
+  for (const order of ['asc', 'desc'] as const) {
+    test(`a deeper link does not hide a shallower direct path (listing order ${order})`, () => {
+      // `a-deep` sorts before `z-direct`, so ascending order visits the deep
+      // route first. Through the link (depth 2) `mid` is listed at depth 3, but
+      // `leaf` (depth 4) is past maxDepth 3; the direct route reaches it at 2.
+      fs.mkdirSync(path.join(root, 'a-deep/x'), { recursive: true })
+      fs.mkdirSync(path.join(root, 'z-direct/mid/leaf'), { recursive: true })
       fs.symlinkSync(
-        path.join(root, `p${i}-direct`),
-        path.join(root, `p${i}-deep`, 'x', 'link'),
+        path.join(root, 'z-direct'),
+        path.join(root, 'a-deep/x/link'),
         'dir',
       )
-      fs.mkdirSync(path.join(root, `p${i}-direct`, 'mid/leaf'), {
-        recursive: true,
-      })
+
+      const intercept = interceptListings({ order })
+      try {
+        const found = relPaths(
+          walkDir(root, { maxDepth: 3, followSymlinks: true }),
+        )
+        expect(found).toContain('z-direct/mid/leaf')
+      } finally {
+        intercept.restore()
+      }
+    })
+  }
+
+  test('lists each real directory at most once, however many aliases reach it', () => {
+    // Three levels, each with two links to the next sibling: without a bound
+    // `d` is listed 8 times, `c` 4 times and `b` twice.
+    const levels = ['a', 'b', 'c', 'd']
+    for (const level of levels) fs.mkdirSync(path.join(root, level))
+    fs.mkdirSync(path.join(root, 'd/leaf'))
+    for (const [from, to] of [
+      ['a', 'b'],
+      ['b', 'c'],
+      ['c', 'd'],
+    ] as const) {
+      for (const name of ['one', 'two']) {
+        fs.symlinkSync(
+          path.join(root, to),
+          path.join(root, from, `${name}-${to}`),
+          'dir',
+        )
+      }
     }
+    const distinctRealDirectories = 6 // root, a, b, c, d, d/leaf
 
-    const found = relPaths(walkDir(root, { maxDepth: 3, followSymlinks: true }))
-
-    for (const i of pairs) expect(found).toContain(`p${i}-direct/mid/leaf`)
+    for (const order of ['asc', 'desc'] as const) {
+      const intercept = interceptListings({ order })
+      try {
+        const entries = walkDir(root, { maxDepth: 10, followSymlinks: true })
+        expect(relPaths(entries)).toContain('d/leaf')
+        expect(intercept.calls.length).toBeLessThanOrEqual(
+          distinctRealDirectories,
+        )
+      } finally {
+        intercept.restore()
+      }
+    }
   })
 
   test('without the option, links are not followed', () => {
@@ -87,23 +125,7 @@ describe('walkDir followSymlinks', () => {
   })
 
   describe('a directory that cannot be listed (injected EACCES)', () => {
-    function failListing(failing: string): { restore: () => void } {
-      const real = fs.readdirSync
-      const spy = spyOn(fs, 'readdirSync').mockImplementation(((
-        dir: fs.PathLike,
-        options?: unknown,
-      ) => {
-        if (String(dir) === failing) {
-          throw Object.assign(new Error('EACCES: permission denied'), {
-            code: 'EACCES',
-          })
-        }
-        return (real as (d: fs.PathLike, o?: unknown) => unknown)(dir, options)
-      }) as unknown as typeof fs.readdirSync)
-      return { restore: () => spy.mockRestore() }
-    }
-
-    test('a linked directory is skipped and its siblings are still found', () => {
+    test('a linked directory is not listed and its siblings are still found', () => {
       fs.mkdirSync(path.join(root, 'store/target'), { recursive: true })
       fs.mkdirSync(path.join(root, 'tree/ok'), { recursive: true })
       fs.mkdirSync(path.join(root, 'tree/also-ok'), { recursive: true })
@@ -112,31 +134,31 @@ describe('walkDir followSymlinks', () => {
         path.join(root, 'tree/bad'),
         'dir',
       )
-      const failure = failListing(path.join(root, 'tree/bad'))
+      const intercept = interceptListings({
+        failing: [path.join(root, 'tree/bad')],
+      })
       try {
         const entries = walkDir(path.join(root, 'tree'), {
           followSymlinks: true,
         })
-        expect(entries.map((e) => e.name).sort()).toEqual([
-          'also-ok',
-          'bad',
-          'ok',
-        ])
+        expect(entries.map((e) => e.name).sort()).toEqual(['also-ok', 'ok'])
       } finally {
-        failure.restore()
+        intercept.restore()
       }
     })
 
     test('an ordinary directory still throws (unchanged from main)', () => {
       fs.mkdirSync(path.join(root, 'tree/bad'), { recursive: true })
-      const failure = failListing(path.join(root, 'tree/bad'))
+      const intercept = interceptListings({
+        failing: [path.join(root, 'tree/bad')],
+      })
       try {
         expect(() =>
           walkDir(path.join(root, 'tree'), { followSymlinks: true }),
         ).toThrow('EACCES')
         expect(() => walkDir(path.join(root, 'tree'))).toThrow('EACCES')
       } finally {
-        failure.restore()
+        intercept.restore()
       }
     })
 
@@ -148,14 +170,16 @@ describe('walkDir followSymlinks', () => {
         path.join(root, 'tree/link'),
         'dir',
       )
-      const failure = failListing(path.join(root, 'tree/link/inner'))
+      const intercept = interceptListings({
+        failing: [path.join(root, 'tree/link/inner')],
+      })
       try {
         const entries = walkDir(path.join(root, 'tree'), {
           followSymlinks: true,
         })
-        expect(entries.map((e) => e.name).sort()).toEqual(['inner', 'link'])
+        expect(entries.map((e) => e.name)).toEqual(['link'])
       } finally {
-        failure.restore()
+        intercept.restore()
       }
     })
   })
@@ -184,23 +208,45 @@ describe('walkDir followSymlinks', () => {
       expect(() => walkDir(root, { followSymlinks: true })).toThrow()
       expect(() => walkDir(root)).toThrow()
     })
+  })
+})
 
-    test('an unreadable linked directory is skipped and its siblings are still found', () => {
-      const store = path.join(root, 'store')
-      fs.mkdirSync(path.join(store, 'locked-target'), { recursive: true })
-      fs.mkdirSync(path.join(root, 'tree/ok'), { recursive: true })
-      fs.symlinkSync(
-        path.join(store, 'locked-target'),
-        path.join(root, 'tree/bad'),
-        'dir',
-      )
-      lock(path.join(store, 'locked-target'))
+describe('dedupeRoutes', () => {
+  type Item = { id: string; real: string; viaSymlink?: true }
+  const via = (id: string, real: string): Item => ({
+    id,
+    real,
+    viaSymlink: true,
+  })
+  const direct = (id: string, real: string): Item => ({ id, real })
+  const ids = (items: Item[]) => items.map((i) => i.id)
+  const keyOf = (i: Item) => i.real
 
-      const entries = walkDir(path.join(root, 'tree'), {
-        followSymlinks: true,
-      })
+  test('emits the preferred route at its own position, not at the alias slot', () => {
+    // alias of A, then B, then A's direct path
+    const result = dedupeRoutes(
+      [via('alias-a', 'A'), direct('b', 'B'), direct('a', 'A')],
+      keyOf,
+    )
 
-      expect(entries.map((e) => e.name)).toContain('ok')
-    })
+    expect(ids(result)).toEqual(['b', 'a'])
+  })
+
+  test('among linked routes the first in walk order wins, at its own position', () => {
+    const result = dedupeRoutes(
+      [via('one', 'A'), direct('b', 'B'), via('two', 'A')],
+      keyOf,
+    )
+
+    expect(ids(result)).toEqual(['one', 'b'])
+  })
+
+  test('keeps entries without a key', () => {
+    const result = dedupeRoutes(
+      [direct('a', 'A'), direct('x', ''), direct('y', '')],
+      (i) => (i.real === '' ? undefined : i.real),
+    )
+
+    expect(ids(result)).toEqual(['a', 'x', 'y'])
   })
 })

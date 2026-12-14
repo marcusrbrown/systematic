@@ -138,6 +138,13 @@ function isSkillFile(filePath: string): boolean {
   }
 }
 
+/**
+ * Find skill directories under `dir`, following symbolic links to directories.
+ * A skill directory reached by several routes is listed once, by its direct
+ * path when it has one. Like OpenCode's scan, a linked directory that cannot be
+ * listed yields nothing; the one exception is a directory at the depth limit
+ * itself, which is never listed, so its `SKILL.md` is still probed by name.
+ */
 export function findSkillsInDir(dir: string, maxDepth = 3): SkillInfo[] {
   const skills: SkillInfo[] = []
 

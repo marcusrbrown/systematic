@@ -26,11 +26,18 @@ export interface WalkOptions {
    * takes the type of its target, so a link to a directory is walked and a link
    * to a file is a file. Broken links are skipped. A directory is not entered
    * when its real path is already an ancestor on the current path, so a link
-   * that points at an ancestor cannot loop. The same real directory can still
-   * be reached by more than one route; callers that list results dedupe them
-   * (see `dedupeRoutes`). A linked directory that cannot be listed is skipped;
-   * an ordinary directory that cannot be listed still throws. Off by default;
-   * only skill discovery turns it on.
+   * that points at an ancestor cannot loop.
+   *
+   * Each real directory is listed once per walk. A link to a directory that was
+   * already walked from the same depth or shallower is listed as an entry but
+   * not walked again, since it cannot yield anything new; a link that reaches a
+   * directory with more depth to spare is walked again. The same real directory
+   * can therefore still appear under more than one route, so callers that list
+   * results dedupe them (see `dedupeRoutes`).
+   *
+   * A linked directory that cannot be listed is left out; an ordinary
+   * directory that cannot be listed still throws. Off by default; only skill
+   * discovery turns it on.
    */
   followSymlinks?: boolean
 }
@@ -53,31 +60,31 @@ export function realPathOrUndefined(fullPath: string): string | undefined {
 }
 
 /**
- * Keep one entry per key. An entry reached without a link wins over one
- * reached through a link; among equals the first in walk order wins. The
- * result keeps first-seen order. Entries with no key are kept as they are.
+ * Keep one entry per key. The preferred route is the one reached without a
+ * link; among equals the first in walk order. It is emitted at its own place in
+ * the walk order, so an alias never changes the order of the direct entries.
+ * Entries with no key are kept as they are.
  */
 export function dedupeRoutes<T extends { viaSymlink?: true }>(
   entries: T[],
   keyOf: (entry: T) => string | undefined,
 ): T[] {
-  const result: T[] = []
-  const slotByKey = new Map<string, number>()
-  for (const entry of entries) {
-    const key = keyOf(entry)
-    if (key === undefined) {
-      result.push(entry)
-      continue
+  const keys = entries.map(keyOf)
+  const preferred = new Map<string, number>()
+  keys.forEach((key, index) => {
+    if (key === undefined) return
+    const current = preferred.get(key)
+    if (
+      current === undefined ||
+      (entries[current]?.viaSymlink && !entries[index]?.viaSymlink)
+    ) {
+      preferred.set(key, index)
     }
-    const slot = slotByKey.get(key)
-    if (slot === undefined) {
-      slotByKey.set(key, result.length)
-      result.push(entry)
-    } else if (result[slot]?.viaSymlink && !entry.viaSymlink) {
-      result[slot] = entry
-    }
-  }
-  return result
+  })
+  return entries.filter((_, index) => {
+    const key = keys[index]
+    return key === undefined || preferred.get(key) === index
+  })
 }
 
 /**
@@ -137,28 +144,115 @@ function resolveLinkedEntry(
   return { info, realDir }
 }
 
-function listDir(dir: string, viaSymlink: boolean): fs.Dirent[] {
-  try {
-    return fs.readdirSync(dir, { withFileTypes: true })
-  } catch (error) {
-    // A directory reached through a link may point anywhere; skip one that
-    // cannot be listed. Ordinary directories keep throwing.
-    if (viaSymlink) return []
-    throw error
-  }
-}
-
 type ResolvedEntry = { info: EntryTypeInfo; realDir?: string }
+
+interface WalkState {
+  maxDepth: number
+  follow: boolean
+  filter?: (entry: WalkEntry) => boolean
+  results: WalkEntry[]
+  /** Listing of each real directory (`null`: a linked directory that could not be listed). */
+  listings: Map<string, fs.Dirent[] | null>
+  /** Least depth at which each real directory has been walked. */
+  shallowest: Map<string, number>
+}
 
 function resolveEntry(
   entry: fs.Dirent,
   fullPath: string,
-  follow: boolean,
+  state: WalkState,
   here: WalkPosition,
   ancestors: readonly string[],
 ): ResolvedEntry | undefined {
-  if (follow) return resolveLinkedEntry(entry, fullPath, here, ancestors)
+  if (state.follow) {
+    return resolveLinkedEntry(entry, fullPath, here, ancestors)
+  }
   return { info: { isDirectory: entry.isDirectory(), isFile: entry.isFile() } }
+}
+
+/**
+ * List a directory; `undefined` means a linked directory that cannot be
+ * listed. When following links each real directory is listed once and the
+ * result is reused. Ordinary directories keep throwing.
+ */
+function listing(
+  state: WalkState,
+  dir: string,
+  here: WalkPosition,
+): fs.Dirent[] | undefined {
+  if (!state.follow) return fs.readdirSync(dir, { withFileTypes: true })
+  const cached = state.listings.get(here.realDir)
+  if (cached !== undefined) return cached ?? undefined
+  let entries: fs.Dirent[] | null
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch (error) {
+    // A directory reached through a link may point anywhere; one that cannot
+    // be listed is left out. Ordinary directories keep throwing.
+    if (!here.viaSymlink) throw error
+    entries = null
+  }
+  state.listings.set(here.realDir, entries)
+  return entries ?? undefined
+}
+
+/**
+ * Walk the ordinary directories (no links) down to the depth limit and record
+ * the depth of each one, so that a link to one of them is not walked again from
+ * the same depth or deeper, whichever route the walk meets first.
+ */
+function planDirectTree(
+  state: WalkState,
+  dir: string,
+  here: WalkPosition,
+  depth: number,
+): void {
+  if (depth > state.maxDepth) return
+  state.shallowest.set(here.realDir, depth)
+  for (const entry of listing(state, dir, here) ?? []) {
+    if (!entry.isDirectory()) continue
+    planDirectTree(
+      state,
+      path.join(dir, entry.name),
+      { realDir: path.join(here.realDir, entry.name), viaSymlink: false },
+      depth + 1,
+    )
+  }
+}
+
+/**
+ * Whether to walk into a directory entry. Ordinary directories are always
+ * walked (each is reached once). A directory reached through a link is walked
+ * only when no earlier walk covered it from the same depth or shallower.
+ */
+function shouldWalk(
+  state: WalkState,
+  info: EntryTypeInfo,
+  below: WalkPosition,
+  childDepth: number,
+): boolean {
+  if (!state.follow || !info.viaSymlink) return true
+  const seen = state.shallowest.get(below.realDir)
+  if (seen !== undefined && seen <= childDepth) return false
+  state.shallowest.set(below.realDir, childDepth)
+  return true
+}
+
+/**
+ * Whether a directory entry is left out because it is reached through a link
+ * and cannot be listed, matching OpenCode's scan, which lists directories.
+ */
+function unlistableLink(
+  state: WalkState,
+  fullPath: string,
+  info: EntryTypeInfo,
+  below: WalkPosition,
+  childDepth: number,
+): boolean {
+  if (!info.isDirectory || !info.viaSymlink || childDepth > state.maxDepth) {
+    return false
+  }
+  return listing(state, fullPath, below) === undefined
 }
 
 /** Where a walk stands inside a directory entry, and the chain of real directories above it. */
@@ -177,60 +271,61 @@ function descend(
   }
 }
 
+function visit(
+  state: WalkState,
+  dir: string,
+  depth: number,
+  category: string | undefined,
+  here: WalkPosition,
+  ancestors: readonly string[],
+): void {
+  if (depth > state.maxDepth) return
+
+  for (const entry of listing(state, dir, here) ?? []) {
+    const fullPath = path.join(dir, entry.name)
+    const resolved = resolveEntry(entry, fullPath, state, here, ancestors)
+    if (!resolved) continue
+    const { info } = resolved
+    const { below, chain } = descend(fullPath, resolved, ancestors)
+    if (unlistableLink(state, fullPath, info, below, depth + 1)) continue
+
+    const walkEntry: WalkEntry = {
+      path: fullPath,
+      name: entry.name,
+      ...info,
+      depth,
+      category,
+    }
+    if (!state.filter || state.filter(walkEntry)) state.results.push(walkEntry)
+
+    if (info.isDirectory && shouldWalk(state, info, below, depth + 1)) {
+      visit(state, fullPath, depth + 1, entry.name, below, chain)
+    }
+  }
+}
+
 export function walkDir(
   rootDir: string,
   options: WalkOptions = {},
 ): WalkEntry[] {
   const { maxDepth = 3, filter, followSymlinks = false } = options
-  const results: WalkEntry[] = []
 
-  if (!fs.existsSync(rootDir)) return results
+  if (!fs.existsSync(rootDir)) return []
 
+  const state: WalkState = {
+    maxDepth,
+    follow: followSymlinks,
+    filter,
+    results: [],
+    listings: new Map(),
+    shallowest: new Map(),
+  }
   const rootReal = followSymlinks
     ? (realPathOrUndefined(rootDir) ?? rootDir)
     : rootDir
+  const root: WalkPosition = { realDir: rootReal, viaSymlink: false }
 
-  function recurse(
-    currentDir: string,
-    depth: number,
-    category: string | undefined,
-    here: WalkPosition,
-    ancestors: readonly string[],
-  ) {
-    if (depth > maxDepth) return
-
-    for (const entry of listDir(currentDir, here.viaSymlink)) {
-      const fullPath = path.join(currentDir, entry.name)
-      const resolved = resolveEntry(
-        entry,
-        fullPath,
-        followSymlinks,
-        here,
-        ancestors,
-      )
-      if (!resolved) continue
-      const { info } = resolved
-      const walkEntry: WalkEntry = {
-        path: fullPath,
-        name: entry.name,
-        ...info,
-        depth,
-        category,
-      }
-
-      if (!filter || filter(walkEntry)) {
-        results.push(walkEntry)
-      }
-
-      if (info.isDirectory) {
-        const { below, chain } = descend(fullPath, resolved, ancestors)
-        recurse(fullPath, depth + 1, entry.name, below, chain)
-      }
-    }
-  }
-
-  recurse(rootDir, 0, undefined, { realDir: rootReal, viaSymlink: false }, [
-    rootReal,
-  ])
-  return results
+  if (followSymlinks) planDirectTree(state, rootDir, root, 0)
+  visit(state, rootDir, 0, undefined, root, [rootReal])
+  return state.results
 }

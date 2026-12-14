@@ -6,6 +6,7 @@ import * as agents from '../../src/lib/agents.ts'
 import * as commands from '../../src/lib/commands.ts'
 import * as frontmatter from '../../src/lib/frontmatter.ts'
 import * as skills from '../../src/lib/skills.ts'
+import { interceptListings } from '../helpers/listing-intercept.ts'
 
 describe('skills', () => {
   let testDir: string
@@ -278,38 +279,34 @@ description: Test skill
       expect(result.map((s) => s.name)).toEqual(['direct'])
     })
 
-    test('a deep alias does not hide a skill on a shallower direct path', () => {
-      // Eight independent pairs, so that in at least one the deep route is
-      // listed before the direct path whatever order the filesystem lists in.
-      const base = path.join(testDir, 'root')
-      const pairs = Array.from({ length: 8 }, (_, i) => i)
-      for (const i of pairs) {
-        const direct = path.join(base, `p${i}-direct`)
-        fs.mkdirSync(path.join(base, `p${i}-deep`, 'x'), { recursive: true })
-        // Via the link `mid` is reached with one level to spare but `leaf` is
-        // one level too deep for maxDepth 3.
-        fs.symlinkSync(
-          direct,
-          path.join(base, `p${i}-deep`, 'x', 'link'),
-          'dir',
-        )
+    for (const order of ['asc', 'desc'] as const) {
+      test(`a deep alias does not hide a skill on a shallower direct path (listing order ${order})`, () => {
+        // `a-deep` sorts before `z-direct`, so ascending order walks the deep
+        // route first. Via the link `mid` is reached with one level to spare
+        // but `leaf` is one level too deep for maxDepth 3.
+        const base = path.join(testDir, 'root')
+        const direct = path.join(base, 'z-direct')
+        fs.mkdirSync(path.join(base, 'a-deep/x'), { recursive: true })
+        fs.symlinkSync(direct, path.join(base, 'a-deep/x/link'), 'dir')
         fs.mkdirSync(path.join(direct, 'mid/leaf'), { recursive: true })
         fs.writeFileSync(
           path.join(direct, 'mid/leaf/SKILL.md'),
           '---\nname: leaf\ndescription: Leaf\n---\n# Leaf',
         )
-      }
 
-      const found = skills.findSkillsInDir(base).map((s) => s.path)
-
-      for (const i of pairs) {
-        expect(found).toContain(path.join(base, `p${i}-direct`, 'mid/leaf'))
-      }
-    })
+        const intercept = interceptListings({ order })
+        try {
+          expect(skills.findSkillsInDir(base).map((s) => s.path)).toEqual([
+            path.join(direct, 'mid/leaf'),
+          ])
+        } finally {
+          intercept.restore()
+        }
+      })
+    }
 
     test('a skill without a frontmatter name keeps the direct path name and path', () => {
-      // Several aliases at different names, so at least one is listed before
-      // the direct path whatever order the filesystem lists in.
+      // Ascending order walks the aliases before the direct path.
       const root = path.join(testDir, 'root')
       const direct = path.join(root, 'm-direct')
       fs.mkdirSync(root)
@@ -319,11 +316,40 @@ description: Test skill
       fs.mkdirSync(direct)
       fs.writeFileSync(path.join(direct, 'SKILL.md'), '# No name')
 
-      const result = skills.findSkillsInDir(root)
+      const intercept = interceptListings({ order: 'asc' })
+      try {
+        const result = skills.findSkillsInDir(root)
+        expect(result.map((s) => s.name)).toEqual(['m-direct'])
+        expect(result[0]?.path).toBe(direct)
+        expect(result[0]?.skillFile).toBe(path.join(direct, 'SKILL.md'))
+      } finally {
+        intercept.restore()
+      }
+    })
 
-      expect(result.map((s) => s.name)).toEqual(['m-direct'])
-      expect(result[0]?.path).toBe(direct)
-      expect(result[0]?.skillFile).toBe(path.join(direct, 'SKILL.md'))
+    test('does not list a linked directory that cannot be listed, even though its SKILL.md can be probed (injected EACCES)', () => {
+      const root = path.join(testDir, 'root')
+      const target = path.join(testDir, 'target')
+      fs.mkdirSync(path.join(root, 'good'), { recursive: true })
+      fs.writeFileSync(
+        path.join(root, 'good', 'SKILL.md'),
+        '---\nname: good\ndescription: Good\n---\n# Good',
+      )
+      fs.mkdirSync(target)
+      fs.writeFileSync(
+        path.join(target, 'SKILL.md'),
+        '---\nname: bad\ndescription: Bad\n---\n# Bad',
+      )
+      fs.symlinkSync(target, path.join(root, 'bad'), 'dir')
+
+      const intercept = interceptListings({ failing: [path.join(root, 'bad')] })
+      try {
+        expect(skills.findSkillsInDir(root).map((s) => s.name)).toEqual([
+          'good',
+        ])
+      } finally {
+        intercept.restore()
+      }
     })
 
     test('does not list a directory whose SKILL.md is a link to a directory; a plain directory named SKILL.md is unchanged', () => {
