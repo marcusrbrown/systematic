@@ -1185,6 +1185,16 @@ function stripCodeSpanPadding(span: string): string {
   return span
 }
 
+/**
+ * A backtick fence's info string cannot contain a backtick (CommonMark), so a
+ * line that opens with three or more backticks and has another backtick after
+ * the run is an inline code span, not a fence opener.
+ */
+function isInlineTripleBacktickSpan(line: string): boolean {
+  const match = line.match(/^\s*`{3,}(.*)$/)
+  return match?.[1]?.includes('`') ?? false
+}
+
 function scanFileForMissingSkillResources(
   rootDir: string,
   relPath: string,
@@ -1196,9 +1206,11 @@ function scanFileForMissingSkillResources(
   let fenceMarker: FenceMarker | null = null
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? ''
-    const fence = updateFenceMarker(line, fenceMarker)
-    fenceMarker = fence.marker
-    if (fence.isFence || fenceMarker !== null) continue
+    if (fenceMarker !== null || !isInlineTripleBacktickSpan(line)) {
+      const fence = updateFenceMarker(line, fenceMarker)
+      fenceMarker = fence.marker
+      if (fence.isFence || fenceMarker !== null) continue
+    }
     for (const rawSpan of splitCodeSpans(line).spans) {
       const span = stripCodeSpanPadding(rawSpan)
       const resolvedPath = missingSkillResourcePath(rootDir, skill, span)

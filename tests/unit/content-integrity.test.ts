@@ -6228,6 +6228,50 @@ describe('checkSkillResourcePaths', () => {
     }
   })
 
+  test('does not treat a triple-backtick inline span as a fence opener', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          '```references/overview.md```',
+          '',
+          'Then open `references/ghost.md`.',
+        ].join('\n'),
+      )
+      writeFile(root, 'skills/foo/references/overview.md', '# overview')
+      expect(check(root).map((v) => [v.line, v.reference])).toEqual([
+        [3, 'references/ghost.md'],
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('still hides paths inside a backtick fence that has an info string', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          '```sh',
+          'cat `references/hidden.md`',
+          '```',
+          'After: `references/after.md`.',
+        ].join('\n'),
+      )
+      expect(check(root).map((v) => [v.line, v.reference])).toEqual([
+        [4, 'references/after.md'],
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test('ignores globs, placeholders, directories, prose and extensionless spans', () => {
     const root = makeFixtureRepo()
     try {
