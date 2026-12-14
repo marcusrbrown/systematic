@@ -294,6 +294,11 @@ env:
       fix is glob 13.0.7, which the `^13` ranges of `@npmcli/*` and `cacache`
       allow, so any other copy gets normal triage and moves with a lockfile
       refresh.
+    - GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c (glob 13.x): every 13.x copy
+      is affected and the fix is glob 14.0.6. The copies are 13.0.5 under
+      `@opencode/util` (exact pin) and 13.0.7 under npm's tooling (`npm/*`,
+      `@npmcli/*`, `cacache`) with `^13` ranges, all dev chains. Glob 14 is
+      a major that those ranges and the pin block.
     - GHSA-g3hv-75wg-m249 (minimatch 10.2.5 and 10.2.6): only the copies under
       two dev chains. One is npm 11.21.3 and its tooling (`npm/*`, `@npmcli/*`,
       `cacache`, `@tufjs/models`), which semantic-release uses on the release
