@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readOpencodeHostPins } from '../../scripts/lib/opencode-pin.js'
 import { SystematicConfigSchema } from '../../src/lib/config-schema.js'
 import {
   type ConnectConfigOptions,
@@ -1819,6 +1820,22 @@ describe('the shipped host-support table', () => {
         reason: 'unlisted',
       })
     }
+  })
+
+  it('never gates the opencode-v2 host below the package v2 floor', () => {
+    // Only a lower bound: the row is an observed floor and may sit above the
+    // package floor, so it must not be made to mirror a pin.
+    const [major = 0, minor = 0, patch = 0] = readOpencodeHostPins()
+      .v2Floor.split('.')
+      .map(Number)
+    const justBelow =
+      patch > 0
+        ? `${major}.${minor}.${patch - 1}`
+        : `${major}.${minor - 1}.99999`
+    expect(checkHostSupport('opencode-v2', justBelow)).toEqual({
+      supported: false,
+      reason: 'below-floor',
+    })
   })
 
   it('does not apply one host row to another host', () => {
