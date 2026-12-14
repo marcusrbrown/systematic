@@ -376,7 +376,7 @@ export const installSketcher: V2Installer = async ({
   // One host read per slot (the model list, or one session's context) is pending at a time: a request that finds it busy goes without lines or window, and the slot frees when the host promise settles.
   const pending = new Set<string>()
 
-  // A lookup past its deadline rejects and is aborted (2.2.5 ignores the signal); that request goes without lines or window, which breaks the cache prefix once.
+  // A lookup past its deadline rejects and is aborted. Every supported host (2.4.2 and later) forwards the signal, so the host cancels the call and the slot frees at the deadline; the slot stays held only while a call neither settles nor honours the abort. That request goes without lines or window, which breaks the cache prefix once.
   const lookup = async <T>(
     slot: string,
     call: (options: { signal: AbortSignal }) => Promise<T>,

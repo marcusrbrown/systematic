@@ -1336,6 +1336,7 @@ describe('installSketcher: the meter lines', () => {
       jest.useRealTimers()
     })
 
+    // The next two tests hold a read that neither settles nor honours its signal; every supported host forwards the signal, so this pins the slot logic as a backstop.
     test('a context read that never settles lets requests through without lines and is started once; when it settles the next request has lines', async () => {
       const stuck = deferred<unknown[]>()
       let stored: () => unknown = () => stuck.promise
@@ -1396,7 +1397,7 @@ describe('installSketcher: the meter lines', () => {
       expect(host.calls.list).toBe(2)
     })
 
-    test('a host that honours the abort frees the slot at the deadline, so the next request reads again', async () => {
+    test('the host cancels a lookup at its deadline, so the slot frees and the next request reads again', async () => {
       let hung = true
       const host = await install('shell', true, {
         stored: ({ signal }) =>
