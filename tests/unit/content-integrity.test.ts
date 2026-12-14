@@ -6249,6 +6249,29 @@ describe('checkSkillResourcePaths', () => {
     }
   })
 
+  test('checks a code span padded with one space on each side', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          'Open `` references/setup.md `` and ` references/there.md `.',
+          'Not padded in pairs: ` references/odd.md` and `references/odd2.md `.',
+        ].join('\n'),
+      )
+      writeFile(root, 'skills/foo/references/there.md', '# there')
+      // Reported without the padding; only one space per side is stripped, so
+      // a span padded on one side only still fails the path pattern.
+      expect(check(root).map((v) => v.reference)).toEqual([
+        'references/setup.md',
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test('accepts a path that exists at the repository root', () => {
     const root = makeFixtureRepo()
     try {

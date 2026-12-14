@@ -1123,6 +1123,15 @@ const SKILL_RESOURCE_PATH_REGEX =
  * file names them, so the path resolves from `skills/<skill>/`. A path that
  * exists relative to the repository root instead (a skill that discusses this
  * repo's own `scripts/` files) is accepted too.
+ *
+ * Not checked or not recognised by this rule:
+ * - a fenced block inside a blockquote is not recognised as fenced, so a path
+ *   named in a quoted example is checked like prose;
+ * - file names whose segments start with a dot or contain characters other
+ *   than word characters, dots and hyphens;
+ * - a code span wrapped across lines;
+ * - inside a fenced block, the shared fence check treats a fence-like line with
+ *   trailing text as a closing fence.
  */
 export function checkSkillResourcePaths(
   rootDir: string,
@@ -1163,6 +1172,19 @@ function missingSkillResourcePath(
   return path.relative(rootDir, resolvedAbs)
 }
 
+/**
+ * CommonMark strips one leading and one trailing space from a code span when
+ * both are present and the span is not all spaces, so `` ` references/x.md ` ``
+ * renders as `references/x.md`. Only that single pair is removed here; the
+ * shared extractor still returns the raw content for every other rule.
+ */
+function stripCodeSpanPadding(span: string): string {
+  if (span.length > 2 && span.startsWith(' ') && span.endsWith(' ')) {
+    return span.slice(1, -1)
+  }
+  return span
+}
+
 function scanFileForMissingSkillResources(
   rootDir: string,
   relPath: string,
@@ -1177,7 +1199,8 @@ function scanFileForMissingSkillResources(
     const fence = updateFenceMarker(line, fenceMarker)
     fenceMarker = fence.marker
     if (fence.isFence || fenceMarker !== null) continue
-    for (const span of splitCodeSpans(line).spans) {
+    for (const rawSpan of splitCodeSpans(line).spans) {
+      const span = stripCodeSpanPadding(rawSpan)
       const resolvedPath = missingSkillResourcePath(rootDir, skill, span)
       if (resolvedPath === null) continue
       violations.push({
