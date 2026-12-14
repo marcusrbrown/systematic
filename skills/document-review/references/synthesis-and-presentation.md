@@ -199,6 +199,8 @@ Scan `manual` findings for promotion to `safe_auto` or `gated_auto`. Promote whe
 
 Do not promote if the finding involves scope or priority changes where the author may have weighed tradeoffs invisible to the reviewer.
 
+A finding with `depends_on` set (3.5c) is promoted at most to `gated_auto`, never `safe_auto`: it must not enter the silent-apply queue before its root is resolved, so the routing step handles it after its root.
+
 **Strawman-downgrade safeguard.** If a `safe_auto` finding names dismissed alternatives in `why_it_matters`, verify the alternatives are genuinely strawmen. If any alternative is a plausible design choice that the persona dismissed too aggressively, downgrade to `gated_auto` so the user sees the tradeoff before the fix applies.
 
 ### 3.7 Route by Autofix Class
