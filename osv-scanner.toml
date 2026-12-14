@@ -176,12 +176,6 @@ id = "GHSA-c859-jr93-m5j4"
 reason = "minimatch 10.2.5 and 10.2.6 are copies under npm tooling, @opencode/util and markdownlint-cli in dev chains, so they do not ship; the fix is minimatch 11.x, which their ^10 ranges block."
 effectiveUntil = 2027-03-13
 
-# minimatch 11.0.9: pinned exactly by the dev and optional-peer @earendil-works/pi-coding-agent
-[[IgnoredVulns]]
-id = "GHSA-3924-r96c-gp9w"
-reason = "minimatch 11.0.9 is the only copy; the dev and optional-peer @earendil-works/pi-coding-agent pins it exactly (still so in 1.9.1) and glob 14.0.9 under rimraf resolves to the same copy, so it does not ship."
-effectiveUntil = 2027-03-13
-
 # js-yaml 5.2.3: markdownlint-cli copy
 [[IgnoredVulns]]
 id = "GHSA-r3ph-w7gj-g6xm"
