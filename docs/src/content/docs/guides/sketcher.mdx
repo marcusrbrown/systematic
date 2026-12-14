@@ -84,6 +84,7 @@ The line is built from the step data the host already stores and is inserted int
 - Systematic's tools: `systematic_skill`, `systematic_search` and the child-control tools.
 - The host's skills block: its `<available_skills>` list and the instruction to use the skill tool. The composed `<skills>` list is the only skills guidance, even when a session adds a `skill` allow rule or the session ran in another agent first. The host's later skills updates are cut from the messages too.
 - With the `shell` setting, the host's Code Mode catalog text. A later update to that catalog is not cut.
+- With the `shell` setting, the host's MCP server instructions and its guide to `agent()` and `llm()` in Code Mode scripts, because that agent can call no MCP tool and run no script; `execute` and `both` keep them. Later updates to either are not cut.
 
 Only those entries are cut, each by its exact text. The host's environment block and any other plugin's system text stay.
 
