@@ -349,16 +349,16 @@ D. Report only — change nothing further
 
 - **A** — for every pending finding, carry out its `recommended_action` from 3.5b, with dependents following the cascade rule below: Apply edits the document, Defer appends to Open Questions, Skip records no action.
 - **B** — run the walk-through below over the proposed fixes, then the decisions.
-- **C** — apply each proposed fix whose `recommended_action` is Apply, and append every decision to Open Questions, including a decision that has a `suggested_fix` and a recommended Apply. A proposed fix recommended Skip or Defer (for example a failed admission test) is not applied and is reported as open.
+- **C** — append every decision to Open Questions, including a decision that has a `suggested_fix` and a recommended Apply, and apply each proposed fix whose `recommended_action` is Apply, except a dependent of a decision, which follows its root's Defer and is appended with it. A proposed fix recommended Skip or Defer (for example a failed admission test) is not applied and is reported as open.
 - **D** — change nothing.
 
 **Applying and deferring.** Collect Apply choices and edit the document once, after the last answer, using the platform's edit tool and the full `suggested_fix`. A Defer appends at once, as one bullet per finding (`- [P1] Problem Frame — premise unsupported: <one-sentence consequence>`), to the document's Open Questions section, the heading that ends in "Open Questions" if there is one, otherwise a new `## Open Questions` at the end. When the document cannot be written, drop option C, drop Defer everywhere, and treat a Defer recommendation as Skip, noting that in the report.
 
-**Cascade.** A dependent follows its root when the root's action is Skip or Defer: it takes that action whatever its own recommendation, is not presented, and is reported and recorded (R29) as Skipped or Deferred with the root as its reason. When the root's action is Apply, each dependent is handled on its own, in the 3.8 order. Under A the root's action is its `recommended_action`; in the walk-through it is the user's answer, and the root's confirmation line says the dependents followed.
+**Cascade.** Every path resolves a root before its dependents (see the walk-through order). A dependent follows its root when the root's action is Skip or Defer: it takes that action whatever its own recommendation, is not presented, and is reported and recorded (R29) as Skipped or Deferred with the root as its reason. When the root's action is Apply, each dependent is handled on its own, in the 3.8 order. Under A the root's action is its `recommended_action`; in the walk-through it is the user's answer, and the root's confirmation line says the dependents followed.
 
 **Report.** Close with the failures first (an edit or append that failed), then each finding carried out in bulk with its outcome and reason, then one count line by action (for example `Applied 7 changes; deferred 1 to Open Questions; skipped 1.`) and one line saying whether the document is ready or what is still open. After D the report lists only the proposed fixes not applied and the decisions open. Then continue to Phase 5.
 
-**Walk-through.** Take the proposed fixes first, then the decisions, each in the 3.8 order. For each finding, print a block, then ask:
+**Walk-through.** Take the proposed fixes first, then the decisions, each in the 3.8 order, except that a root comes before its dependents wherever they would sort. For each finding, print a block, then ask:
 
 ```
 ## Finding {N} of {M} — {severity} {plain-English title}
@@ -386,7 +386,7 @@ D. Auto-resolve with best judgment on the rest
 Mark the option that matches the finding's `recommended_action` with `(recommended)`; D is never marked. Omit A when the finding has no `suggested_fix`, omit D for the last finding to be presented, and omit B when the document cannot be written. After each answer, print a one-line confirmation (for example `→ Skipped.`) before the next finding.
 
 - **Apply** adds the finding to the Apply set. **Defer** appends it now. **Skip** records no action.
-- **Auto-resolve with best judgment on the rest** carries out the `recommended_action` of this finding and every finding not yet presented, as in routing option A (cascade included), without further questions. Apply choices already collected join the same edit pass.
+- **Auto-resolve with best judgment on the rest** carries out the `recommended_action` of this finding and every finding not yet presented or settled by a cascade, roots first, as in routing option A (cascade included), without further questions. Apply choices already collected join the same edit pass.
 
 ### R29 Rejected-Finding Suppression (Round 2+)
 
@@ -427,11 +427,11 @@ These are pipeline artifacts and must not be flagged for removal.
 
 **Stem:** `What next?`
 
-Phase 4 has already made every edit by now, so no option applies anything. Let `fixes_applied_count` be the number of edits made to the document this session: the `safe_auto` fixes applied in Phase 4 plus the Apply choices carried out by the routing step. Appends to Open Questions do not count.
+Phase 4 has already made every change by now, so no option applies anything. The document has changed when this session made any edit or any append to Open Questions: a `safe_auto` fix applied in Phase 4, an Apply choice carried out by the routing step, or a Defer.
 
-**Options (three by default; two when nothing was edited):**
+**Options (three by default; two when the document has not changed):**
 
-When `fixes_applied_count > 0`:
+When the document has changed:
 
 ```
 A. Proceed to <next stage>
@@ -439,7 +439,7 @@ B. Re-review
 C. Exit without further action
 ```
 
-When `fixes_applied_count == 0` (for example, nothing was actionable, or every choice was Skip or Defer, or the user took routing option D):
+When the document has not changed (for example, nothing was actionable, or every choice was Skip, or the user took routing option D with no `safe_auto` fix applied):
 
 ```
 A. Proceed to <next stage>
