@@ -669,9 +669,10 @@ async function rejectPending(
  * The second argument of the pinned v2 session calls (`RequestOptions` in
  * `@opencode/client` 2.4.2: `signal`, `headers`, `onActivity`). The port passes
  * only `signal`, so a call still pending at its deadline is aborted rather
- * than left running. The types declare it; whether the in-process session
- * domain honors it at runtime is not observed (HARNESSES.md, "v2 deadlines"),
- * so the core never relies on it: a call past its deadline is abandoned and
+ * than left running. The types declare it, and the host's promise adapter
+ * forwards it from 2.4.2, the v2 floor (by host source); a cancel of a read in
+ * flight is not observed on a real host (HARNESSES.md, "v2 deadlines"), so the
+ * core never relies on it: a call past its deadline is abandoned and
  * reported unverified or uncertain, and a message write is never resent.
  */
 export interface V2RequestOptions {
