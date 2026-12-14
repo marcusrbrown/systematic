@@ -98,7 +98,7 @@
   },
   "peerDependencies": {
     "@opencode-ai/plugin": ">=1.18.29",
-    "@opencode/plugin": ">=2.2.5",
+    "@opencode/plugin": ">=2.4.2",
     "@earendil-works/pi-coding-agent": "^1.0.0",
     "typebox": "^1.1.38"
   },

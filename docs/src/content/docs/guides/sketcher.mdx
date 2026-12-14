@@ -41,7 +41,7 @@ A `sketcher` request offers only the tools the `tools` setting selects. Every ot
 | `execute` | The Code Mode `execute` tool | The host's Code Mode catalog, under your permissions. |
 | `both` | The shell tool and `execute` | Both of the above. |
 
-`execute` reaches the shell only when the host's full Code Mode is on (`experimental.full_codemode` in the host config, host 2.3.2 or later). With the flag off, `execute` reaches no shell. With the flag on, the shell and the file tools move inside `execute`, and a shell call made there still asks under your `ask` rules and is refused under your `deny` rules. 
+`execute` reaches the shell only when the host's full Code Mode is on (`experimental.full_codemode` in the host config). With the flag off, `execute` reaches no shell. With the flag on, the shell and the file tools move inside `execute`, and a shell call made there still asks under your `ask` rules and is refused under your `deny` rules. 
 Through `execute` the model reaches the host's own catalog. It does not reach Systematic's tools: `systematic_skill`, `systematic_search` and the child-control tools are not available to a `sketcher` session by any path.
 
 If the host cannot offer the setting as written, one diagnostic per session says so and nothing takes its place. For example, `shell` on a host that offers no direct shell tool leaves the request with no tool. The one exception is `both` on a host that has moved the shell inside `execute`: the request offers `execute` alone and no diagnostic is reported. The prompt still names both tools, because it is composed before the host builds the request.
