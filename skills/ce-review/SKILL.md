@@ -928,5 +928,3 @@ The skill tool returns this file as text. It does not load any file named below,
 - `references/review-output-template.md` — read in Stage 6 before assembling the final report.
 
 If a read of any file in this skill's directory fails or the harness refuses it (permission, missing file, truncation), the review cannot run. Do not rebuild the file from memory, write reviewer or validator prompts, schemas, or scope rules by hand, or give a verdict. Stop and report each unreadable file with its error text, that no review was performed, and that the user can allow reads of this skill's directory (the `Base directory for this skill:` path) or run in an interactive session. Output from reviewers that already ran is not a review result.
-
-A reviewer or validator that reports it could not read a file its brief named returned nothing usable: record the persona `malformed`, with no re-ask, and the validator `failed` with that reason.
