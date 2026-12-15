@@ -65,6 +65,8 @@ export interface SkillAccessScenario {
   systematic?: Record<string, unknown>
   /** The user's top-level permission rules. Defaults to {@link ASK_EVERY_EXTERNAL_DIRECTORY}. */
   permissions?: (paths: SkillAccessPaths) => readonly unknown[]
+  /** Plants files in the extracted package or beside it, before the host starts. */
+  prepare?: (paths: SkillAccessPaths) => void
   /** The tool calls the scripted model makes, one per step. */
   calls: (paths: SkillAccessPaths) => readonly SkillAccessCall[]
   /** Files whose text is read back before the fixture is removed. */
@@ -136,6 +138,7 @@ export async function runSkillAccess(
       JSON.stringify(scenario.systematic ?? {}),
     )
 
+    scenario.prepare?.(paths)
     const calls = scenario.calls(paths)
     let round = 0
     const model = startProgrammableModelServer((body): ProgrammableTurn => {

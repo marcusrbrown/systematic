@@ -26,6 +26,7 @@ import {
   type RealPath,
   resolveReal,
   type SkillAccessRequest,
+  skillsRootOf,
   type ToolCallEvent,
   type ToolOf,
 } from '../../src/lib/opencode-v2-skill-access.js'
@@ -82,12 +83,19 @@ const SESSION = 'ses_one'
 const MESSAGE = 'msg_one'
 const CALL = 'call_one'
 
-/** A tool table that knows one call, made by `tool`. */
+const READ_TARGET = `${ROOT}/ce-review/references/diff-scope.md`
+
+/** A tool table that knows one call, made by `tool`; a `read` names `path`, a file inside the root unless told otherwise. */
 const callBy =
-  (tool: string): ToolOf =>
+  (
+    tool: string,
+    path: string | undefined = tool === 'read' ? READ_TARGET : undefined,
+  ): ToolOf =>
   (sessionID, messageID, callID) =>
     sessionID === SESSION && messageID === MESSAGE && callID === CALL
-      ? tool
+      ? path === undefined
+        ? { tool }
+        : { tool, path }
       : undefined
 
 function request(
@@ -168,15 +176,6 @@ describe('isInsideSkillsRoot', () => {
     )
   })
 
-  test('a root that is itself a symlink is compared by its real path', () => {
-    const linked = fakeRealPath([...EXISTING, '/store', '/store/ce-review'], {
-      '/pkg/skills': '/store',
-    })
-    expect(isInsideSkillsRoot(`${ROOT}/ce-review/*`, ROOT, linked)).toBe(true)
-    expect(isInsideSkillsRoot('/store/ce-review/*', ROOT, linked)).toBe(true)
-    expect(isInsideSkillsRoot('/elsewhere/dir/*', ROOT, linked)).toBe(false)
-  })
-
   test('a directory that does not exist yet resolves through its nearest existing ancestor', () => {
     expect(isInsideSkillsRoot(`${ROOT}/ce-review/new-dir/*`, ROOT, real)).toBe(
       true,
@@ -221,6 +220,56 @@ describe('isInsideSkillsRoot when a path cannot be read', () => {
     )
     expect(isInsideSkillsRoot('/elsewhere/dir/not-yet/*', ROOT, real)).toBe(
       false,
+    )
+  })
+})
+
+describe('skillsRootOf', () => {
+  test('a skills directory that is a real child of the package gives its real path', () => {
+    expect(skillsRootOf('/pkg', real)).toBe('/pkg/skills')
+  })
+
+  test('a package reached through a link gives the real skills path under the real package', () => {
+    const linked = fakeRealPath(
+      [...EXISTING, '/store', '/store/pkg', '/store/pkg/skills'],
+      {
+        '/pkg': '/store/pkg',
+      },
+    )
+    expect(skillsRootOf('/pkg', linked)).toBe('/store/pkg/skills')
+  })
+
+  test('a skills directory that is a link leading outside the package allows nothing', () => {
+    const linked = fakeRealPath(EXISTING, { '/pkg/skills': '/elsewhere/dir' })
+    expect(skillsRootOf('/pkg', linked)).toBeUndefined()
+  })
+
+  test('a skills directory that links to the package root or above allows nothing', () => {
+    for (const target of ['/pkg', '/']) {
+      const linked = fakeRealPath(EXISTING, { '/pkg/skills': target })
+      expect(skillsRootOf('/pkg', linked)).toBeUndefined()
+    }
+  })
+
+  test('a skills directory that links to another place inside the package is accepted by its real path', () => {
+    const linked = fakeRealPath([...EXISTING, '/pkg/dist-skills'], {
+      '/pkg/skills': '/pkg/dist-skills',
+    })
+    expect(skillsRootOf('/pkg', linked)).toBe('/pkg/dist-skills')
+  })
+
+  test('a package or skills directory that fails with anything but a missing path allows nothing', () => {
+    for (const code of ['EACCES', 'ELOOP', 'EIO', undefined]) {
+      expect(
+        skillsRootOf('/pkg', failingAt('/pkg/skills', code)),
+      ).toBeUndefined()
+      expect(skillsRootOf('/pkg', failingAt('/pkg', code))).toBeUndefined()
+    }
+  })
+
+  test('a package that does not exist resolves textually, skills below it', () => {
+    expect(skillsRootOf('/nowhere/pkg', fakeRealPath([]))).toBe(
+      '/nowhere/pkg/skills',
     )
   })
 })
@@ -282,8 +331,27 @@ describe('allowsSkillAccess', () => {
     }
   })
 
-  test('the read-class allowlist is exactly read, grep and glob', () => {
-    expect([...READ_CLASS_TOOLS].sort()).toEqual(['glob', 'grep', 'read'])
+  test('the read-class allowlist is the host readers and four read-only code tools', () => {
+    expect([...READ_CLASS_TOOLS].sort()).toEqual([
+      'aft_outline',
+      'aft_search',
+      'aft_zoom',
+      'ast_grep_search',
+      'glob',
+      'grep',
+      'read',
+    ])
+  })
+
+  test('each listed code tool is allowed on a directory ask inside the root', () => {
+    for (const tool of [
+      'aft_outline',
+      'aft_zoom',
+      'aft_search',
+      'ast_grep_search',
+    ]) {
+      expect(allowsSkillAccess(request(), ROOT, callBy(tool), real)).toBe(true)
+    }
   })
 
   test('a write, an edit, a shell call and a tool nobody listed keep the ask', () => {
@@ -296,8 +364,101 @@ describe('allowsSkillAccess', () => {
       'webfetch',
       'some_plugin_tool',
       'Read',
+      'ast_grep_replace',
+      'aft_inspect',
+      'aft_callgraph',
+      'aft_conflicts',
+      'aft_safety',
+      'aft_code_read',
+      'aft_code_grep',
     ]) {
       expect(allowsSkillAccess(request(), ROOT, callBy(tool), real)).toBe(false)
+    }
+  })
+
+  test('a read of a file inside the root is allowed, and so is a read of the root directory', () => {
+    expect(
+      allowsSkillAccess(request(), ROOT, callBy('read', READ_TARGET), real),
+    ).toBe(true)
+    expect(
+      allowsSkillAccess(
+        request({ resources: [`${ROOT}/*`] }),
+        ROOT,
+        callBy('read', ROOT),
+        real,
+      ),
+    ).toBe(true)
+  })
+
+  test('a read whose input names no usable path keeps the ask', () => {
+    const noPath: ToolOf = (...args) => {
+      const call = callBy('read')(...args)
+      return call === undefined ? undefined : { tool: call.tool }
+    }
+    expect(allowsSkillAccess(request(), ROOT, noPath, real)).toBe(false)
+  })
+
+  test('a read of a relative or home-relative path keeps the ask, whatever its directory resource says', () => {
+    for (const relative of [
+      'ce-review/references/diff-scope.md',
+      './diff-scope.md',
+      '../skills/ce-review/references/diff-scope.md',
+      '~/diff-scope.md',
+      '',
+    ]) {
+      expect(
+        allowsSkillAccess(request(), ROOT, callBy('read', relative), real),
+      ).toBe(false)
+    }
+  })
+
+  test('a read of a file outside the root keeps the ask even though the resource is inside', () => {
+    for (const target of [
+      '/elsewhere/dir/note.txt',
+      '/pkg/skills-other/x/file.md',
+      `${ROOT}/../elsewhere/note.txt`,
+    ]) {
+      expect(
+        allowsSkillAccess(request(), ROOT, callBy('read', target), real),
+      ).toBe(false)
+    }
+  })
+
+  test('a read of a file symlink that leads out keeps the ask, one that stays inside does not', () => {
+    const linked = fakeRealPath(
+      [
+        ...EXISTING,
+        '/elsewhere/dir/note.txt',
+        `${ROOT}/ce-review/references/real.md`,
+      ],
+      {
+        [`${ROOT}/ce-review/references/leak.md`]: '/elsewhere/dir/note.txt',
+        [`${ROOT}/ce-review/references/alias.md`]: `${ROOT}/ce-review/references/real.md`,
+      },
+    )
+    expect(
+      allowsSkillAccess(
+        request(),
+        ROOT,
+        callBy('read', `${ROOT}/ce-review/references/leak.md`),
+        linked,
+      ),
+    ).toBe(false)
+    expect(
+      allowsSkillAccess(
+        request(),
+        ROOT,
+        callBy('read', `${ROOT}/ce-review/references/alias.md`),
+        linked,
+      ),
+    ).toBe(true)
+  })
+
+  test('grep and glob are checked by directory only, whatever their input holds', () => {
+    for (const tool of ['grep', 'glob']) {
+      expect(
+        allowsSkillAccess(request(), ROOT, callBy(tool, '/elsewhere/x'), real),
+      ).toBe(true)
     }
   })
 
@@ -420,7 +581,7 @@ describe('createToolTracker', () => {
     const tracker = createToolTracker()
     expect(tracker.toolOf(SESSION, MESSAGE, CALL)).toBeUndefined()
     tracker.begin(event())
-    expect(tracker.toolOf(SESSION, MESSAGE, CALL)).toBe('read')
+    expect(tracker.toolOf(SESSION, MESSAGE, CALL)?.tool).toBe('read')
     tracker.end(event())
     expect(tracker.toolOf(SESSION, MESSAGE, CALL)).toBeUndefined()
   })
@@ -430,9 +591,40 @@ describe('createToolTracker', () => {
     tracker.begin(event())
     tracker.begin(event({ sessionID: 'ses_two', tool: 'write' }))
     tracker.begin(event({ messageID: 'msg_two', tool: 'edit' }))
-    expect(tracker.toolOf(SESSION, MESSAGE, CALL)).toBe('read')
-    expect(tracker.toolOf('ses_two', MESSAGE, CALL)).toBe('write')
-    expect(tracker.toolOf(SESSION, 'msg_two', CALL)).toBe('edit')
+    expect(tracker.toolOf(SESSION, MESSAGE, CALL)?.tool).toBe('read')
+    expect(tracker.toolOf('ses_two', MESSAGE, CALL)?.tool).toBe('write')
+    expect(tracker.toolOf(SESSION, 'msg_two', CALL)?.tool).toBe('edit')
+  })
+
+  test('a read keeps the path from its input, and nothing else of the input', () => {
+    const tracker = createToolTracker()
+    tracker.begin(event({ input: { path: '/a/b.md', offset: 3, secret: 'x' } }))
+    expect(tracker.toolOf(SESSION, MESSAGE, CALL)).toEqual({
+      tool: 'read',
+      path: '/a/b.md',
+    })
+  })
+
+  test('a read whose input has no string path keeps the tool alone', () => {
+    for (const input of [
+      undefined,
+      null,
+      'x',
+      7,
+      {},
+      { path: 3 },
+      { filePath: '/a' },
+    ]) {
+      const tracker = createToolTracker()
+      tracker.begin(event({ input }))
+      expect(tracker.toolOf(SESSION, MESSAGE, CALL)).toEqual({ tool: 'read' })
+    }
+  })
+
+  test('only a read keeps a path: another tool never has one', () => {
+    const tracker = createToolTracker()
+    tracker.begin(event({ tool: 'grep', input: { path: '/a/b' } }))
+    expect(tracker.toolOf(SESSION, MESSAGE, CALL)).toEqual({ tool: 'grep' })
   })
 
   test('an event with a missing or mistyped field records nothing', () => {
@@ -451,7 +643,7 @@ describe('createToolTracker', () => {
       tracker.begin(event({ id: `call_${index}` }))
     }
     expect(tracker.toolOf(SESSION, MESSAGE, 'call_0')).toBeUndefined()
-    expect(tracker.toolOf(SESSION, MESSAGE, 'call_1099')).toBe('read')
+    expect(tracker.toolOf(SESSION, MESSAGE, 'call_1099')?.tool).toBe('read')
   })
 })
 
@@ -489,6 +681,41 @@ describe('on the real file system', () => {
     expect(isInsideSkillsRoot(path.join(skills, 'evil/new/*'), skills)).toBe(
       false,
     )
+  })
+
+  test('a read of a file symlink inside the root that points outside keeps the ask; a plain file is allowed', () => {
+    const references = path.join(skills, 'ce-review/references')
+    const plain = path.join(references, 'plain.md')
+    const leak = path.join(references, 'leak.md')
+    const secret = path.join(outside, 'secret.txt')
+    fs.writeFileSync(plain, 'plain\n')
+    fs.writeFileSync(secret, 'secret\n')
+    fs.symlinkSync(secret, leak, 'file')
+    const root = skillsRootOf(path.join(temp, 'pkg'))
+    expect(root).toBe(skills)
+    const asked = request({ resources: [`${references}/*`] })
+    expect(allowsSkillAccess(asked, skills, callBy('read', plain))).toBe(true)
+    expect(allowsSkillAccess(asked, skills, callBy('read', leak))).toBe(false)
+    expect(
+      allowsSkillAccess(
+        asked,
+        skills,
+        callBy('read', path.join(references, 'not-yet.md')),
+      ),
+    ).toBe(true)
+  })
+
+  test('a skills directory that is a symlink out of the package allows nothing, a package reached through a link still works', () => {
+    const pkg = path.join(temp, 'pkg')
+    fs.renameSync(skills, path.join(temp, 'moved-skills'))
+    fs.symlinkSync(path.join(temp, 'moved-skills'), skills, 'dir')
+    expect(skillsRootOf(pkg)).toBeUndefined()
+
+    fs.rmSync(skills)
+    fs.renameSync(path.join(temp, 'moved-skills'), skills)
+    const viaLink = path.join(temp, 'pkg-link')
+    fs.symlinkSync(pkg, viaLink, 'dir')
+    expect(skillsRootOf(viaLink)).toBe(skills)
   })
 
   test('a sibling directory and the outside directory are not inside', () => {
@@ -587,14 +814,21 @@ describe('installSkillAccess', () => {
       const inside = path.join(temp, 'skills/ce-review/*')
       const elsewhere = path.join(temp, 'other/*')
 
-      begin?.({ tool: 'read', sessionID: SESSION, messageID: MESSAGE, id: 'r' })
-      begin?.({
-        tool: 'write',
+      const call = (tool: string, id: string, input?: object) => ({
+        tool,
         sessionID: SESSION,
         messageID: MESSAGE,
-        id: 'w',
+        id,
+        input,
       })
-      begin?.({ tool: 'read', sessionID: SESSION, messageID: MESSAGE, id: 'o' })
+      begin?.(
+        call('read', 'r', { path: path.join(temp, 'skills/ce-review/a.md') }),
+      )
+      begin?.(call('write', 'w', { path: path.join(temp, 'skills/a.md') }))
+      begin?.(call('read', 'o', { path: path.join(temp, 'other/a.md') }))
+      begin?.(call('read', 'n'))
+      begin?.(call('read', 'rel', { path: 'ce-review/a.md' }))
+      begin?.(call('aft_outline', 'out', { target: 'ignored' }))
 
       const reading = ask(inside, 'r')
       evaluate?.(reading)
@@ -612,11 +846,21 @@ describe('installSkillAccess', () => {
       evaluate?.(unknown)
       expect(unknown.effect).toBe('ask')
 
+      for (const id of ['n', 'rel']) {
+        const noUsablePath = ask(inside, id)
+        evaluate?.(noUsablePath)
+        expect(noUsablePath.effect).toBe('ask')
+      }
+
+      const outline = ask(inside, 'out')
+      evaluate?.(outline)
+      expect(outline.effect).toBe('allow')
+
       const denied = { ...ask(inside, 'r'), effect: 'deny' }
       evaluate?.(denied)
       expect(denied.effect).toBe('deny')
 
-      end?.({ tool: 'read', sessionID: SESSION, messageID: MESSAGE, id: 'r' })
+      end?.(call('read', 'r'))
       const afterEnd = ask(inside, 'r')
       evaluate?.(afterEnd)
       expect(afterEnd.effect).toBe('ask')
@@ -646,6 +890,29 @@ describe('installSkillAccess', () => {
     expect(errorSpy.mock.calls.map((call) => String(call[0]))).toEqual([
       'systematic: skill access permission hook failed: resources unavailable',
     ])
+  })
+
+  test('a skills directory that links out of the package registers nothing and reports once', async () => {
+    const temp = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'oc-v2-skill-access-link-')),
+    )
+    try {
+      fs.mkdirSync(path.join(temp, 'pkg'))
+      fs.mkdirSync(path.join(temp, 'elsewhere'))
+      fs.symlinkSync(
+        path.join(temp, 'elsewhere'),
+        path.join(temp, 'pkg/skills'),
+        'dir',
+      )
+      const fake = host()
+      const { input, reports } = install(fake, path.join(temp, 'pkg'))
+      await installSkillAccess(input)
+      expect(fake.registered).toEqual([])
+      expect(reports).toHaveLength(1)
+      expect(reports[0]).toContain('not inside the package')
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true })
+    }
   })
 
   test('a location with a workspace registers nothing and reports nothing', async () => {

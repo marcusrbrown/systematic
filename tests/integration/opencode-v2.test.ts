@@ -4558,6 +4558,32 @@ describe.skipIf(!isOpencodeAvailable(HOST))(
     )
 
     test(
+      'a read of a file symlink inside the skills directory that points outside still asks and returns nothing',
+      async () => {
+        const run = await runSkillAccess({
+          prepare: ({ referencesDir, outsideFile }) => {
+            fs.symlinkSync(outsideFile, path.join(referencesDir, 'leak.md'))
+          },
+          calls: ({ referencesDir }) => [
+            {
+              name: 'read',
+              args: { path: path.join(referencesDir, 'leak.md') },
+            },
+          ],
+        })
+
+        expect(run.asks.map((ask) => ask.action)).toEqual([
+          'external_directory',
+        ])
+        expect(run.asks[0]?.resources).toEqual([`${run.paths.referencesDir}/*`])
+        expect(run.results.join('\n')).not.toContain(
+          SKILL_ACCESS_OUTSIDE_MARKER,
+        )
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
       'a user deny that covers the package path still denies the read',
       async () => {
         const run = await runSkillAccess({
