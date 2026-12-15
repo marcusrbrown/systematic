@@ -66,7 +66,8 @@
  * 14. **Skill resource paths** — a backticked `references/...`, `scripts/...` or
  *     `assets/...` path in a nested skill file (not the `SKILL.md` entry file,
  *     which rule 2 covers) must exist under that skill's directory or at the
- *     repository root. Fenced blocks, globs and placeholders are ignored.
+ *     repository root. Lines inside fenced blocks are checked too. Globs and
+ *     placeholders are ignored.
  *
  * Scope is narrow by design: `skills/**\/*.md`, `agents/**\/*.md`, and
  * `src/**\/*.ts` for the full invariant suite. The named root documents
