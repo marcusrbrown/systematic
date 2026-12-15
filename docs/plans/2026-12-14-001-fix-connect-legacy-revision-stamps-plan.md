@@ -1,7 +1,7 @@
 ---
 title: "fix: Restore revision stamps on five legacy ce:connect report rows"
 type: fix
-status: active
+status: completed
 date: 2026-12-14
 ---
 
