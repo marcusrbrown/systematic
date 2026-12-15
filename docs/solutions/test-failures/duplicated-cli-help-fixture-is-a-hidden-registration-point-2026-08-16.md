@@ -49,8 +49,8 @@ Trusting the unit suite as a proxy for "the change is wired up." Unit tests impo
 Update the copy. The change is one line — adding the new case id to the `--case <id>` line — and the useful part is the check that proves the two agree:
 
 ```bash
-diff <(sed -n '38,49p' tests/integration/eval-runner.test.ts) \
-     <(sed -n '754,765p' scripts/run-evals.ts)
+diff <(sed -n '94,104p' tests/integration/eval-runner.test.ts) \
+     <(sed -n '761,771p' scripts/run-evals.ts)
 ```
 
 Empty output means they match.
