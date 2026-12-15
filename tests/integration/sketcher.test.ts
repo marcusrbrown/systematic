@@ -26,6 +26,7 @@ import {
   createIsolatedFixture,
   createOpencodeV2Client,
   destroyIsolatedFixture,
+  EXACT_OPENCODE_VERSION,
   extractPackagedPlugin,
   getOpencodeAvailability,
   type IsolatedFixture,
@@ -47,10 +48,15 @@ import {
 } from './fixtures/opencode-host.js'
 
 // The host's Code Mode agents guide, as its source writes it: the heading of the
-// full guide or of the `llm()`-only one, and the sentence that follows.
+// 2.4.3 guide (`agent()` and `llm()`), of the full guide from 2.4.4 (`agent()`,
+// `agent.start()` and `llm()`) or of the `llm()`-only one, and the sentence that follows.
 const AGENTS_GUIDE_HEADING =
-  /## (?:agent\(\), agent\.start\(\) and )?llm\(\) in Code Mode/
+  /## (?:agent\(\)(?:, agent\.start\(\))? and )?llm\(\) in Code Mode/
 const AGENTS_GUIDE_SENTENCE = 'Scripts you run with `execute` also have'
+// The host adds the guide (instruction key `core/codemode-agents`) from 2.4.3;
+// a host below that has no such entry, with the flag on or off.
+const HOST_HAS_AGENTS_GUIDE =
+  Bun.semver.order(EXACT_OPENCODE_VERSION, '2.4.3') >= 0
 
 const MCP_FIXTURE_PATH = path.resolve(
   import.meta.dir,
@@ -817,8 +823,20 @@ if (HOST === 'v2') {
                 ORCHESTRATOR,
                 'SK32o',
               )
-              expect(hasGuide(systemText(orchestrator))).toBe(true)
-              expect(systemText(orchestrator)).toContain(AGENTS_GUIDE_SENTENCE)
+              // A host below 2.4.3 sends no guide to any agent, so there is
+              // nothing for the setting to keep or cut.
+              expect(hasGuide(systemText(orchestrator))).toBe(
+                HOST_HAS_AGENTS_GUIDE,
+              )
+              if (HOST_HAS_AGENTS_GUIDE) {
+                expect(systemText(orchestrator)).toContain(
+                  AGENTS_GUIDE_SENTENCE,
+                )
+              } else {
+                expect(systemText(orchestrator)).not.toContain(
+                  AGENTS_GUIDE_SENTENCE,
+                )
+              }
 
               const sketcher = await firstRequest(host, SKETCHER, 'SK32s')
               const whole = [
@@ -838,8 +856,16 @@ if (HOST === 'v2') {
                   'execute',
                   'shell',
                 ])
-                expect(hasGuide(systemText(sketcher))).toBe(true)
-                expect(systemText(sketcher)).toContain(AGENTS_GUIDE_SENTENCE)
+                expect(hasGuide(systemText(sketcher))).toBe(
+                  HOST_HAS_AGENTS_GUIDE,
+                )
+                if (HOST_HAS_AGENTS_GUIDE) {
+                  expect(systemText(sketcher)).toContain(AGENTS_GUIDE_SENTENCE)
+                } else {
+                  expect(systemText(sketcher)).not.toContain(
+                    AGENTS_GUIDE_SENTENCE,
+                  )
+                }
               }
             },
             TIMEOUT_MS,
