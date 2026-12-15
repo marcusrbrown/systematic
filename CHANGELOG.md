@@ -4,6 +4,30 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.43.2](https://github.com/marcusrbrown/systematic/compare/v3.43.1...v3.43.2) (2026-12-15)
+
+### Bug Fixes
+
+* **connect:** restore revision stamps on report rows stored before revisions ([#1745](https://github.com/marcusrbrown/systematic/issues/1745)) ([526f3e2](https://github.com/marcusrbrown/systematic/commit/526f3e2e79ed6d50556b493356ba462ff8e96586))
+* **skills:** remove pointers to reference files that do not exist, and check for them ([#1742](https://github.com/marcusrbrown/systematic/issues/1742)) ([452c533](https://github.com/marcusrbrown/systematic/commit/452c533a5c5b6dce8a499b85c4818e890531ee84))
+
+### Build System
+
+* **deps:** update Pi to v1.9.1 ([#1729](https://github.com/marcusrbrown/systematic/issues/1729)) ([8fcaf62](https://github.com/marcusrbrown/systematic/commit/8fcaf621fb5b32456c1ab9c000a6e52da981182c))
+
+### Documentation
+
+* **scripts:** say the resource path rule checks fenced lines ([#1748](https://github.com/marcusrbrown/systematic/issues/1748)) ([513ad83](https://github.com/marcusrbrown/systematic/commit/513ad83c6bcd00a39a725cc4229bb044e15734b4))
+
+### Tests
+
+* **sketcher:** assert the Code Mode agents guide only where the host has it ([#1747](https://github.com/marcusrbrown/systematic/issues/1747)) ([67ec3d4](https://github.com/marcusrbrown/systematic/commit/67ec3d470a99465aedfd8b28f53797a6c4d3a914))
+
+### Miscellaneous Chores
+
+* **deps:** update bfra-me/.github to v4.49.0 ([#1741](https://github.com/marcusrbrown/systematic/issues/1741)) ([1a445a2](https://github.com/marcusrbrown/systematic/commit/1a445a266586737fdce3d301058392f48b9893b3))
+* **deps:** update fro-bot/agent to v0.166.0 ([#1738](https://github.com/marcusrbrown/systematic/issues/1738)) ([f9e8cee](https://github.com/marcusrbrown/systematic/commit/f9e8ceeec2fd3416ed685b6fe763f9f87cadbe3f))
+
 ## [3.43.1](https://github.com/marcusrbrown/systematic/compare/v3.43.0...v3.43.1) (2026-12-15)
 
 ### Bug Fixes
