@@ -1005,6 +1005,104 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       TIMEOUT_MS,
     )
 
+    test(
+      'the direct systematic_search stays offered and a script in execute reaches the same search as tools.systematic.code.search, and nothing else of Systematic',
+      async () => {
+        const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
+        fs.mkdirSync(path.join(fixture.projectDir, 'docs/solutions'), {
+          recursive: true,
+        })
+        fs.writeFileSync(
+          path.join(fixture.projectDir, 'docs/solutions/zebra-flake.md'),
+          '---\ntitle: Zebra crossing flake\nsymptoms:\n  - zebra flake on retry\n---\n\nThe zebra flake appears when retries overlap.\n',
+        )
+        const probe = createToolHookProbe(fixture.tempRoot, {
+          blockPrefixes: [],
+        })
+        const toolModel = startToolModelServer()
+        const host = await startAgentHost(pluginSpec, toolModel, {
+          plugins: [probe.spec, pluginSpec],
+        })
+        const code = [
+          'const paths = []',
+          'let offset = 0',
+          'for (let page = 0; page < 20; page++) {',
+          '  const result = await search({ limit: 100, offset })',
+          '  paths.push(...result.items.map((item) => item.path))',
+          '  if (!result.next) break',
+          '  offset = result.next.offset',
+          '}',
+          "const found = await tools.systematic.code.search({ query: 'zebra flake retry' })",
+          'const attempts = {}',
+          "for (const name of ['systematic_skill', 'systematic_task_message', 'systematic_task_status', 'systematic_task_cancel']) {",
+          '  try {',
+          '    await tools[name]({})',
+          "    attempts[name] = 'returned'",
+          '  } catch (error) {',
+          '    attempts[name] = String(error && error.message ? error.message : error).slice(0, 200)',
+          '  }',
+          '}',
+          'return { paths, found, attempts }',
+        ].join('\n')
+        try {
+          const viaExecute = await callTool(host, toolModel, {
+            tool: 'execute',
+            args: { code },
+            agent: 'build',
+          })
+          const direct = await callTool(host, toolModel, {
+            tool: 'systematic_search',
+            args: { query: 'zebra flake retry' },
+            agent: 'build',
+          })
+
+          // The direct tool is still offered next to `execute`: the catalog copy
+          // did not replace it.
+          expect([...toolModel.toolNames]).toContain('systematic_search')
+          expect([...toolModel.toolNames]).toContain('execute')
+          expect([...toolModel.toolNames]).not.toContain(
+            'systematic_code_search',
+          )
+          expect(direct).toContain('docs/solutions/zebra-flake.md')
+
+          const result = JSON.parse(viaExecute) as {
+            paths: string[]
+            found: unknown
+            attempts: Record<string, string>
+          }
+          expect(result.paths).toContain('tools.systematic.code.search')
+          expect(
+            result.paths.filter((entry) => entry.includes('systematic')),
+          ).toEqual(['tools.systematic.code.search'])
+          const foundText =
+            typeof result.found === 'string'
+              ? result.found
+              : JSON.stringify(result.found)
+          expect(foundText).toContain('docs/solutions/zebra-flake.md')
+          expect(foundText).toContain('Zebra crossing flake')
+          for (const name of [
+            'systematic_skill',
+            'systematic_task_message',
+            'systematic_task_status',
+            'systematic_task_cancel',
+          ]) {
+            expect(result.attempts[name]).toContain(`Unknown tool '${name}'`)
+          }
+          // The registry id the host reports for the nested call.
+          expect(
+            probe
+              .events()
+              .filter((event) => event.agent === 'build')
+              .map((event) => event.tool),
+          ).toEqual(['execute', 'systematic_code_search', 'systematic_search'])
+        } finally {
+          toolModel.stop()
+          await host.server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
     // The parent dispatches the researcher through `subagent`, the child calls
     // the plugin's search tool, and the result travels back to the parent.
     const PARENT_DIRECTIVE = '@@PARENT-DISPATCH'

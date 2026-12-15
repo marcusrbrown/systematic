@@ -11,6 +11,7 @@ import {
   READ_ONLY_AGENT_NAMES,
   READ_ONLY_TOOL_ALLOWLIST,
 } from '../../src/lib/opencode-v2-tool-guard.js'
+import { SEARCH_CODE_TOOL_ID } from '../../src/lib/search-tool.js'
 
 interface RecordedHook {
   name: string
@@ -81,15 +82,21 @@ async function install(
 const RESEARCHER = 'connections-researcher'
 
 describe('the allowlist', () => {
-  test('is exactly read, search, skill and the two Systematic tools', () => {
+  test('is exactly read, search, skill, the Systematic skill and search tools and the search catalog copy', () => {
     expect([...READ_ONLY_TOOL_ALLOWLIST].sort()).toEqual([
       'glob',
       'grep',
       'read',
       'skill',
+      'systematic_code_search',
       'systematic_search',
       'systematic_skill',
     ])
+  })
+
+  test('holds the registry id the host gives the search catalog copy', () => {
+    expect(READ_ONLY_TOOL_ALLOWLIST).toContain(SEARCH_CODE_TOOL_ID)
+    expect(SEARCH_CODE_TOOL_ID).toBe('systematic_code_search')
   })
 
   test('names the connections researcher', () => {

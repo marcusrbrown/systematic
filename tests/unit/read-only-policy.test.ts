@@ -149,15 +149,33 @@ describe('finalDeniesFor', () => {
 })
 
 describe('the base allowlist', () => {
-  test('is read, grep, glob, skill and the two Systematic tools', () => {
+  test('is read, grep, glob, skill, the two Systematic tools and the search catalog copy', () => {
     expect([...READ_ONLY_BASE_TOOLS].sort()).toEqual([
       'glob',
       'grep',
       'read',
       'skill',
+      'systematic_code_search',
       'systematic_search',
       'systematic_skill',
     ])
+  })
+
+  test('lets a role and the researcher call the search catalog copy, which the host marks as namespaced', () => {
+    const call = {
+      tool: 'systematic_code_search',
+      namespace: 'systematic.code',
+    }
+    expect(
+      decideReadOnlyCall('oracle', { webfetch: true, mcp: true }, call),
+    ).toEqual({ allowed: true })
+    expect(
+      decideReadOnlyCall(
+        'connections-researcher',
+        { webfetch: false, mcp: false },
+        call,
+      ),
+    ).toEqual({ allowed: true })
   })
 })
 

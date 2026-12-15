@@ -58,11 +58,20 @@ export type V2ToolInputSchema = {
   additionalProperties: false
 }
 
+/**
+ * A direct tool stays out of the Code Mode catalog (`codemode: false`). A
+ * catalog tool sets a namespace and the permission key of the direct tool it
+ * copies, so a deny on that key hides both.
+ */
+export type V2ToolOptions =
+  | { codemode: false }
+  | { namespace: string; permission: string; codemode: true }
+
 export interface V2ToolDefinition {
   name: string
   description: string
   input: V2ToolInputSchema
-  options: { codemode: false }
+  options: V2ToolOptions
   execute(
     input: unknown,
     context: V2ToolContext,
@@ -72,6 +81,8 @@ export interface V2ToolDefinition {
 export interface V2ToolEditor {
   get(id: string): unknown
   add(tool: V2ToolDefinition): void
+  /** Describes a Code Mode catalog namespace. */
+  namespace(namespace: { name: string; description: string }): void
 }
 
 type DurableJson =

@@ -891,7 +891,22 @@ function eventsOf(host: ProbeHost, sessionID: string, type: string): Entry[] {
     .filter((entry) => entry.event === type)
 }
 
-/** Lists what a call inside `execute` can reach, then tries each name that should not be there. */
+/** Where the S12 scenarios plant the learning that the catalog search finds. */
+const EXEC_LEARNING = 'docs/solutions/zebra-flake.md'
+const EXEC_LEARNING_TITLE = 'Zebra crossing flake'
+
+function plantExecLearning(projectDir: string): void {
+  fs.mkdirSync(path.join(projectDir, 'docs/solutions'), { recursive: true })
+  fs.writeFileSync(
+    path.join(projectDir, EXEC_LEARNING),
+    `---\ntitle: ${EXEC_LEARNING_TITLE}\nsymptoms:\n  - zebra flake on retry\n---\n\nThe zebra flake appears when retries overlap.\n`,
+  )
+}
+
+/**
+ * Lists what a call inside `execute` can reach, calls the durable-output search
+ * at its catalog path, then tries each name that should not be there.
+ */
 const EXEC_CODE = `const paths = []
 let offset = 0
 for (let page = 0; page < 20; page++) {
@@ -899,6 +914,12 @@ for (let page = 0; page < 20; page++) {
   paths.push(...result.items.map((item) => item.path))
   if (!result.next) break
   offset = result.next.offset
+}
+let found
+try {
+  found = await tools.systematic.code.search({ query: 'zebra flake retry' })
+} catch (error) {
+  found = 'ERROR ' + String(error && error.message ? error.message : error).slice(0, 200)
 }
 const attempts = {}
 for (const name of ['systematic_skill', 'systematic_search', 'systematic_task_message', 'systematic_task_status', 'systematic_task_cancel', 'shell', 'read', 'probe_echo']) {
@@ -909,7 +930,12 @@ for (const name of ['systematic_skill', 'systematic_search', 'systematic_task_me
     attempts[name] = String(error && error.message ? error.message : error).slice(0, 200)
   }
 }
-return { paths, attempts }`
+return { paths, found, attempts }`
+
+/** The text of the `found` value a call inside `execute` returned. */
+function foundText(found: unknown): string {
+  return typeof found === 'string' ? found : JSON.stringify(found)
+}
 
 // ── Scenarios ────────────────────────────────────────────────────────────────
 
@@ -1662,8 +1688,9 @@ if (HOST === 'v2') {
         )
 
         test(
-          'S12 with execute as the only tool, a call inside it reaches the host catalog and none of Systematic tools',
+          'S12 with execute as the only tool, a call inside it reaches the host catalog and the Systematic search, and none of its other tools',
           async () => {
+            plantExecLearning(host.fixture.projectDir)
             host.setControl({
               context: {
                 [EXEC_AGENT]: {
@@ -1682,14 +1709,17 @@ if (HOST === 'v2') {
             const raw = toolResults(requests[1] ?? {})[0] ?? ''
             const result = JSON.parse(raw) as {
               paths: string[]
+              found: unknown
               attempts: Record<string, string>
             }
             note('S12', result)
             expect(chatToolNames(requests[0] ?? {})).toEqual(['execute'])
             expect(result.paths.length).toBeGreaterThan(0)
             expect(
-              result.paths.some((entry) => entry.includes('systematic')),
-            ).toBe(false)
+              result.paths.filter((entry) => entry.includes('systematic')),
+            ).toEqual(['tools.systematic.code.search'])
+            expect(foundText(result.found)).toContain(EXEC_LEARNING)
+            expect(foundText(result.found)).toContain(EXEC_LEARNING_TITLE)
             for (const name of [
               'systematic_skill',
               'systematic_search',
@@ -1945,7 +1975,7 @@ if (HOST === 'v2') {
           TIMEOUT_MS,
         )
 
-        test('S12b with the flag on and execute as the only tool, a call inside it reaches the shell and the host tools and none of Systematic tools', async () => {
+        test('S12b with the flag on and execute as the only tool, a call inside it reaches the shell, the host tools and the Systematic search, and none of its other tools', async () => {
           await withHost(
             {
               systematic: true,
@@ -1953,6 +1983,7 @@ if (HOST === 'v2') {
               config: FULL,
             },
             async (host) => {
+              plantExecLearning(host.fixture.projectDir)
               host.setControl({
                 context: { [EXEC_AGENT]: { keepTools: ['execute'] } },
               })
@@ -1965,13 +1996,19 @@ if (HOST === 'v2') {
               const requests = host.requestsFor('S12b')
               const result = JSON.parse(
                 toolResults(requests[1] ?? {})[0] ?? '{}',
-              ) as { paths: string[]; attempts: Record<string, string> }
+              ) as {
+                paths: string[]
+                found: unknown
+                attempts: Record<string, string>
+              }
               note('S12b', result)
               expect(chatToolNames(requests[0] ?? {})).toEqual(['execute'])
               expect(result.paths).toContain('tools.shell')
               expect(
-                result.paths.some((entry) => entry.includes('systematic')),
-              ).toBe(false)
+                result.paths.filter((entry) => entry.includes('systematic')),
+              ).toEqual(['tools.systematic.code.search'])
+              expect(foundText(result.found)).toContain(EXEC_LEARNING)
+              expect(foundText(result.found)).toContain(EXEC_LEARNING_TITLE)
               for (const name of [
                 'systematic_skill',
                 'systematic_search',

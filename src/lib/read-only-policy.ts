@@ -54,13 +54,19 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * This module imports nothing at runtime.
  */
 
-/** Tools every read-only agent may call. */
+/**
+ * Tools every read-only agent may call. `systematic_code_search` is the Code
+ * Mode catalog copy of `systematic_search`: a script's nested call reports that
+ * registry id, so it needs its own entry (`SEARCH_CODE_TOOL_ID` in
+ * `search-tool.ts`, which a unit test pins; this module imports nothing).
+ */
 export const READ_ONLY_BASE_TOOLS: readonly string[] = [
   'read',
   'grep',
   'glob',
   'skill',
   'systematic_search',
+  'systematic_code_search',
   'systematic_skill',
 ]
 
