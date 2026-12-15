@@ -47,6 +47,10 @@ on:
         description: Full https URL of the run-tracing collector's traces route. Empty means tracing is off. Pair it with the FRO_BOT_TRACE_TOKEN secret.
         type: string
         required: false
+      stamp-revisions:
+        description: Temporary. A JSON request for the helper's stamp-revisions operation, which restores the revision on report rows stored before revisions. Empty means nothing is stamped.
+        type: string
+        required: false
     secrets:
       OPENCODE_AUTH_JSON:
         description: Provider credentials for the agent. Prepare fails red when it is empty.
@@ -134,6 +138,8 @@ jobs:
           PARENT_MODEL: ${{ inputs.parent-model }}
           VARIANT: ${{ inputs.variant }}
           STEP_TIMEOUT: ${{ inputs.step-timeout-minutes }}
+          # Read here with the other inputs and not checked: the helper validates it.
+          STAMP_REVISIONS: ${{ inputs.stamp-revisions }}
           HAS_AUTH_JSON: ${{ secrets.OPENCODE_AUTH_JSON != '' }}
           HAS_OPENCODE_CONFIG: ${{ secrets.OPENCODE_CONFIG != '' }}
         run: |
@@ -336,6 +342,47 @@ jobs:
             echo "cache-restored=true" >> "$GITHUB_OUTPUT"
           else
             echo "cache-restored=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Temporary and opt-in: it runs only when a dispatch passes a request, so a
+      # scheduled run and a caller that passes nothing never reach it. It stamps
+      # the revision on report rows whose text was stored before revisions, using
+      # the helper's stamp-revisions operation. It runs before the visibility
+      # recheck below, which then covers the patched store. An empty cache would
+      # make every row a misleading skip, so a cache miss fails here. The probe
+      # does not take the Systematic caller's exemption that the capability check
+      # has: a release without the operation fails an opted-in run before any
+      # agent work. A request where every row is skipped is a good answer.
+      - name: Stamp revisions
+        if: inputs.stamp-revisions != ''
+        env:
+          STAMP_REVISIONS: ${{ inputs.stamp-revisions }}
+          CACHE_RESTORED: ${{ steps.state.outputs.cache-restored }}
+          HELPER_VERSION: ${{ steps.systematic.outputs.systematic-version }}
+        run: |
+          fail() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          [ "$CACHE_RESTORED" = true ] ||
+            fail "The state cache was not restored, so there is nothing to stamp."
+
+          helper="$RUNNER_TEMP/connect-helper/node_modules/@fro.bot/systematic/skills/ce-connect/scripts/connect.mjs"
+          usage=$(node "$helper" 2>&1 || true)
+          case "$usage" in
+            *"|stamp-revisions|"*) ;;
+            *) fail "The installed Systematic ${HELPER_VERSION} has no stamp-revisions operation. Pin the callee commit of a release that carries it." ;;
+          esac
+
+          export XDG_STATE_HOME="$RUNNER_TEMP/connect-state"
+          rc=0
+          answer=$(printf '%s' "$STAMP_REVISIONS" | node "$helper" stamp-revisions) || rc=$?
+          printf '%s\n' "$answer"
+          ok=$(printf '%s' "$answer" | jq -r '.ok // false' 2>/dev/null) || ok=false
+          if [ "$rc" -ne 0 ] || [ "$ok" != true ]; then
+            reason=$(printf '%s' "$answer" | jq -r '.reason // "no-answer"' 2>/dev/null) || reason=no-answer
+            fail "stamp-revisions failed: ${reason}"
           fi
 
       # The restored cache goes into the hand-off artifact, which anyone who can read
