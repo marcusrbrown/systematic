@@ -1117,21 +1117,19 @@ const SKILL_RESOURCE_PATH_REGEX =
  * in an inline code span of a nested skill file resolves to a real file.
  *
  * Scope: Markdown files under `skills/<skill>/` other than the `SKILL.md` entry
- * file (the sub-file reference check already owns the entry file). Fenced
- * blocks are skipped, since examples and shell transcripts name hypothetical
- * files. Skills cite their own resources relative to the skill root whichever
- * file names them, so the path resolves from `skills/<skill>/`. A path that
- * exists relative to the repository root instead (a skill that discusses this
- * repo's own `scripts/` files) is accepted too.
+ * file (the sub-file reference check already owns the entry file). The rule
+ * is stateless: it checks every backticked path on every line, including lines
+ * inside fenced code blocks. An example path that does not exist must be
+ * written without the `references/`, `scripts/` or `assets/` prefix, or be
+ * made real. Skills cite their own resources relative to the skill root
+ * whichever file names them, so the path resolves from `skills/<skill>/`. A
+ * path that exists relative to the repository root instead (a skill that
+ * discusses this repo's own `scripts/` files) is accepted too.
  *
- * Not checked or not recognised by this rule:
- * - a fenced block inside a blockquote is not recognised as fenced, so a path
- *   named in a quoted example is checked like prose;
+ * Not checked by this rule:
  * - file names whose segments start with a dot or contain characters other
  *   than word characters, dots and hyphens;
- * - a code span wrapped across lines;
- * - inside a fenced block, the shared fence check treats a fence-like line with
- *   trailing text as a closing fence.
+ * - a code span wrapped across lines.
  */
 export function checkSkillResourcePaths(
   rootDir: string,
@@ -1185,16 +1183,6 @@ function stripCodeSpanPadding(span: string): string {
   return span
 }
 
-/**
- * A backtick fence's info string cannot contain a backtick (CommonMark), so a
- * line that opens with three or more backticks and has another backtick after
- * the run is an inline code span, not a fence opener.
- */
-function isInlineTripleBacktickSpan(line: string): boolean {
-  const match = line.match(/^\s*`{3,}(.*)$/)
-  return match?.[1]?.includes('`') ?? false
-}
-
 function scanFileForMissingSkillResources(
   rootDir: string,
   relPath: string,
@@ -1202,15 +1190,9 @@ function scanFileForMissingSkillResources(
   content: string,
 ): SkillResourcePathViolation[] {
   const violations: SkillResourcePathViolation[] = []
-  const lines = content.split('\n')
-  let fenceMarker: FenceMarker | null = null
+  const lines = content.split(/\r?\n/)
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] ?? ''
-    if (fenceMarker !== null || !isInlineTripleBacktickSpan(line)) {
-      const fence = updateFenceMarker(line, fenceMarker)
-      fenceMarker = fence.marker
-      if (fence.isFence || fenceMarker !== null) continue
-    }
     for (const rawSpan of splitCodeSpans(line).spans) {
       const span = stripCodeSpanPadding(rawSpan)
       const resolvedPath = missingSkillResourcePath(rootDir, skill, span)

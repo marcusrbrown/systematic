@@ -6203,7 +6203,7 @@ describe('checkSkillResourcePaths', () => {
     }
   })
 
-  test('ignores paths inside fenced code blocks', () => {
+  test('reports a missing path inside a fenced block at its line', () => {
     const root = makeFixtureRepo()
     try {
       writeSkill(root, 'foo', '# foo\n')
@@ -6211,24 +6211,41 @@ describe('checkSkillResourcePaths', () => {
         root,
         'skills/foo/references/flow.md',
         [
+          'Intro.',
           '```bash',
           'cat `references/ghost.md`',
           '```',
           '~~~',
           'Open `scripts/ghost.sh`.',
           '~~~',
-          'After the fence: `references/real-miss.md`.',
         ].join('\n'),
       )
-      expect(check(root).map((v) => v.reference)).toEqual([
-        'references/real-miss.md',
+      expect(check(root).map((v) => [v.line, v.reference])).toEqual([
+        [3, 'references/ghost.md'],
+        [6, 'scripts/ghost.sh'],
       ])
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
   })
 
-  test('does not treat a triple-backtick inline span as a fence opener', () => {
+  test('passes an existing path inside a fenced block', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        ['```sh', 'cat `references/real.md`', '```'].join('\n'),
+      )
+      writeFile(root, 'skills/foo/references/real.md', '# real')
+      expect(check(root)).toEqual([])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('a triple-backtick inline span line does not disable later lines', () => {
     const root = makeFixtureRepo()
     try {
       writeSkill(root, 'foo', '# foo\n')
@@ -6241,8 +6258,8 @@ describe('checkSkillResourcePaths', () => {
           'Then open `references/ghost.md`.',
         ].join('\n'),
       )
-      writeFile(root, 'skills/foo/references/overview.md', '# overview')
       expect(check(root).map((v) => [v.line, v.reference])).toEqual([
+        [1, 'references/overview.md'],
         [3, 'references/ghost.md'],
       ])
     } finally {
@@ -6250,7 +6267,29 @@ describe('checkSkillResourcePaths', () => {
     }
   })
 
-  test('still hides paths inside a backtick fence that has an info string', () => {
+  test('reports the same line numbers for a CRLF file', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          '```references/overview.md```',
+          '',
+          'Then open `references/ghost.md`.',
+        ].join('\r\n'),
+      )
+      expect(check(root).map((v) => [v.line, v.reference])).toEqual([
+        [1, 'references/overview.md'],
+        [3, 'references/ghost.md'],
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('plain fence delimiter lines produce no violation', () => {
     const root = makeFixtureRepo()
     try {
       writeSkill(root, 'foo', '# foo\n')
@@ -6259,14 +6298,16 @@ describe('checkSkillResourcePaths', () => {
         'skills/foo/references/flow.md',
         [
           '```sh',
-          'cat `references/hidden.md`',
+          'echo hi',
           '```',
-          'After: `references/after.md`.',
+          '~~~',
+          'plain',
+          '~~~',
+          '````md',
+          '````',
         ].join('\n'),
       )
-      expect(check(root).map((v) => [v.line, v.reference])).toEqual([
-        [4, 'references/after.md'],
-      ])
+      expect(check(root)).toEqual([])
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
