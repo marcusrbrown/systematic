@@ -1870,6 +1870,7 @@ export type StampSkipReason =
   | 'other-origin'
   | 'already-stamped-same'
   | 'already-stamped-other'
+  | 'unusable-stored-row'
 
 export interface StampSkipped {
   readonly id: string
@@ -1961,9 +1962,11 @@ function stampSkipOf(
       ? 'already-stamped-same'
       : 'already-stamped-other'
   }
-  return row.runId === entry.runId && row.attempt === entry.attempt
-    ? undefined
-    : 'other-origin'
+  if (row.runId !== entry.runId || row.attempt !== entry.attempt) {
+    return 'other-origin'
+  }
+  // The renderer drops a row its own reader rejects, so a stamp on one is lost.
+  return payloadFromStore(row) === undefined ? 'unusable-stored-row' : undefined
 }
 
 /**
@@ -2039,7 +2042,8 @@ function stampState(root: string, entries: readonly StampEntry[]): StampResult {
  * Stamp `revision` onto the stored rows a caller verified, for text stored
  * before revisions existed. A row is stamped only when the ledger has the
  * candidate open at the entry's revision, the store holds exactly one row for
- * it with no `revision` key, and that row's run and attempt are the entry's.
+ * it with no `revision` key, that row's run and attempt are the entry's, and
+ * the renderer's own reader accepts the row.
  * Any other entry is skipped with a fixed reason and nothing about it changes.
  * The rows that pass are written together in one atomic write; with none, the
  * store is not written. Takes the lock, and reads and writes the store as raw

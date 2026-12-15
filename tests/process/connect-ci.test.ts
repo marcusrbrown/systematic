@@ -3213,6 +3213,16 @@ describe('stamping verified revisions onto text stored before revisions', () => 
           return entryFor(1)
         },
       ],
+      [
+        'the row has a null title, which the renderer cannot use',
+        'unusable-stored-row',
+        (root) => {
+          editStore(root, (store) => {
+            store.payloads[0] = { ...store.payloads[0], title: null }
+          })
+          return entryFor(1)
+        },
+      ],
     ]
 
     it.each(cases)('%s: %s', (_why, reason, arrange) => {
@@ -3228,6 +3238,32 @@ describe('stamping verified revisions onto text stored before revisions', () => 
         skipped: [{ id: entry.id, reason }],
       })
       untouched(root, before)
+    })
+
+    it('stamps the good row of a request and leaves the unusable one unchanged in the written file', () => {
+      const root = legacyRoot(2)
+      editStore(root, (store) => {
+        store.payloads[0] = { ...store.payloads[0], title: null }
+      })
+      const file = path.join(root, PAYLOAD_FILE)
+      const before = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+        payloads: Array<Record<string, unknown>>
+      }
+
+      const result = stampRevisions(root, [entryFor(1), entryFor(2)])
+
+      expect(result).toEqual({
+        status: 'stamped',
+        stamped: [idOf(2)],
+        skipped: [{ id: idOf(1), reason: 'unusable-stored-row' }],
+      })
+      const after = JSON.parse(fs.readFileSync(file, 'utf8')) as typeof before
+      expect(after.payloads[0]).toEqual(before.payloads[0])
+      expect(Object.hasOwn(after.payloads[0] ?? {}, 'revision')).toBe(false)
+      expect(after.payloads[1]).toEqual({
+        ...before.payloads[1],
+        revision: revisionOf(entryOf(2)),
+      })
     })
 
     it('skips every entry as having no stored row when there is no store file, and creates none', () => {
@@ -3395,6 +3431,44 @@ describe('stamping verified revisions onto text stored before revisions', () => 
       expect(fs.readdirSync(root).filter((n) => n.includes('.tmp-'))).toEqual(
         [],
       )
+    })
+
+    it('fails when the write throws, leaves the store and no temporary file, and releases the lock', () => {
+      const root = legacyRoot(1)
+      const before = pinned(root)
+      // The lock also renames, so only the first rename onto the store fails.
+      const realRename = fs.renameSync.bind(fs)
+      const rename = spyOn(fs, 'renameSync')
+      let failed = 0
+      rename.mockImplementation((from, to) => {
+        if (failed === 0 && String(to).endsWith(PAYLOAD_FILE)) {
+          failed += 1
+          throw new Error('disk gone')
+        }
+        realRename(from, to)
+      })
+      try {
+        expect(stampRevisions(root, [entryFor(1)])).toEqual({
+          status: 'failed',
+          reason: 'write-failed',
+        })
+        expect(failed).toBe(1)
+      } finally {
+        rename.mockRestore()
+      }
+      untouched(root, before)
+      // The atomic write removes its temporary sibling when it fails.
+      expect(fs.readdirSync(root).filter((n) => n.includes('.tmp-'))).toEqual(
+        [],
+      )
+
+      // The lock was released, and the write works again.
+      expect(stampRevisions(root, [entryFor(1)])).toEqual({
+        status: 'stamped',
+        stamped: [idOf(1)],
+        skipped: [],
+      })
+      expect(revisionOfRow(root, 1)).toBe(revisionOf(entryOf(1)))
     })
 
     it('releases the lock after every answer', () => {
