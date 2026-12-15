@@ -22,7 +22,12 @@ import {
   type V2Snapshot,
 } from '../../src/lib/opencode-v2.js'
 import { SEARCH_NOTICES } from '../../src/lib/search-core.js'
-import { installSearch } from '../../src/lib/search-tool.js'
+import {
+  installSearch,
+  SEARCH_CODE_NAMESPACE,
+  SEARCH_CODE_TOOL_ID,
+  SEARCH_CODE_TOOL_NAME,
+} from '../../src/lib/search-tool.js'
 import { createTempDirTracker } from '../helpers/temp-dirs.js'
 
 const PACKAGE_ROOT = path.resolve(import.meta.dirname, '../..')
@@ -40,22 +45,38 @@ afterEach(() => {
 
 interface StubTool {
   name: string
+  description?: string
   input: Record<string, unknown>
-  options?: { codemode?: boolean }
+  options?: { codemode?: boolean; namespace?: string; permission?: string }
   execute(
     input: unknown,
     context: Record<string, unknown>,
   ): Promise<{ content: string; metadata: Record<string, unknown> }>
 }
 
-function fakeHost(location: Record<string, unknown>) {
+interface RecordedHook {
+  kind: string
+  handler: (event: unknown) => unknown
+}
+
+function fakeHost(
+  location: Record<string, unknown>,
+  options: { hookRejects?: boolean } = {},
+) {
   const transforms: ((editor: unknown) => void)[] = []
   const assertions: unknown[] = []
+  const hooks: RecordedHook[] = []
   const ctx = {
     location,
     permission: {
       async assert(call: unknown) {
         assertions.push(call)
+      },
+    },
+    session: {
+      async hook(kind: string, handler: RecordedHook['handler']) {
+        if (options.hookRejects) throw new Error('hook registry unavailable')
+        hooks.push({ kind, handler })
       },
     },
     tool: {
@@ -64,7 +85,7 @@ function fakeHost(location: Record<string, unknown>) {
       },
     },
   } as unknown as Plugin.Context
-  return { ctx, transforms, assertions }
+  return { ctx, transforms, assertions, hooks }
 }
 
 function snapshotWith(search: unknown): V2Snapshot {
@@ -88,22 +109,35 @@ async function install(
   return lines
 }
 
+/** The id the host registers a tool under: `<namespace>_<name>` with dots as underscores, else the name. */
+function registryId(tool: StubTool): string {
+  const namespace = tool.options?.namespace
+  return namespace === undefined
+    ? tool.name
+    : `${namespace.replaceAll('.', '_')}_${tool.name}`
+}
+
 function editorWith(existing: string[] = []) {
   const tools = new Map<string, StubTool>()
+  const namespaces = new Map<string, string>()
   for (const name of existing) {
     tools.set(name, { name } as StubTool)
   }
   return {
     tools,
+    namespaces,
     get: (id: string) => tools.get(id),
+    namespace(entry: { name: string; description: string }) {
+      namespaces.set(entry.name, entry.description)
+    },
     add(tool: StubTool) {
-      tools.set(tool.name, tool)
+      tools.set(registryId(tool), tool)
     },
   }
 }
 
 describe('installSearch', () => {
-  test('registers one transform that adds systematic_search with codemode off', async () => {
+  test('registers one transform that adds systematic_search with codemode off, and the catalog copy', async () => {
     const host = fakeHost({ directory: '/somewhere' })
     await install(host)
 
@@ -112,13 +146,134 @@ describe('installSearch', () => {
     host.transforms[0]?.(editor)
     const tool = editor.tools.get('systematic_search')
     expect(tool?.options).toEqual({ codemode: false })
+    expect([...editor.tools.keys()]).toEqual([
+      'systematic_search',
+      'systematic_code_search',
+    ])
+  })
+
+  test('the catalog copy sits in the systematic.code namespace under the direct tool permission, and does not replace the direct tool', async () => {
+    const host = fakeHost({ directory: '/somewhere' })
+    await install(host)
+    const editor = editorWith()
+    host.transforms[0]?.(editor)
+
+    const direct = editor.tools.get('systematic_search')
+    const copy = editor.tools.get(SEARCH_CODE_TOOL_ID)
+    expect(SEARCH_CODE_NAMESPACE).toBe('systematic.code')
+    expect(SEARCH_CODE_TOOL_NAME).toBe('search')
+    expect(SEARCH_CODE_TOOL_ID).toBe('systematic_code_search')
+    expect(copy?.name).toBe('search')
+    expect(copy?.options).toEqual({
+      namespace: 'systematic.code',
+      permission: 'systematic_search',
+      codemode: true,
+    })
+    // Both registrations are present and the direct one is untouched.
+    expect(direct?.name).toBe('systematic_search')
+    expect(direct?.options).toEqual({ codemode: false })
+    expect(editor.tools.size).toBe(2)
+    // One definition behind both ids.
+    expect(copy?.description).toBe(direct?.description)
+    expect(copy?.input).toBe(direct?.input)
+    expect(copy?.execute).toBe(direct?.execute)
+    // No namespace description is set: the host would replace one an earlier
+    // plugin set, and the editor cannot read it first.
+    expect(editor.namespaces.size).toBe(0)
+  })
+
+  test('a context and a compaction hook take the copy out of a request tool map and leave every other tool', async () => {
+    const host = fakeHost({ directory: '/somewhere' })
+    await install(host)
+    host.transforms[0]?.(editorWith())
+
+    expect(host.hooks.map((hook) => hook.kind)).toEqual([
+      'context',
+      'compaction',
+    ])
+    for (const hook of host.hooks) {
+      const tools: Record<string, unknown> = {
+        execute: {},
+        systematic_search: {},
+        systematic_code_search: {},
+        systematic_skill: {},
+      }
+      hook.handler({ agent: 'any', tools })
+      expect(Object.keys(tools)).toEqual([
+        'execute',
+        'systematic_search',
+        'systematic_skill',
+      ])
+    }
+  })
+
+  test('the hook ignores a request with no tool map and a tool map without the copy', async () => {
+    const host = fakeHost({ directory: '/somewhere' })
+    await install(host)
+    const handler = host.hooks[0]?.handler
+    const tools = { systematic_search: {} }
+
+    for (const event of [
+      undefined,
+      null,
+      'text',
+      {},
+      { tools: 'x' },
+      { tools },
+    ]) {
+      expect(() => handler?.(event)).not.toThrow()
+    }
+    expect(Object.keys(tools)).toEqual(['systematic_search'])
+  })
+
+  test('a hook registration the host refuses is reported and never thrown, and the copy is not published without the hooks', async () => {
+    const host = fakeHost({ directory: '/somewhere' }, { hookRejects: true })
+    await expect(install(host)).resolves.toBeDefined()
+    expect(
+      errorSpy.mock.calls.some((call) =>
+        String(call[0]).includes('hook registry unavailable'),
+      ),
+    ).toBe(true)
+
+    const editor = editorWith()
+    host.transforms[0]?.(editor)
     expect([...editor.tools.keys()]).toEqual(['systematic_search'])
   })
 
-  test('search.enabled false never reaches the host', async () => {
+  test('the catalog copy answers like the direct tool', async () => {
+    const dir = temp.track(
+      fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), 'v2-search-copy-')),
+      ),
+    )
+    fs.mkdirSync(path.join(dir, '.git'))
+    fs.mkdirSync(path.join(dir, 'docs/solutions'), { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'docs/solutions/zebra.md'),
+      '---\ntitle: Zebra flake\n---\n\nzebra\n',
+    )
+    const host = fakeHost({ directory: dir })
+    await install(host)
+    const editor = editorWith()
+    host.transforms[0]?.(editor)
+    const context = { sessionID: 's', agent: 'a', messageID: 'm', id: 'c' }
+
+    const viaCopy = await editor.tools
+      .get(SEARCH_CODE_TOOL_ID)
+      ?.execute({ query: 'zebra' }, context)
+    const viaDirect = await editor.tools
+      .get('systematic_search')
+      ?.execute({ query: 'zebra' }, context)
+
+    expect(viaCopy?.content).toContain('docs/solutions/zebra.md')
+    expect(viaCopy).toEqual(viaDirect)
+  })
+
+  test('search.enabled false never reaches the host, so neither tool nor hook registers', async () => {
     const host = fakeHost({ directory: '/somewhere' })
     await install(host, { enabled: false })
     expect(host.transforms).toHaveLength(0)
+    expect(host.hooks).toHaveLength(0)
   })
 
   test('enabled true still registers the tool', async () => {
@@ -136,9 +291,61 @@ describe('installSearch', () => {
     host.transforms[0]?.(editor)
 
     expect(editor.tools.get('systematic_search')?.execute).toBeUndefined()
+    // The copy follows the direct tool: nothing registers beside the other
+    // plugin's tool.
+    expect([...editor.tools.keys()]).toEqual(['systematic_search'])
+    expect(editor.namespaces.size).toBe(0)
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain('systematic_search')
     expect(lines[0]).toContain('already registered')
+  })
+
+  test('a copy id another plugin holds is left alone, reported once across replays, and the direct tool still registers', async () => {
+    const host = fakeHost({ directory: '/somewhere' })
+    const lines = await install(host)
+
+    const editor = editorWith([SEARCH_CODE_TOOL_ID])
+    host.transforms[0]?.(editor)
+    editor.tools.delete('systematic_search')
+    host.transforms[0]?.(editor)
+
+    expect(editor.tools.get('systematic_search')?.options).toEqual({
+      codemode: false,
+    })
+    expect(editor.tools.get(SEARCH_CODE_TOOL_ID)?.execute).toBeUndefined()
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain(SEARCH_CODE_TOOL_ID)
+    expect(lines[0]).toContain('already registered')
+
+    // The request hooks leave the other plugin's tool in the tool map.
+    for (const hook of host.hooks) {
+      const tools: Record<string, unknown> = {
+        systematic_search: {},
+        [SEARCH_CODE_TOOL_ID]: {},
+      }
+      hook.handler({ tools })
+      expect(Object.keys(tools)).toEqual([
+        'systematic_search',
+        SEARCH_CODE_TOOL_ID,
+      ])
+    }
+  })
+
+  test('the hooks stop removing the id once a transform finds it held by another plugin', async () => {
+    const host = fakeHost({ directory: '/somewhere' })
+    await install(host)
+    const removes = (): boolean => {
+      const tools: Record<string, unknown> = { [SEARCH_CODE_TOOL_ID]: {} }
+      for (const hook of host.hooks) hook.handler({ tools })
+      return !(SEARCH_CODE_TOOL_ID in tools)
+    }
+
+    // Before any transform has run nothing is owned, so nothing is removed.
+    expect(removes()).toBe(false)
+    host.transforms[0]?.(editorWith())
+    expect(removes()).toBe(true)
+    host.transforms[0]?.(editorWith([SEARCH_CODE_TOOL_ID]))
+    expect(removes()).toBe(false)
   })
 
   test('a failing add is reported through the guard and never thrown into the host', async () => {
@@ -256,6 +463,7 @@ describe('setupOpenCodeV2 search slot', () => {
     expect(transformOrder).toEqual([
       'systematic_skill',
       'systematic_search',
+      'search',
       'systematic_task_message',
       'systematic_task_status',
       'systematic_task_cancel',

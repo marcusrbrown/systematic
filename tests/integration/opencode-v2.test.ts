@@ -1005,6 +1005,296 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       TIMEOUT_MS,
     )
 
+    test(
+      'the direct systematic_search stays offered and a script in execute reaches the same search as tools.systematic.code.search, and nothing else of Systematic',
+      async () => {
+        const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
+        fs.mkdirSync(path.join(fixture.projectDir, 'docs/solutions'), {
+          recursive: true,
+        })
+        fs.writeFileSync(
+          path.join(fixture.projectDir, 'docs/solutions/zebra-flake.md'),
+          '---\ntitle: Zebra crossing flake\nsymptoms:\n  - zebra flake on retry\n---\n\nThe zebra flake appears when retries overlap.\n',
+        )
+        const probe = createToolHookProbe(fixture.tempRoot, {
+          blockPrefixes: [],
+        })
+        const toolModel = startToolModelServer()
+        const host = await startAgentHost(pluginSpec, toolModel, {
+          plugins: [probe.spec, pluginSpec],
+        })
+        const code = [
+          'const paths = []',
+          'let offset = 0',
+          'for (let page = 0; page < 20; page++) {',
+          '  const result = await search({ limit: 100, offset })',
+          '  paths.push(...result.items.map((item) => item.path))',
+          '  if (!result.next) break',
+          '  offset = result.next.offset',
+          '}',
+          "const found = await tools.systematic.code.search({ query: 'zebra flake retry' })",
+          'const attempts = {}',
+          "for (const name of ['systematic_skill', 'systematic_task_message', 'systematic_task_status', 'systematic_task_cancel']) {",
+          '  try {',
+          '    await tools[name]({})',
+          "    attempts[name] = 'returned'",
+          '  } catch (error) {',
+          '    attempts[name] = String(error && error.message ? error.message : error).slice(0, 200)',
+          '  }',
+          '}',
+          'return { paths, found, attempts }',
+        ].join('\n')
+        try {
+          const viaExecute = await callTool(host, toolModel, {
+            tool: 'execute',
+            args: { code },
+            agent: 'build',
+          })
+          const direct = await callTool(host, toolModel, {
+            tool: 'systematic_search',
+            args: { query: 'zebra flake retry' },
+            agent: 'build',
+          })
+
+          // The direct tool is still offered next to `execute`: the catalog copy
+          // did not replace it.
+          expect([...toolModel.toolNames]).toContain('systematic_search')
+          expect([...toolModel.toolNames]).toContain('execute')
+          expect([...toolModel.toolNames]).not.toContain(
+            'systematic_code_search',
+          )
+          expect(direct).toContain('docs/solutions/zebra-flake.md')
+
+          const result = JSON.parse(viaExecute) as {
+            paths: string[]
+            found: unknown
+            attempts: Record<string, string>
+          }
+          expect(result.paths).toContain('tools.systematic.code.search')
+          expect(
+            result.paths.filter((entry) => entry.includes('systematic')),
+          ).toEqual(['tools.systematic.code.search'])
+          const foundText =
+            typeof result.found === 'string'
+              ? result.found
+              : JSON.stringify(result.found)
+          expect(foundText).toContain('docs/solutions/zebra-flake.md')
+          expect(foundText).toContain('Zebra crossing flake')
+          for (const name of [
+            'systematic_skill',
+            'systematic_task_message',
+            'systematic_task_status',
+            'systematic_task_cancel',
+          ]) {
+            expect(result.attempts[name]).toContain(`Unknown tool '${name}'`)
+          }
+          // The registry id the host reports for the nested call.
+          expect(
+            probe
+              .events()
+              .filter((event) => event.agent === 'build')
+              .map((event) => event.tool),
+          ).toEqual(['execute', 'systematic_code_search', 'systematic_search'])
+        } finally {
+          toolModel.stop()
+          await host.server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
+    // The control for this scenario is the one above: with no deny the copy is
+    // listed and answers. The copy carries the direct tool's permission key, so
+    // one deny on `systematic_search` takes both out.
+    test(
+      'an agent that denies systematic_search is offered neither the direct tool nor tools.systematic.code.search',
+      async () => {
+        const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
+        fs.mkdirSync(path.join(fixture.projectDir, 'docs/solutions'), {
+          recursive: true,
+        })
+        fs.writeFileSync(
+          path.join(fixture.projectDir, 'docs/solutions/zebra-flake.md'),
+          '---\ntitle: Zebra crossing flake\nsymptoms:\n  - zebra flake on retry\n---\n\nThe zebra flake appears when retries overlap.\n',
+        )
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify({
+            agents: {
+              'repo-research-analyst': {
+                mode: 'primary',
+                permission: { systematic_search: 'deny' },
+              },
+            },
+          }),
+        )
+        const toolModel = startToolModelServer()
+        const host = await startAgentHost(pluginSpec, toolModel)
+        const code = [
+          'const paths = []',
+          'let offset = 0',
+          'for (let page = 0; page < 20; page++) {',
+          '  const result = await search({ limit: 100, offset })',
+          '  paths.push(...result.items.map((item) => item.path))',
+          '  if (!result.next) break',
+          '  offset = result.next.offset',
+          '}',
+          'let found = null',
+          'let thrown = null',
+          'try {',
+          "  found = await tools.systematic.code.search({ query: 'zebra flake retry' })",
+          '} catch (error) {',
+          '  thrown = String(error && error.message ? error.message : error).slice(0, 300)',
+          '}',
+          'return { paths, found, thrown }',
+        ].join('\n')
+        try {
+          const viaExecute = await callTool(host, toolModel, {
+            tool: 'execute',
+            args: { code },
+            agent: 'repo-research-analyst',
+          })
+          expect([...toolModel.toolNames]).toContain('execute')
+          expect([...toolModel.toolNames]).not.toContain('systematic_search')
+          expect([...toolModel.toolNames]).not.toContain(
+            'systematic_code_search',
+          )
+
+          const result = JSON.parse(viaExecute) as {
+            paths: string[]
+            found: unknown
+            thrown: string | null
+          }
+          expect(result.paths.length).toBeGreaterThan(0)
+          expect(
+            result.paths.filter((entry) => entry.includes('systematic')),
+          ).toEqual([])
+          expect(result.found).toBeNull()
+          // Recorded behavior: the host leaves the copy out of the catalog, so
+          // the script's call is an unknown tool, not a permission refusal.
+          expect(result.thrown).toContain(
+            "Unknown tool 'systematic.code.search'",
+          )
+        } finally {
+          toolModel.stop()
+          await host.server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
+    /**
+     * The tool names the model was offered by the first request of one scripted
+     * call by `agent`, and the call's result. The call is a direct
+     * `systematic_search`, so the result shows whether the tool answers.
+     */
+    async function offeredAndSearch(
+      host: AgentHost,
+      toolModel: ToolScriptedModel,
+      agent: string,
+    ): Promise<{ offered: string[]; result: string }> {
+      const before = toolModel.turns.length
+      const result = await callTool(host, toolModel, {
+        tool: 'systematic_search',
+        args: { query: 'zebra flake retry' },
+        agent,
+      })
+      const offered = (toolModel.turns[before]?.tools ?? []).flatMap((tool) => {
+        const name = (tool as { function?: { name?: unknown } }).function?.name
+        return typeof name === 'string' ? [name] : []
+      })
+      return { offered: offered.sort(), result }
+    }
+
+    function plantZebraLearning(): void {
+      fs.mkdirSync(path.join(fixture.projectDir, 'docs/solutions'), {
+        recursive: true,
+      })
+      fs.writeFileSync(
+        path.join(fixture.projectDir, 'docs/solutions/zebra-flake.md'),
+        '---\ntitle: Zebra crossing flake\nsymptoms:\n  - zebra flake on retry\n---\n\nThe zebra flake appears when retries overlap.\n',
+      )
+    }
+
+    // Without `execute` the host offers every Code Mode tool directly. The
+    // search copy exists for scripts, so it is taken out of that list.
+    test(
+      'an agent that denies execute is offered systematic_search and not its Code Mode copy, and the direct search still answers',
+      async () => {
+        const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
+        plantZebraLearning()
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify({
+            agents: {
+              'learnings-researcher': { permission: { execute: 'deny' } },
+            },
+          }),
+        )
+        const toolModel = startToolModelServer()
+        const host = await startAgentHost(pluginSpec, toolModel)
+        try {
+          const denied = await offeredAndSearch(
+            host,
+            toolModel,
+            'learnings-researcher',
+          )
+          const control = await offeredAndSearch(host, toolModel, 'build')
+
+          expect(denied.offered).not.toContain('execute')
+          // Recorded behavior: with `execute` denied the host offers the Code
+          // Mode tools directly, so other catalog tools are in the list.
+          expect(denied.offered).toContain('opencode_models')
+          expect(denied.offered).toContain('systematic_search')
+          expect(denied.offered).not.toContain('systematic_code_search')
+          expect(denied.result).toContain('docs/solutions/zebra-flake.md')
+
+          expect(control.offered).toContain('execute')
+          expect(control.offered).toContain('systematic_search')
+          expect(control.offered).not.toContain('systematic_code_search')
+        } finally {
+          toolModel.stop()
+          await host.server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'the shipped read-only agents are offered execute and systematic_search, and not the Code Mode copy',
+      async () => {
+        const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
+        plantZebraLearning()
+        const toolModel = startToolModelServer()
+        const host = await startAgentHost(pluginSpec, toolModel)
+        try {
+          for (const agent of [
+            'repo-research-analyst',
+            'connections-researcher',
+            'councillor',
+          ]) {
+            const { offered, result } = await offeredAndSearch(
+              host,
+              toolModel,
+              agent,
+            )
+            expect(offered, `${agent} is offered execute`).toContain('execute')
+            expect(offered, `${agent} is offered the search`).toContain(
+              'systematic_search',
+            )
+            expect(offered, `${agent} is not offered the copy`).not.toContain(
+              'systematic_code_search',
+            )
+            expect(result).toContain('docs/solutions/zebra-flake.md')
+          }
+        } finally {
+          toolModel.stop()
+          await host.server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
     // The parent dispatches the researcher through `subagent`, the child calls
     // the plugin's search tool, and the result travels back to the parent.
     const PARENT_DIRECTIVE = '@@PARENT-DISPATCH'

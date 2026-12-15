@@ -831,6 +831,13 @@ describe('restoreSkillResults', () => {
 
 describe('context hook wiring', () => {
   test('registers one context hook, and a load followed by a request returns the full text', async () => {
+    // Search is off so the count below is the skills installer's own hooks;
+    // search registers a `context` hook of its own. `search.enabled` is
+    // user-owned config.
+    fs.writeFileSync(
+      path.join(homeDir, '.config/opencode/systematic.json'),
+      JSON.stringify({ search: { enabled: false } }),
+    )
     const host = await setup()
     const tool = await registeredTool(host)
     const contextHooks = host.hooks.filter((hook) => hook.name === 'context')

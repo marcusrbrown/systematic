@@ -322,6 +322,7 @@ async function compactedRequests(
   return host.requestsFor(tag)
 }
 
+/** The Systematic tools no call inside `execute` reaches; the search has its own catalog path. */
 const NAMES_INSIDE_EXECUTE = [
   'systematic_skill',
   'systematic_search',
@@ -330,7 +331,9 @@ const NAMES_INSIDE_EXECUTE = [
   'systematic_task_cancel',
 ] as const
 
-/** Lists what a call inside `execute` can reach, then tries each Systematic tool by name. */
+const SEARCH_CATALOG_PATH = 'tools.systematic.code.search'
+
+/** Lists what a call inside `execute` can reach, calls the search at its catalog path, then tries each Systematic tool by name. */
 const REACH_CODE = `const paths = []
 let offset = 0
 for (let page = 0; page < 20; page++) {
@@ -338,6 +341,12 @@ for (let page = 0; page < 20; page++) {
   paths.push(...result.items.map((item) => item.path))
   if (!result.next) break
   offset = result.next.offset
+}
+let found
+try {
+  found = await tools.systematic.code.search({ query: 'zebra flake retry' })
+} catch (error) {
+  found = 'ERROR ' + String(error && error.message ? error.message : error).slice(0, 200)
 }
 const attempts = {}
 for (const name of ${JSON.stringify(NAMES_INSIDE_EXECUTE)}) {
@@ -348,7 +357,7 @@ for (const name of ${JSON.stringify(NAMES_INSIDE_EXECUTE)}) {
     attempts[name] = String(error && error.message ? error.message : error).slice(0, 200)
   }
 }
-return { paths, attempts }`
+return { paths, found, attempts }`
 
 // ── The meter lines ──────────────────────────────────────────────────────────
 
@@ -926,8 +935,18 @@ if (HOST === 'v2') {
         )
 
         test(
-          "a call inside execute cannot reach Systematic's skill, search or child-control tools",
+          'a call inside execute reaches the Systematic search at its catalog path, and not its skill or child-control tools',
           async () => {
+            fs.mkdirSync(path.join(host.fixture.projectDir, 'docs/solutions'), {
+              recursive: true,
+            })
+            fs.writeFileSync(
+              path.join(
+                host.fixture.projectDir,
+                'docs/solutions/zebra-flake.md',
+              ),
+              '---\ntitle: Zebra crossing flake\nsymptoms:\n  - zebra flake on retry\n---\n\nThe zebra flake appears when retries overlap.\n',
+            )
             host.script.on('SK9', [
               toolCallTurn('x1', 'execute', { code: REACH_CODE }),
               { text: 'SK9-DONE' },
@@ -942,11 +961,20 @@ if (HOST === 'v2') {
                 `${name} is unknown inside execute`,
               ).toContain(`Unknown tool '${name}'`)
             }
-            const reached = JSON.parse(result ?? '{}') as { paths?: string[] }
+            const reached = JSON.parse(result ?? '{}') as {
+              paths?: string[]
+              found?: unknown
+            }
             expect(reached.paths?.length ?? 0).toBeGreaterThan(0)
             expect(
               reached.paths?.filter((entry) => entry.includes('systematic')),
-            ).toEqual([])
+            ).toEqual([SEARCH_CATALOG_PATH])
+            const found =
+              typeof reached.found === 'string'
+                ? reached.found
+                : JSON.stringify(reached.found)
+            expect(found).toContain('docs/solutions/zebra-flake.md')
+            expect(found).toContain('Zebra crossing flake')
           },
           TIMEOUT_MS,
         )

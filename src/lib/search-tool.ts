@@ -163,6 +163,18 @@ interface V2LocationContext {
   readonly location?: { readonly directory?: unknown } | undefined
 }
 
+/**
+ * The Code Mode catalog copy of the search. A script reaches it as
+ * `tools.systematic.code.search`. The namespace is `systematic.code`, never
+ * `systematic`: the host keys a tool on `<namespace>_<name>` with dots turned
+ * into underscores, and `systematic` + `search` would be `systematic_search`,
+ * the direct tool's id, which the later registration would replace.
+ */
+export const SEARCH_CODE_NAMESPACE = 'systematic.code'
+export const SEARCH_CODE_TOOL_NAME = 'search'
+/** The id the host registers the copy under (`SEARCH_CODE_NAMESPACE` with dots as underscores, then the name). */
+export const SEARCH_CODE_TOOL_ID = `${SEARCH_CODE_NAMESPACE.replaceAll('.', '_')}_${SEARCH_CODE_TOOL_NAME}`
+
 function createV2SearchTool(
   ctx: V2LocationContext,
   settings: SearchSettings | undefined,
@@ -187,9 +199,48 @@ function createV2SearchTool(
 }
 
 /**
- * Registers `systematic_search` through the v2 tool transform. A name another
- * plugin already holds is left alone and reported once. Nothing registers when
- * `search.enabled` is false.
+ * The catalog copy of `direct`: same description, input and `execute`, under
+ * the `systematic.code` namespace. Its `permission` is the direct tool's name,
+ * so a deny on `systematic_search` hides both.
+ */
+function createV2SearchCodeTool(direct: V2ToolDefinition): V2ToolDefinition {
+  return {
+    name: SEARCH_CODE_TOOL_NAME,
+    description: direct.description,
+    input: direct.input,
+    options: {
+      namespace: SEARCH_CODE_NAMESPACE,
+      permission: SEARCH_TOOL_NAME,
+      codemode: true,
+    },
+    execute: direct.execute,
+  }
+}
+
+/**
+ * Takes the catalog copy out of a request's direct tool list. An agent that
+ * cannot run `execute` is offered every Code Mode tool directly, and the copy
+ * would then sit beside `systematic_search`; it exists only for scripts. The
+ * edit is in place on the host's tool map, as the sketcher hook does, and
+ * touches no other key.
+ */
+function dropSearchCodeTool(event: unknown): void {
+  if (isRecord(event) && isRecord(event.tools)) {
+    delete event.tools[SEARCH_CODE_TOOL_ID]
+  }
+}
+
+/**
+ * Registers `systematic_search` through the v2 tool transform, and with it the
+ * catalog copy `tools.systematic.code.search` that Code Mode scripts call. A
+ * name another plugin already holds is left alone and reported once; the copy
+ * follows the direct tool, so it is not registered beside another plugin's
+ * `systematic_search`. A `context` and a `compaction` hook keep the copy out of
+ * the direct tool list of an agent that cannot run `execute`. The hooks register
+ * first and the copy is added only if they did, so it is never published
+ * without them; they remove the id only while this installer's own copy is the
+ * one registered, so a tool another plugin holds under that id is never
+ * touched. Nothing registers when `search.enabled` is false.
  */
 export const installSearch: V2Installer = async ({
   ctx,
@@ -201,6 +252,24 @@ export const installSearch: V2Installer = async ({
   const unreadable = snapshot.config.searchUnreadable
   if (!isSearchEnabled(settings)) return
   const reported = new Set<string>()
+  // Set where the transform adds the copy, which the host may apply after
+  // this installer returns, so the hooks read it per request.
+  let ownsCopy = false
+
+  const dropCopy = guard.sync('search catalog copy hook', (event: unknown) => {
+    if (ownsCopy) dropSearchCodeTool(event)
+  })
+  let hooksRegistered = true
+  for (const kind of ['context', 'compaction'] as const) {
+    const registered = await guard.async(
+      `search catalog copy ${kind} hook registration`,
+      async () => {
+        await ctx.session.hook(kind, dropCopy)
+        return true
+      },
+    )()
+    if (registered !== true) hooksRegistered = false
+  }
 
   const toolTransform = guard.sync(
     'search tool transform',
@@ -214,7 +283,25 @@ export const installSearch: V2Installer = async ({
         }
         return
       }
-      editor.add(createV2SearchTool(ctx, settings, unreadable))
+      const direct = createV2SearchTool(ctx, settings, unreadable)
+      editor.add(direct)
+      // Without the hooks the copy would sit in the direct tool list of an
+      // agent that cannot run `execute`.
+      if (!hooksRegistered) return
+      if (editor.get(SEARCH_CODE_TOOL_ID) !== undefined) {
+        ownsCopy = false
+        if (!reported.has(SEARCH_CODE_TOOL_ID)) {
+          reported.add(SEARCH_CODE_TOOL_ID)
+          report(
+            `tool "${SEARCH_CODE_TOOL_ID}" is already registered by another plugin; not registering the bundled Code Mode copy`,
+          )
+        }
+        return
+      }
+      // No `editor.namespace(...)` call: it replaces whatever description the
+      // namespace already has and the editor cannot read one back.
+      editor.add(createV2SearchCodeTool(direct))
+      ownsCopy = true
     },
   )
 

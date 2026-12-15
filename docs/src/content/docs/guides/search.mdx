@@ -90,7 +90,7 @@ In a monorepo the root is the repository root, not the package you are in. The p
 
 | Harness | Name | Notes |
 |---|---|---|
-| OpenCode v1 and v2 | `systematic_search` tool | Offered to the model like any other tool. |
+| OpenCode v1 and v2 | `systematic_search` tool | Offered to the model like any other tool. On v2 a Code Mode script (`execute`) also reaches it as `tools.systematic.code.search`, with the same arguments and results. |
 | Pi | `systematic_search` tool | Also on the default read-only allowlist of `systematic_delegate` personas. A persona with an explicit `tools:` list gets it only if the list names `systematic_search`. |
 | Claude Code | `systematic-search` command | A bin in the plugin's `bin/` directory, run from a shell. Claude Code has no `systematic_search` tool. |
 | Any terminal | `systematic search` | Use `npx @fro.bot/systematic search …` if the package is not installed globally. |

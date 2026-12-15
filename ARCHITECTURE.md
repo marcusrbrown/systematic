@@ -68,7 +68,12 @@ installer lives in its own module and registers through a native v2 domain, not 
   lines or 50 KiB after the plugin returns it, so the full text is kept by call id and put back in the
   `context` hook.
 - **search** (`search-tool.ts`) — `ctx.tool.transform` registers `systematic_search` with
-  `codemode:false`, unless `search.enabled` is false or another plugin already holds the name.
+  `codemode:false`, unless `search.enabled` is false or another plugin already holds the name. A second
+  definition, `search` in the `systematic.code` namespace, is the Code Mode catalog copy that a script
+  calls as `tools.systematic.code.search`; a `context` and a `compaction` hook delete its id from a
+  request's direct tool list, which an agent that denies `execute` would otherwise be offered. The hooks
+  register first, the copy is added only if they did, and they act only while Systematic's own copy is the
+  registered one, so a tool another plugin holds under that id is left in place.
 - **commands** (`opencode-v2-commands.ts`) — `ctx.command.transform` registers the planned commands. A v2
   command receives only the typed text, so the module expands `$ARGUMENTS` and positionals itself and
   submits one prompt on the invoking session. It never runs `!`-backtick blocks. A v2 plugin command cannot
@@ -397,7 +402,7 @@ OpenCode v2 loads plugin
             ├─ installToolGuard  → ctx.tool.hook('execute.before')   (fails closed: on failure the read-only agents leave the plan)
             ├─ installAgents     → ctx.agent.transform   (+ opencode-v2-permissions.ts)
             ├─ installSkills     → ctx.skill.transform, ctx.tool.transform, session.hook('context')
-            ├─ installSearch     → ctx.tool.transform (systematic_search)
+            ├─ installSearch     → ctx.tool.transform (systematic_search, Code Mode copy), session.hook('context', 'compaction')
             ├─ installChildControl → ctx.tool.transform (systematic_task_message/status/cancel, only while the orchestrator is emitted)
             ├─ installCommands   → ctx.command.transform
             └─ installBootstrap  → session.hook('prompt') → instructions.entry.put
