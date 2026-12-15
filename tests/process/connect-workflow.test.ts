@@ -1684,6 +1684,7 @@ function finalize(
   render: StepResult,
   cacheSave = 'success',
   cacheHit = 'true',
+  retryHits: [string, string] = ['', ''],
 ): StepResult {
   return runStep(box, 'render', 'Finalize report', {
     RENDER_RED: render.outputs.get('red') ?? '',
@@ -1691,6 +1692,8 @@ function finalize(
     RENDER_OUTCOME: render.outputs.get('outcome') ?? '',
     CACHE_SAVE_OUTCOME: cacheSave,
     CACHE_HIT: cacheHit,
+    CACHE_HIT_RETRY_1: retryHits[0],
+    CACHE_HIT_RETRY_2: retryHits[1],
   })
 }
 
@@ -4703,6 +4706,155 @@ describe('render: confirming the saved cache', () => {
       'utf8',
     )
     expect(body.split('could not be saved for this run').length - 1).toBe(1)
+  })
+
+  describe('a cache that shows up on a later lookup', () => {
+    const CACHE_STEPS = [
+      ['Confirm ledger cache', 'cache-check'],
+      ['Confirm ledger cache again', 'cache-check-retry-1'],
+      ['Confirm ledger cache a last time', 'cache-check-retry-2'],
+    ] as const
+    const WAIT_STEPS = [
+      'Wait to confirm ledger cache again',
+      'Wait to confirm ledger cache a last time',
+    ]
+    const WARNING = 'The ledger cache could not be saved for this run'
+
+    it('looks up the same key and paths twice more with the same pinned action, straight after the first lookup', () => {
+      const first = stepNamed('render', 'Confirm ledger cache')
+      const order = [
+        'Confirm ledger cache',
+        WAIT_STEPS[0],
+        'Confirm ledger cache again',
+        WAIT_STEPS[1],
+        'Confirm ledger cache a last time',
+        'Finalize report',
+      ]
+      const start = stepIndex('render', order[0] as string)
+      expect(stepsOf('render').map((step) => step.name)).toEqual(
+        expect.arrayContaining(order),
+      )
+      expect(
+        stepsOf('render')
+          .slice(start, start + order.length)
+          .map((step) => step.name),
+      ).toEqual(order)
+      for (const [name, id] of CACHE_STEPS) {
+        const step = stepNamed('render', name)
+        const given = withOf('render', name)
+        expect(step.id).toBe(id)
+        expect(step['continue-on-error']).toBe(true)
+        expect(step.uses).toBe(first.uses)
+        expect(given['lookup-only']).toBe(true)
+        expect(given.key).toBe(withOf('render', 'Save ledger cache').key)
+        expect(given.path).toBe(withOf('render', 'Save ledger cache').path)
+        expect(given['restore-keys']).toBeUndefined()
+      }
+    })
+
+    it('waits and looks up again only after a miss on a save that did not fail, and adds at most 30 seconds', () => {
+      const saved = "steps.cache-save.outcome == 'success'"
+      const miss = (id: string) => `steps.${id}.outputs.cache-hit != 'true'`
+      expect(stepNamed('render', 'Confirm ledger cache').if).toBeUndefined()
+      const afterFirst = `${saved} && ${miss('cache-check')}`
+      const afterSecond = `${afterFirst} && ${miss('cache-check-retry-1')}`
+      expect(stepNamed('render', WAIT_STEPS[0] as string).if).toBe(afterFirst)
+      expect(stepNamed('render', 'Confirm ledger cache again').if).toBe(
+        afterFirst,
+      )
+      expect(stepNamed('render', WAIT_STEPS[1] as string).if).toBe(afterSecond)
+      expect(stepNamed('render', 'Confirm ledger cache a last time').if).toBe(
+        afterSecond,
+      )
+
+      let total = 0
+      for (const name of WAIT_STEPS) {
+        const script = asString(stepNamed('render', name).run, name)
+        expect(script).not.toContain('${{')
+        const seconds = /^sleep (\d+)$/.exec(script.trim())
+        expect(seconds, name).not.toBeNull()
+        total += Number(seconds?.[1])
+      }
+      expect(total).toBeGreaterThan(0)
+      expect(total).toBeLessThanOrEqual(30)
+    })
+
+    it('hands every lookup to the finalize step', () => {
+      const env = asRecord(stepNamed('render', 'Finalize report').env, 'env')
+      expect(env.CACHE_HIT).toBe('${{ steps.cache-check.outputs.cache-hit }}')
+      expect(env.CACHE_HIT_RETRY_1).toBe(
+        '${{ steps.cache-check-retry-1.outputs.cache-hit }}',
+      )
+      expect(env.CACHE_HIT_RETRY_2).toBe(
+        '${{ steps.cache-check-retry-2.outputs.cache-hit }}',
+      )
+    })
+
+    const attempts: Array<[string, string, [string, string]]> = [
+      ['the first lookup', 'true', ['', '']],
+      ['the second lookup', '', ['true', '']],
+      ['the third lookup', '', ['false', 'true']],
+      ['the third lookup after a miss on both others', 'false', ['', 'true']],
+    ]
+    for (const [label, first, retries] of attempts) {
+      it(`counts a hit on ${label} as a saved cache`, () => {
+        const box = makeBox()
+        seedHandoff(box)
+        const { render } = renderDay(box, DATE_ONE)
+        const bodyFile = path.join(box.tmp, 'report', 'body.md')
+        const plain = fs.readFileSync(bodyFile, 'utf8')
+        const done = finalize(box, render, 'success', first, retries)
+        expect(done.exitCode).toBe(0)
+        expect(fs.readFileSync(bodyFile, 'utf8')).toBe(plain)
+        expect(done.outputs.get('red')).toBe(render.outputs.get('red'))
+        const envelope = JSON.parse(
+          fs.readFileSync(
+            path.join(box.tmp, 'report', 'envelope.json'),
+            'utf8',
+          ),
+        ) as Json
+        expect(envelope).toMatchObject({ cacheSaved: true })
+      })
+    }
+
+    it('still goes red with the line, once, when every lookup missed', () => {
+      for (const misses of [
+        ['', '', ''],
+        ['false', 'false', 'false'],
+      ] as const) {
+        const box = makeBox()
+        seedHandoff(box)
+        const { render } = renderDay(box, DATE_ONE)
+        const bodyFile = path.join(box.tmp, 'report', 'body.md')
+        const done = finalize(box, render, 'success', misses[0], [
+          misses[1],
+          misses[2],
+        ])
+        const body = fs.readFileSync(bodyFile, 'utf8')
+        expect(body.split(WARNING).length - 1).toBe(1)
+        expect(done.outputs.get('red')).toBe('true')
+        const envelope = JSON.parse(
+          fs.readFileSync(
+            path.join(box.tmp, 'report', 'envelope.json'),
+            'utf8',
+          ),
+        ) as Json
+        expect(envelope).toMatchObject({ red: true, cacheSaved: false })
+      }
+    })
+
+    it('still goes red when the save failed, even if a lookup hit', () => {
+      const box = makeBox()
+      seedHandoff(box)
+      const { render } = renderDay(box, DATE_ONE)
+      const done = finalize(box, render, 'failure', 'true', ['true', 'true'])
+      const body = fs.readFileSync(
+        path.join(box.tmp, 'report', 'body.md'),
+        'utf8',
+      )
+      expect(body).toContain(WARNING)
+      expect(done.outputs.get('red')).toBe('true')
+    })
   })
 })
 
