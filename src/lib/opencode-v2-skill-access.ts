@@ -28,7 +28,8 @@ import { bundledSkillsDirOf } from './opencode-v2-skills.js'
  * there, and the evaluate hook looks the call up. A call it cannot identify is
  * not allowed, and neither is any tool outside the read-class allowlist, so a
  * tool another plugin registers under a new name, `write` and `edit` all keep
- * their ask.
+ * their ask. A location with a workspace id has a file system of its own, so
+ * nothing is registered for it.
  */
 
 /** Tools whose `external_directory` request may be allowed: they only read. */
@@ -110,19 +111,39 @@ export function createToolTracker(): ToolTracker {
   }
 }
 
+/** Error codes that mean the path is not there (or a component of it is a file). */
+const MISSING_CODES: ReadonlySet<unknown> = new Set(['ENOENT', 'ENOTDIR'])
+
+function isMissing(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    MISSING_CODES.has(error.code)
+  )
+}
+
 /**
- * The real path of `target`. A path that does not exist yet (a file about to
- * be written, or a directory about to be made) resolves through its nearest
- * existing ancestor, so a symlinked ancestor is followed and a new file in an
- * existing directory still resolves.
+ * The real path of `target`, or `undefined` when it cannot be resolved. A path
+ * that does not exist yet (a file about to be written, or a directory about to
+ * be made) resolves through its nearest existing ancestor, so a symlinked
+ * ancestor is followed and a new file in an existing directory still resolves.
+ * Only a missing path falls back to its parent: any other failure (no
+ * permission, a symlink loop, an I/O error, an error with no code) leaves the
+ * path unresolved, because a path that cannot be read cannot be shown to be
+ * inside anything.
  */
-export function resolveReal(target: string, realpath: RealPath): string {
+export function resolveReal(
+  target: string,
+  realpath: RealPath,
+): string | undefined {
   const pending: string[] = []
   let current = target
   for (;;) {
     try {
       return path.join(realpath(current), ...pending.reverse())
-    } catch {
+    } catch (error) {
+      if (!isMissing(error)) return undefined
       const parent = path.dirname(current)
       if (parent === current) return target
       pending.push(path.basename(current))
@@ -146,10 +167,9 @@ export function isInsideSkillsRoot(
   const directory = resource.endsWith('/*') ? resource.slice(0, -2) : resource
   if (!path.isAbsolute(directory) || /[*?]/.test(directory)) return false
   const realRoot = resolveReal(root, realpath)
-  const relative = path.relative(
-    realRoot,
-    resolveReal(path.resolve(directory), realpath),
-  )
+  const realDirectory = resolveReal(path.resolve(directory), realpath)
+  if (realRoot === undefined || realDirectory === undefined) return false
+  const relative = path.relative(realRoot, realDirectory)
   return (
     relative === '' ||
     (relative !== '..' &&
@@ -200,6 +220,10 @@ export const installSkillAccess: V2Installer = async ({
   guard,
   report,
 }) => {
+  // A workspace location has its own file system: a path that exists on this
+  // server says nothing about the file the workspace's tools would read.
+  const location: Plugin.Context['location'] | undefined = ctx.location
+  if (location?.workspaceID !== undefined) return
   const root = bundledSkillsDirOf(snapshot.packageRoot)
   // A host built without the permission domain or the tool hook registry keeps
   // the plugin working; the skills directory then asks as before.

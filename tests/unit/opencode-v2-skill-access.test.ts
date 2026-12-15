@@ -64,6 +64,20 @@ const EXISTING = [
 ]
 const real = fakeRealPath(EXISTING)
 
+/** `inner`, except that a path at or below `at` fails with an error of `code` (none when `code` is undefined). */
+function failingAt(
+  at: string,
+  code: string | undefined,
+  inner = real,
+): RealPath {
+  return (target) => {
+    if (target === at || target.startsWith(`${at}/`)) {
+      throw Object.assign(new Error(code ?? 'failed'), code ? { code } : {})
+    }
+    return inner(target)
+  }
+}
+
 const SESSION = 'ses_one'
 const MESSAGE = 'msg_one'
 const CALL = 'call_one'
@@ -180,6 +194,37 @@ describe('isInsideSkillsRoot', () => {
   })
 })
 
+describe('isInsideSkillsRoot when a path cannot be read', () => {
+  test('a resource below the root that fails with anything but a missing path is not inside', () => {
+    for (const code of ['EACCES', 'ELOOP', 'EIO', undefined]) {
+      expect(
+        isInsideSkillsRoot(
+          `${ROOT}/ce-review/references/*`,
+          ROOT,
+          failingAt(`${ROOT}/ce-review`, code),
+        ),
+      ).toBe(false)
+    }
+  })
+
+  test('a root that fails with anything but a missing path allows nothing, even a resource that resolves', () => {
+    for (const code of ['EACCES', 'ELOOP', 'EIO', undefined]) {
+      expect(
+        isInsideSkillsRoot(`${ROOT}/ce-review/*`, ROOT, failingAt(ROOT, code)),
+      ).toBe(false)
+    }
+  })
+
+  test('a missing path (ENOENT) still resolves through its nearest existing ancestor', () => {
+    expect(isInsideSkillsRoot(`${ROOT}/ce-review/not-yet/*`, ROOT, real)).toBe(
+      true,
+    )
+    expect(isInsideSkillsRoot('/elsewhere/dir/not-yet/*', ROOT, real)).toBe(
+      false,
+    )
+  })
+})
+
 describe('resolveReal', () => {
   test('returns the real path of an existing path', () => {
     expect(resolveReal(`${ROOT}/ce-review`, real)).toBe(`${ROOT}/ce-review`)
@@ -194,6 +239,39 @@ describe('resolveReal', () => {
     expect(resolveReal('/nowhere/at/all', fakeRealPath([]))).toBe(
       '/nowhere/at/all',
     )
+  })
+
+  test('a component that is a file (ENOTDIR) falls back like a missing path', () => {
+    const notDirectory: RealPath = (target) => {
+      if (target === `${ROOT}/ce-review/file/inner`) {
+        throw Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' })
+      }
+      return real(target)
+    }
+    expect(resolveReal(`${ROOT}/ce-review/file/inner`, notDirectory)).toBe(
+      `${ROOT}/ce-review/file/inner`,
+    )
+  })
+
+  test('any failure but a missing path leaves the path unresolved', () => {
+    for (const code of ['EACCES', 'ELOOP', 'EIO', undefined]) {
+      expect(
+        resolveReal(
+          `${ROOT}/ce-review/references`,
+          failingAt(`${ROOT}/ce-review`, code),
+        ),
+      ).toBeUndefined()
+    }
+  })
+
+  test('a failure other than a missing path stops the walk up instead of retrying the parent', () => {
+    const seen: string[] = []
+    const record: RealPath = (target) => {
+      seen.push(target)
+      throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+    }
+    expect(resolveReal(`${ROOT}/ce-review/references`, record)).toBeUndefined()
+    expect(seen).toEqual([`${ROOT}/ce-review/references`])
   })
 })
 
@@ -307,6 +385,19 @@ describe('allowsSkillAccess', () => {
         real,
       ),
     ).toBe(true)
+  })
+
+  test('a resource that cannot be read keeps the ask, whichever error the file system gives', () => {
+    for (const code of ['EACCES', 'ELOOP', 'EIO', undefined]) {
+      expect(
+        allowsSkillAccess(
+          request(),
+          ROOT,
+          callBy('read'),
+          failingAt(`${ROOT}/ce-review`, code),
+        ),
+      ).toBe(false)
+    }
   })
 
   test('a request with no resources keeps the ask', () => {
@@ -555,6 +646,30 @@ describe('installSkillAccess', () => {
     expect(errorSpy.mock.calls.map((call) => String(call[0]))).toEqual([
       'systematic: skill access permission hook failed: resources unavailable',
     ])
+  })
+
+  test('a location with a workspace registers nothing and reports nothing', async () => {
+    const fake = host()
+    const { input, reports } = install({
+      ...fake,
+      location: { directory: '/project', workspaceID: 'wrk_remote' },
+    })
+    await installSkillAccess(input)
+    expect(fake.registered).toEqual([])
+    expect(reports).toEqual([])
+  })
+
+  test('a local location, with or without a directory, registers the hooks', async () => {
+    for (const location of [{ directory: '/project' }, {}]) {
+      const fake = host()
+      const { input } = install({ ...fake, location })
+      await installSkillAccess(input)
+      expect(namesOf(fake.registered)).toEqual([
+        'tool:execute.before',
+        'tool:execute.after',
+        'permission:evaluate',
+      ])
+    }
   })
 
   test('a host with no permission domain is tolerated and reported', async () => {

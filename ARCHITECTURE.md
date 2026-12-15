@@ -88,7 +88,7 @@ installer lives in its own module and registers through a native v2 domain, not 
   resource resolves, by real path, inside `<packageRoot>/skills` and the call is a read-class tool. A `deny`, a call it
   cannot identify and every other tool (`write`, `edit`, `shell`, a plugin's own) keep their result. It exists because a
   rule published on an agent is evaluated before the user's top-level rules and loses to a user rule that asks for every
-  external directory. A host without the hook registries is reported and the directory asks as before.
+  external directory. A path the file system will not resolve (other than a missing one) is never inside, a location with a workspace id registers nothing, and a host without the hook registries is reported and the directory asks as before.
 - **sketcher** (`opencode-v2-sketcher.ts`) — one `context` hook that acts only on a request whose agent is
   `sketcher` and whose system text holds the bundled agent's composed prompt. It keeps the tool keys the
   `sketcher.tools` setting selects, cuts the bootstrap entry (and, for `shell`, the Code Mode catalog entry)
