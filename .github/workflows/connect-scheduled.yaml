@@ -14,6 +14,11 @@ on:
   schedule:
     - cron: "41 5 * * *"
   workflow_dispatch:
+    inputs:
+      stamp-revisions:
+        description: Temporary. A JSON request for the stamp-revisions operation. Leave empty for a normal run.
+        type: string
+        required: false
 
 permissions: {}
 
@@ -34,6 +39,7 @@ jobs:
       variant: ${{ vars.FRO_BOT_CONNECT_VARIANT }}
       step-timeout-minutes: ${{ vars.FRO_BOT_CONNECT_STEP_TIMEOUT }}
       trace-endpoint: https://traces.fro.bot/marcusrbrown/v1/traces
+      stamp-revisions: ${{ inputs.stamp-revisions }}
     secrets:
       OPENCODE_AUTH_JSON: ${{ secrets.OPENCODE_AUTH_JSON }}
       OPENCODE_CONFIG: ${{ secrets.OPENCODE_CONFIG }}

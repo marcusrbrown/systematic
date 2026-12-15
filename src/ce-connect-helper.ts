@@ -8,6 +8,8 @@ import {
   type RenderRequest,
   readReportBody,
   renderReport,
+  stampEntriesOf,
+  stampRevisions,
 } from './lib/connect-ci.js'
 import {
   type AllowEntryMissReason,
@@ -165,7 +167,7 @@ import { isMainModule } from './lib/main-module.js'
  */
 
 export const CE_CONNECT_USAGE =
-  'Usage: node connect.mjs <begin|validate|publish|decide|import|apply-ticks|render-report|allowed-origins|verify-provenance|ledger show [--offset N]|ledger clear|ledger unlock>'
+  'Usage: node connect.mjs <begin|validate|publish|decide|import|apply-ticks|render-report|allowed-origins|verify-provenance|stamp-revisions|ledger show [--offset N]|ledger clear|ledger unlock>'
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -210,6 +212,7 @@ const OPS = [
   'render-report',
   'allowed-origins',
   'verify-provenance',
+  'stamp-revisions',
   'ledger-show',
   'ledger-clear',
   'ledger-unlock',
@@ -3620,6 +3623,40 @@ function applyTicksOp(request: unknown, deps: HelperDeps): HelperResult {
   })
 }
 
+/** The entries of a stamp request: `{ "entries": [{ id, revision, runId, attempt }] }`, validated whole before anything is read. */
+function parseStampRequest(
+  request: unknown,
+): ReturnType<typeof stampEntriesOf> {
+  return isRecord(request) ? stampEntriesOf(request.entries) : undefined
+}
+
+/**
+ * Stamp the revisions of rows a caller verified offline onto the stored text
+ * of the payload store, for rows stored before revisions existed. A row that
+ * fails a check is skipped with a fixed reason and left as it was; an
+ * unreadable ledger or store, a busy or failed lock, an oversized result or a
+ * failed write fails the operation. The answer lists ids and reasons, never
+ * the request.
+ */
+function stampRevisionsOp(request: unknown, deps: HelperDeps): HelperResult {
+  const entries = parseStampRequest(request)
+  if (entries === undefined)
+    return failure('stamp-revisions', 'invalid-request')
+  const prepared = prepare('stamp-revisions', deps)
+  if (!prepared.ok) return prepared.result
+  const result = stampRevisions(prepared.root, entries, ciOptions(deps))
+  if (result.status === 'busy') {
+    return busyAnswer('stamp-revisions', result.reason)
+  }
+  if (result.status === 'failed')
+    return failure('stamp-revisions', result.reason)
+  return success('stamp-revisions', {
+    outcome: 'complete',
+    stamped: result.stamped,
+    skipped: result.skipped,
+  })
+}
+
 /**
  * Render the report body into `report.md` in the state root. The answer holds
  * the facts about the body (counts, the manifest hash, the outcome, whether
@@ -3685,6 +3722,8 @@ export function runHelperOp(
         return allowedOrigins(deps)
       case 'verify-provenance':
         return verifyProvenanceOp(request)
+      case 'stamp-revisions':
+        return stampRevisionsOp(request, deps)
       case 'ledger-show':
         return ledgerShow(request, deps)
       case 'ledger-clear':
@@ -3756,6 +3795,7 @@ const REQUEST_OPS = new Set<Op>([
   'apply-ticks',
   'render-report',
   'verify-provenance',
+  'stamp-revisions',
 ])
 
 function resolveCliOp(argv: readonly string[]): Op | undefined {
