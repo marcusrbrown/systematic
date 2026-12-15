@@ -1161,9 +1161,51 @@ jobs:
           key: connect-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
       # `actions/cache/save` exits 0 when it saved nothing, so its outcome proves
-      # nothing. A lookup on the exact key is the proof; a miss counts as a failed save.
+      # nothing. A lookup on the exact key is the proof; a miss on every lookup
+      # counts as a failed save. The cache service can take a moment to show a
+      # cache that was just saved, so a miss is looked up again twice, after 5 and
+      # 15 more seconds (20 at most). A hit skips the waits and the later lookups,
+      # and so does a save step that failed, which the report already counts.
       - name: Confirm ledger cache
         id: cache-check
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/connect-state/systematic/connect/ledger.json
+            ${{ runner.temp }}/connect-state/systematic/connect/ci-payloads.json
+            ${{ runner.temp }}/connect-state/systematic/connect/ci-manifests.json
+            ${{ runner.temp }}/connect-state/systematic/connect/runs/*/run.json
+            ${{ runner.temp }}/connect-state/systematic/connect/runs/*/digest.md
+          key: connect-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+
+      - name: Wait to confirm ledger cache again
+        if: steps.cache-save.outcome == 'success' && steps.cache-check.outputs.cache-hit != 'true'
+        run: sleep 5
+
+      - name: Confirm ledger cache again
+        id: cache-check-retry-1
+        if: steps.cache-save.outcome == 'success' && steps.cache-check.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/connect-state/systematic/connect/ledger.json
+            ${{ runner.temp }}/connect-state/systematic/connect/ci-payloads.json
+            ${{ runner.temp }}/connect-state/systematic/connect/ci-manifests.json
+            ${{ runner.temp }}/connect-state/systematic/connect/runs/*/run.json
+            ${{ runner.temp }}/connect-state/systematic/connect/runs/*/digest.md
+          key: connect-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+
+      - name: Wait to confirm ledger cache a last time
+        if: steps.cache-save.outcome == 'success' && steps.cache-check.outputs.cache-hit != 'true' && steps.cache-check-retry-1.outputs.cache-hit != 'true'
+        run: sleep 15
+
+      - name: Confirm ledger cache a last time
+        id: cache-check-retry-2
+        if: steps.cache-save.outcome == 'success' && steps.cache-check.outputs.cache-hit != 'true' && steps.cache-check-retry-1.outputs.cache-hit != 'true'
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1184,11 +1226,18 @@ jobs:
           RENDER_OUTCOME: ${{ steps.render.outputs.outcome }}
           CACHE_SAVE_OUTCOME: ${{ steps.cache-save.outcome }}
           CACHE_HIT: ${{ steps.cache-check.outputs.cache-hit }}
+          CACHE_HIT_RETRY_1: ${{ steps.cache-check-retry-1.outputs.cache-hit }}
+          CACHE_HIT_RETRY_2: ${{ steps.cache-check-retry-2.outputs.cache-hit }}
         run: |
           body="$RUNNER_TEMP/report/body.md"
           red="$RENDER_RED"
           cache_saved=true
-          if [ "$CACHE_SAVE_OUTCOME" = failure ] || [ "$CACHE_HIT" != true ]; then
+          # A hit on any lookup proves the save. A lookup that was skipped has no output.
+          cache_found=false
+          for hit in "$CACHE_HIT" "$CACHE_HIT_RETRY_1" "$CACHE_HIT_RETRY_2"; do
+            if [ "$hit" = true ]; then cache_found=true; fi
+          done
+          if [ "$CACHE_SAVE_OUTCOME" = failure ] || [ "$cache_found" != true ]; then
             cache_saved=false
             red=true
             printf '\n\n> The ledger cache could not be saved for this run. The next run may start from an older ledger and list settled candidates again.\n' >> "$body"
