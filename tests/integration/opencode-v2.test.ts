@@ -1103,6 +1103,86 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       TIMEOUT_MS,
     )
 
+    // The control for this scenario is the one above: with no deny the copy is
+    // listed and answers. The copy carries the direct tool's permission key, so
+    // one deny on `systematic_search` takes both out.
+    test(
+      'an agent that denies systematic_search is offered neither the direct tool nor tools.systematic.code.search',
+      async () => {
+        const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
+        fs.mkdirSync(path.join(fixture.projectDir, 'docs/solutions'), {
+          recursive: true,
+        })
+        fs.writeFileSync(
+          path.join(fixture.projectDir, 'docs/solutions/zebra-flake.md'),
+          '---\ntitle: Zebra crossing flake\nsymptoms:\n  - zebra flake on retry\n---\n\nThe zebra flake appears when retries overlap.\n',
+        )
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify({
+            agents: {
+              'repo-research-analyst': {
+                mode: 'primary',
+                permission: { systematic_search: 'deny' },
+              },
+            },
+          }),
+        )
+        const toolModel = startToolModelServer()
+        const host = await startAgentHost(pluginSpec, toolModel)
+        const code = [
+          'const paths = []',
+          'let offset = 0',
+          'for (let page = 0; page < 20; page++) {',
+          '  const result = await search({ limit: 100, offset })',
+          '  paths.push(...result.items.map((item) => item.path))',
+          '  if (!result.next) break',
+          '  offset = result.next.offset',
+          '}',
+          'let found = null',
+          'let thrown = null',
+          'try {',
+          "  found = await tools.systematic.code.search({ query: 'zebra flake retry' })",
+          '} catch (error) {',
+          '  thrown = String(error && error.message ? error.message : error).slice(0, 300)',
+          '}',
+          'return { paths, found, thrown }',
+        ].join('\n')
+        try {
+          const viaExecute = await callTool(host, toolModel, {
+            tool: 'execute',
+            args: { code },
+            agent: 'repo-research-analyst',
+          })
+          expect([...toolModel.toolNames]).toContain('execute')
+          expect([...toolModel.toolNames]).not.toContain('systematic_search')
+          expect([...toolModel.toolNames]).not.toContain(
+            'systematic_code_search',
+          )
+
+          const result = JSON.parse(viaExecute) as {
+            paths: string[]
+            found: unknown
+            thrown: string | null
+          }
+          expect(result.paths.length).toBeGreaterThan(0)
+          expect(
+            result.paths.filter((entry) => entry.includes('systematic')),
+          ).toEqual([])
+          expect(result.found).toBeNull()
+          // Recorded behavior: the host leaves the copy out of the catalog, so
+          // the script's call is an unknown tool, not a permission refusal.
+          expect(result.thrown).toContain(
+            "Unknown tool 'systematic.code.search'",
+          )
+        } finally {
+          toolModel.stop()
+          await host.server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
     // The parent dispatches the researcher through `subagent`, the child calls
     // the plugin's search tool, and the result travels back to the parent.
     const PARENT_DIRECTIVE = '@@PARENT-DISPATCH'
