@@ -185,6 +185,7 @@ describe('installSearch', () => {
   test('a context and a compaction hook take the copy out of a request tool map and leave every other tool', async () => {
     const host = fakeHost({ directory: '/somewhere' })
     await install(host)
+    host.transforms[0]?.(editorWith())
 
     expect(host.hooks.map((hook) => hook.kind)).toEqual([
       'context',
@@ -225,7 +226,7 @@ describe('installSearch', () => {
     expect(Object.keys(tools)).toEqual(['systematic_search'])
   })
 
-  test('a hook registration the host refuses is reported and never thrown', async () => {
+  test('a hook registration the host refuses is reported and never thrown, and the copy is not published without the hooks', async () => {
     const host = fakeHost({ directory: '/somewhere' }, { hookRejects: true })
     await expect(install(host)).resolves.toBeDefined()
     expect(
@@ -233,6 +234,10 @@ describe('installSearch', () => {
         String(call[0]).includes('hook registry unavailable'),
       ),
     ).toBe(true)
+
+    const editor = editorWith()
+    host.transforms[0]?.(editor)
+    expect([...editor.tools.keys()]).toEqual(['systematic_search'])
   })
 
   test('the catalog copy answers like the direct tool', async () => {
@@ -311,6 +316,36 @@ describe('installSearch', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain(SEARCH_CODE_TOOL_ID)
     expect(lines[0]).toContain('already registered')
+
+    // The request hooks leave the other plugin's tool in the tool map.
+    for (const hook of host.hooks) {
+      const tools: Record<string, unknown> = {
+        systematic_search: {},
+        [SEARCH_CODE_TOOL_ID]: {},
+      }
+      hook.handler({ tools })
+      expect(Object.keys(tools)).toEqual([
+        'systematic_search',
+        SEARCH_CODE_TOOL_ID,
+      ])
+    }
+  })
+
+  test('the hooks stop removing the id once a transform finds it held by another plugin', async () => {
+    const host = fakeHost({ directory: '/somewhere' })
+    await install(host)
+    const removes = (): boolean => {
+      const tools: Record<string, unknown> = { [SEARCH_CODE_TOOL_ID]: {} }
+      for (const hook of host.hooks) hook.handler({ tools })
+      return !(SEARCH_CODE_TOOL_ID in tools)
+    }
+
+    // Before any transform has run nothing is owned, so nothing is removed.
+    expect(removes()).toBe(false)
+    host.transforms[0]?.(editorWith())
+    expect(removes()).toBe(true)
+    host.transforms[0]?.(editorWith([SEARCH_CODE_TOOL_ID]))
+    expect(removes()).toBe(false)
   })
 
   test('a failing add is reported through the guard and never thrown into the host', async () => {

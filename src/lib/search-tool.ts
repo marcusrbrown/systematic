@@ -236,8 +236,11 @@ function dropSearchCodeTool(event: unknown): void {
  * name another plugin already holds is left alone and reported once; the copy
  * follows the direct tool, so it is not registered beside another plugin's
  * `systematic_search`. A `context` and a `compaction` hook keep the copy out of
- * the direct tool list of an agent that cannot run `execute`. Nothing
- * registers when `search.enabled` is false.
+ * the direct tool list of an agent that cannot run `execute`. The hooks register
+ * first and the copy is added only if they did, so it is never published
+ * without them; they remove the id only while this installer's own copy is the
+ * one registered, so a tool another plugin holds under that id is never
+ * touched. Nothing registers when `search.enabled` is false.
  */
 export const installSearch: V2Installer = async ({
   ctx,
@@ -249,6 +252,24 @@ export const installSearch: V2Installer = async ({
   const unreadable = snapshot.config.searchUnreadable
   if (!isSearchEnabled(settings)) return
   const reported = new Set<string>()
+  // Set where the transform adds the copy, which the host may apply after
+  // this installer returns, so the hooks read it per request.
+  let ownsCopy = false
+
+  const dropCopy = guard.sync('search catalog copy hook', (event: unknown) => {
+    if (ownsCopy) dropSearchCodeTool(event)
+  })
+  let hooksRegistered = true
+  for (const kind of ['context', 'compaction'] as const) {
+    const registered = await guard.async(
+      `search catalog copy ${kind} hook registration`,
+      async () => {
+        await ctx.session.hook(kind, dropCopy)
+        return true
+      },
+    )()
+    if (registered !== true) hooksRegistered = false
+  }
 
   const toolTransform = guard.sync(
     'search tool transform',
@@ -264,7 +285,11 @@ export const installSearch: V2Installer = async ({
       }
       const direct = createV2SearchTool(ctx, settings, unreadable)
       editor.add(direct)
+      // Without the hooks the copy would sit in the direct tool list of an
+      // agent that cannot run `execute`.
+      if (!hooksRegistered) return
       if (editor.get(SEARCH_CODE_TOOL_ID) !== undefined) {
+        ownsCopy = false
         if (!reported.has(SEARCH_CODE_TOOL_ID)) {
           reported.add(SEARCH_CODE_TOOL_ID)
           report(
@@ -276,19 +301,13 @@ export const installSearch: V2Installer = async ({
       // No `editor.namespace(...)` call: it replaces whatever description the
       // namespace already has and the editor cannot read one back.
       editor.add(createV2SearchCodeTool(direct))
+      ownsCopy = true
     },
   )
 
   await guard.async('search tool registration', () =>
     ctx.tool.transform(toolTransform),
   )()
-
-  const dropCopy = guard.sync('search catalog copy hook', dropSearchCodeTool)
-  for (const kind of ['context', 'compaction'] as const) {
-    await guard.async(`search catalog copy ${kind} hook registration`, () =>
-      ctx.session.hook(kind, dropCopy),
-    )()
-  }
 }
 
 // --- Pi --------------------------------------------------------------------
