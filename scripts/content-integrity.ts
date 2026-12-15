@@ -63,6 +63,11 @@
  *     `metadata['harness-portability'] === 'neutral-v1'` must use neutral
  *     lexical vocabulary; exact harness syntax belongs in the harness profiles.
  *
+ * 14. **Skill resource paths** — a backticked `references/...`, `scripts/...` or
+ *     `assets/...` path in a nested skill file (not the `SKILL.md` entry file,
+ *     which rule 2 covers) must exist under that skill's directory or at the
+ *     repository root. Fenced blocks, globs and placeholders are ignored.
+ *
  * Scope is narrow by design: `skills/**\/*.md`, `agents/**\/*.md`, and
  * `src/**\/*.ts` for the full invariant suite. The named root documents
  * `ARCHITECTURE.md`, `STRUCTURE.md`, `AGENTS.md`, and
@@ -202,6 +207,14 @@ export interface StaleSkillLoadNameViolation {
 export interface BrokenSubfileRef {
   file: string
   line: number
+  reference: string
+  resolvedPath: string
+}
+
+export interface SkillResourcePathViolation {
+  file: string
+  line: number
+  skill: string
   reference: string
   resolvedPath: string
 }
@@ -366,6 +379,7 @@ export interface CheckResult {
   phantomSkillRefs: PhantomSkillRef[]
   staleSkillLoadNameViolations: StaleSkillLoadNameViolation[]
   brokenSubfileRefs: BrokenSubfileRef[]
+  skillResourcePathViolations: SkillResourcePathViolation[]
   bannedPatterns: BannedPatternHit[]
   frontmatterViolations: FrontmatterViolation[]
   parseSafetyViolations: FrontmatterViolation[]
@@ -1080,6 +1094,119 @@ function scanSkillForBrokenSubfiles(
       })
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Skill resource-path check (nested skill files)
+// ---------------------------------------------------------------------------
+
+/**
+ * A whole inline code span that is one relative resource path: a `references/`,
+ * `scripts/` or `assets/` prefix, path segments of word characters, dots and
+ * hyphens (each starting with a word character, so `..` and `...` never
+ * match), and a final segment ending in a file extension that starts with a
+ * letter. Spaces, globs (`*`), placeholders (`<name>`, `{var}`, `$VAR`) and
+ * directory-only spans (`references/`) fail the character set or the extension
+ * and are ignored.
+ */
+const SKILL_RESOURCE_PATH_REGEX =
+  /^(?:references|scripts|assets)(?:\/\w[\w.-]*)*\/\w[\w.-]*\.[A-Za-z][A-Za-z0-9]*$/
+
+/**
+ * Verify that every `references/...`, `scripts/...` or `assets/...` path named
+ * in an inline code span of a nested skill file resolves to a real file.
+ *
+ * Scope: Markdown files under `skills/<skill>/` other than the `SKILL.md` entry
+ * file (the sub-file reference check already owns the entry file). The rule
+ * is stateless: it checks every backticked path on every line, including lines
+ * inside fenced code blocks. An example path that does not exist must be
+ * written without the `references/`, `scripts/` or `assets/` prefix, or be
+ * made real. Skills cite their own resources relative to the skill root
+ * whichever file names them, so the path resolves from `skills/<skill>/`. A
+ * path that exists relative to the repository root instead (a skill that
+ * discusses this repo's own `scripts/` files) is accepted too.
+ *
+ * Not checked by this rule:
+ * - file names whose segments start with a dot or contain characters other
+ *   than word characters, dots and hyphens;
+ * - a code span wrapped across lines.
+ */
+export function checkSkillResourcePaths(
+  rootDir: string,
+  markdownFiles: readonly string[],
+): SkillResourcePathViolation[] {
+  const violations: SkillResourcePathViolation[] = []
+
+  for (const relPath of markdownFiles) {
+    const parts = relPath.split('/')
+    const skill = parts[1]
+    if (parts[0] !== 'skills' || skill === undefined || parts.length < 3) {
+      continue
+    }
+    if (isSkillEntryFile(relPath)) continue
+    const content = readFileSafe(path.join(rootDir, relPath))
+    if (content === null) continue
+    violations.push(
+      ...scanFileForMissingSkillResources(rootDir, relPath, skill, content),
+    )
+  }
+
+  return violations
+}
+
+/**
+ * The skill-root-relative path of `span` when it names a resource file that
+ * exists neither under the skill nor at the repository root, else `null`.
+ */
+function missingSkillResourcePath(
+  rootDir: string,
+  skill: string,
+  span: string,
+): string | null {
+  if (!SKILL_RESOURCE_PATH_REGEX.test(span)) return null
+  const resolvedAbs = path.join(rootDir, 'skills', skill, span)
+  if (fs.existsSync(resolvedAbs)) return null
+  if (fs.existsSync(path.join(rootDir, span))) return null
+  return path.relative(rootDir, resolvedAbs)
+}
+
+/**
+ * CommonMark strips one leading and one trailing space from a code span when
+ * both are present and the span is not all spaces, so `` ` references/x.md ` ``
+ * renders as `references/x.md`. Only that single pair is removed here; the
+ * shared extractor still returns the raw content for every other rule.
+ */
+function stripCodeSpanPadding(span: string): string {
+  if (span.length > 2 && span.startsWith(' ') && span.endsWith(' ')) {
+    return span.slice(1, -1)
+  }
+  return span
+}
+
+function scanFileForMissingSkillResources(
+  rootDir: string,
+  relPath: string,
+  skill: string,
+  content: string,
+): SkillResourcePathViolation[] {
+  const violations: SkillResourcePathViolation[] = []
+  const lines = content.split(/\r?\n/)
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? ''
+    for (const rawSpan of splitCodeSpans(line).spans) {
+      const span = stripCodeSpanPadding(rawSpan)
+      const resolvedPath = missingSkillResourcePath(rootDir, skill, span)
+      if (resolvedPath === null) continue
+      violations.push({
+        file: relPath,
+        line: i + 1,
+        skill,
+        reference: span,
+        resolvedPath,
+      })
+    }
+  }
+  return violations
 }
 
 // ---------------------------------------------------------------------------
@@ -3472,6 +3599,10 @@ export function checkContentIntegrity(rootDir: string): CheckResult {
     targets.markdown,
   )
   const brokenSubfileRefs = checkSubfileReferences(rootDir, targets.markdown)
+  const skillResourcePathViolations = checkSkillResourcePaths(
+    rootDir,
+    targets.markdown,
+  )
   const frontmatterViolations = checkFrontmatter(rootDir, targets.markdown)
   const parseSafetyViolations = checkFrontmatterParseSafety(
     rootDir,
@@ -3537,6 +3668,7 @@ export function checkContentIntegrity(rootDir: string): CheckResult {
     phantomSkillRefs,
     staleSkillLoadNameViolations,
     brokenSubfileRefs,
+    skillResourcePathViolations,
     bannedPatterns,
     frontmatterViolations,
     parseSafetyViolations,
@@ -3598,6 +3730,7 @@ function printResult(result: CheckResult, verbose: boolean): void {
   printPhantomSkillRefs(result.phantomSkillRefs)
   printStaleSkillLoadNames(result.staleSkillLoadNameViolations)
   printBrokenSubfileRefs(result.brokenSubfileRefs)
+  printSkillResourcePathViolations(result.skillResourcePathViolations)
   printBannedPatterns(result.bannedPatterns)
   printFrontmatterViolations(result.frontmatterViolations)
   printFrontmatterViolations(
@@ -3721,6 +3854,20 @@ function printBrokenSubfileRefs(refs: readonly BrokenSubfileRef[]): void {
   for (const r of refs) {
     process.stderr.write(
       `  ${r.file}:${r.line}  ${r.reference}  (no such file: ${r.resolvedPath})\n`,
+    )
+  }
+}
+
+function printSkillResourcePathViolations(
+  violations: readonly SkillResourcePathViolation[],
+): void {
+  if (violations.length === 0) return
+  process.stderr.write(
+    `\nSkill resource paths that do not exist (${violations.length}):\n`,
+  )
+  for (const v of violations) {
+    process.stderr.write(
+      `  ${v.file}:${v.line}  \`${v.reference}\`  (skill ${v.skill}; no such file: ${v.resolvedPath})\n`,
     )
   }
 }
@@ -3936,6 +4083,7 @@ function totalViolations(result: CheckResult): number {
     result.phantomSkillRefs.length +
     result.staleSkillLoadNameViolations.length +
     result.brokenSubfileRefs.length +
+    result.skillResourcePathViolations.length +
     result.bannedPatterns.length +
     result.frontmatterViolations.length +
     result.parseSafetyViolations.length +

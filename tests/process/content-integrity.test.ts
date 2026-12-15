@@ -563,3 +563,43 @@ describe('printArgumentHintViolations -- CLI print path', () => {
     }
   })
 })
+
+describe('checkContentIntegrity — skill resource path wiring', () => {
+  function runCli(root: string) {
+    return Bun.spawnSync(['bun', SCRIPT_PATH, root], {
+      cwd: REPO_ROOT,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+  }
+
+  test('the CLI exits non-zero and names a missing resource path, and exits 0 once the file exists', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeCompliantSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        'Open `references/walkthrough.md` next.\n',
+      )
+
+      const result = checkContentIntegrity(root)
+      expect(result.skillResourcePathViolations).toHaveLength(1)
+
+      const failing = runCli(root)
+      expect(failing.exitCode).toBe(1)
+      const stderr = failing.stderr.toString()
+      expect(stderr).toContain('Skill resource paths that do not exist')
+      expect(stderr).toContain('skills/foo/references/flow.md:1')
+      expect(stderr).toContain('references/walkthrough.md')
+
+      writeFile(root, 'skills/foo/references/walkthrough.md', '# walkthrough\n')
+      const passing = runCli(root)
+      expect(passing.stderr.toString()).toBe('')
+      expect(passing.exitCode).toBe(0)
+      expect(passing.stdout.toString()).toContain('content-integrity: clean')
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+})

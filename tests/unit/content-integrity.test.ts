@@ -28,6 +28,7 @@ import {
   checkReferenceIntegrity,
   checkRemovedNamesOverlap,
   checkSkillReferenceIntegrity,
+  checkSkillResourcePaths,
   checkSolutionLifecycle,
   checkSolutionSchema,
   checkStalePlanStatus,
@@ -6156,6 +6157,290 @@ describe('checkContentIntegrity (sub-file refs)', () => {
   })
 })
 
+describe('checkSkillResourcePaths', () => {
+  function check(root: string) {
+    return checkSkillResourcePaths(root, collectScanTargets(root).markdown)
+  }
+
+  test('reports a missing references/ file with skill, file, line and path', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        'Intro.\n\nOpen `references/walkthrough.md` next.\n',
+      )
+      expect(check(root)).toEqual([
+        {
+          file: 'skills/foo/references/flow.md',
+          line: 3,
+          skill: 'foo',
+          reference: 'references/walkthrough.md',
+          resolvedPath: 'skills/foo/references/walkthrough.md',
+        },
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('passes when the named file exists', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        'Open `references/other.md`, run `scripts/run.sh`, use `assets/logo.png`.\n',
+      )
+      writeFile(root, 'skills/foo/references/other.md', '# other')
+      writeFile(root, 'skills/foo/scripts/run.sh', '#!/bin/sh')
+      writeFile(root, 'skills/foo/assets/logo.png', 'png')
+      expect(check(root)).toEqual([])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('reports a missing path inside a fenced block at its line', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          'Intro.',
+          '```bash',
+          'cat `references/ghost.md`',
+          '```',
+          '~~~',
+          'Open `scripts/ghost.sh`.',
+          '~~~',
+        ].join('\n'),
+      )
+      expect(check(root).map((v) => [v.line, v.reference])).toEqual([
+        [3, 'references/ghost.md'],
+        [6, 'scripts/ghost.sh'],
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('passes an existing path inside a fenced block', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        ['```sh', 'cat `references/real.md`', '```'].join('\n'),
+      )
+      writeFile(root, 'skills/foo/references/real.md', '# real')
+      expect(check(root)).toEqual([])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('a triple-backtick inline span line does not disable later lines', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          '```references/overview.md```',
+          '',
+          'Then open `references/ghost.md`.',
+        ].join('\n'),
+      )
+      expect(check(root).map((v) => [v.line, v.reference])).toEqual([
+        [1, 'references/overview.md'],
+        [3, 'references/ghost.md'],
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('reports the same line numbers for a CRLF file', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          '```references/overview.md```',
+          '',
+          'Then open `references/ghost.md`.',
+        ].join('\r\n'),
+      )
+      expect(check(root).map((v) => [v.line, v.reference])).toEqual([
+        [1, 'references/overview.md'],
+        [3, 'references/ghost.md'],
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('plain fence delimiter lines produce no violation', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          '```sh',
+          'echo hi',
+          '```',
+          '~~~',
+          'plain',
+          '~~~',
+          '````md',
+          '````',
+        ].join('\n'),
+      )
+      expect(check(root)).toEqual([])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('ignores globs, placeholders, directories, prose and extensionless spans', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          '`references/*.md` `references/<name>.md` `references/{kind}.md`',
+          '`scripts/$NAME.sh` `references/...` `assets/`  `references/`',
+          '`references/notes` `read references/ghost.md first`',
+          '`references/ghost.md --flag` `references/v1.2` `../references/ghost.md`',
+          '`other/references/ghost.md` `my-scripts/ghost.sh` `scripts/dir/`',
+        ].join('\n'),
+      )
+      expect(check(root)).toEqual([])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('checks a code span padded with one space on each side', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        [
+          'Open `` references/setup.md `` and ` references/there.md `.',
+          'Not padded in pairs: ` references/odd.md` and `references/odd2.md `.',
+        ].join('\n'),
+      )
+      writeFile(root, 'skills/foo/references/there.md', '# there')
+      // Reported without the padding; only one space per side is stripped, so
+      // a span padded on one side only still fails the path pattern.
+      expect(check(root).map((v) => v.reference)).toEqual([
+        'references/setup.md',
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('accepts a path that exists at the repository root', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(root, 'scripts/gate.ts', '// gate')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        'The gate lives in `scripts/gate.ts`; `scripts/gone.ts` does not exist.\n',
+      )
+      expect(check(root).map((v) => v.reference)).toEqual(['scripts/gone.ts'])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('resolves a path named from a nested reference file from the skill root', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/deep/flow.md',
+        'See `references/sibling.md` and `references/deep/inner.md`.\n',
+      )
+      writeFile(root, 'skills/foo/references/sibling.md', '# sibling')
+      // Exists next to the naming file, but not under the skill root.
+      writeFile(root, 'skills/foo/references/deep/references/inner.md', '#')
+      const violations = check(root)
+      expect(violations.map((v) => v.reference)).toEqual([
+        'references/deep/inner.md',
+      ])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("does not accept another skill's file", () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeSkill(root, 'bar', '# bar\n')
+      writeFile(root, 'skills/bar/references/shared.md', '# shared')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        'Open `references/shared.md`.\n',
+      )
+      expect(check(root).map((v) => v.skill)).toEqual(['foo'])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('leaves the SKILL.md entry file to the sub-file reference check', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n\nRead `references/ghost.md`.\n')
+      expect(check(root)).toEqual([])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('top-level result exposes skillResourcePathViolations', () => {
+    const root = makeFixtureRepo()
+    try {
+      writeSkill(root, 'foo', '# foo\n')
+      writeFile(
+        root,
+        'skills/foo/references/flow.md',
+        'Open `assets/gone.png`.\n',
+      )
+      const result = checkContentIntegrity(root)
+      expect(result.skillResourcePathViolations).toHaveLength(1)
+      expect(result.skillResourcePathViolations[0]?.reference).toBe(
+        'assets/gone.png',
+      )
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 /**
  * Throws a descriptive error when a violation array is non-empty.
  * Keeps the integration test body flat and under the cognitive-complexity limit.
@@ -6199,6 +6484,14 @@ describe('integration: real repo', () => {
         return `${r.file}:${r.line}  ${r.reference}  → ${r.resolvedPath}`
       },
       'Broken sub-file references in repo',
+    )
+    assertNoViolations(
+      result.skillResourcePathViolations,
+      (v) => {
+        const r = v as (typeof result.skillResourcePathViolations)[number]
+        return `${r.file}:${r.line}  ${r.reference}  → ${r.resolvedPath}`
+      },
+      'Missing skill resource paths in repo',
     )
     assertNoViolations(
       result.frontmatterViolations,
@@ -6262,6 +6555,7 @@ describe('integration: real repo', () => {
 
     expect(result.phantomRefs).toEqual([])
     expect(result.brokenSubfileRefs).toEqual([])
+    expect(result.skillResourcePathViolations).toEqual([])
     expect(result.bannedPatterns).toEqual([])
     expect(result.frontmatterViolations).toEqual([])
     expect(result.agentModelViolations).toEqual([])
