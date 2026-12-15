@@ -162,3 +162,7 @@ The skill tool returns this file as text. It does not load any file named below,
 - `references/subagent-template.md` — read in Phase 2 before dispatch; build every persona prompt from it.
 - `references/findings-schema.json` — read in Phase 2 before dispatch; it fills the template's `{schema}` slot.
 - `references/synthesis-and-presentation.md` — read in Phases 3-5 after every agent has reported.
+
+If a read of any file in this skill's directory fails or the harness refuses it (permission, missing file, truncation), the review cannot run. Do not rebuild the file from memory, write reviewer prompts or schemas by hand, or give findings or a verdict. Stop and report each unreadable file with its error text, that no review was performed, and that the user can allow reads of this skill's directory (the `Base directory for this skill:` path) or run in an interactive session. Output from reviewers that already ran is not a review result.
+
+A reviewer that reports it could not read a file its brief named returned nothing usable: treat it as failed under Error handling and note it in the Coverage section.
