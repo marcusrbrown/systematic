@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import type { Plugin } from '@opencode/plugin'
 import { parseFrontmatter } from './frontmatter.js'
 import type { SafeGuard, V2Installer } from './opencode-v2.js'
@@ -25,6 +26,14 @@ import { isRecord } from './validation.js'
  * serves a running process; loads are also kept, best effort, in the host's plugin
  * storage (see {@link createDurableSkillOutputs}) so a restart still restores it.
  */
+
+/**
+ * The packaged skills directory: the one root the skills installer registers
+ * from and the skill-access permission hook allows.
+ */
+export function bundledSkillsDirOf(packageRoot: string): string {
+  return path.join(packageRoot, 'skills')
+}
 
 /** The part of a v2 skill this module writes. The host's own skill type is assignable to it. */
 export interface V2SkillRecord {
@@ -636,13 +645,14 @@ export const installSkills: V2Installer = async ({
   guard,
   report,
 }) => {
+  const bundledSkillsDir = bundledSkillsDirOf(snapshot.packageRoot)
   const bundledSkills = readBundledSkills(
-    `${snapshot.packageRoot}/skills`,
+    bundledSkillsDir,
     snapshot.plan.enabledSkills,
     report,
   )
   const descriptor = createSkillToolDescriptor({
-    bundledSkillsDir: `${snapshot.packageRoot}/skills`,
+    bundledSkillsDir,
     disabledSkills: snapshot.config.disabled_skills,
   })
   const store = createSkillOutputStore({

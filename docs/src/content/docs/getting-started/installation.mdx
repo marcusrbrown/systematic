@@ -61,6 +61,8 @@ It is one npm package for both OpenCode lines. The only difference is the config
    If the skill loads and displays usage instructions, the installation succeeded.
 </Steps>
 
+On OpenCode v2, Systematic allows the `read`, `grep` and `glob` tools to reach its own packaged `skills/` directory without asking, even when your config asks before every path outside the project. Workflows can then read their reference files in non-interactive runs. A `write` or `edit` in that directory still asks, and a `deny` rule you set for that path still applies.
+
 ## Harness compatibility at a glance
 
 | Harness | Install | Skill loading |

@@ -67,6 +67,7 @@ function createFakeContext(directory: string | undefined): FakeContext {
   const fake = {
     location: directory === undefined ? {} : { directory },
     session: { async hook() {} },
+    permission: { async hook() {} },
     skill: { async transform() {} },
     command: {
       async list() {
@@ -213,6 +214,7 @@ describe('setupOpenCodeV2', () => {
         installers: {
           agents: record('agents'),
           skills: record('skills'),
+          skillAccess: record('skillAccess'),
           commands: record('commands'),
           bootstrap: record('bootstrap'),
         },
@@ -222,6 +224,7 @@ describe('setupOpenCodeV2', () => {
     const snapshot = seen.agents
     expect(snapshot).toBeDefined()
     expect(seen.skills).toBe(snapshot as V2Snapshot)
+    expect(seen.skillAccess).toBe(snapshot as V2Snapshot)
     expect(seen.commands).toBe(snapshot as V2Snapshot)
     expect(seen.bootstrap).toBe(snapshot as V2Snapshot)
     // The project config is the source of the snapshot.
@@ -232,6 +235,26 @@ describe('setupOpenCodeV2', () => {
     expect(Object.keys(snapshot?.plan.agents ?? {}).length).toBeGreaterThan(0)
     expect(snapshot?.plan.enabledSkills.length).toBeGreaterThan(0)
     expect(errorSpy).not.toHaveBeenCalled()
+  })
+
+  test('the default installers register one permission evaluate hook, and a host without a permission domain leaves the rest of setup running', async () => {
+    const registered: string[] = []
+    const withHook = createFakeContext(projectDir)
+    ;(withHook.ctx as unknown as { permission: unknown }).permission = {
+      async hook(name: string) {
+        registered.push(name)
+      },
+    }
+    await setupOpenCodeV2(withHook.ctx, deps())
+    expect(registered).toEqual(['evaluate'])
+    expect(errorSpy).not.toHaveBeenCalled()
+
+    const without = createFakeContext(projectDir)
+    delete (without.ctx as unknown as { permission?: unknown }).permission
+    await setupOpenCodeV2(without.ctx, deps())
+    expect(without.transforms.length).toBeGreaterThan(0)
+    expect(errorMessages()).toHaveLength(1)
+    expect(errorMessages()[0]).toContain('no permission or tool hook')
   })
 
   test('builds the bootstrap content once when bootstrap is enabled', async () => {
@@ -2143,7 +2166,15 @@ describe('the orchestrator, its roles and council seats', () => {
         if (options.hookRejects) throw new Error('hook registry unavailable')
         hooks.push(callback)
       }
-      await setupOpenCodeV2(fake.ctx, deps({ packageRoot: fixtureRoot }))
+      // The skill-access installer registers tool hooks of its own; this
+      // helper counts the guard's.
+      await setupOpenCodeV2(
+        fake.ctx,
+        deps({
+          packageRoot: fixtureRoot,
+          installers: { skillAccess: () => {} },
+        }),
+      )
       const callbacks = fake.transforms as unknown as ((
         editor: HostEditor & { default(id: string | undefined): void },
       ) => unknown)[]

@@ -86,6 +86,11 @@ import {
   withoutTolerated,
 } from '../helpers/reviewer-tools-proof.js'
 import {
+  ASK_EVERY_EXTERNAL_DIRECTORY,
+  runSkillAccess,
+  SKILL_ACCESS_OUTSIDE_MARKER,
+} from '../helpers/skill-access-proof.js'
+import {
   buildIsolatedOpencodeEnv,
   buildOpencodeRunArgv,
   cleanupPackedTarball,
@@ -4485,5 +4490,148 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         TIMEOUT_MS * 2,
       )
     })
+  },
+)
+
+// The packaged skills directory sits outside the project, so each read there is
+// an `external_directory` request. Under a user rule that asks for every
+// external directory, the plugin's `evaluate` hook lets the read-class tools
+// through and nothing else.
+describe.skipIf(!isOpencodeAvailable(HOST))(
+  'the packaged skills directory under a user rule that asks for every external directory',
+  () => {
+    const referenceHeading = (
+      fs
+        .readFileSync(
+          path.join(REPO_ROOT, 'skills/ce-review/references/diff-scope.md'),
+          'utf8',
+        )
+        .split('\n')
+        .find((line) => line.startsWith('# ')) ?? ''
+    ).trim()
+
+    afterAll(() => {
+      cleanupPackedTarball()
+    })
+
+    test(
+      'read, grep and glob of the skills directory raise no ask and return their content',
+      async () => {
+        const run = await runSkillAccess({
+          calls: ({ reference, referencesDir }) => [
+            { name: 'read', args: { path: reference } },
+            { name: 'grep', args: { pattern: 'Scope', path: referencesDir } },
+            { name: 'glob', args: { pattern: '*.md', path: referencesDir } },
+          ],
+        })
+
+        expect(referenceHeading).not.toBe('')
+        expect(run.asks).toEqual([])
+        expect(run.results).toHaveLength(3)
+        expect(run.results[0]).toContain(referenceHeading)
+        expect(run.results[1]).toContain('diff-scope.md')
+        expect(run.results[2]).toContain('persona-catalog.md')
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'a read of another external path still asks, and a rejected ask returns nothing',
+      async () => {
+        const run = await runSkillAccess({
+          calls: ({ outsideFile }) => [
+            { name: 'read', args: { path: outsideFile } },
+          ],
+        })
+
+        expect(run.asks.map((ask) => ask.action)).toEqual([
+          'external_directory',
+        ])
+        expect(run.asks[0]?.resources).toEqual([
+          `${path.dirname(run.paths.outsideFile)}/*`,
+        ])
+        expect(run.results.join('\n')).not.toContain(
+          SKILL_ACCESS_OUTSIDE_MARKER,
+        )
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'a user deny that covers the package path still denies the read',
+      async () => {
+        const run = await runSkillAccess({
+          permissions: ({ packageRoot }) => [
+            ASK_EVERY_EXTERNAL_DIRECTORY,
+            {
+              action: 'external_directory',
+              resource: `${packageRoot}/*`,
+              effect: 'deny',
+            },
+          ],
+          calls: ({ reference }) => [
+            { name: 'read', args: { path: reference } },
+          ],
+        })
+
+        expect(run.asks).toEqual([])
+        expect(run.results[0]).toContain('Permission denied')
+        expect(run.results[0]).not.toContain(referenceHeading)
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'a write and an edit into the skills directory still ask and change nothing',
+      async () => {
+        const run = await runSkillAccess({
+          calls: ({ newFile, reference }) => [
+            { name: 'write', args: { path: newFile, content: 'WRITTEN\n' } },
+            {
+              name: 'edit',
+              args: {
+                path: reference,
+                oldString: referenceHeading,
+                newString: '# EDITED',
+              },
+            },
+          ],
+          watch: ({ newFile, reference }) => [newFile, reference],
+        })
+
+        expect(run.asks.map((ask) => ask.action)).toEqual([
+          'external_directory',
+          'external_directory',
+        ])
+        for (const ask of run.asks) {
+          expect(ask.resources).toEqual([
+            `${path.dirname(run.paths.reference)}/*`,
+          ])
+        }
+        expect(run.files[run.paths.newFile]).toBeNull()
+        expect(run.files[run.paths.reference]).toContain(referenceHeading)
+        expect(run.files[run.paths.reference]).not.toContain('# EDITED')
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'a bundled reviewer run as a primary agent reads the skills directory without asking',
+      async () => {
+        const run = await runSkillAccess({
+          agent: 'correctness-reviewer',
+          systematic: {
+            agents: { 'correctness-reviewer': { mode: 'primary' } },
+          },
+          calls: ({ reference }) => [
+            { name: 'read', args: { path: reference } },
+          ],
+        })
+
+        expect(run.asks).toEqual([])
+        expect(run.results[0]).toContain(referenceHeading)
+      },
+      TIMEOUT_MS,
+    )
   },
 )

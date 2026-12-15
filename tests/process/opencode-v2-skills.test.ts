@@ -101,6 +101,7 @@ function createSkillsContext(
       async hook() {},
     },
     permission: {
+      async hook() {},
       async assert(call: AssertCall) {
         asserts.push(call)
         await options.assert?.(call)

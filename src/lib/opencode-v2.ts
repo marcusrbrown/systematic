@@ -23,7 +23,8 @@ import {
   type V2PermissionRule,
 } from './opencode-v2-permissions.js'
 import { installSketcher } from './opencode-v2-sketcher.js'
-import { installSkills } from './opencode-v2-skills.js'
+import { installSkillAccess } from './opencode-v2-skill-access.js'
+import { bundledSkillsDirOf, installSkills } from './opencode-v2-skills.js'
 import {
   guardedAgentNames,
   installToolGuard,
@@ -146,6 +147,7 @@ export interface V2Installers {
   agents: V2Installer
   toolGuard: V2Installer
   skills: V2Installer
+  skillAccess: V2Installer
   search: V2Installer
   childControl: V2Installer
   sketcher: V2Installer
@@ -466,6 +468,7 @@ const DEFAULT_INSTALLERS: V2Installers = {
   agents: installAgents,
   toolGuard: installToolGuard,
   skills: installSkills,
+  skillAccess: installSkillAccess,
   search: installSearch,
   childControl: installChildControl,
   sketcher: installSketcher,
@@ -485,6 +488,7 @@ const DEFAULT_INSTALLERS: V2Installers = {
 const INSTALLER_ORDER = [
   'toolGuard',
   'skills',
+  'skillAccess',
   'search',
   'childControl',
   'sketcher',
@@ -562,7 +566,7 @@ function buildSnapshot(
     deps.opencodeConfigDir ?? opencodeUserConfigDir(homeDir)
   const opencodeConfigDirOverride =
     process.env.OPENCODE_CONFIG_DIR?.trim() || undefined
-  const bundledSkillsDir = path.join(packageRoot, 'skills')
+  const bundledSkillsDir = bundledSkillsDirOf(packageRoot)
 
   const projectDirectory = resolveProjectDirectory(ctx)
   if (projectDirectory === undefined) {

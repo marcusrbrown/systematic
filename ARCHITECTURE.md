@@ -42,7 +42,7 @@ A v2 host calls `setup(ctx)`. A v1 host also calls `setup` on an object default,
 that has no `ctx.location` or `ctx.session`; `setup` returns at once there. On a real v2 context,
 `setupOpenCodeV2` (`src/lib/opencode-v2.ts`) loads config once for `ctx.location.directory`, builds one
 frozen snapshot (the asset plan plus the composed bootstrap), and runs the installers in order: tool
-guard, skills, search, child control, agents, commands, bootstrap. The order is `INSTALLER_ORDER` in that file. Child control comes before the agents because a tool registration the host rejects withholds the orchestrator and its default (the tools register from the plan, and each replay adds them only while the agent transform did not find the orchestrator held by another plugin). Each
+guard, skills, skill access, search, child control, agents, commands, bootstrap. The order is `INSTALLER_ORDER` in that file. Child control comes before the agents because a tool registration the host rejects withholds the orchestrator and its default (the tools register from the plan, and each replay adds them only while the agent transform did not find the orchestrator held by another plugin). Each
 installer lives in its own module and registers through a native v2 domain, not a mutable config object:
 
 - **toolGuard** (`opencode-v2-tool-guard.ts`) — runs first. One `ctx.tool.hook('execute.before')` refuses every tool call
@@ -82,6 +82,13 @@ installer lives in its own module and registers through a native v2 domain, not 
   is never refused.
 - **bootstrap** (`opencode-v2-bootstrap.ts`) — one instruction entry (`systematic.bootstrap`) per primary
   session (one with no parent), put from the `prompt` hook.
+- **skillAccess** (`opencode-v2-skill-access.ts`) — three hooks that let `read`, `grep` and `glob` reach the packaged
+  `skills/` directory without asking. A pair of `ctx.tool.hook('execute.before')` and `execute.after` records which tool
+  a call is; one `ctx.permission.hook('evaluate')` then turns an `ask` for `external_directory` into `allow` when every
+  resource resolves, by real path, inside `<packageRoot>/skills` and the call is a read-class tool. A `deny`, a call it
+  cannot identify and every other tool (`write`, `edit`, `shell`, a plugin's own) keep their result. It exists because a
+  rule published on an agent is evaluated before the user's top-level rules and loses to a user rule that asks for every
+  external directory. A host without the hook registries is reported and the directory asks as before.
 - **sketcher** (`opencode-v2-sketcher.ts`) — one `context` hook that acts only on a request whose agent is
   `sketcher` and whose system text holds the bundled agent's composed prompt. It keeps the tool keys the
   `sketcher.tools` setting selects, cuts the bootstrap entry (and, for `shell`, the Code Mode catalog entry)
@@ -180,6 +187,7 @@ OpenCode v2 adapter
   src/lib/sketcher.ts — composeSketcherPrompt: the `sketcher` agent's system text, built once when the plan is built from the agent file body with the tool line for `sketcher.tools`, then a skills block (enabled bundled and user skills, project skills only with `sketcher.project_skills`; one entry per name; skills that opt out of model invocation or that the user's `skill` permission rules deny are left out); pure, so the text is the same bytes every request; imports nothing at runtime
   src/lib/read-only-policy.ts — the one source of who is read-only (researcher, `councillor`, every seat) and what each may call; v1 turns it into explicit denies after overlays for the orchestration roles and seats only (the researcher's v1 permissions are its own frontmatter plus the operator's overlays, as before), v2 into the guard's allowlist and MCP grant rule; imports nothing at runtime
   src/lib/opencode-v2-skills.ts — installSkills: registers the enabled bundled skills via ctx.skill.transform, ports systematic_skill through ctx.tool.transform, and restores the host-truncated skill output in the context hook (from memory, and after a restart from loads kept, best effort, in the plugin's `ctx.storage`)
+  src/lib/opencode-v2-skill-access.ts — installSkillAccess: the `evaluate` permission hook and the tool tracker behind it; `allowsSkillAccess` is the pure decision (action `external_directory`, effect `ask`, every resource a wildcard-free directory glob whose real path is inside the skills root, source call a `READ_CLASS_TOOLS` tool), `isInsideSkillsRoot` compares real paths, `createToolTracker` maps session, message and call id to the tool name
   src/lib/opencode-v2-commands.ts — installCommands: registers the planned commands through ctx.command.transform; expands arguments and submits one prompt on the invoking session; refuses a command that declares agent, model or subtask, which v2 plugin commands cannot route; never runs !-backtick blocks
   src/lib/opencode-v2-bootstrap.ts — installBootstrap: puts the composed bootstrap as one keyed instruction entry per session from the prompt hook; OPENCODE_V2_USAGE_TEMPLATE names only tools registered on v2; an entry over 256 KiB is skipped with a diagnostic
   src/lib/opencode-v2-sketcher.ts — installSketcher: the `context` hook for a bundled `sketcher` request (agent `sketcher` and its composed system text); decideSketcherRequest is the pure choice of tool keys kept and instruction entries cut, cutInstructionEntries removes an entry by its exact text, and the same hook inserts the meter lines; fails closed, so a hook that does not register withholds the agent
@@ -262,6 +270,7 @@ Key symbols:
 | `composeOrchestratorPrompt` | `src/lib/orchestrator.ts` | The orchestrator prompt for one OpenCode host: base text, council roster, host section, routing append |
 | `readOnlyPolicyOf` | `src/lib/read-only-policy.ts` | Shared read-only policy: which agents are read-only and what each may call; feeds the v1 deny list and the v2 guard |
 | `installSkills` | `src/lib/opencode-v2-skills.ts` | OpenCode v2 skills: native skill registration, the `systematic_skill` port, and full-output restoration, loads kept across a restart in the host's plugin storage by session, calling message and call, best effort (newest 32, 7 days, one deadline per write, writes stop after a failed cleanup or a timed-out write) |
+| `installSkillAccess` | `src/lib/opencode-v2-skill-access.ts` | OpenCode v2 skill access: `external_directory` asks for the packaged skills directory are allowed for `read`, `grep` and `glob` calls only, by an `evaluate` permission hook backed by a call-to-tool tracker |
 | `installCommands` | `src/lib/opencode-v2-commands.ts` | OpenCode v2 commands: argument expansion, one prompt per invocation, refusal of routing fields |
 | `installBootstrap` | `src/lib/opencode-v2-bootstrap.ts` | OpenCode v2 bootstrap: one instruction entry per session, put from the prompt hook |
 | `installSketcher` | `src/lib/opencode-v2-sketcher.ts` | OpenCode v2 `sketcher` request limits: only the selected tools, no bootstrap text and one meter line per finished step, for a bundled `sketcher` request only; fails closed |

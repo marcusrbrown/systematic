@@ -1530,6 +1530,7 @@ describe('setupOpenCodeV2 and the sketcher hook', () => {
         async transform() {},
       },
       tool: { async transform() {}, async hook() {} },
+      permission: { async hook() {} },
       agent: { transform() {} },
     } as unknown as Plugin.Context
     return { ctx, hooks: base.hooks }
