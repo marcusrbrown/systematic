@@ -2304,13 +2304,25 @@ describe('prepare: the opt-in revision stamp', () => {
     expect(step).not.toHaveProperty('uses')
   })
 
-  it('sits after the cache status and the helper install, before the visibility recheck and the first upload', () => {
+  it('sits after the helper install and the visibility recheck, before the report ticks and the first upload', () => {
     const at = (name: string) => stepIndex('prepare', name)
     expect(at(STAMP_STEP)).toBeGreaterThan(-1)
     expect(at(STAMP_STEP)).toBeGreaterThan(at(INSTALL_STEP))
-    expect(at(STAMP_STEP)).toBe(at('Record cache status') + 1)
-    expect(at(STAMP_STEP) + 1).toBe(at('Recheck cached state'))
+    expect(at(STAMP_STEP)).toBeGreaterThan(at('Record cache status'))
+    expect(at(STAMP_STEP)).toBe(at('Recheck cached state') + 1)
+    expect(at(STAMP_STEP)).toBeLessThan(at('Record ticks'))
     expect(at(STAMP_STEP)).toBeLessThan(at('Upload hand-off'))
+  })
+
+  it('cannot run when the visibility recheck fails: the recheck comes first, can fail the job, and the step has no always or failure condition', () => {
+    const at = (name: string) => stepIndex('prepare', name)
+    expect(at('Recheck cached state')).toBeLessThan(at(STAMP_STEP))
+    expect(stepNamed('prepare', 'Recheck cached state')).not.toHaveProperty(
+      'continue-on-error',
+    )
+    const step = stepNamed('prepare', STAMP_STEP)
+    expect(step.if).toBe(STAMP_CONDITION)
+    expect(String(step.if)).not.toMatch(/always\(|failure\(/)
   })
 
   it('reaches the script through env only, and reads the cache status and the resolved version from earlier steps', () => {

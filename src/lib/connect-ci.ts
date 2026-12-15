@@ -1939,7 +1939,9 @@ function rowsById(
   const out = new Map<string, Record<string, unknown>[]>()
   for (const row of rows) {
     if (!isRecord(row) || typeof row.id !== 'string') continue
-    out.set(row.id, [...(out.get(row.id) ?? []), row])
+    const bucket = out.get(row.id)
+    if (bucket) bucket.push(row)
+    else out.set(row.id, [row])
   }
   return out
 }

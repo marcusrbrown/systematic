@@ -130,7 +130,7 @@ U4, the removal, is part of this plan and ships as its own later change, after U
 - **Apply the rows that pass.** A request where some entries fail still stamps the others in one atomic write. With nothing to change, it writes nothing.
 - **Per-row skips and run failures are different.** A row that fails a check is a skip. An unreadable ledger or store, a busy or failed lock, an oversized result or a failed write fails the operation, and the opted-in run with it.
 - **The function lives in `src/lib/connect-ci.ts`.** The store I/O is private there, and a new module would need new exports plus codemap and module-table entries that the removal would have to undo.
-- **The step runs after "Record cache status" and before "Recheck cached state".** The helper is installed and the cache restored by then, and the existing visibility check covers the patched store. Ticks need no reordering: `applyTicks` reads the previous report body, where these rows had no boxes.
+- **The step runs after "Recheck cached state".** The helper is installed and the cache restored by then. The step prints the helper's answer to the public job log, so it runs after the recheck: nothing derived from the state is printed for a cache that fails the recheck. The stamp adds only a `revision` key and no repository reference, so the recheck does not need to see it. Ticks need no reordering: `applyTicks` reads the previous report body, where these rows had no boxes.
 - **Opt-in by a non-empty input.** The step and its capability probe run only when the input is non-empty. A missing operation fails only an opted-in dispatch, before any agent work, and names the resolved version.
 
 ---
@@ -221,7 +221,7 @@ U4, the removal, is part of this plan and ships as its own later change, after U
 
 **Approach:**
 - The wrapper gains one `workflow_dispatch` string input and forwards it; on `schedule` it forwards an empty string. The callee declares the input as an optional string with no default.
-- In `prepare`, between "Record cache status" and "Recheck cached state", a step runs only when the input is non-empty. It first checks the installed helper's usage text for the operation and fails with the resolved version if it is absent; this check does not inherit the Systematic-caller exemption of "Check helper capability". It then runs the operation with the state root exported and fails the job on a non-ok answer.
+- In `prepare`, directly after "Recheck cached state", a step runs only when the input is non-empty. It first checks the installed helper's usage text for the operation and fails with the resolved version if it is absent; this check does not inherit the Systematic-caller exemption of "Check helper capability". It then runs the operation with the state root exported and fails the job on a non-ok answer.
 - The step fails when the cache was not restored, because an empty store would report five misleading skips.
 - "Validate configuration" reads the new input, as it does every declared input.
 - Job permissions do not change.
@@ -269,6 +269,8 @@ U4, the removal, is part of this plan and ships as its own later change, after U
 - Confirm the published package's `connect.mjs` lists the operation.
 - Dispatch the scheduled workflow with the request. Read the step's answer: stamped and skipped ids with reasons.
 - After the run, confirm the new cache key was saved and that each stamped row appears on the report with unchecked boxes. The report lists open rows oldest first, and these five are among the oldest, so the size cap cuts newer rows before them. A stamped row that is cut stays stamped and appears once older rows are settled.
+- No boxes are ticked on the report between the dispatch and the new report being posted. Restored older rows can push newer rows past the size cap, and a late tick on a displaced row has no box to carry forward.
+- A failed run is repeated with a fresh dispatch, never by re-running failed jobs of an earlier run. A re-run reuses that run's hand-off, which predates the stamp.
 - If a later job fails before the cache save, dispatch again; a repeat is safe. If rows were skipped, record the reasons and apply R6.
 
 **Test expectation:** none -- an operational run; U1 and U2 carry the tests.
