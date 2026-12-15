@@ -1,3 +1,4 @@
+import { bounded } from './child-control.js'
 import type { SketcherTools } from './config-schema.js'
 import type { V2Installer } from './opencode-v2.js'
 import { BOOTSTRAP_ENTRY_KEY } from './opencode-v2-bootstrap.js'
@@ -68,6 +69,9 @@ const EXECUTE_TOOL = 'execute'
 
 /** Sessions remembered as already reported, so a long-lived host stays bounded. */
 const REMEMBERED_SESSIONS = 512
+
+/** How long one meter lookup may take, as long as the other v2 host-call deadlines. */
+const METER_LOOKUP_DEADLINE_MS = 2000
 
 /** What the hook does to one bundled `sketcher` request. */
 export interface SketcherDecision {
@@ -355,6 +359,8 @@ export const installSketcher: V2Installer = async ({
   guard,
   report,
 }) => {
+  // With the key off, an agent named `sketcher` is a council seat, not the bundled agent.
+  if (!snapshot.config.sketcher.enabled) return
   const planned = snapshot.plan.agents[SKETCHER_AGENT]
   if (planned === undefined) return
   const composed = planned.config.prompt
@@ -364,8 +370,42 @@ export const installSketcher: V2Installer = async ({
   const { tools } = snapshot.config.sketcher
   const reportOnce = oncePerSession(report)
   const reportMeterOnce = oncePerSession(report)
-  // A model's window is read once per process, so a line never changes after it is rendered.
+  // A model's window is kept once a model list has answered; a failed list is not kept, so the next request asks again.
   const windowCache = new Map<string, number | undefined>()
+
+  // One host read per slot (the model list, or one session's context) is pending at a time: a request that finds it busy goes without lines or window, and the slot frees when the host promise settles.
+  const pending = new Set<string>()
+
+  // A lookup past its deadline rejects and is aborted. Every supported host (2.4.2 and later) forwards the signal, so the host cancels the call and the slot frees at the deadline; the slot stays held only while a call neither settles nor honours the abort. That request goes without lines or window, which breaks the cache prefix once.
+  const lookup = async <T>(
+    slot: string,
+    call: (options: { signal: AbortSignal }) => Promise<T>,
+  ): Promise<T> => {
+    if (pending.has(slot)) {
+      throw new Error('an earlier read of the host has not answered yet')
+    }
+    pending.add(slot)
+    let failure: unknown
+    const result = await bounded(METER_LOOKUP_DEADLINE_MS, async (signal) => {
+      const read = Promise.resolve().then(() => call({ signal }))
+      const release = (): void => {
+        pending.delete(slot)
+      }
+      read.then(release, release)
+      try {
+        return await read
+      } catch (error) {
+        failure = error
+        throw error
+      }
+    })
+    if (result.ok) return result.value
+    throw result.timedOut
+      ? new Error(
+          `the host did not answer within ${METER_LOOKUP_DEADLINE_MS} ms`,
+        )
+      : failure
+  }
 
   const windowsFor = async (
     steps: readonly MeterStep[],
@@ -376,16 +416,19 @@ export const installSketcher: V2Installer = async ({
     )
     const missing = [...wanted].filter((key) => !windowCache.has(key))
     if (missing.length > 0) {
-      let listed: Map<string, number> | undefined
       try {
-        listed = windowsOf(await ctx.model.list())
+        const listed = windowsOf(
+          await lookup('model-list', (options) =>
+            ctx.model.list(undefined, options),
+          ),
+        )
+        for (const key of missing) windowCache.set(key, listed.get(key))
       } catch (error) {
         reportMeterOnce(
           sessionID,
           `sketcher meter lines have no context window: the model list failed: ${reasonOf(error)}`,
         )
       }
-      for (const key of missing) windowCache.set(key, listed?.get(key))
     }
     const known = new Map<string, number>()
     for (const key of wanted) {
@@ -400,7 +443,11 @@ export const installSketcher: V2Installer = async ({
     messages: unknown[],
   ): Promise<void> => {
     try {
-      const steps = readMeterSteps(await ctx.session.context({ sessionID }))
+      const steps = readMeterSteps(
+        await lookup(`context:${sessionID}`, (options) =>
+          ctx.session.context({ sessionID }, options),
+        ),
+      )
       const lines = buildMeterLines(
         steps,
         SKETCHER_AGENT,

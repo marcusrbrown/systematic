@@ -3,6 +3,7 @@ import {
   beforeEach,
   describe,
   expect,
+  jest,
   type Mock,
   spyOn,
   test,
@@ -578,14 +579,19 @@ function snapshotWith(tools: SketcherTools, withAgent = true): V2Snapshot {
 
 interface HostFakes {
   /** What `ctx.session.context` answers with, or throws. */
-  stored?: () => unknown
+  stored?: (call: { signal?: AbortSignal; sessionID?: string }) => unknown
   /** What `ctx.model.list` answers with, or throws. */
-  models?: () => unknown
+  models?: (call: { signal?: AbortSignal }) => unknown
 }
 
 function createHost(refuse: boolean | string = false, fakes: HostFakes = {}) {
   const hooks: { name: string; callback: ContextHook }[] = []
   const calls = { context: 0, list: 0 }
+  /** The signal each host call received, by call. */
+  const signals: { context: AbortSignal[]; list: AbortSignal[] } = {
+    context: [],
+    list: [],
+  }
   const ctx = {
     session: {
       async hook(name: string, callback: ContextHook) {
@@ -593,19 +599,29 @@ function createHost(refuse: boolean | string = false, fakes: HostFakes = {}) {
         if (refuse === name) throw new Error(`no ${name} kind`)
         hooks.push({ name, callback })
       },
-      async context() {
+      async context(
+        input?: { sessionID?: string },
+        options?: { signal?: AbortSignal },
+      ) {
         calls.context += 1
-        return fakes.stored?.() ?? []
+        if (options?.signal) signals.context.push(options.signal)
+        return (
+          fakes.stored?.({
+            signal: options?.signal,
+            sessionID: input?.sessionID,
+          }) ?? []
+        )
       },
     },
     model: {
-      async list() {
+      async list(_input?: unknown, options?: { signal?: AbortSignal }) {
         calls.list += 1
-        return fakes.models?.() ?? { data: [] }
+        if (options?.signal) signals.list.push(options.signal)
+        return fakes.models?.({ signal: options?.signal }) ?? { data: [] }
       },
     },
   } as unknown as Plugin.Context
-  return { ctx, hooks, calls }
+  return { ctx, hooks, calls, signals }
 }
 
 function toolMap(keys: readonly string[]): Record<string, unknown> {
@@ -660,6 +676,21 @@ function request(
 describe('installSketcher', () => {
   test('registers nothing when the plan has no sketcher agent', async () => {
     const host = await install('shell', false)
+    expect(host.hooks).toEqual([])
+  })
+
+  test('registers nothing when the key is off, even for an agent named sketcher', async () => {
+    const host = createHost()
+    const snapshot = snapshotWith('shell')
+    await installSketcher({
+      ctx: host.ctx,
+      snapshot: {
+        ...snapshot,
+        config: { ...snapshot.config, sketcher: { enabled: false } },
+      } as unknown as V2Snapshot,
+      guard: createSafeGuard(),
+      report: (message) => messages.push(message),
+    })
     expect(host.hooks).toEqual([])
   })
 
@@ -1211,6 +1242,254 @@ describe('installSketcher: the meter lines', () => {
       .content[0]?.text
     expect(text).toContain('| context 1,100 tokens |')
     expect(messages).toEqual([])
+  })
+
+  describe('the model list across requests', () => {
+    const WINDOW = '| context 1,100 / 200,000 tokens |'
+    const NO_WINDOW = '| context 1,100 tokens |'
+    const lineAt = (event: { messages: unknown[] }, index: number) =>
+      (event.messages[index] as { content: { text: string }[] }).content[0]
+        ?.text
+
+    test('a failed list is not kept: the next request asks again and the window appears', async () => {
+      let models: () => unknown = () => {
+        throw new Error('no catalog')
+      }
+      const host = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => models(),
+      })
+      const before = request({ messages: turn().slice(0, 3) })
+      await host.hooks[0]?.callback(before)
+      expect(lineAt(before, 3)).toContain(NO_WINDOW)
+
+      models = () => WINDOWED
+      const after = request({ messages: turn().slice(0, 3) })
+      await host.hooks[0]?.callback(after)
+      expect(lineAt(after, 3)).toContain(WINDOW)
+      expect(host.calls.list).toBe(2)
+
+      // A restart renders the same bytes as the process that recovered.
+      const restarted = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => WINDOWED,
+      })
+      const fresh = request({ messages: turn().slice(0, 3) })
+      await restarted.hooks[0]?.callback(fresh)
+      expect(fresh.messages).toEqual(after.messages)
+    })
+
+    test('a window once known stays when the list later fails, and a new model gets none', async () => {
+      let models: () => unknown = () => WINDOWED
+      let stored: unknown[] = [storedStep(1)]
+      const host = await install('shell', true, {
+        stored: () => stored,
+        models: () => models(),
+      })
+      const first = request({ messages: turn().slice(0, 3) })
+      await host.hooks[0]?.callback(first)
+      expect(lineAt(first, 3)).toContain(WINDOW)
+
+      models = () => {
+        throw new Error('no catalog')
+      }
+      stored = [
+        storedStep(1),
+        { ...storedStep(2), model: { providerID: 'prov', id: 'model-2' } },
+      ]
+      const second = request({ messages: turn() })
+      await host.hooks[0]?.callback(second)
+      expect(lineAt(second, 3)).toBe(lineAt(first, 3))
+      expect(lineAt(second, 6)).toContain('| context 2,200 tokens |')
+      expect(host.calls.list).toBe(2)
+    })
+  })
+
+  describe('a lookup the host never answers', () => {
+    const never = () => new Promise<never>(() => {})
+    const deferred = <T>() => {
+      let resolve: (value: T) => void = () => {}
+      const promise = new Promise<T>((r) => {
+        resolve = r
+      })
+      return { promise, resolve }
+    }
+    const flush = async (): Promise<void> => {
+      for (let tick = 0; tick < 50; tick++) await Promise.resolve()
+    }
+    const lineText = (event: { messages: unknown[] }, index: number) =>
+      (event.messages[index] as { content: { text: string }[] }).content[0]
+        ?.text
+
+    /** Lets every lookup that can answer do so, then moves the fake clock past the deadline. */
+    async function pastDeadline(pending: unknown): Promise<void> {
+      await flush()
+      jest.advanceTimersByTime(2000)
+      await flush()
+      await pending
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+    })
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    // The next two tests hold a read that neither settles nor honours its signal; every supported host forwards the signal, so this pins the slot logic as a backstop.
+    test('a context read that never settles lets requests through without lines and is started once; when it settles the next request has lines', async () => {
+      const stuck = deferred<unknown[]>()
+      let stored: () => unknown = () => stuck.promise
+      const host = await install('shell', true, {
+        stored: () => stored(),
+        models: () => WINDOWED,
+      })
+      const first = request({ messages: turn() })
+      await pastDeadline(host.hooks[0]?.callback(first))
+      expect(outline(first.messages)).toEqual(outline(turn()))
+      expect(Object.keys(first.tools)).toEqual(['shell'])
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toContain('did not answer')
+
+      for (let n = 0; n < 3; n++) {
+        const later = request({ messages: turn() })
+        await host.hooks[0]?.callback(later)
+        expect(outline(later.messages)).toEqual(outline(turn()))
+      }
+      expect(host.calls.context).toBe(1)
+      expect(messages).toHaveLength(1)
+
+      stored = () => [storedStep(1), storedStep(2)]
+      stuck.resolve([])
+      await flush()
+      const next = request({ messages: turn() })
+      await host.hooks[0]?.callback(next)
+      expect(outline(next.messages)).toHaveLength(7)
+      expect(host.calls.context).toBe(2)
+    })
+
+    test('a model list that never settles gives lines without the window and is started once; when it settles the next request has the window', async () => {
+      const stuck = deferred<unknown>()
+      let models: () => unknown = () => stuck.promise
+      const host = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => models(),
+      })
+      const first = request({ messages: turn().slice(0, 3) })
+      await pastDeadline(host.hooks[0]?.callback(first))
+      expect(lineText(first, 3)).toContain('| context 1,100 tokens |')
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toContain('did not answer')
+
+      for (let n = 0; n < 3; n++) {
+        const later = request({ messages: turn().slice(0, 3) })
+        await host.hooks[0]?.callback(later)
+        expect(lineText(later, 3)).toContain('| context 1,100 tokens |')
+      }
+      expect(host.calls.list).toBe(1)
+
+      models = () => WINDOWED
+      stuck.resolve({ data: [] })
+      await flush()
+      const next = request({ messages: turn().slice(0, 3) })
+      await host.hooks[0]?.callback(next)
+      expect(lineText(next, 3)).toContain('| context 1,100 / 200,000 tokens |')
+      expect(host.calls.list).toBe(2)
+    })
+
+    test('the host cancels a lookup at its deadline, so the slot frees and the next request reads again', async () => {
+      let hung = true
+      const host = await install('shell', true, {
+        stored: ({ signal }) =>
+          hung
+            ? new Promise<never>((_resolve, reject) => {
+                signal?.addEventListener('abort', () =>
+                  reject(new Error('aborted')),
+                )
+              })
+            : [storedStep(1)],
+        models: () => WINDOWED,
+      })
+      await pastDeadline(host.hooks[0]?.callback(request({ messages: turn() })))
+      hung = false
+      const next = request({ messages: turn().slice(0, 3) })
+      await host.hooks[0]?.callback(next)
+      expect(lineText(next, 3)).toContain('[harness] turn 1')
+      expect(host.calls.context).toBe(2)
+    })
+
+    test('two sessions do not share the context slot', async () => {
+      const host = await install('shell', true, {
+        stored: ({ sessionID }) =>
+          sessionID === 'ses_1' ? never() : [storedStep(1)],
+        models: () => WINDOWED,
+      })
+      await pastDeadline(
+        host.hooks[0]?.callback(
+          request({ sessionID: 'ses_1', messages: turn().slice(0, 3) }),
+        ),
+      )
+      const other = request({
+        sessionID: 'ses_2',
+        messages: turn().slice(0, 3),
+      })
+      await host.hooks[0]?.callback(other)
+      expect(lineText(other, 3)).toContain('[harness] turn 1')
+      expect(host.calls.context).toBe(2)
+    })
+
+    test('the deadline is two seconds: not aborted and still waiting at 1,999 ms, aborted and released at 2,000 ms', async () => {
+      const host = await install('shell', true, {
+        stored: () => never(),
+        models: () => WINDOWED,
+      })
+      let released = false
+      const pending = host.hooks[0]?.callback(request({ messages: turn() }))
+      void Promise.resolve(pending).then(() => {
+        released = true
+      })
+      await flush()
+      const signal = host.signals.context[0]
+      expect(signal).toBeInstanceOf(AbortSignal)
+      jest.advanceTimersByTime(1999)
+      await flush()
+      expect(released).toBe(false)
+      expect(signal?.aborted).toBe(false)
+      jest.advanceTimersByTime(1)
+      await flush()
+      expect(released).toBe(true)
+      expect(signal?.aborted).toBe(true)
+    })
+
+    test('the model list gets a signal that the deadline aborts', async () => {
+      const host = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => never(),
+      })
+      const pending = host.hooks[0]?.callback(
+        request({ messages: turn().slice(0, 3) }),
+      )
+      await flush()
+      const signal = host.signals.list[0]
+      expect(signal).toBeInstanceOf(AbortSignal)
+      expect(signal?.aborted).toBe(false)
+      await pastDeadline(pending)
+      expect(signal?.aborted).toBe(true)
+    })
+
+    test('lookups that answer in time are not aborted', async () => {
+      const host = await install('shell', true, {
+        stored: () => [storedStep(1)],
+        models: () => WINDOWED,
+      })
+      await pastDeadline(
+        host.hooks[0]?.callback(request({ messages: turn().slice(0, 3) })),
+      )
+      expect(host.signals.context).toHaveLength(1)
+      expect(host.signals.list).toHaveLength(1)
+      expect(host.signals.context[0]?.aborted).toBe(false)
+      expect(host.signals.list[0]?.aborted).toBe(false)
+    })
   })
 })
 

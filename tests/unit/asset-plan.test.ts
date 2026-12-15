@@ -1656,6 +1656,41 @@ describe('buildAssetPlan: the sketcher agent', () => {
       expect(config.description).toEndWith('(Sketcher - Systematic)')
     })
 
+    describe('a council seat named sketcher', () => {
+      const SEAT = { sketcher: { model: 'a/b' } }
+
+      test.each(['opencode-v1', 'opencode-v2'] as const)(
+        'with the key off it loads as a seat that keeps the councillor prompt (host %s)',
+        (host) => {
+          const plan = sketcherPlan({ council_seats: SEAT }, host)
+          const { config } = agentNamed(plan, 'sketcher')
+          expect(config.model).toBe('a/b')
+          expect(config.prompt).not.toContain('sketcher')
+        },
+      )
+
+      test.each(['opencode-v1', 'opencode-v2'] as const)(
+        'with the key off it still fails when the host has its own agent named sketcher (host %s)',
+        (host) => {
+          writeSystematicConfig({ council_seats: SEAT })
+          expect(() =>
+            buildAssetPlan({ ...planInput(['sketcher']), host }),
+          ).toThrow(/council_seats\."sketcher".*host agent "sketcher"/)
+        },
+      )
+
+      test('with the key on and host v1 it still loads, because no bundled sketcher is published', () => {
+        const plan = sketcherPlan({ council_seats: SEAT, ...ON }, 'opencode-v1')
+        expect(agentNamed(plan, 'sketcher').config.model).toBe('a/b')
+      })
+
+      test('with the key on and host v2 it fails naming the seat and the bundled agent', () => {
+        expect(() =>
+          sketcherPlan({ council_seats: SEAT, ...ON }, 'opencode-v2'),
+        ).toThrow(/council_seats\."sketcher".*bundled agent "sketcher"/)
+      })
+    })
+
     test.each(['opencode-v1', 'opencode-v2'] as const)(
       'the key off plans no sketcher (host %s)',
       (host) => {

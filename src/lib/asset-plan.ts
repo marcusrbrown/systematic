@@ -848,14 +848,19 @@ function collectDiscoveredSkillsAsCommands(
  * Why a seat name cannot be an agent name, or `undefined` when it can. A seat
  * collides with every bundled agent name (disabled ones too, because enabling
  * the agent later would clash) and with every agent the host owns or already
- * has.
+ * has. `sketcher` is the exception: it is opt-in, so its name is free until
+ * the plan would publish it.
  */
 function seatNameProblem(
   name: string,
   inventory: BundledAgentInventory,
   nativeAgentNames: ReadonlySet<string>,
+  emitSketcher: boolean,
 ): string | undefined {
-  if (Object.hasOwn(inventory.aliases, name)) {
+  if (
+    Object.hasOwn(inventory.aliases, name) &&
+    (name !== SKETCHER_AGENT || emitSketcher)
+  ) {
     return `collides with the bundled agent "${name}"`
   }
   if (HOST_RESERVED_AGENT_NAMES.includes(name) || nativeAgentNames.has(name)) {
@@ -881,6 +886,7 @@ function collectSeatAgents(
   overlays: ResolvedAgentOverlaySet,
   rawOverlays: SourcedOverlayConfigMap,
   readOnlyConfig: ReadOnlyConfigView,
+  emitSketcher: boolean,
 ): Record<string, PlannedAgent> {
   const names = Object.keys(seats).sort()
   const planned: Record<string, PlannedAgent> = {}
@@ -900,7 +906,12 @@ function collectSeatAgents(
     category: councillor.category,
   }
   for (const name of names) {
-    const problem = seatNameProblem(name, inventory, nativeAgentNames)
+    const problem = seatNameProblem(
+      name,
+      inventory,
+      nativeAgentNames,
+      emitSketcher,
+    )
     if (problem !== undefined) {
       throw new Error(`council_seats."${name}" ${problem}`)
     }
@@ -1205,6 +1216,7 @@ function isNominatableDefault(planned: PlannedAgent | undefined): boolean {
 export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
   const { config, overlays, bundledSkillsDir, bundledAgentsDir } = input
   const nativeAgentNames = new Set(input.nativeAgentNames)
+  const emitSketcher = input.host === 'opencode-v2' && config.sketcher.enabled
 
   const skillCommands = collectSkillsAsCommands(
     bundledSkillsDir,
@@ -1235,7 +1247,7 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
     resolvedOverlays,
     overlays,
     config,
-    input.host === 'opencode-v2' && config.sketcher.enabled,
+    emitSketcher,
   )
   Object.assign(
     agents,
@@ -1246,6 +1258,7 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
       resolvedOverlays,
       overlays,
       config,
+      emitSketcher,
     ),
   )
   // The orchestrator's prompt, and the routing file it appends, exist only
@@ -1264,7 +1277,8 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
       routingAppend,
     })
   }
-  composeSketcher(agents, input, enabledSkills)
+  // With the key off, an agent named `sketcher` is a council seat and keeps its own prompt.
+  if (emitSketcher) composeSketcher(agents, input, enabledSkills)
 
   const bundledCommands = collectCommands(
     input.bundledCommandsDir,

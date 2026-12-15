@@ -74,7 +74,7 @@ After each completed step, the model sees one line:
 
 `turn`, the totals, the cost and the elapsed time count the steps the host still stores, so they start again after the host compacts the session. `context` is always the step's whole prompt.
 
-The window part (` / W`) is left out when the host does not report the model's window. The cost part is left out while the running cost is zero, which is what the host stores for a model it has no price for. The elapsed part is left out when the step has no times.
+The window part (` / W`) is left out when the host does not report the model's window. The cost part is left out while the running cost is zero, which is what the host stores for a model it has no price for. The elapsed part is left out when the step has no times. A lookup for the lines that the host does not answer within two seconds, or a model list that fails, costs that request its lines or its window parts. While the host has still not answered that read, later requests go without them and start no second read; once it answers (or fails) the next request asks again, and when the window then appears it shows on the earlier lines too, which is a one-time cache miss, as after a restart.
 
 The line is built from the step data the host already stores and is inserted into each request after the step's tool results, or after the reply for a final text step. It is not stored in the session and does not show in the session view. It has the same text and position in every later request, so a later request only adds to the one before it. Another agent's requests carry no lines, and the other agent's steps are not counted.
 
