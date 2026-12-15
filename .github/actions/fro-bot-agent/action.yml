@@ -105,7 +105,7 @@ runs:
   using: composite
   steps:
     - name: Run the agent
-      uses: fro-bot/agent@b0ce46e5cd54dcdb572da318f34d5806c5244bc9 # v0.165.1
+      uses: fro-bot/agent@a025c19a93040d538e3b9a4108459410e25a3676 # v0.166.0
       env:
         OPENCODE_PROMPT_ARTIFACT: "true"
         AWS_ACCESS_KEY_ID: ${{ inputs.s3-access-key-id }}
