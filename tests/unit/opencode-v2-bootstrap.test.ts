@@ -194,6 +194,13 @@ function firstValue(host: Host): string {
 
 describe('bootstrap entry', () => {
   test('the first prompt of a session puts one entry under the stable key', async () => {
+    // Search is off so the hook list below holds only what the skills and
+    // bootstrap installers register; search adds `context` and `compaction`
+    // hooks of its own. `search.enabled` is user-owned config.
+    fs.writeFileSync(
+      path.join(homeDir, '.config/opencode/systematic.json'),
+      JSON.stringify({ search: { enabled: false } }),
+    )
     const host = await setup()
 
     await host.prompt('ses_a')
