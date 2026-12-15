@@ -4,6 +4,13 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.43.3](https://github.com/marcusrbrown/systematic/compare/v3.43.2...v3.43.3) (2026-12-15)
+
+### Bug Fixes
+
+* **connect:** look the saved ledger cache up again before reporting a failed save ([#1752](https://github.com/marcusrbrown/systematic/issues/1752)) ([15dd0ca](https://github.com/marcusrbrown/systematic/commit/15dd0caa2889793df1210484699ccd340659b517))
+* **skills:** stop a review when the skill cannot read its own reference files ([#1751](https://github.com/marcusrbrown/systematic/issues/1751)) ([a274bd7](https://github.com/marcusrbrown/systematic/commit/a274bd73a2ce7bd25dbff16b5972a436dd3b9557))
+
 ## [3.43.2](https://github.com/marcusrbrown/systematic/compare/v3.43.1...v3.43.2) (2026-12-15)
 
 ### Bug Fixes
