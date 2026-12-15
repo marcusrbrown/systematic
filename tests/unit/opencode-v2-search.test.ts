@@ -54,14 +54,29 @@ interface StubTool {
   ): Promise<{ content: string; metadata: Record<string, unknown> }>
 }
 
-function fakeHost(location: Record<string, unknown>) {
+interface RecordedHook {
+  kind: string
+  handler: (event: unknown) => unknown
+}
+
+function fakeHost(
+  location: Record<string, unknown>,
+  options: { hookRejects?: boolean } = {},
+) {
   const transforms: ((editor: unknown) => void)[] = []
   const assertions: unknown[] = []
+  const hooks: RecordedHook[] = []
   const ctx = {
     location,
     permission: {
       async assert(call: unknown) {
         assertions.push(call)
+      },
+    },
+    session: {
+      async hook(kind: string, handler: RecordedHook['handler']) {
+        if (options.hookRejects) throw new Error('hook registry unavailable')
+        hooks.push({ kind, handler })
       },
     },
     tool: {
@@ -70,7 +85,7 @@ function fakeHost(location: Record<string, unknown>) {
       },
     },
   } as unknown as Plugin.Context
-  return { ctx, transforms, assertions }
+  return { ctx, transforms, assertions, hooks }
 }
 
 function snapshotWith(search: unknown): V2Snapshot {
@@ -162,8 +177,62 @@ describe('installSearch', () => {
     expect(copy?.description).toBe(direct?.description)
     expect(copy?.input).toBe(direct?.input)
     expect(copy?.execute).toBe(direct?.execute)
-    expect(editor.namespaces.get('systematic.code')).toBeString()
-    expect(editor.namespaces.has('systematic')).toBe(false)
+    // No namespace description is set: the host would replace one an earlier
+    // plugin set, and the editor cannot read it first.
+    expect(editor.namespaces.size).toBe(0)
+  })
+
+  test('a context and a compaction hook take the copy out of a request tool map and leave every other tool', async () => {
+    const host = fakeHost({ directory: '/somewhere' })
+    await install(host)
+
+    expect(host.hooks.map((hook) => hook.kind)).toEqual([
+      'context',
+      'compaction',
+    ])
+    for (const hook of host.hooks) {
+      const tools: Record<string, unknown> = {
+        execute: {},
+        systematic_search: {},
+        systematic_code_search: {},
+        systematic_skill: {},
+      }
+      hook.handler({ agent: 'any', tools })
+      expect(Object.keys(tools)).toEqual([
+        'execute',
+        'systematic_search',
+        'systematic_skill',
+      ])
+    }
+  })
+
+  test('the hook ignores a request with no tool map and a tool map without the copy', async () => {
+    const host = fakeHost({ directory: '/somewhere' })
+    await install(host)
+    const handler = host.hooks[0]?.handler
+    const tools = { systematic_search: {} }
+
+    for (const event of [
+      undefined,
+      null,
+      'text',
+      {},
+      { tools: 'x' },
+      { tools },
+    ]) {
+      expect(() => handler?.(event)).not.toThrow()
+    }
+    expect(Object.keys(tools)).toEqual(['systematic_search'])
+  })
+
+  test('a hook registration the host refuses is reported and never thrown', async () => {
+    const host = fakeHost({ directory: '/somewhere' }, { hookRejects: true })
+    await expect(install(host)).resolves.toBeDefined()
+    expect(
+      errorSpy.mock.calls.some((call) =>
+        String(call[0]).includes('hook registry unavailable'),
+      ),
+    ).toBe(true)
   })
 
   test('the catalog copy answers like the direct tool', async () => {
@@ -195,10 +264,11 @@ describe('installSearch', () => {
     expect(viaCopy).toEqual(viaDirect)
   })
 
-  test('search.enabled false never reaches the host, so neither tool registers', async () => {
+  test('search.enabled false never reaches the host, so neither tool nor hook registers', async () => {
     const host = fakeHost({ directory: '/somewhere' })
     await install(host, { enabled: false })
     expect(host.transforms).toHaveLength(0)
+    expect(host.hooks).toHaveLength(0)
   })
 
   test('enabled true still registers the tool', async () => {
@@ -248,7 +318,6 @@ describe('installSearch', () => {
     await install(host)
     const editor = {
       get: () => undefined,
-      namespace() {},
       add() {
         throw new Error('add exploded')
       },
@@ -332,7 +401,6 @@ describe('setupOpenCodeV2 search slot', () => {
           const names: string[] = []
           callback({
             get: () => undefined,
-            namespace: () => {},
             add: (tool: { name: string }) => names.push(tool.name),
           })
           transformOrder.push(...names)
@@ -393,7 +461,6 @@ describe('setupOpenCodeV2 with a project search.sources problem', () => {
         async transform(callback: (editor: unknown) => void) {
           callback({
             get: () => undefined,
-            namespace: () => {},
             add: (tool: StubTool) => added.push(tool),
           })
         },

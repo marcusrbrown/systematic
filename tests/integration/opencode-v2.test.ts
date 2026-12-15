@@ -1183,6 +1183,118 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       TIMEOUT_MS,
     )
 
+    /**
+     * The tool names the model was offered by the first request of one scripted
+     * call by `agent`, and the call's result. The call is a direct
+     * `systematic_search`, so the result shows whether the tool answers.
+     */
+    async function offeredAndSearch(
+      host: AgentHost,
+      toolModel: ToolScriptedModel,
+      agent: string,
+    ): Promise<{ offered: string[]; result: string }> {
+      const before = toolModel.turns.length
+      const result = await callTool(host, toolModel, {
+        tool: 'systematic_search',
+        args: { query: 'zebra flake retry' },
+        agent,
+      })
+      const offered = (toolModel.turns[before]?.tools ?? []).flatMap((tool) => {
+        const name = (tool as { function?: { name?: unknown } }).function?.name
+        return typeof name === 'string' ? [name] : []
+      })
+      return { offered: offered.sort(), result }
+    }
+
+    function plantZebraLearning(): void {
+      fs.mkdirSync(path.join(fixture.projectDir, 'docs/solutions'), {
+        recursive: true,
+      })
+      fs.writeFileSync(
+        path.join(fixture.projectDir, 'docs/solutions/zebra-flake.md'),
+        '---\ntitle: Zebra crossing flake\nsymptoms:\n  - zebra flake on retry\n---\n\nThe zebra flake appears when retries overlap.\n',
+      )
+    }
+
+    // Without `execute` the host offers every Code Mode tool directly. The
+    // search copy exists for scripts, so it is taken out of that list.
+    test(
+      'an agent that denies execute is offered systematic_search and not its Code Mode copy, and the direct search still answers',
+      async () => {
+        const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
+        plantZebraLearning()
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify({
+            agents: {
+              'learnings-researcher': { permission: { execute: 'deny' } },
+            },
+          }),
+        )
+        const toolModel = startToolModelServer()
+        const host = await startAgentHost(pluginSpec, toolModel)
+        try {
+          const denied = await offeredAndSearch(
+            host,
+            toolModel,
+            'learnings-researcher',
+          )
+          const control = await offeredAndSearch(host, toolModel, 'build')
+
+          expect(denied.offered).not.toContain('execute')
+          // Recorded behavior: with `execute` denied the host offers the Code
+          // Mode tools directly, so other catalog tools are in the list.
+          expect(denied.offered).toContain('opencode_models')
+          expect(denied.offered).toContain('systematic_search')
+          expect(denied.offered).not.toContain('systematic_code_search')
+          expect(denied.result).toContain('docs/solutions/zebra-flake.md')
+
+          expect(control.offered).toContain('execute')
+          expect(control.offered).toContain('systematic_search')
+          expect(control.offered).not.toContain('systematic_code_search')
+        } finally {
+          toolModel.stop()
+          await host.server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'the shipped read-only agents are offered execute and systematic_search, and not the Code Mode copy',
+      async () => {
+        const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
+        plantZebraLearning()
+        const toolModel = startToolModelServer()
+        const host = await startAgentHost(pluginSpec, toolModel)
+        try {
+          for (const agent of [
+            'repo-research-analyst',
+            'connections-researcher',
+            'councillor',
+          ]) {
+            const { offered, result } = await offeredAndSearch(
+              host,
+              toolModel,
+              agent,
+            )
+            expect(offered, `${agent} is offered execute`).toContain('execute')
+            expect(offered, `${agent} is offered the search`).toContain(
+              'systematic_search',
+            )
+            expect(offered, `${agent} is not offered the copy`).not.toContain(
+              'systematic_code_search',
+            )
+            expect(result).toContain('docs/solutions/zebra-flake.md')
+          }
+        } finally {
+          toolModel.stop()
+          await host.server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
     // The parent dispatches the researcher through `subagent`, the child calls
     // the plugin's search tool, and the result travels back to the parent.
     const PARENT_DIRECTIVE = '@@PARENT-DISPATCH'

@@ -81,8 +81,6 @@ export interface V2ToolDefinition {
 export interface V2ToolEditor {
   get(id: string): unknown
   add(tool: V2ToolDefinition): void
-  /** Describes a Code Mode catalog namespace. */
-  namespace(namespace: { name: string; description: string }): void
 }
 
 type DurableJson =

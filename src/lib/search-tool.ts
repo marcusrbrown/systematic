@@ -174,8 +174,6 @@ export const SEARCH_CODE_NAMESPACE = 'systematic.code'
 export const SEARCH_CODE_TOOL_NAME = 'search'
 /** The id the host registers the copy under (`SEARCH_CODE_NAMESPACE` with dots as underscores, then the name). */
 export const SEARCH_CODE_TOOL_ID = `${SEARCH_CODE_NAMESPACE.replaceAll('.', '_')}_${SEARCH_CODE_TOOL_NAME}`
-const SEARCH_CODE_NAMESPACE_DESCRIPTION =
-  'Systematic: search past learnings, plans, brainstorms and ideation in the project'
 
 function createV2SearchTool(
   ctx: V2LocationContext,
@@ -220,11 +218,26 @@ function createV2SearchCodeTool(direct: V2ToolDefinition): V2ToolDefinition {
 }
 
 /**
+ * Takes the catalog copy out of a request's direct tool list. An agent that
+ * cannot run `execute` is offered every Code Mode tool directly, and the copy
+ * would then sit beside `systematic_search`; it exists only for scripts. The
+ * edit is in place on the host's tool map, as the sketcher hook does, and
+ * touches no other key.
+ */
+function dropSearchCodeTool(event: unknown): void {
+  if (isRecord(event) && isRecord(event.tools)) {
+    delete event.tools[SEARCH_CODE_TOOL_ID]
+  }
+}
+
+/**
  * Registers `systematic_search` through the v2 tool transform, and with it the
  * catalog copy `tools.systematic.code.search` that Code Mode scripts call. A
  * name another plugin already holds is left alone and reported once; the copy
  * follows the direct tool, so it is not registered beside another plugin's
- * `systematic_search`. Nothing registers when `search.enabled` is false.
+ * `systematic_search`. A `context` and a `compaction` hook keep the copy out of
+ * the direct tool list of an agent that cannot run `execute`. Nothing
+ * registers when `search.enabled` is false.
  */
 export const installSearch: V2Installer = async ({
   ctx,
@@ -260,10 +273,8 @@ export const installSearch: V2Installer = async ({
         }
         return
       }
-      editor.namespace({
-        name: SEARCH_CODE_NAMESPACE,
-        description: SEARCH_CODE_NAMESPACE_DESCRIPTION,
-      })
+      // No `editor.namespace(...)` call: it replaces whatever description the
+      // namespace already has and the editor cannot read one back.
       editor.add(createV2SearchCodeTool(direct))
     },
   )
@@ -271,6 +282,13 @@ export const installSearch: V2Installer = async ({
   await guard.async('search tool registration', () =>
     ctx.tool.transform(toolTransform),
   )()
+
+  const dropCopy = guard.sync('search catalog copy hook', dropSearchCodeTool)
+  for (const kind of ['context', 'compaction'] as const) {
+    await guard.async(`search catalog copy ${kind} hook registration`, () =>
+      ctx.session.hook(kind, dropCopy),
+    )()
+  }
 }
 
 // --- Pi --------------------------------------------------------------------
