@@ -4,6 +4,43 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.43.1](https://github.com/marcusrbrown/systematic/compare/v3.43.0...v3.43.1) (2026-12-15)
+
+### Bug Fixes
+
+* require OpenCode v2 2.4.2 ([#1736](https://github.com/marcusrbrown/systematic/issues/1736)) ([4b447e5](https://github.com/marcusrbrown/systematic/commit/4b447e54c7c9ed400a4655430cb9df09b0b3313d))
+* **sketcher:** free the seat name when sketcher is off, and bound the usage lookups ([#1724](https://github.com/marcusrbrown/systematic/issues/1724)) ([328a4f5](https://github.com/marcusrbrown/systematic/commit/328a4f59f54067f95dac3acc36dad5007628292d))
+* **sketcher:** leave MCP and Code Mode agent instructions out of a shell-only request ([#1734](https://github.com/marcusrbrown/systematic/issues/1734)) ([49941c2](https://github.com/marcusrbrown/systematic/commit/49941c27195c60ea17e5f37f49dc1b0cc1c8cfc8))
+* **sketcher:** leave skills that need subagents out of the skills list ([#1725](https://github.com/marcusrbrown/systematic/issues/1725)) ([4e443e5](https://github.com/marcusrbrown/systematic/commit/4e443e59028fe52a353110cde78c8dbefb96a3f0))
+* **sketcher:** limit the compaction summary request like any other sketcher request ([#1721](https://github.com/marcusrbrown/systematic/issues/1721)) ([2143b3c](https://github.com/marcusrbrown/systematic/commit/2143b3c95c05a6bfdaa2214ed1dde5ab9fa6aacc))
+* **skills:** state the document-review routing step in the skill ([#1730](https://github.com/marcusrbrown/systematic/issues/1730)) ([9054130](https://github.com/marcusrbrown/systematic/commit/905413005066c7e4f5c361a47fa3c95235f64638))
+
+### Build System
+
+* **deps:** update Pi to v1.9.0 ([#1709](https://github.com/marcusrbrown/systematic/issues/1709)) ([def671c](https://github.com/marcusrbrown/systematic/commit/def671c58f5ce79c455586ca73c0e3b3b2c04622))
+
+### Documentation
+
+* **solutions:** refresh four learnings that no longer matched the code ([#1728](https://github.com/marcusrbrown/systematic/issues/1728)) ([ad49768](https://github.com/marcusrbrown/systematic/commit/ad49768257d720066a621ca60e55c2d1e7384f8d))
+* **solutions:** stop citing tests that no longer exist ([#1731](https://github.com/marcusrbrown/systematic/issues/1731)) ([6328e65](https://github.com/marcusrbrown/systematic/commit/6328e65c461ca2abca84573448056f2b388bb8a9))
+
+### Tests
+
+* drive the v1 bootstrap skip check through the real hook ([#1720](https://github.com/marcusrbrown/systematic/issues/1720)) ([50ba155](https://github.com/marcusrbrown/systematic/commit/50ba155080ec37549132c1bb5e8210d3a368e15c))
+* remove tests that pin prose ([#1718](https://github.com/marcusrbrown/systematic/issues/1718)) ([73844c7](https://github.com/marcusrbrown/systematic/commit/73844c7903e93103b2cecf1b2c13478f8e540824))
+
+### Continuous Integration
+
+* **fro-bot:** accept the two glob advisories that need glob 14 ([#1733](https://github.com/marcusrbrown/systematic/issues/1733)) ([e7931ad](https://github.com/marcusrbrown/systematic/commit/e7931adb5f99e003e64eb92a34a18c39b937879c))
+* **fro-bot:** correct the accepted-risk reason for the glob advisory ([#1732](https://github.com/marcusrbrown/systematic/issues/1732)) ([75ff3c4](https://github.com/marcusrbrown/systematic/commit/75ff3c4a6d49110c35d3b1a5383b43bd4b1ea9ff))
+
+### Miscellaneous Chores
+
+* **deps:** maintain lockfiles ([#1740](https://github.com/marcusrbrown/systematic/issues/1740)) ([da8f512](https://github.com/marcusrbrown/systematic/commit/da8f5125897e083d52eadedad46bc72ec1b13f39))
+* **dev:** update dependency @types/node to v24.19.5 ([#1719](https://github.com/marcusrbrown/systematic/issues/1719)) ([f40b19b](https://github.com/marcusrbrown/systematic/commit/f40b19b1b2d95df2c873f580c8b230af58737648))
+* **dev:** update dependency playwright to v1.66.0 ([#1722](https://github.com/marcusrbrown/systematic/issues/1722)) ([fb2c01f](https://github.com/marcusrbrown/systematic/commit/fb2c01f26a39c1f47c9e4b1de0dbae28b81e6afa))
+* **security:** record the accepted dev-only advisories for the Scorecard vulnerability check ([#1727](https://github.com/marcusrbrown/systematic/issues/1727)) ([faf4233](https://github.com/marcusrbrown/systematic/commit/faf4233ab046068060eaa0cb288aa9256778d445))
+
 ## [3.43.0](https://github.com/marcusrbrown/systematic/compare/v3.42.0...v3.43.0) (2026-12-13)
 
 ### Features
