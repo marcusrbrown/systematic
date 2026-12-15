@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it, spyOn } from 'bun:test'
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,6 +17,10 @@ import {
   REPORT_MAX_CHARS,
   type RenderRequest,
   renderReport,
+  STAMP_MAX_ENTRIES,
+  type StampEntry,
+  type StampSkipReason,
+  stampRevisions,
 } from '../../src/lib/connect-ci.js'
 import {
   acquireLock,
@@ -2906,5 +2910,527 @@ describe('the fetch word names the caller repository', () => {
         }
       },
     )
+  })
+})
+
+// ── Stamping verified revisions ─────────────────────────────────────────────
+
+describe('stamping verified revisions onto text stored before revisions', () => {
+  const OLD_TIME = new Date('2020-01-01T00:00:00Z')
+
+  /** The request entry for candidate `index`: its live revision, from the run and attempt the fixture's store holds. */
+  function entryFor(index: number, over: Partial<StampEntry> = {}): StampEntry {
+    return {
+      id: idOf(index),
+      revision: revisionOf(entryOf(index)),
+      runId: '900',
+      attempt: '1',
+      ...over,
+    }
+  }
+
+  function editStore(
+    root: string,
+    change: (store: { payloads: Array<Record<string, unknown>> }) => void,
+  ): void {
+    const file = path.join(root, PAYLOAD_FILE)
+    const store = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+      payloads: Array<Record<string, unknown>>
+    }
+    change(store)
+    fs.writeFileSync(file, JSON.stringify(store))
+  }
+
+  /** Open candidates 1..count, stored by run 900 attempt 1 as an older release wrote them: text, no revision. */
+  function legacyRoot(count: number): string {
+    const root = seeded(count)
+    rendered(root)
+    editStore(root, (store) => {
+      for (const item of store.payloads) delete item.revision
+    })
+    // A later run proposes nothing, so only the store describes the candidates.
+    writeInvocation(root, '901-1', {}, null)
+    return root
+  }
+
+  function laterBody(root: string): string {
+    return rendered(root, { runId: '901', date: DAY_TWO }).body
+  }
+
+  const boxesOf = (body: string, index: number): string[] =>
+    body
+      .split('\n')
+      .filter((line) => line.includes(idOf(index)) && line.startsWith('- ['))
+
+  /** The store's bytes and mtime, after moving its mtime to the past so any rewrite shows. */
+  function pinned(root: string): { bytes: string; mtimeMs: number } {
+    const file = path.join(root, PAYLOAD_FILE)
+    fs.utimesSync(file, OLD_TIME, OLD_TIME)
+    return {
+      bytes: fs.readFileSync(file, 'utf8'),
+      mtimeMs: fs.statSync(file).mtimeMs,
+    }
+  }
+
+  function untouched(root: string, before: { bytes: string; mtimeMs: number }) {
+    const file = path.join(root, PAYLOAD_FILE)
+    expect(fs.readFileSync(file, 'utf8')).toBe(before.bytes)
+    expect(fs.statSync(file).mtimeMs).toBe(before.mtimeMs)
+  }
+
+  function revisionOfRow(root: string, index: number): unknown {
+    return payloadsOf(root).find((item) => item.id === idOf(index))?.revision
+  }
+
+  describe('a row that passes every check', () => {
+    it('gains the revision, and the next report lists it with boxes and a manifest entry', () => {
+      const root = legacyRoot(2)
+      expect(boxesOf(laterBody(root), 1)).toEqual([])
+
+      const result = stampRevisions(root, [entryFor(1)])
+
+      expect(result).toEqual({
+        status: 'stamped',
+        stamped: [idOf(1)],
+        skipped: [],
+      })
+      expect(revisionOfRow(root, 1)).toBe(revisionOf(entryOf(1)))
+      expect(revisionOfRow(root, 2)).toBeUndefined()
+      writeInvocation(root, '902-1', {}, null)
+      const body = rendered(root, { runId: '902', date: DAY_TWO }).body
+      expect(boxesOf(body, 1)).toEqual([
+        boxLine(1, 'promoted', false),
+        boxLine(1, 'rejected', false),
+      ])
+      expect(boxesOf(body, 2)).toEqual([])
+      expect(manifestsOf(root).at(-1)?.ids).toEqual([idOf(1)])
+    })
+
+    it('changes the file only by the added revision key and keeps every other row and field as parsed', () => {
+      const root = legacyRoot(2)
+      editStore(root, (store) => {
+        // Rows the normalizing reader would drop or rewrite, and a key it does not know.
+        store.payloads.push(
+          { id: idOf(7), title: 42, runId: 900, extra: { nested: [1, '2'] } },
+          'stray' as never,
+          null as never,
+        )
+        ;(store as Record<string, unknown>).note = 'kept'
+      })
+      const file = path.join(root, PAYLOAD_FILE)
+      const before = JSON.parse(fs.readFileSync(file, 'utf8')) as {
+        payloads: Array<Record<string, unknown>>
+      }
+
+      stampRevisions(root, [entryFor(1)])
+
+      const after = JSON.parse(fs.readFileSync(file, 'utf8')) as typeof before
+      const expected = structuredClone(before)
+      expected.payloads[0] = {
+        ...expected.payloads[0],
+        revision: revisionOf(entryOf(1)),
+      }
+      expect(after).toEqual(expected)
+      // The one key added is the last one of its row.
+      expect(Object.keys(after.payloads[0] ?? {}).at(-1)).toBe('revision')
+      expect(fs.existsSync(`${file}.tmp`)).toBe(false)
+    })
+
+    it('leaves firstShown alone, so the row is not new on a later date', () => {
+      const root = legacyRoot(1)
+      const shown = payloadsOf(root)[0]?.firstShown
+      expect(shown).toBe(DAY_ONE)
+
+      stampRevisions(root, [entryFor(1)])
+
+      expect(payloadsOf(root)[0]?.firstShown).toBe(DAY_ONE)
+      const later = rendered(root, { runId: '901', date: DAY_TWO })
+      expect(later.fresh).toBe(0)
+      expect(later.shown).toBe(1)
+    })
+
+    it('stamps only the eligible entries of three and writes the store once', () => {
+      const root = legacyRoot(3)
+      settle(root, [3])
+      editStore(root, (store) => {
+        store.payloads[1] = { ...store.payloads[1], runId: '800' }
+      })
+      const writes = spyOn(fs, 'renameSync')
+      try {
+        const result = stampRevisions(root, [
+          entryFor(1),
+          entryFor(2),
+          entryFor(3),
+        ])
+        expect(result).toEqual({
+          status: 'stamped',
+          stamped: [idOf(1)],
+          skipped: [
+            { id: idOf(2), reason: 'other-origin' },
+            { id: idOf(3), reason: 'decided' },
+          ],
+        })
+        const toStore = writes.mock.calls.filter(([, to]) =>
+          String(to).endsWith(PAYLOAD_FILE),
+        )
+        expect(toStore).toHaveLength(1)
+      } finally {
+        writes.mockRestore()
+      }
+      expect(revisionOfRow(root, 1)).toBe(revisionOf(entryOf(1)))
+      expect(revisionOfRow(root, 2)).toBeUndefined()
+      expect(revisionOfRow(root, 3)).toBeUndefined()
+    })
+
+    it('collapses an exact duplicate to one entry', () => {
+      const root = legacyRoot(1)
+      expect(stampRevisions(root, [entryFor(1), entryFor(1)])).toEqual({
+        status: 'stamped',
+        stamped: [idOf(1)],
+        skipped: [],
+      })
+    })
+
+    it('answers every entry as already stamped on a second run and leaves the file untouched', () => {
+      const root = legacyRoot(2)
+      const request = [entryFor(1), entryFor(2)]
+      expect(stampRevisions(root, request)).toMatchObject({
+        stamped: [idOf(1), idOf(2)],
+      })
+      const before = pinned(root)
+
+      const again = stampRevisions(root, request)
+
+      expect(again).toEqual({
+        status: 'stamped',
+        stamped: [],
+        skipped: [
+          { id: idOf(1), reason: 'already-stamped-same' },
+          { id: idOf(2), reason: 'already-stamped-same' },
+        ],
+      })
+      untouched(root, before)
+    })
+  })
+
+  describe('an entry that fails a check is skipped and nothing is written', () => {
+    const cases: Array<
+      [string, StampSkipReason, (root: string) => StampEntry]
+    > = [
+      [
+        'the ledger holds the candidate at another revision (the two-run candidate)',
+        'revision-moved',
+        () => entryFor(1, { revision: revisionOfContent(1, 'the-other-run') }),
+      ],
+      [
+        'the stored row is from another run',
+        'other-origin',
+        () => entryFor(1, { runId: '800' }),
+      ],
+      [
+        'the stored row is from another attempt',
+        'other-origin',
+        () => entryFor(1, { attempt: '2' }),
+      ],
+      [
+        'the candidate is decided',
+        'decided',
+        (root) => {
+          settle(root, [1])
+          return entryFor(1)
+        },
+      ],
+      [
+        'the ledger has no such candidate',
+        'no-ledger-entry',
+        () => entryFor(9, { revision: 'aaaaaaaaaaaa' }),
+      ],
+      [
+        'the store has no row for the candidate',
+        'no-stored-row',
+        (root) => {
+          editStore(root, (store) => {
+            store.payloads = store.payloads.filter(
+              (item) => item.id !== idOf(1),
+            )
+          })
+          return entryFor(1)
+        },
+      ],
+      [
+        'the store has two rows for the candidate',
+        'several-stored-rows',
+        (root) => {
+          editStore(root, (store) => {
+            store.payloads.push({ ...store.payloads[0], title: 'Another row' })
+          })
+          return entryFor(1)
+        },
+      ],
+      [
+        'the row already carries this revision',
+        'already-stamped-same',
+        (root) => {
+          editStore(root, (store) => {
+            store.payloads[0] = {
+              ...store.payloads[0],
+              revision: revisionOf(entryOf(1)),
+            }
+          })
+          return entryFor(1)
+        },
+      ],
+      [
+        'the row carries another valid revision',
+        'already-stamped-other',
+        (root) => {
+          editStore(root, (store) => {
+            store.payloads[0] = {
+              ...store.payloads[0],
+              revision: revisionOfContent(1, 'older'),
+            }
+          })
+          return entryFor(1)
+        },
+      ],
+      [
+        'the row carries a malformed revision',
+        'already-stamped-other',
+        (root) => {
+          editStore(root, (store) => {
+            store.payloads[0] = { ...store.payloads[0], revision: 'NOT-HEX' }
+          })
+          return entryFor(1)
+        },
+      ],
+      [
+        'the row carries a null revision',
+        'already-stamped-other',
+        (root) => {
+          editStore(root, (store) => {
+            store.payloads[0] = { ...store.payloads[0], revision: null }
+          })
+          return entryFor(1)
+        },
+      ],
+    ]
+
+    it.each(cases)('%s: %s', (_why, reason, arrange) => {
+      const root = legacyRoot(2)
+      const entry = arrange(root)
+      const before = pinned(root)
+
+      const result = stampRevisions(root, [entry])
+
+      expect(result).toEqual({
+        status: 'stamped',
+        stamped: [],
+        skipped: [{ id: entry.id, reason }],
+      })
+      untouched(root, before)
+    })
+
+    it('skips every entry as having no stored row when there is no store file, and creates none', () => {
+      const root = legacyRoot(2)
+      fs.rmSync(path.join(root, PAYLOAD_FILE))
+
+      const result = stampRevisions(root, [entryFor(1), entryFor(2)])
+
+      expect(result).toEqual({
+        status: 'stamped',
+        stamped: [],
+        skipped: [
+          { id: idOf(1), reason: 'no-stored-row' },
+          { id: idOf(2), reason: 'no-stored-row' },
+        ],
+      })
+      expect(fs.existsSync(path.join(root, PAYLOAD_FILE))).toBe(false)
+    })
+  })
+
+  describe('a request that is not valid is refused before the lock is taken', () => {
+    const id = idOf(1)
+    const good = (): Record<string, unknown> => ({ ...entryFor(1) })
+    const bad: Array<[string, unknown]> = [
+      ['not a list', { id }],
+      ['an empty list', []],
+      ['an entry that is not an object', ['text']],
+      ['uppercase hex in the id', [{ ...good(), id: id.toUpperCase() }]],
+      ['a short id', [{ ...good(), id: id.slice(0, 12) }]],
+      [
+        'uppercase hex in the revision',
+        [{ ...good(), revision: 'ABCDEFABCDEF' }],
+      ],
+      ['a short revision', [{ ...good(), revision: 'abcdef' }]],
+      ['a numeric run', [{ ...good(), runId: 900 }]],
+      ['a numeric attempt', [{ ...good(), attempt: 1 }]],
+      ['a run that is not digits', [{ ...good(), runId: '90a' }]],
+      [
+        'a missing field',
+        [{ id, revision: revisionOf(entryOf(1)), runId: '900' }],
+      ],
+      [
+        'two entries for one id that differ in the revision',
+        [good(), { ...good(), revision: 'aaaaaaaaaaaa' }],
+      ],
+      [
+        'two entries for one id that differ in the attempt',
+        [good(), { ...good(), attempt: '2' }],
+      ],
+      [
+        'more entries than the cap',
+        Array.from({ length: STAMP_MAX_ENTRIES + 1 }, (_, i) => ({
+          ...good(),
+          id: idOf(i + 1),
+        })),
+      ],
+    ]
+
+    it.each(bad)(
+      'refuses %s, even while the lock is held, and reads nothing',
+      (_why, entries) => {
+        const root = legacyRoot(1)
+        const before = pinned(root)
+        const held = acquireLock(root)
+        if (held.status !== 'acquired') throw new Error('lock not taken')
+        try {
+          expect(stampRevisions(root, entries as never)).toEqual({
+            status: 'failed',
+            reason: 'invalid-request',
+          })
+        } finally {
+          releaseLock(held.lock)
+        }
+        untouched(root, before)
+      },
+    )
+
+    it('accepts exactly the entry cap', () => {
+      const root = legacyRoot(1)
+      const entries = Array.from({ length: STAMP_MAX_ENTRIES }, (_, i) =>
+        entryFor(i + 1),
+      )
+      const result = stampRevisions(root, entries)
+      expect(result).toMatchObject({ status: 'stamped', stamped: [idOf(1)] })
+    })
+  })
+
+  describe('a run that cannot be trusted to stamp fails and leaves the store as it was', () => {
+    it.each([
+      ['not JSON', '{nope'],
+      ['another version', JSON.stringify({ version: 2, payloads: [] })],
+      ['no payload list', JSON.stringify({ version: 1 })],
+      ['a list at the top', JSON.stringify([])],
+    ])('fails for a store that is %s', (_why, content) => {
+      const root = legacyRoot(1)
+      fs.writeFileSync(path.join(root, PAYLOAD_FILE), content)
+      const before = pinned(root)
+
+      expect(stampRevisions(root, [entryFor(1)])).toEqual({
+        status: 'failed',
+        reason: 'payload-store-unreadable',
+      })
+      untouched(root, before)
+    })
+
+    it('fails for a store over its bound', () => {
+      const root = legacyRoot(1)
+      fs.writeFileSync(
+        path.join(root, PAYLOAD_FILE),
+        ' '.repeat(8 * 1024 * 1024 + 1),
+      )
+      const before = pinned(root)
+
+      expect(stampRevisions(root, [entryFor(1)])).toEqual({
+        status: 'failed',
+        reason: 'payload-store-unreadable',
+      })
+      untouched(root, before)
+    })
+
+    it('fails for a ledger it cannot read', () => {
+      const root = legacyRoot(1)
+      fs.writeFileSync(path.join(root, 'ledger.json'), 'not json')
+      const before = pinned(root)
+
+      expect(stampRevisions(root, [entryFor(1)])).toEqual({
+        status: 'failed',
+        reason: 'ledger-unreadable',
+      })
+      untouched(root, before)
+    })
+
+    it('answers busy while another holder keeps the lock', () => {
+      const root = legacyRoot(1)
+      const before = pinned(root)
+      const held = acquireLock(root)
+      if (held.status !== 'acquired') throw new Error('lock not taken')
+      try {
+        expect(stampRevisions(root, [entryFor(1)]).status).toBe('busy')
+      } finally {
+        releaseLock(held.lock)
+      }
+      untouched(root, before)
+    })
+
+    it('fails when the stamped store would pass its bound, and writes nothing', () => {
+      const root = legacyRoot(1)
+      // Compact and just under the bound: the indented rewrite with a revision is over it.
+      editStore(root, (store) => {
+        store.payloads[0] = { ...store.payloads[0], filler: '' }
+      })
+      const file = path.join(root, PAYLOAD_FILE)
+      const room = 8 * 1024 * 1024 - 8 - fs.statSync(file).size
+      editStore(root, (store) => {
+        store.payloads[0] = { ...store.payloads[0], filler: 'x'.repeat(room) }
+      })
+      expect(fs.statSync(file).size).toBeLessThanOrEqual(8 * 1024 * 1024)
+      const before = pinned(root)
+
+      expect(stampRevisions(root, [entryFor(1)])).toEqual({
+        status: 'failed',
+        reason: 'payload-store-too-large',
+      })
+      untouched(root, before)
+      expect(fs.readdirSync(root).filter((n) => n.includes('.tmp-'))).toEqual(
+        [],
+      )
+    })
+
+    it('releases the lock after every answer', () => {
+      const root = legacyRoot(1)
+      stampRevisions(root, [entryFor(1, { runId: '800' })])
+      stampRevisions(root, [entryFor(1)])
+      const next = acquireLock(root)
+      expect(next.status).toBe('acquired')
+      if (next.status === 'acquired') releaseLock(next.lock)
+    })
+  })
+
+  describe('a tick on a restored row', () => {
+    it('is accepted once the row is stamped, and an unversioned tick is still refused', () => {
+      const root = legacyRoot(2)
+      stampRevisions(root, [entryFor(1)])
+      writeInvocation(root, '902-1', {}, null)
+      const body = rendered(root, { runId: '902', date: DAY_TWO }).body
+
+      const tickedBody = ticked(body, [[1, 'promoted']])
+      expect(applyTicks(root, { body: tickedBody, issue: 11 })).toMatchObject({
+        accepted: [{ id: idOf(1), status: 'promoted' }],
+        skipped: [],
+      })
+      expect(statusOf(root, 1)).toBe('promoted')
+
+      const unversioned = body.replace(
+        boxLine(1, 'rejected', false),
+        decisionLine(idOf(1), 'rejected', true),
+      )
+      expect(unversioned).not.toBe(body)
+      const refusedTick = applyTicks(root, { body: unversioned, issue: 12 })
+      expect(refusedTick).toMatchObject({
+        accepted: [],
+        skipped: [{ id: idOf(1), reason: 'unversioned' }],
+      })
+    })
   })
 })
