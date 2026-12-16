@@ -72,11 +72,7 @@ export interface ExternalRecord {
  *   budget. A named warning says which.
  */
 export type SourceState =
-  | 'loaded'
-  | 'empty'
-  | 'missing'
-  | 'unreadable'
-  | 'dropped'
+  'loaded' | 'empty' | 'missing' | 'unreadable' | 'dropped'
 
 export interface SourceLoad {
   readonly name: string

@@ -354,10 +354,7 @@ export interface ConnectConfigDirs {
 }
 
 export type ConnectConfigLayer =
-  | 'user'
-  | 'user.local'
-  | 'custom'
-  | 'custom.local'
+  'user' | 'user.local' | 'custom' | 'custom.local'
 
 export interface ConnectConfigFile {
   readonly layer: ConnectConfigLayer

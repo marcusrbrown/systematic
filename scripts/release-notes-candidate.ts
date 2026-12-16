@@ -268,8 +268,7 @@ export type ValidateRule =
   | 'compare-missing'
 
 export type ValidateResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly rule: ValidateRule }
+  { readonly ok: true } | { readonly ok: false; readonly rule: ValidateRule }
 
 export interface ValidateOptions {
   /** `owner/name`: the repository the Compare link must point into. */

@@ -41,8 +41,7 @@ export const MAX_EXCLUDE_PATTERNS = 64
 export const MAX_EXCLUDE_PATTERN_LENGTH = 256
 
 export type ExcludePatternCheck =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly reason: string }
+  { readonly ok: true } | { readonly ok: false; readonly reason: string }
 
 /** One element, or the over-limit tail, that a list validation dropped. */
 export interface ExcludeIssue {

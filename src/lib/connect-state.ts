@@ -335,9 +335,7 @@ export type LockBusyReason =
   | 'reclaim-contended'
 
 export type LockReclaimReason =
-  | 'holder-dead'
-  | 'pid-reused'
-  | 'holderless-expired'
+  'holder-dead' | 'pid-reused' | 'holderless-expired'
 
 /** What was reclaimed. The caller records it in the run record. */
 export interface LockReclaim {
@@ -867,9 +865,7 @@ export function candidateIdentity(candidate: CandidateRecord): string {
 export type LedgerStatus = 'candidate' | 'promoted' | 'rejected'
 
 export type ReopenReason =
-  | 'sources changed'
-  | 'target changed'
-  | 'evidence changed'
+  'sources changed' | 'target changed' | 'evidence changed'
 
 /**
  * What a ledger file keeps in `reopened`. The helper shipped before

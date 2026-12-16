@@ -1535,10 +1535,7 @@ export function findRecorded(
 // ── Digest ──────────────────────────────────────────────────────────────────
 
 export type Standing =
-  | 'new'
-  | 'sources changed'
-  | 'target changed'
-  | 'evidence changed'
+  'new' | 'sources changed' | 'target changed' | 'evidence changed'
 
 export interface DigestCandidate {
   readonly id: string

@@ -43,8 +43,7 @@ export interface AllowMatchOptions {
 }
 
 type Derivation =
-  | { readonly root: string }
-  | { readonly reason: UnresolvedReason }
+  { readonly root: string } | { readonly reason: UnresolvedReason }
 
 function realpath(target: string): string {
   return fs.realpathSync.native(target)

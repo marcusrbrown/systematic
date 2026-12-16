@@ -5,12 +5,7 @@
 import fs from 'node:fs'
 
 export type Json =
-  | null
-  | boolean
-  | number
-  | string
-  | Json[]
-  | { [key: string]: Json }
+  null | boolean | number | string | Json[] | { [key: string]: Json }
 
 interface LeakPattern {
   readonly label: string

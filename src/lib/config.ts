@@ -93,10 +93,7 @@ export type OverlayConfigMap = Record<string, OverlayConfig>
  * config" (every field's origin reads `'user'`, never `'project-profile'`).
  */
 export type RoutingValueOrigin =
-  | ConfigSourceKind
-  | 'user-profile'
-  | 'custom-profile'
-  | 'project-profile'
+  ConfigSourceKind | 'user-profile' | 'custom-profile' | 'project-profile'
 
 /**
  * Per-leaf file-provenance for the exact set of fields
@@ -159,10 +156,7 @@ export { CONFIG_PROTECTED_FIELD_PATHS, type ConfigProtectedFieldPath }
 export type ConfigSourceKind = 'custom' | 'project' | 'user'
 export type ConfigSourcePresence = 'absent' | 'invalid' | 'present'
 export type ConfigSourceErrorCode =
-  | 'parse-failed'
-  | 'read-failed'
-  | 'schema-invalid'
-  | 'source-invalid'
+  'parse-failed' | 'read-failed' | 'schema-invalid' | 'source-invalid'
 export type ConfigAuthorityFieldPath =
   (typeof CONFIG_AUTHORITY_FIELD_PATHS)[number]
 
@@ -2278,9 +2272,7 @@ function buildProfileEntry(
 }
 
 type DisabledListKey =
-  | 'disabled_agents'
-  | 'disabled_commands'
-  | 'disabled_skills'
+  'disabled_agents' | 'disabled_commands' | 'disabled_skills'
 
 /** The union of a `disabled_*` list across the chain, as a fresh array. */
 function unionDisabledList(

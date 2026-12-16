@@ -30,9 +30,7 @@ import { SUPERVISOR_TIMEOUT_EXIT_CODE } from './probe-supervisor.js'
 
 /** Classification returned by {@link probeOpencodeAvailability}. */
 export type OpencodeAvailabilityStatus =
-  | 'available'
-  | 'mismatch'
-  | 'unavailable'
+  'available' | 'mismatch' | 'unavailable'
 
 export interface OpencodeAvailabilityClassification {
   status: OpencodeAvailabilityStatus

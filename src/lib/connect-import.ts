@@ -226,9 +226,7 @@ export interface LocalCheckout {
 }
 
 export type MappingRefusal =
-  | 'project-without-repo'
-  | 'repo-not-allowed'
-  | 'repo-ambiguous'
+  'project-without-repo' | 'repo-not-allowed' | 'repo-ambiguous'
 
 export type ProjectMapping =
   | { readonly status: 'mapped'; readonly local: LocalCheckout }

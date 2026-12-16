@@ -165,10 +165,7 @@ const PROJECT_KEY_PATTERN = /^[0-9a-f]{12}$/
 
 /** Why a pin gave no line, or what the run cut. A fixed vocabulary; a note never echoes data. */
 export type PinNoteCode =
-  | PinFailureCode
-  | 'pin-conflict'
-  | 'hints-truncated'
-  | 'notes-truncated'
+  PinFailureCode | 'pin-conflict' | 'hints-truncated' | 'notes-truncated'
 
 /**
  * One reason, with the key of the pinning project when the reason belongs to
