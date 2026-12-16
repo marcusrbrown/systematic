@@ -94,7 +94,7 @@ will open a file.
 
 ### Intercept the real reader's boundary
 
-Excerpt from the isolated Node child in `tests/unit/ce-review-cleanup-preview.test.ts`. The full
+Excerpt from the isolated Node child in `tests/process/ce-review-cleanup-preview.test.ts`. The full
 test supplies imports, temporary fixtures, the walked snapshot, restoration of both changed
 bindings, fd-close assertions, and a timeout. This fragment is not a standalone program.
 

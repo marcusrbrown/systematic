@@ -55,8 +55,8 @@ The carrier's only job is to keep a tick on the same candidate at the same conte
 
 ## Prevention
 
-- **Test the consumer against the old producer's output.** When a consumer ships beside a producer that a pin holds back, build the fixture bodies in the old producer's format. `decisionLine` called without a revision writes it (`src/lib/connect-ci.ts:113-121`). Run the real carrier on them and assert the late tick survives (`tests/unit/connect-workflow.test.ts:3920-3928`).
-- **Test both crossings.** A tick on a box with no revision is not carried onto a box with one, and the reverse (`tests/unit/connect-workflow.test.ts:3930-3934`, `tests/unit/connect-workflow.test.ts:3936-3940`). The same revision carries, and another revision does not (`tests/unit/connect-workflow.test.ts:3942-3949`).
+- **Test the consumer against the old producer's output.** When a consumer ships beside a producer that a pin holds back, build the fixture bodies in the old producer's format. `decisionLine` called without a revision writes it (`src/lib/connect-ci.ts:113-121`). Run the real carrier on them and assert the late tick survives (`tests/process/connect-workflow.test.ts:3920-3928`).
+- **Test both crossings.** A tick on a box with no revision is not carried onto a box with one, and the reverse (`tests/process/connect-workflow.test.ts:3930-3934`, `tests/process/connect-workflow.test.ts:3936-3940`). The same revision carries, and another revision does not (`tests/process/connect-workflow.test.ts:3942-3949`).
 - **Test the rollout hazard, not just the format.** A legacy tick behind a cache rollback records nothing, whatever manifest ids it names. A legacy tick is skipped as `unversioned` whether or not the candidate ever reopened (`tests/unit/connect-ci.test.ts:2447-2465`, `tests/unit/connect-ci.test.ts:2467-2485`).
 - **Treat a pin as a second deployment.** Ask which parts of a change run from the pin and which from the checkout, and what each side sees while only one of them has moved. The carrier is a copy of the renderer's box format, so a format change touches both and must be safe in both orders.
 

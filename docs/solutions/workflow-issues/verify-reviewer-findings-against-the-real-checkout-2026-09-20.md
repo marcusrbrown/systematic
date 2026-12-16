@@ -54,7 +54,7 @@ adding a required field to the exported `SystematicConfig` interface breaks
 downstream TypeScript consumers. `package.json` exports exactly one path,
 `.` → `./dist/index.js`, and `src/index.ts` has no named exports at all — only
 `export default SystematicPlugin`, which is an architectural invariant the loader
-requires and `tests/unit/package-exports.test.ts` pins. No consumer can import that
+requires and `tests/process/package-exports.test.ts` pins. No consumer can import that
 type, so nothing external could break.
 
 ## Guidance

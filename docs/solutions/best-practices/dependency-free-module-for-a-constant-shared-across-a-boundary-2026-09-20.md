@@ -33,7 +33,7 @@ its purity as a read-only serializer.
 The list was therefore hand-copied into both files. When
 `allow_project_profiles` was added and only one copy was updated, the failure
 surfaced in `bun run build`'s `tsc --emitDeclarationOnly` step and in
-`tests/unit/package-exports.test.ts` — not in the config tests anyone would be
+`tests/process/package-exports.test.ts` — not in the config tests anyone would be
 running while editing config code. An earlier drift in the same pair had already
 caused `systematic capabilities` to print `Capabilities diagnostic unavailable` with
 no stated cause.

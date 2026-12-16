@@ -65,7 +65,7 @@ A result the host did cut is still restored in full, in the same kind it arrived
 
 The regression tests:
 
-- **Unit test.** The test in `tests/unit/opencode-v2-skills.test.ts` throws `the context hook is not registered` (`tests/unit/opencode-v2-skills.test.ts:809`) if the hook is missing, then runs the hook over repeated requests. It covers uncut text (unchanged), cut text (restored as `text`) and cut content (restored as `content`). The error case is at `tests/unit/opencode-v2-skills.test.ts:727`. The old tests checked that cut content was restored but never that an uncut result kept its shape.
+- **Unit test.** The test in `tests/process/opencode-v2-skills.test.ts` throws `the context hook is not registered` (`tests/process/opencode-v2-skills.test.ts:809`) if the hook is missing, then runs the hook over repeated requests. It covers uncut text (unchanged), cut text (restored as `text`) and cut content (restored as `content`). The error case is at `tests/process/opencode-v2-skills.test.ts:727`. The old tests checked that cut content was restored but never that an uncut result kept its shape.
 - **Wire test.** The test in `tests/integration/opencode-v2.test.ts:2106` drives a real v2 host against a scripted `/responses` provider. It loads a skill, sends a follow-up, stops the host, starts a new one on the same session, and prompts again. It reads the raw values with `functionCallOutputs` (`tests/integration/opencode-v2.test.ts:295`) and asserts that the three requests carrying that call (the continuation, the follow-up and the one after the restart) each send exactly the full skill text as a string.
 
 With 3.35.3 the same v1/v2 comparison showed 0 shape changes across 189 tool outputs, and v2's uncached tokens per task fell below v1's.

@@ -107,7 +107,7 @@ for all of them.
 - `tests/unit/build-pi-package-agents.test.ts`: the written set equals the render, every file is
   byte-equal to its fixture, a stale file is swept, and a write that fails partway removes the staging
   directory and keeps the previous one.
-- `tests/unit/package-exports.test.ts`: the tarball ships exactly the persona files under
+- `tests/process/package-exports.test.ts`: the tarball ships exactly the persona files under
   `package/dist/pi-subagents/agents/`, and every `pi.subagents.agents` path resolves inside it.
 - `bun scripts/generate-pi-subagents-personas.ts --check` fails when the render drops a persona
   the fixtures still hold, so the fixture set is the oracle for the packaged set too.
