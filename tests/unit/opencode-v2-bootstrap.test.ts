@@ -80,7 +80,7 @@ function createHost(
     agent: { async transform() {} },
     skill: { async transform() {} },
     tool: { async transform() {}, async hook() {} },
-    permission: { async assert() {} },
+    permission: { async assert() {}, async hook() {} },
     session: {
       async get(input: GetCall) {
         gets.push(input)

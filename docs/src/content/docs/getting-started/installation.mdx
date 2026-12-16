@@ -61,6 +61,8 @@ It is one npm package for both OpenCode lines. The only difference is the config
    If the skill loads and displays usage instructions, the installation succeeded.
 </Steps>
 
+On OpenCode v2, Systematic allows direct calls of `read`, `grep`, `glob` and the read-only code tools `aft_outline`, `aft_zoom`, `aft_search` and `ast_grep_search` to reach its own packaged `skills/` directory without asking, even when your config asks before every path outside the project and even when you have an `ask` rule for that exact path. Workflows can then read their reference files in non-interactive runs. A `read` is allowed only when the file itself is inside that directory; the search tools are checked by the directory they search. A `write` or `edit` there still asks, as do calls made from inside an `execute` script and remote workspace locations, and a `deny` rule you set for that path still applies.
+
 ## Harness compatibility at a glance
 
 | Harness | Install | Skill loading |

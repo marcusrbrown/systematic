@@ -334,6 +334,7 @@ async function registeredAgents(
       async transform() {},
     },
     tool: { async transform() {}, async hook() {} },
+    permission: { async hook() {} },
     agent: {
       async transform(callback: (editor: unknown) => void) {
         transforms.push(callback)

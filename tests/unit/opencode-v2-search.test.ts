@@ -69,6 +69,7 @@ function fakeHost(
   const ctx = {
     location,
     permission: {
+      async hook() {},
       async assert(call: unknown) {
         assertions.push(call)
       },
@@ -80,6 +81,7 @@ function fakeHost(
       },
     },
     tool: {
+      async hook() {},
       async transform(callback: (editor: unknown) => void) {
         transforms.push(callback)
       },

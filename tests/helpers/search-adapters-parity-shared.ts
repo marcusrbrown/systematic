@@ -340,11 +340,13 @@ export function createParityFixtures() {
         async transform() {},
       },
       tool: {
+        async hook() {},
         async transform(callback: (editor: unknown) => void) {
           transforms.push(callback)
         },
       },
       permission: {
+        async hook() {},
         async assert() {
           throw new Error('search must not assert a permission')
         },
