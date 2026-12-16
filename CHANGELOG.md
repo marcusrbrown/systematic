@@ -4,6 +4,29 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.44.0](https://github.com/marcusrbrown/systematic/compare/v3.43.3...v3.44.0) (2026-12-16)
+
+### Features
+
+* **opencode:** read packaged skill files without a permission ask on OpenCode v2 ([#1755](https://github.com/marcusrbrown/systematic/issues/1755)) ([5172278](https://github.com/marcusrbrown/systematic/commit/517227830721b7c4b2d87242ee4028d6418efb89))
+* **search:** offer durable-output search to Code Mode on OpenCode v2 ([#1749](https://github.com/marcusrbrown/systematic/issues/1749)) ([cf7ec56](https://github.com/marcusrbrown/systematic/commit/cf7ec56aa251d8ccd9512d5ca5354a1d63babba4))
+
+### Build System
+
+* **dev:** resolve minimatch 11 to a patched version ([#1760](https://github.com/marcusrbrown/systematic/issues/1760)) ([35a2555](https://github.com/marcusrbrown/systematic/commit/35a25558401fdfaddfcf651529199f595102b61c))
+
+### Documentation
+
+* **solutions:** correct cites to code that moved in four learnings ([#1756](https://github.com/marcusrbrown/systematic/issues/1756)) ([59daa90](https://github.com/marcusrbrown/systematic/commit/59daa905bddbf3ede8f4bc190080668de0acad65))
+
+### Continuous Integration
+
+* **renovate:** cap cross-spawn below 8 ([#1761](https://github.com/marcusrbrown/systematic/issues/1761)) ([996609b](https://github.com/marcusrbrown/systematic/commit/996609b80e2bce98aad11c753d8e16ebc05ef3d5))
+
+### Miscellaneous Chores
+
+* **deps:** drop redundant fast-uri and markdown-it overrides ([#1762](https://github.com/marcusrbrown/systematic/issues/1762)) ([d855036](https://github.com/marcusrbrown/systematic/commit/d8550365529873bd4052edd970c36fdab5fa073f))
+
 ## [3.43.3](https://github.com/marcusrbrown/systematic/compare/v3.43.2...v3.43.3) (2026-12-15)
 
 ### Bug Fixes
