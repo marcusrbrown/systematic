@@ -87,38 +87,11 @@ const EXPECTED_LITERAL_INPUTS: Readonly<Record<string, string>> = {
   'trace-endpoint': 'https://traces.fro.bot/marcusrbrown/v1/traces',
 }
 
-/**
- * Inputs the wrapper takes from its own manual dispatch and passes on as they
- * are. On a scheduled run the expression is empty, which the callee treats as
- * nothing to do. Temporary: removed with the stamp-revisions operation.
- */
-const EXPECTED_DISPATCH_INPUTS: Readonly<Record<string, string>> = {
-  'stamp-revisions': 'stamp-revisions',
-}
-
 describe('connect-scheduled wrapper triggers', () => {
   it('runs on the one daily cron and on manual dispatch, and on nothing else', () => {
     const on = asRecord(WRAPPER.on, 'on')
     expect(Object.keys(on).sort()).toEqual(['schedule', 'workflow_dispatch'])
     expect(on.schedule).toEqual([{ cron: '41 5 * * *' }])
-  })
-
-  it('offers manual dispatch exactly the inputs it forwards, each an optional string with no default', () => {
-    const dispatch = asRecord(
-      asRecord(WRAPPER.on, 'on').workflow_dispatch,
-      'workflow_dispatch',
-    )
-    const inputs = asRecord(dispatch.inputs, 'dispatch inputs')
-    expect(Object.keys(inputs).sort()).toEqual(
-      Object.keys(EXPECTED_DISPATCH_INPUTS).sort(),
-    )
-    for (const [name, value] of Object.entries(inputs)) {
-      const input = asRecord(value, name)
-      expect(input.type, name).toBe('string')
-      expect(input.required, name).toBe(false)
-      expect(typeof input.description, name).toBe('string')
-      expect(input, name).not.toHaveProperty('default')
-    }
   })
 
   it('keeps the display name the pre-cutover workflow had', () => {
@@ -168,7 +141,6 @@ describe('connect-scheduled wrapper call', () => {
       [
         ...Object.keys(EXPECTED_INPUT_VARIABLES),
         ...Object.keys(EXPECTED_LITERAL_INPUTS),
-        ...Object.keys(EXPECTED_DISPATCH_INPUTS),
       ].sort(),
     )
     for (const [input, variable] of Object.entries(EXPECTED_INPUT_VARIABLES)) {
@@ -176,11 +148,6 @@ describe('connect-scheduled wrapper call', () => {
     }
     for (const [input, value] of Object.entries(EXPECTED_LITERAL_INPUTS)) {
       expect(inputs[input]).toBe(value)
-    }
-    for (const [input, dispatchInput] of Object.entries(
-      EXPECTED_DISPATCH_INPUTS,
-    )) {
-      expect(inputs[input]).toBe(`\${{ inputs.${dispatchInput} }}`)
     }
   })
 
