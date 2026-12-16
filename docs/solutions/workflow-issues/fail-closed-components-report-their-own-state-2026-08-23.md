@@ -158,7 +158,7 @@ Three call sites resolved the old name. All three are pinned to the commit curre
 
 - [`receipt-classifier.ts`, line 638](https://github.com/marcusrbrown/systematic/blob/3420c5cbd62860eaca31cc12d6bfba1ed58c08b7/src/lib/receipt-classifier.ts#L638), inside a template literal
 - [`receipt-classifier.test.ts`, line 382](https://github.com/marcusrbrown/systematic/blob/3420c5cbd62860eaca31cc12d6bfba1ed58c08b7/tests/unit/receipt-classifier.test.ts#L382)
-- [`package-exports.test.ts`, line 249](https://github.com/marcusrbrown/systematic/blob/3420c5cbd62860eaca31cc12d6bfba1ed58c08b7/tests/process/package-exports.test.ts#L249)
+- [`package-exports.test.ts`, line 249](https://github.com/marcusrbrown/systematic/blob/3420c5cbd62860eaca31cc12d6bfba1ed58c08b7/tests/unit/package-exports.test.ts#L249)
 
 One sits inside a template literal, so a TypeScript structural search found only two of
 three. Enumerate the matches and check the count.

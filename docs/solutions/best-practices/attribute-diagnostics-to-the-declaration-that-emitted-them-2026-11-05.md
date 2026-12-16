@@ -48,7 +48,7 @@ The tests in `describe('a warning belongs to the declaration that produced it')`
 - a local entry that replaces a base entry, where the base warning goes to the section list and not onto the row;
 - two entries of one name in one file, where the kept entry keeps its warning and the repeat keeps its own.
 
-The end-to-end check runs the real CLI with a base, a local and a project entry all named `notes`. It asserts one warning per row, in JSON and in the human output (`tests/process/cli.test.ts:2452-2546`).
+The end-to-end check runs the real CLI with a base, a local and a project entry all named `notes`. It asserts one warning per row, in JSON and in the human output (`gives each warning to the declaration that produced it, in JSON and in the human output` in `tests/process/cli.test.ts`).
 
 The not-allowed case checks that the resolver's reply carries no warning that names a proposal, while `inspectSearch` still reports each warning on the right row (`tests/unit/search-external-sources.test.ts:1052-1130`).
 

@@ -82,7 +82,7 @@ All nine runs of the main sweep ended `degraded`, and every one carried the reas
 The frozen digest then blocked the fix: the file that classified the outcome was a file under test. The recorded way through:
 
 1. Score and record the results as they happened, including the nine degraded runs.
-2. Make the change after scoring. Reaching the cap became a reported fact: `scanGaps` (`src/ce-connect-helper.ts:948-987`) lists it under what was not read and adds no degrade reason, and the run record keeps per-project `citationsChecked` and `citationsTruncated` (`src/ce-connect-helper.ts:505-516`). A project with another gap still ends `degraded` and still reports the cap (`tests/process/ce-connect-helper-ops.test.ts:1341-1399`).
+2. Make the change after scoring. Reaching the cap became a reported fact: `scanGaps` (`src/ce-connect-helper.ts:948-987`) lists it under what was not read and adds no degrade reason, and the run record keeps per-project `citationsChecked` and `citationsTruncated` (`src/ce-connect-helper.ts:505-516`). A project with another gap still ends `degraded` and still reports the cap (`still degrades, and still reports the truncation, when another gap exists` in `tests/process/ce-connect-helper-ops.test.ts`).
 3. Split the frozen-digest check in two: the registered digest never changes, and the last digest line must match the tree. The test that enforced both is gone (#1718); `tests/manual/connect-eval/PRE-REGISTRATION.md` records the digests.
 4. Append each later change as a new digest line under the results, with a statement that no earlier figure is re-measured for the new files (`tests/manual/connect-eval/PRE-REGISTRATION.md:283-305`).
 

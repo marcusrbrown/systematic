@@ -45,8 +45,8 @@ A line cap only matters when one record spans more than one cap's worth of text.
 
 ## Prevention
 
-- Assert on the longest line, not on parseability. The work-file test reads the rule file back, parses it, and asserts the maximum line length is under a limit just above the cap (`READ_LINE_LIMIT` in `tests/process/ce-connect-helper-ops.test.ts:438-469`). The fixture is one rule whose guidance is about 1,440 characters, long enough to overflow the cap if the file were one line. It is not a bound on arbitrary content, so test the real input bounds and page when an entry is long.
-- Pin the shape of each index file: one record per line, the exact column count, and no tab or line break inside a cell (`tests/process/ce-connect-helper-ops.test.ts:471-554`).
+- Assert on the longest line, not on parseability. The work-file test reads the rule file back, parses it, and asserts the maximum line length is under a limit just above the cap (`READ_LINE_LIMIT` and the test `writes the rule index with short lines that still parse as one JSON document`, in the group `begin work files` in `tests/process/ce-connect-helper-ops.test.ts`). The fixture is one rule whose guidance is about 1,440 characters, long enough to overflow the cap if the file were one line. It is not a bound on arbitrary content, so test the real input bounds and page when an entry is long.
+- Pin the shape of each index file: one record per line, the exact column count, and no tab or line break inside a cell (`writes a fingerprint index with one line per inventoried file`, `writes a one-line-per-rule overview the skill can page through` and `leaves a path with a tab or a line break out of the fingerprint index`, in the same group).
 - When a subagent has only read and search tools, treat the host read tool's limits as part of the contract of every file you give it. Check the real limit on the host you ship for; the 2000-character figure here was observed on OpenCode and is noted in the helper's own comment, and other hosts may cut differently.
 - Keep single-line machine files (`begin.json`) out of the model's inputs. The model gets the indexes that were derived from them.
 

@@ -43,7 +43,7 @@ Reclaim is a rename, not a delete. `reclaimLock` moves the lock directory to a u
 - Before the rename: nothing is committed. The next run removes the leftover `.tmp` directory (`pruneRuns`) and proposes the candidate as new.
 - After the rename and before the ledger write: the run exists, the ledger does not know its candidates, and the next run proposes them once more. After that the ledger suppresses them.
 
-Test both windows with a real process killed by `SIGKILL`, not a thrown error. `PublishOptions.hooks` has `beforeCommit` and `afterCommit` seams, and the test child kills itself from them (`tests/process/connect-kill-recovery.test.ts:1-30`, `SIGKILL`; the two cases are at lines 155 and 187). A simulated throw runs `finally` blocks and cleanup that a real kill never reaches.
+Test both windows with a real process killed by `SIGKILL`, not a thrown error. `PublishOptions.hooks` has `beforeCommit` and `afterCommit` seams, and the test child kills itself from them (`SIGKILL`, in the group `a helper killed while it publishes` in `tests/process/connect-kill-recovery.test.ts`; the two cases are `discards the staged run on the next run and proposes the candidate as new` and `keeps the committed run when the kill comes after the rename, and proposes the candidate once more`). A simulated throw runs `finally` blocks and cleanup that a real kill never reaches.
 
 ### 3. When the corpus is bigger than a run, the helper chooses the slice
 

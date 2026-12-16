@@ -68,7 +68,7 @@ Each part of the condition covers a different case:
 
 - **Dedupe the members, not the aggregate.** When an aggregate folds several things, compare member identities. Do not remove the aggregate because one member matched.
 - **A failure is not interchangeable with a success.** A dedupe must never remove a failure observation. It is often the only input to a fail-safe.
-- **Test the consumer as well as the metadata.** `tests/process/cli.test.ts:4398-4484` covers an invalid base beside a shared `.local` file, an invalid `.local` file beside a shared base, and an unlinked control. Each case asserts that `loadSearchSettingsForCli` returns `{ enabled: false }` with `unreadable: true`. `tests/unit/config.test.ts:7268-7346` asserts the metadata rows themselves.
+- **Test the consumer as well as the metadata.** The group `a file two layers share does not hide the failure of another file` in `tests/process/cli.test.ts` covers an invalid base beside a shared `.local` file, an invalid `.local` file beside a shared base, and an unlinked control. Each case asserts that `loadSearchSettingsForCli` returns `{ enabled: false }` with `unreadable: true`. `tests/unit/config.test.ts:7268-7346` asserts the metadata rows themselves.
 - **Config test matrices need alias fixtures and same-name fixtures.** Include a symlinked local file shared across kinds, and entries that share a name across layers (see the related doc on diagnostics). The PR review reproduced both defects with these fixtures; reading the code did not surface them.
 - **After fixing an aliasing bug, rerun the neighbouring matrix: partial alias × invalid sibling.** In #1295 the first alias fix introduced the second defect.
 
