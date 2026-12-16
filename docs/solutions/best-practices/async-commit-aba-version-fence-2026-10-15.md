@@ -138,9 +138,9 @@ return finalizeOperation(parsed, input, unit, outcome.classification)
 
 `supersedeOperation` abandons the prepared observation, marks the call terminal, and returns `rejected` / `declaration-superseded`. Nothing is minted and no issue is recorded. The adapter seals that result and ignores the call. `unitStartGeneration` in the adapter cannot replace it: completion and mode changes do not touch it. The call is terminal, so the unit is no longer pristine: a later changed redeclaration of that unit returns `unit-active`, as after any accepted or rejected observation.
 
-Tests in the `operation observations that outlive their declaration` describe block of `tests/unit/receipt-operations.test.ts` hold the classifier with a gate that signals when classification has started, change the declaration or mode while it is held, then release it as a verdict, a throw or no verdict. The superseding cases share a no-change control that is accepted and mints; the no-verdict case has its own no-change control, which reports `guard-unavailable`; a same-mode `setMode` control stays accepted.
+Tests in the `operation observations that outlive their declaration` describe block of `tests/unit/receipt-operations.test.ts` (the test at the time, since removed with the workflow guard) hold the classifier with a gate that signals when classification has started, change the declaration or mode while it is held, then release it as a verdict, a throw or no verdict. The superseding cases share a no-change control that is accepted and mints; the no-verdict case has its own no-change control, which reports `guard-unavailable`; a same-mode `setMode` control stays accepted.
 
-Test outline. These are the deferred-step tests in `tests/unit/opencode-workflow-guard.test.ts`, such as "a status snapshot taken with no block, then a block set and cleared before it returns, applies no readback and probes no remote".
+Test outline. These were the deferred-step tests in `tests/unit/opencode-workflow-guard.test.ts` at the time (since removed with the workflow guard), such as "a status snapshot taken with no block, then a block set and cleared before it returns, applies no readback and probes no remote".
 
 1. Mint real evidence at known revisions.
 2. Start `refreshStatus` on a `deferredStep` snapshot of a revision no receipt was minted at. Wait until the step is consumed.

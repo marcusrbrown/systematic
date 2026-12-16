@@ -20,20 +20,20 @@ tags: [search, external-sources, platform-divergence, chmod, realpath, ci, bun, 
 An external search source whose root exists but cannot be listed was reported as `empty` on Linux, not `unreadable`. The test for it passed on macOS only because `realpathSync` failed there first. A second test passed on macOS only because a long temp path changed where a warning was cut.
 
 ## Symptoms
-- On `ubuntu-24.04`, `tests/unit/search-core.test.ts:1423` ("prints an unreadable root as a quiet state") saw `empty`. It passed on macOS.
+- On `ubuntu-24.04`, `prints an unreadable root as a quiet state` in `tests/unit/search-core.test.ts` saw `empty`. It passed on macOS.
 - On the same runner, the parity test expected one `config unreadable` match and got two. It passed on macOS.
 
 ## What Didn't Work
 - Running the suite on macOS. Both tests were green there.
-- Reproducing as root. `tests/unit/search-core.test.ts:1424` returns early for uid 0, so the repro needs a non-root user and a Node binary.
+- Reproducing as root. The same test returns early for uid 0, so the repro needs a non-root user and a Node binary.
 
 ## Solution
-The walk sets `found.rootUnreadable` when the walked directory itself cannot be listed, and discovery returns `unreadable` for it (`src/lib/search-corpus.ts:777-782`). A test that stubs `readdirSync` to throw EACCES runs that branch on every platform (`tests/unit/search-corpus.test.ts:457-487`). The parity test counts `Notes:` lines, not the raw phrase (`tests/unit/search-adapters-parity.test.ts:120-122`).
+The walk sets `found.rootUnreadable` when the walked directory itself cannot be listed, and discovery returns `unreadable` for it (`src/lib/search-corpus.ts:777-782`). A test that stubs `opendirSync` to throw EACCES for the root runs that branch on every platform. It expects the state `unreadable`, no records and the one fixed warning `could not read wiki; not loaded` (`a root that exists but cannot be listed is unreadable, with fixed text and no error detail` in `tests/unit/search-external.test.ts`). The parity test counts `Notes:` lines, not the raw phrase (`noteLines` at `tests/unit/search-adapters-parity.test.ts:128-130`).
 
 ## Why This Works
 Under Bun on macOS, `realpathSync` on a mode-0 directory fails with EACCES; under Node, and under Bun on Linux, it succeeds. The tests run under Bun. On macOS the early `realpath` failure gave `unreadable`. Before the fix, the Linux walk reached the failing root listing and emitted `could not read directory <label>`, but discovery still returned `found`, so the source looked empty. Now the state comes from the listing (`src/lib/search-corpus.ts:546-548`, `found.rootUnreadable`), which fails the same way everywhere.
 
-A warning can also contain `config unreadable`, and warnings are capped at 200 characters. It embeds a temp path whose length differs by platform, so a raw substring count can change between platforms. The `Notes:` line is fixed text; see the test comment (`tests/unit/search-adapters-parity.test.ts:1208-1209`).
+A warning can also contain `config unreadable`, and warnings are capped at 200 characters. It embeds a temp path whose length differs by platform, so a raw substring count can change between platforms. The `Notes:` line is fixed text; see the test comment (`tests/unit/search-adapters-parity.test.ts:649-650`, in `an invalid enabled beside valid sources gives one note and the same sections on all surfaces: no fixed failure line anywhere`).
 
 ## Prevention
 - If the platform decides which branch a test reaches, stub the failing call so the branch runs everywhere.

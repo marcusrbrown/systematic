@@ -1,7 +1,7 @@
 ---
 title: Subagent skill tool permissions require explicit per-agent configuration
 date: 2026-05-20
-last_updated: 2026-11-09
+last_updated: 2026-12-16
 category: workflow-issues
 module: plugin-permissions
 problem_type: workflow_issue
@@ -56,7 +56,7 @@ The wildcard `"systematic:*"` covers all Systematic-namespaced skills. For tight
 }
 ```
 
-On OpenCode v1, Systematic's own managed `skills` lists now reach both the native `skill` tool and `systematic_skill`, because the v1 fold mirrors list allows to the prefixed name unless you wrote a prefixed `deny` or `ask` for that skill. Rules written by hand in `permission.skill` are not mirrored, so they still need the name form of the tool they target: the bare name for `skill`, `systematic:<name>` for `systematic_skill`. See [v1 skill permission names](../logic-errors/v1-skill-permission-names-need-provenance-tracked-mirroring-2026-10-29.md).
+On OpenCode v1, Systematic's own managed `skills` lists now reach both the native `skill` tool and `systematic_skill`, because the v1 fold mirrors list allows to the prefixed name unless you wrote a prefixed `deny` or `ask` for that skill after the list (one written before the list is mirrored over, so the list wins, #1592). Rules written by hand in `permission.skill` are not mirrored, so they still need the name form of the tool they target: the bare name for `skill`, `systematic:<name>` for `systematic_skill`. See [v1 skill permission names](../logic-errors/v1-skill-permission-names-need-provenance-tracked-mirroring-2026-10-29.md).
 
 ## Why This Matters
 

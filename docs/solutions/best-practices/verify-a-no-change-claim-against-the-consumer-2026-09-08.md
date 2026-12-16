@@ -97,7 +97,7 @@ for (const [i, entry] of output.system.entries()) {
 }
 ```
 
-**The assertion that pins it** (`mutates output.system in place rather than replacing the array reference` in `tests/unit/plugin.test.ts:669-674`):
+**The assertion that pins it** (`mutates output.system in place rather than replacing the array reference` in `tests/unit/plugin.test.ts`):
 
 ```ts
 const originalRef = output.system
@@ -107,7 +107,7 @@ expect(output.system).toBe(originalRef)
 
 This fails against the `.map()` form and passes against `.entries()`. Every other test in that file reads `output.system` back off the same object, so it passes under both.
 
-The trust-boundary equivalent already existed: `tests/unit/config.test.ts:497`, *"project overlays cannot configure model, permission, or managed skills"*. The invariant was tested. Only the sentence describing it was wrong — a reminder that prose about a boundary needs the same verification as code that crosses one.
+The trust-boundary equivalent already existed: a test in `tests/unit/config.test.ts` then named *"project overlays cannot configure model, permission, or managed skills"* (#1002 later changed the behavior from rejecting to warning and stripping, and the test is now `project overlays warn and strip model, permission, and managed skills (issue #992)`). The invariant was tested. Only the sentence describing it was wrong — a reminder that prose about a boundary needs the same verification as code that crosses one.
 
 ## Related
 

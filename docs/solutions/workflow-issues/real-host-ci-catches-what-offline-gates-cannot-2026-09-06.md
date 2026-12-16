@@ -53,7 +53,7 @@ bugs no offline gate could reach; one of them had passed a full local real-host 
    membership, captured before the host is stopped:
 
    ```ts
-   // tests/integration/receipt-workflow-recovery.test.ts (deleted; the technique is what matters)
+   // tests/integration/receipt-workflow-recovery.test.ts (deleted with the workflow guard; the technique is what matters)
    const firstHostGroup = processGroupMemberPids(firstPid) // captured BEFORE firstHost.stop()
    ...
    expect(firstHostGroup).toContain(loadedPids[0])

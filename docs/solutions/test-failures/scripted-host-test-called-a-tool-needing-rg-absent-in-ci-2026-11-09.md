@@ -29,7 +29,7 @@ A real-host integration test drives a child agent with a scripted model: the scr
 
 ## Symptoms
 
-- A red `Host Contract v2 shard N/4` job on the test `a family completes inside the delegate turn cap with read, search and find tools only, and its batch validates` (`tests/integration/pi.test.ts:1344-1394`), green on the author's machine.
+- A red `Host Contract v2 shard N/4` job on the test `a family completes inside the delegate turn cap with read, search and find tools only, and its batch validates` (in `tests/integration/pi.test.ts`), green on the author's machine.
 - A scripted `grep` call cannot return matches on a machine without `rg`. The exact assertion that failed in CI was not kept; the local reproduction below is what confirmed the cause.
 - Reproducible locally by removing `rg` from `PATH` before running the file.
 
@@ -39,7 +39,7 @@ A locally passing test does not reproduce the missing `rg`; take `rg` off `PATH`
 
 ## Solution
 
-Script the child to use tools that need no host binary. The family script reads files with `read` and still lets the child be *offered* `grep` and `find` (`tests/helpers/connect-family-script.ts:206-249`, `createFamilyScript`, with a comment explaining why). The test then asserts the offer separately, so the claim "the child has read, search and find" stays true without calling the two that need binaries (`tests/integration/pi.test.ts:1366-1373`):
+Script the child to use tools that need no host binary. The family script reads files with `read` and still lets the child be *offered* `grep` and `find` (`tests/helpers/connect-family-script.ts:206-249`, `createFamilyScript`, with a comment explaining why). The test then asserts the offer separately, so the claim "the child has read, search and find" stays true without calling the two that need binaries (the same test in `tests/integration/pi.test.ts`):
 
 ```ts
 const offered = script.observation().childToolNames

@@ -78,7 +78,7 @@ What counts as listing (`listsLearning`, `src/lib/connect-helper-core.ts:482-497
 - A bare path credits the rule only when no other project's learning in the run has the same relative path. Otherwise the entry could be a read of the other file as evidence, and the helper cannot tell which.
 - A rule that fails the check lands in `learningUnreadRuleIds`, the run degrades, and the rule is offered again.
 
-Tests cover missing, ambiguous and qualified learning paths, for example a bare path shared by two projects (`tests/unit/connect-helper-core.test.ts:694`).
+Tests cover missing, ambiguous and qualified learning paths, for example a bare path shared by two projects (`does not credit either rule for a bare path both could mean` in `tests/unit/connect-helper-core.test.ts`).
 
 **The limit.** The helper sees the researcher's report, not its tool calls. The check catches a learning that was skipped. It cannot catch one that was listed and never opened, because a listed file does not prove the file was read. The acceptance agent read all 36 family transcripts of a six-slice run and found that every one of the 288 rule slots had its learning opened with a `read`. The first run had skipped over half. The improvement coincides with the prompt change, but no ablation was run, so the prompt change is not shown to be the cause. The helper refused no rule in the second run, so the refusal path is covered by unit tests only.
 

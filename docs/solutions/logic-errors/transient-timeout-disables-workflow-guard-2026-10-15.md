@@ -102,7 +102,7 @@ These stay fatal: an `available` before-read followed by a `missing-resource` af
 
 Receipts are bound to a worktree and repository revision, so the guard attests the final state of what the observer digests, not every write. Ignored content is outside that digest (#1126). That was already true for calls skipped while blocked, inactive sessions, tools the classifier does not recognise, and destructive pushes, which are never observed. A skipped or sealed call fits the same model. The next readback marks older receipts stale, and later observed work attests the final state. The exception is a verification that overlapped another local call: it is sealed, so it must be rerun alone (see [the verification-overlap doc](./verification-overlap-mints-receipt-2026-10-17.md)).
 
-Two tests in `tests/unit/opencode-workflow-guard.test.ts` pin this. In one, a later observed write and its verification attest the final state after a skipped write, and completion succeeds. In the other, a skipped write followed by completion is rejected as `stale-receipt`. Fully attesting every write would need a new mechanism, an unattested-digest marker, and that is out of scope.
+Two tests, in `tests/unit/opencode-workflow-guard.test.ts` at the time (since removed with the workflow guard), pinned this. In one, a later observed write and its verification attest the final state after a skipped write, and completion succeeds. In the other, a skipped write followed by completion is rejected as `stale-receipt`. Fully attesting every write would need a new mechanism, an unattested-digest marker, and that is out of scope.
 
 Residuals, documented in `ARCHITECTURE.md`:
 - `missingOperations` reports a lost call only when its operation has no receipt at all.
@@ -118,7 +118,7 @@ Residuals, documented in `ARCHITECTURE.md`:
 - **Aggregate before you decide.** When several verdicts combine, scan all of them and let a definite failure win. An early return on the first timeout hides the failures that come after it.
 - **One write site per skip path.** Before-snapshot paths return `{ kind: 'skip' }` and `prepareOperation` records it. Derivation and validation record their own skip and return. A site that forgets causes `call-lifecycle-mismatch` in the after-hook.
 - **Classify pushes in both hooks.** The classifier runs again in the after-hook, so a push rule must check both the pending and the final classification.
-- **Test patterns** (`tests/unit/opencode-workflow-guard.test.ts`):
+- **Test patterns** (`tests/unit/opencode-workflow-guard.test.ts` at the time, since removed with the workflow guard):
   - `validateRegisteredWorktree` is synchronous, so a timeout cannot be held open. Use helpers that time out on the Nth call, such as `timeoutPinnedValidationOnCall(n)` and `timeoutLocalSnapshotOnCall(n)`.
   - Script push before-reads as seed, before-read and retry. A single repeated value hides an available seed followed by a timed-out before-read.
   - Remove each skip, seal, halt and push clause in turn and confirm that the named tests fail.

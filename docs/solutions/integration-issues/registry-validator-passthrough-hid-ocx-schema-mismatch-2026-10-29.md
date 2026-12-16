@@ -59,7 +59,7 @@ The entry now at `registry/registry.jsonc:687-689` is:
 "opencode": { "plugin": ["@fro.bot/systematic@latest"] }
 ```
 
-A test pins the real entry, so the key and value type cannot drift again. `tests/unit/generate-registry.test.ts:604-624` reads the committed registry, finds the `plugin` component, and asserts that its `opencode` keys are exactly `['plugin']` and that every value is a string. The synthetic fixtures in that file use `plugin: ['@x/y']` too.
+A test pinned the real entry, so the key and value type could not drift again. The test `declares its opencode block as a 'plugin' string array (OCX 2.x shape)` in the group `real registry: plugin component` in `tests/unit/generate-registry.test.ts` (since removed with the registry in #1688) read the committed registry, found the `plugin` component, and asserted that its `opencode` keys were exactly `['plugin']` and that every value was a string. The synthetic fixtures in that file used `plugin: ['@x/y']` too.
 
 The guide (`docs/src/content/docs/guides/ocx-registry.mdx`) now documents `ocx add systematic/plugin`, `ocx init --global`, and the `--source <registry>/<profile> --global` form in place of `--from`, which OCX rejects for registry components (local probe, #1245). The working profile form needs `ocx init --global` first.
 
@@ -73,7 +73,7 @@ The fix replaces the key and value with the shape the consumer accepts. The test
 
 ## Prevention
 
-- Treat "our validator passed" as a claim about our own types. For a field passed through untyped to another tool, it says nothing about whether that tool accepts the value. Type the field to the consumer's shape, or pin the real entry in a test, as `tests/unit/generate-registry.test.ts:604-624` does.
+- Treat "our validator passed" as a claim about our own types. For a field passed through untyped to another tool, it says nothing about whether that tool accepts the value. Type the field to the consumer's shape, or pin the real entry in a test, as `declares its opencode block as a 'plugin' string array (OCX 2.x shape)` in `tests/unit/generate-registry.test.ts` did (the test at the time, since removed with the registry).
 - Pin both the key set and the value type. Pinning only the key would have left an object where the consumer wants an array.
 - Before a registry release, run the consumer CLI against a locally built registry in a clean home directory, project scope and global scope. This is the installed-artifact check described in the related doc below.
 - Check docs claims about a third-party tool against that tool's source and a live run. Command flags and written config keys both drifted here.

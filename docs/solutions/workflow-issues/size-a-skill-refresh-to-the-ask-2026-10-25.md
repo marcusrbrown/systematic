@@ -69,7 +69,7 @@ The rebuild removes both causes:
 
 The bootstrap instruction is one paragraph, in `skills/using-systematic/references/worktree-placement.md`.
 
-**One subagent pass found a real gap.** `create` branches with `--no-track` (`skills/git-worktree/scripts/worktree-manager.sh:384`), so the new branch had no upstream. The skill now tells agents to publish it with `git push -u origin <branch>`. The test `creates the branch without an upstream` pins the no-upstream behavior (`tests/process/git-worktree-manager.test.ts:310-323`).
+**One subagent pass found a real gap.** `create` branches with `--no-track` (`skills/git-worktree/scripts/worktree-manager.sh:384`), so the new branch had no upstream. The skill now tells agents to publish it with `git push -u origin <branch>`. The test `creates the branch without an upstream` pins the no-upstream behavior (in `tests/process/git-worktree-manager.test.ts`).
 
 **What the closed replay A/B showed.** The metacogs#109 branch (`feat/systematic-reflection-baseline`, its `evals/spikes/systematic-reflection/README.md`) is the only record of these results. The runs used `openai/gpt-6-luna` at N=3 on a real host and spent $5.22 of a $10 cap. "Loaded" means a completed `synthesis` or `counterfactual` load through the host skill tool.
 

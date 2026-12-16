@@ -33,7 +33,7 @@ There was a fifth touch point, and nothing named it: `tests/integration/eval-run
 (fail) local OpenCode eval runner > direct CLI argument errors are one concise JSON object
   Expected  - 1
   Received  + 1
-  at tests/integration/eval-runner.test.ts:2065:40
+  at tests/integration/eval-runner.test.ts
 ```
 
 The unit suite stayed green throughout. Only the integration suite, which spawns the runner as a subprocess and compares real stderr, saw the mismatch.
