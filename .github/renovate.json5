@@ -60,6 +60,12 @@
       allowedVersions: '<5',
     },
     {
+      description:
+        'Keep the cross-spawn override on 7.x. cross-spawn 8 has no default export, and every consumer default-imports it and declares 7.x.',
+      matchPackageNames: ['cross-spawn'],
+      allowedVersions: '<8',
+    },
+    {
       description: 'Only allow LTS versions of Node.js in GitHub Actions',
       matchManagers: ['github-actions'],
       matchPackageNames: ['node'],
