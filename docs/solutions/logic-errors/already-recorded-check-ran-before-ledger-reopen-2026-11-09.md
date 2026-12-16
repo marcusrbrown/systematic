@@ -63,9 +63,9 @@ The two neighbouring defects were fixed in the same pass:
 
 ## Prevention
 
-- **Test the sequence, not the pieces.** `reopens a promoted connection when its source changed, and does not list it as already recorded` runs a candidate, records it with `decide` as promoted, commits a target learning that cites the old fingerprint, edits the source, runs again, and asserts that `recorded` is empty and the accepted entry has `standing: 'sources changed'` and the refresh pointer (`tests/unit/ce-connect-helper-ops.test.ts:1655-1722`).
+- **Test the sequence, not the pieces.** `reopens a promoted connection when its source changed, and does not list it as already recorded` runs a candidate, records it with `decide` as promoted, commits a target learning that cites the old fingerprint, edits the source, runs again, and asserts that `recorded` is empty and the accepted entry has `standing: 'sources changed'` and the refresh pointer (in `tests/process/ce-connect-helper-ops.test.ts`).
 - **Pair it with a negative control.** The same run with an unchanged source must still list the connection as already recorded, or the fix has turned suppression off.
-- **Pin each drop reason.** `drops two distinct paths that are both in the target project` asserts `same-project-contradiction` (`tests/unit/connect-helper-core.test.ts:870-914`). The changed-evidence tests assert `evidence-changed`, the outcome `degraded`, that the lost rule is absent from the covered set while the others are recorded, and that a plain rejection leaves the run `complete` (`tests/unit/ce-connect-helper-ops.test.ts:1723-1797`).
+- **Pin each drop reason.** `drops two distinct paths that are both in the target project` asserts `same-project-contradiction` (`tests/process/connect-helper-core.test.ts`). The changed-evidence tests assert `evidence-changed`, the outcome `degraded`, that the lost rule is absent from the covered set while the others are recorded, and that a plain rejection leaves the run `complete` (the group `a candidate whose evidence changed during the run` in `tests/process/ce-connect-helper-ops.test.ts`).
 - **Rule of thumb for any dedup or "already done" shortcut:** if a later step detects change, the shortcut has to consult that step's result, or run after it.
 
 ## Related Issues

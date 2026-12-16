@@ -89,7 +89,7 @@ Every `unsupported-layout` refusal exits 3 before the first write, so a layout t
 
 ## Prevention
 
-- **Assert "writes nothing", not just the exit code.** Both split layouts use `createDetachedDotGitRepo(coreWorktree)` (`tests/unit/git-worktree-fixtures.ts:181-202`), and both tests compare directory listings. The plain `--separate-git-dir` test, `refuses a separate .git directory without core.worktree and writes nothing`, also compares the branch list (`tests/unit/git-worktree-manager.test.ts:108-120`):
+- **Assert "writes nothing", not just the exit code.** Both split layouts use `createDetachedDotGitRepo(coreWorktree)` (`tests/unit/git-worktree-fixtures.ts:181-202`), and both tests compare directory listings. The plain `--separate-git-dir` test, `refuses a separate .git directory without core.worktree and writes nothing`, also compares the branch list (in `tests/process/git-worktree-manager.test.ts`):
 
   ```ts
   const { work, storage } = createDetachedDotGitRepo()
@@ -101,8 +101,8 @@ Every `unsupported-layout` refusal exits 3 before the first write, so a layout t
   expect(git(work, ['branch', '--list'])).toBe(branches)
   ```
 
-  Its `core.worktree` counterpart is at `tests/unit/git-worktree-manager.test.ts:97-106`.
-- **Test context-sensitive refs from a linked worktree.** `resolves --base in the caller's checkout, not the main checkout` commits in a linked worktree, then checks that `create x --base HEAD` starts from that commit (`tests/unit/git-worktree-manager.test.ts:286-298`). `marks only the innermost checkout as current` covers `list` (`tests/unit/git-worktree-manager.test.ts:416-426`).
+  Its `core.worktree` counterpart is `refuses a .git directory with core.worktree elsewhere and writes nothing`, in the same file.
+- **Test context-sensitive refs from a linked worktree.** `resolves --base in the caller's checkout, not the main checkout` commits in a linked worktree, then checks that `create x --base HEAD` starts from that commit (in `tests/process/git-worktree-manager.test.ts`). `marks only the innermost checkout as current` covers `list` (in the same file).
 - **Strip only the variables that locate a repository.** The script unsets `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_NAMESPACE` and `GIT_PREFIX` (`skills/git-worktree/scripts/worktree-manager.sh:22-25`), so a stray one can't redirect it. Transport and config variables such as `GIT_SSH_COMMAND` belong to the caller. A script that fetches needs them, so it keeps them.
 - **Run the suites under stock macOS bash.** The script's header comment rules out bash 4 features and `set -u` (`skills/git-worktree/scripts/worktree-manager.sh:13-15`). The fixtures' `run` uses `TEST_BASH` (`tests/unit/git-worktree-fixtures.ts:230-233`), so `TEST_BASH=/bin/bash` runs the same tests on bash 3.2.
 

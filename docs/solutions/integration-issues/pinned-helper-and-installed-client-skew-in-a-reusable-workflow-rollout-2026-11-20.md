@@ -40,15 +40,15 @@ On the skill side, Systematic's own scheduled run moved to a wrapper, `connect-s
 
 Alternatives considered and rejected:
 
-- **Scanning the whole rendered body for bare fetch words.** Candidate text sits in fences and may quote anything, so a summary that quotes a bare `fetch:` bullet would fail a correct run. The guard skips fenced blocks and reads only the lines the renderer generates (`.github/workflows/connect.yaml:796-798`, `fence`; `tests/unit/connect-workflow.test.ts:2161-2182`, `does not read free text inside a fence`).
-- **Dual mode, with `connect.yaml` runnable directly and by call.** A called run reports the caller's event, never `workflow_call` (CN-7 observation 1 in [`HARNESSES.md`](../../../HARNESSES.md)), so a called run and a direct run both report `schedule` or `workflow_dispatch`. Telling them apart needs a `vars` fallback, and `vars` in a called workflow is the caller's (CN-7 observation 5; the wrapper passes each one as an input, `.github/workflows/connect-scheduled.yaml:31-35`, `vars`). So `connect.yaml` stays `workflow_call` only (`tests/unit/connect-workflow.test.ts:110-112`).
+- **Scanning the whole rendered body for bare fetch words.** Candidate text sits in fences and may quote anything, so a summary that quotes a bare `fetch:` bullet would fail a correct run. The guard skips fenced blocks and reads only the lines the renderer generates (`.github/workflows/connect.yaml:796-798`, `fence`; the test `does not read free text inside a fence: a candidate summary may quote a bare fetch bullet` in `tests/process/connect-workflow.test.ts`).
+- **Dual mode, with `connect.yaml` runnable directly and by call.** A called run reports the caller's event, never `workflow_call` (CN-7 observation 1 in [`HARNESSES.md`](../../../HARNESSES.md)), so a called run and a direct run both report `schedule` or `workflow_dispatch`. Telling them apart needs a `vars` fallback, and `vars` in a called workflow is the caller's (CN-7 observation 5; the wrapper passes each one as an input, `.github/workflows/connect-scheduled.yaml:31-35`, `vars`). So `connect.yaml` stays `workflow_call` only (`runs only when called: the one trigger is workflow_call, with no schedule or dispatch of its own` in `tests/process/connect-workflow.test.ts`).
 - **Swapping the file names**, so the wrapper keeps `connect.yaml` and the callee gets a new path. That keeps old clients working, and it moves the churn instead: the file name is the constant the provenance check matches (`src/lib/connect-provenance.ts:37`, `WORKFLOW_FILE`), the file the Renovate manager reads (`.github/renovate.json5:45`, `managerFilePatterns`), a literal in eight test files and in the skill reference and guide (`skills/ce-connect/references/fetch-and-import.md:52`, `docs/src/content/docs/guides/cross-project-connections.mdx:569`). That cost buys back a window that closes when users install a release that includes the change, so the gap was accepted and documented instead (`docs/src/content/docs/guides/cross-project-connections.mdx:378`).
 
 ## Solution
 
 ### Two guards, for callers other than Systematic
 
-Both guards skip Systematic's own runs, which keep bare fetch words (`.github/workflows/connect.yaml:224`, `.github/workflows/connect.yaml:787`; `tests/unit/connect-workflow.test.ts:2193-2199`).
+Both guards skip Systematic's own runs, which keep bare fetch words (`.github/workflows/connect.yaml:224`, `.github/workflows/connect.yaml:787`; `skips the check for Systematic, whatever the case of its name, even with an older helper` and `passes for Systematic with bare words, whatever the case of its name` in `tests/process/connect-workflow.test.ts`).
 
 **In `prepare`, a capability probe before any agent work.** The step lists the installed helper's usage line and requires the exact operation name, delimiters included (`.github/workflows/connect.yaml:217-234`, `Check helper capability`):
 
@@ -57,9 +57,9 @@ case "$usage" in
   *"|verify-provenance|"*) ;;
 ```
 
-`.github/workflows/connect.yaml:227-228`. It probes the capability, not a version number. A helper that cannot print its usage fails closed (`tests/unit/connect-workflow.test.ts:2297-2301`), and stubs that hold the name only as a near miss or in prose are expected to fail (`tests/unit/connect-workflow.test.ts:2227-2237`, `tests/unit/connect-workflow.test.ts:2279-2286`).
+`.github/workflows/connect.yaml:227-228`. It probes the capability, not a version number. A helper that cannot print its usage fails closed (`fails closed for a caller other than Systematic when the helper cannot print its usage at all` in `tests/process/connect-workflow.test.ts`), and stubs that hold the name only as a near miss or in prose are expected to fail (`fails red for a caller other than Systematic when the usage holds verify only as %s`, in the same file).
 
-**In `render`, a check that every generated fetch word names the caller.** It reads the helper's `fetches` list and the `- Fetch:` and index lines the renderer generates, outside fenced blocks (`.github/workflows/connect.yaml:781-811`). A word that does not start with `<caller>:` fails the job (`.github/workflows/connect.yaml:806-809`), before the report is copied, cached or uploaded (`.github/workflows/connect.yaml:813-814`; `tests/unit/connect-workflow.test.ts:2120-2125`, `tests/unit/connect-workflow.test.ts:2201-2216`). The caller's case is ignored (`tests/unit/connect-workflow.test.ts:2184-2191`).
+**In `render`, a check that every generated fetch word names the caller.** It reads the helper's `fetches` list and the `- Fetch:` and index lines the renderer generates, outside fenced blocks (`.github/workflows/connect.yaml:781-811`). A word that does not start with `<caller>:` fails the job (`.github/workflows/connect.yaml:806-809`), before the report is copied, cached or uploaded (`.github/workflows/connect.yaml:813-814`; `writes no output and no report file when it fails, so nothing later has anything to save or upload` and `checks before anything is saved or uploaded, and no later step runs after a failure` in `tests/process/connect-workflow.test.ts`). The caller's case is ignored (`passes for a calling repository other than Systematic when every word names it, whatever the case`, in the same file).
 
 Both messages name the fix: pin a newer callee commit whose `SYSTEMATIC_VERSION` carries named fetch words (`.github/workflows/connect.yaml:230`, `.github/workflows/connect.yaml:808`). Read `SYSTEMATIC_VERSION` at the commit you mean to pin, because a tag commit names the previous release.
 
@@ -98,7 +98,7 @@ A guard that tests the contract the callee needs, an operation the helper lists 
 ## Prevention
 
 - **Count the deployments.** List what runs from the checkout, from the pin and on each user's machine, and ask what each side sees while only one has moved ([the same lesson for a report carrier](report-carrier-ran-ahead-of-the-pinned-renderer-2026-11-20.md)).
-- **Probe the capability, not the version.** Match the exact name with delimiters, test near misses, fail closed when usage is unreadable, and test the exemption too (`tests/unit/connect-workflow.test.ts:2311-2318`).
+- **Probe the capability, not the version.** Match the exact name with delimiters, test near misses, fail closed when usage is unreadable, and test the exemption too (`skips the check for Systematic, whatever the case of its name, even with an older helper` in `tests/process/connect-workflow.test.ts`).
 - **Scan only what the code generates**, outside fences.
 - **Before moving a path that clients match on, list the clients.** Here: the provenance constant, the Renovate manager, the skill and the guide. State the floor in words before the merge.
 

@@ -85,8 +85,8 @@ hand-edited Demo section is refused, and the user moves the extra content out of
 
 ## Examples
 
-Refused shapes are pinned by the `FOREIGN` table in `tests/unit/pr-attachments-splice.test.ts:1948`,
-and the ambiguous comment by the `ARCHIVED` fixture in `tests/unit/pr-attachments-splice.test.ts:2194`.
+Refused shapes are pinned by the `FOREIGN` table in `tests/process/pr-attachments-splice.test.ts:1948`,
+and the ambiguous comment by the `ARCHIVED` fixture in `tests/process/pr-attachments-splice.test.ts:2194`.
 
 Splice refuses this section, because its third line is not an embed, and writes nothing:
 

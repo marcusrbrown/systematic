@@ -87,10 +87,10 @@ bugs no offline gate could reach; one of them had passed a full local real-host 
 
 5. **When the real-host job finds a bug, pin it with a host-free test where the mechanism is
    reachable without a host.** The host job proves the integration; a unit test protects `main`
-   without one. The stdin hang is pinned that way in `tests/unit/opencode-host.test.ts`,
+   without one. The stdin hang is pinned that way in `tests/process/opencode-host.test.ts`,
    alongside pins for two hazards the same fixture work surfaced (a `Bun.serve` + sync-spawn
    deadlock on the test thread, and group reaping on timeout) and, in
-   `tests/unit/opencode-host-no-spawn.test.ts`, the invariant that importing the fixture
+   `tests/process/opencode-host-no-spawn.test.ts`, the invariant that importing the fixture
    spawns nothing. The other three bugs are guarded only by the integration tests that fixed
    them; the bare-binary and `process.emit` classes are pinnable host-free by a source scan over
    `tests/integration/` and `scripts/` (no argv beginning with bare `opencode`; no `process.emit`

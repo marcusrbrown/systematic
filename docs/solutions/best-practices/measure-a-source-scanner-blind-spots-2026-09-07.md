@@ -33,7 +33,7 @@ tags:
 - **R2** (`tests/unit/opencode-pin.test.ts:820`) — fixture files must use unpinnable sentinel versions, never realistic ones.
 
 R2 exists because R1 had a design flaw. `probeOpencodeAvailability` takes `pin` as a *parameter*,
-so `tests/unit/opencode-availability.test.ts` held ~30 arbitrary literals like `'1.18.28'`. When a
+so `tests/process/opencode-availability.test.ts` held ~30 arbitrary literals like `'1.18.28'`. When a
 dependency bump moved the real pin to that value, R1 fired on a non-violation and blocked the bump
 (PR #944). The same collision had already occurred once (PR #928) and was resolved by swapping in a
 different realistic version — which re-armed the trap for the next bump.
@@ -91,7 +91,7 @@ measurement found.
 
 3. **Never put a realistic value in a parameterised fixture.** If the argument does not need to be
    real, use one reality can never reach: `SENTINEL_PIN = '9999.0.0'` and
-   `SENTINEL_MISMATCH_PIN = '9999.0.1'` (`tests/unit/opencode-availability.test.ts:32,34`), checked
+   `SENTINEL_MISMATCH_PIN = '9999.0.1'` (`tests/process/opencode-availability.test.ts:32,34`), checked
    by an anchored `SENTINEL_PATTERN = /^9999\./` (`tests/unit/opencode-pin.test.ts:463`). A
    realistic literal in a fixture is a delayed false positive: it fires the moment reality reaches
    it, and it will be "fixed" by picking another realistic value unless the range is impossible.
