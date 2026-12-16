@@ -154,11 +154,9 @@
     "cross-spawn": "^7.1.0",
     "devalue": "^6.0.3",
     "dompurify": "~3.5.0",
-    "fast-uri": "~3.1.7",
     "glob@14.0.9": {
       "minimatch": "~11.0.10"
     },
-    "markdown-it": "~14.3.3",
     "postcss": "^8.5.23",
     "smol-toml": "~1.9.1",
     "source-map-js": "^1.2.2",
