@@ -161,11 +161,7 @@ export interface HostCatalogCoverageObservation {
 
 export type ModelAvailabilityPath = 'known' | 'unknown'
 export type ModelInheritancePolicy =
-  | 'none'
-  | 'category'
-  | 'exact'
-  | 'null'
-  | 'project-error'
+  'none' | 'category' | 'exact' | 'null' | 'project-error'
 
 export interface ModelAgentObservation {
   agentId: string

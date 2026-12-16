@@ -316,10 +316,7 @@ export function resolveExternalSources(
 export type InspectedSourceOrigin = UserLevelLayer | 'project'
 
 export type InspectedSourceStatus =
-  | 'active'
-  | 'not allowed'
-  | 'over source cap'
-  | 'missing root'
+  'active' | 'not allowed' | 'over source cap' | 'missing root'
 
 /**
  * One root of a source. `present` is the result of one `lstat`; it is `null`

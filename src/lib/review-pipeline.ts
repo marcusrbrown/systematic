@@ -385,8 +385,7 @@ type PrepareRejectReason =
   | 'missing screen result for selected dispatch'
 
 type PrepareSchemaReason =
-  | 'schema validation'
-  | 'prepare output failed schema validation'
+  'schema validation' | 'prepare output failed schema validation'
 type PrepareDomainReason = Exclude<PrepareRejectReason, PrepareSchemaReason>
 
 export type { SchemaRejection }
@@ -401,8 +400,7 @@ interface DomainRejection<Reason extends string> {
 /** One bounded, payload-safe rejection diagnostic. Never payload content,
  * never exception text. */
 export type PrepareRejection =
-  | DomainRejection<PrepareDomainReason>
-  | SchemaRejection<PrepareSchemaReason>
+  DomainRejection<PrepareDomainReason> | SchemaRejection<PrepareSchemaReason>
 
 export type PrepareReviewCandidatesResult =
   | { readonly ok: true; readonly value: PrepareOutput }
@@ -2019,9 +2017,7 @@ function toMergedFindingWireShape(
  * `checkNoDuplicateAssembledFindingIds`'s rejection reason -- never exposed
  * on `MergedFindingAssembly` itself. */
 type MergeAssemblyOrigin =
-  | 'merged group'
-  | 'declined decision'
-  | 'passthrough singleton'
+  'merged group' | 'declined decision' | 'passthrough singleton'
 
 interface MergeAssemblyOriginEntry {
   readonly finding_id: string
@@ -3568,10 +3564,7 @@ export function deriveFinalizeContext(
  * before the `prepare` phase and is counted separately (see
  * `FinalDispositionCounts.rejected`). */
 export type FinalInputDisposition =
-  | 'suppressed'
-  | 'filtered'
-  | 'merged'
-  | 'surviving'
+  'suppressed' | 'filtered' | 'merged' | 'surviving'
 
 /** One admitted raw input's final disposition. `reason` carries the
  * confidence-gate suppression reason when present; every other disposition

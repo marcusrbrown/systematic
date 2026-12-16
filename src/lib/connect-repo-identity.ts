@@ -218,8 +218,7 @@ const MAX_TOTAL_INFLATED_BYTES = 64 * 1024
 export const TAG_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+/-]{0,63}$/
 
 export type TagAtHead =
-  | { readonly kind: 'tag'; readonly name: string }
-  | { readonly kind: 'unknown' }
+  { readonly kind: 'tag'; readonly name: string } | { readonly kind: 'unknown' }
 
 const UNKNOWN_TAG: TagAtHead = { kind: 'unknown' }
 const TAGS_PREFIX = 'refs/tags/'

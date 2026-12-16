@@ -63,11 +63,7 @@ const MAX_RATIONALE_EDGES_PER_NODE = 20
 const MAX_RATIONALE_CHARS_PER_NODE = 2048
 
 export type DeciduousState =
-  | 'loaded'
-  | 'empty'
-  | 'missing'
-  | 'unreadable'
-  | 'dropped'
+  'loaded' | 'empty' | 'missing' | 'unreadable' | 'dropped'
 
 /** A record as the dispatcher receives it; the dispatcher adds the source and origin. */
 export interface DeciduousRecord {

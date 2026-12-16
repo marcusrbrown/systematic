@@ -3067,8 +3067,7 @@ function skippedOf(
 }
 
 type Placed =
-  | { readonly placed: Fresh | Open }
-  | { readonly skipped: SkippedCandidate }
+  { readonly placed: Fresh | Open } | { readonly skipped: SkippedCandidate }
 
 /**
  * How the evidence files of an imported candidate stand: each was checked

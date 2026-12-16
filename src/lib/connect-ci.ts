@@ -889,11 +889,7 @@ function readRunSummary(root: string, runId: string): RunSummary | undefined {
 // ── Outcome ─────────────────────────────────────────────────────────────────
 
 export type ReportOutcome =
-  | 'complete'
-  | 'degraded'
-  | 'busy'
-  | 'failed'
-  | 'no-final-line'
+  'complete' | 'degraded' | 'busy' | 'failed' | 'no-final-line'
 
 function outcomeOf(invocation: InvocationRecord): ReportOutcome {
   return invocation.phase === 'begun' ? 'no-final-line' : invocation.outcome

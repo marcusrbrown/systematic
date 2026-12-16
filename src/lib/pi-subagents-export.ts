@@ -444,8 +444,7 @@ function safeFilePath(agentsRoot: string, filename: string): string | null {
  * tag distinguishes lock contention from other operational open failures.
  */
 type LockAcquireResult =
-  | { ok: true; fd: number }
-  | { ok: false; contention: boolean; error: string }
+  { ok: true; fd: number } | { ok: false; contention: boolean; error: string }
 
 function acquireLock(agentsRoot: string): LockAcquireResult {
   const lockPath = path.join(agentsRoot, LOCK_FILENAME)
@@ -537,8 +536,7 @@ function atomicWriteString(destPath: string, content: string): void {
 type Backup = Map<string, string | undefined>
 
 type SnapshotResult =
-  | { ok: true; backup: Backup }
-  | { ok: false; error: string }
+  { ok: true; backup: Backup } | { ok: false; error: string }
 
 /**
  * Snapshot each path's current content. Only ENOENT (absent) is treated as
@@ -1414,11 +1412,7 @@ function makeRefreshError(error: string, skippedUnowned = 0): RefreshResult {
 // ── refresh internals ─────────────────────────────────────────────────────────
 
 type RefreshKind =
-  | 'update'
-  | 'keep'
-  | 'skip-unowned'
-  | 'skip-unexported'
-  | 'ignore'
+  'update' | 'keep' | 'skip-unowned' | 'skip-unexported' | 'ignore'
 
 function classifyOneRefreshEntry(
   absRoot: string,

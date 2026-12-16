@@ -292,8 +292,7 @@ export interface NearMissAgentIdentifierViolation
 }
 
 export type DispatchIdentifierViolation =
-  | UnresolvableSubagentTypeViolation
-  | NearMissAgentIdentifierViolation
+  UnresolvableSubagentTypeViolation | NearMissAgentIdentifierViolation
 
 export interface AgentTemperatureViolation {
   file: string
