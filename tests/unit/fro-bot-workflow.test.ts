@@ -1296,6 +1296,11 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-c6wh-w8c3-cv3g',
       'GHSA-qxr8-q827-836c',
       'GHSA-g3hv-75wg-m249',
+      'GHSA-c859-jr93-m5j4',
+      // docs-build css-what
+      'GHSA-2xp8-p559-r942',
+      'GHSA-4x64-245j-54h4',
+      'GHSA-9j36-46c5-8qff',
       // dev-only js-yaml, docs-only katex, optional-peer effect
       'GHSA-r3ph-w7gj-g6xm',
       'GHSA-238p-pmpm-9mq7',
@@ -1323,7 +1328,7 @@ describe('Fro Bot autoheal strategies', () => {
       block.split('\n- ').find((item) => item.includes(id)) ?? ''
     expectPromptFragments(entry('GHSA-343g-5v7x-x325'), [
       'tar 7.5.24',
-      'npm 11.21.3',
+      'npm 12.2.3',
       'node-gyp',
       'pacote',
       '@opencode/util',

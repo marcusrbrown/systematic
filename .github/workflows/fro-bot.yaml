@@ -274,13 +274,12 @@ env:
       GHSA-7c32-79xj-j3jp, GHSA-72fp-85cc-g945, GHSA-xm6h-2993-3ch9,
       GHSA-9hmx-4f52-v64x, GHSA-9239-v992-p74f, GHSA-5qxq-cgm8-6j7r,
       GHSA-343g-5v7x-x325 (tar 7.5.24): two copies in two dev chains. One is
-      the copy bundled inside npm 11.21.3 and its tooling (npm, libnpmdiff,
-      `node-gyp` and `pacote`), which semantic-release uses on the release
-      runner. The other is the top-level copy, reached by `@opencode/util`
-      through `pacote` and through `node-gyp` under `@npmcli/run-script` and
-      `@npmcli/arborist`, by way of the dev `@opencode/sdk` and the optional
-      `@opencode/plugin` host peer, which pin it exactly. Dev-only toolchain,
-      not shipped. The fix is tar 8.x, a major that the `^7` ranges of
+      the copy bundled inside npm 12.2.3 and its tooling (npm, libnpmdiff and
+      `pacote`), which semantic-release uses on the release runner. The other
+      is the top-level copy, reached by `@opencode/util` through `pacote` and
+      through `node-gyp` under `@npmcli/run-script` and `@npmcli/arborist`, by
+      way of the dev `@opencode/sdk` and the optional `@opencode/plugin` host
+      peer, which pin it exactly. Dev-only toolchain, not shipped. The fix is tar 8.x, a major that the `^7` ranges of
       node-gyp, pacote, libnpmdiff and npm's own tar dependency block.
     - GHSA-37g9-w4hg-h9qr (ws 8.21.0): only the copies under
       `@opencode/simulation` (exact pin) and gitlab-ai-provider
@@ -289,22 +288,23 @@ env:
       the range. The fix is ws 8.23.0 or later, which those pins block.
     - GHSA-3g3m-2fjr-6pw4 (glob below 13.0.7): only the copy under
       `@opencode/util`, reached through the dev `@opencode/sdk` and the optional
-      `@opencode/plugin` host peer, which pin it exactly, and the copy bundled
-      inside npm 11.21.3, which semantic-release uses on the release runner. The
-      fix is glob 13.0.7, which the `^13` ranges of `@npmcli/*` and `cacache`
-      allow, so any other copy gets normal triage and moves with a lockfile
-      refresh.
+      `@opencode/plugin` host peer, which pin it exactly. The glob bundled
+      inside npm 12.2.3, which semantic-release uses on the release runner, is
+      13.0.7, outside the range. The fix is glob 13.0.7, which the `^13` ranges
+      of `@npmcli/*` and `cacache` allow, so any other copy gets normal triage
+      and moves with a lockfile refresh.
     - GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c (glob 13.x): every 13.x copy
       is affected and the fix is glob 14.0.6. The copies are 13.0.5 under
-      `@opencode/util` (exact pin) and 13.0.7 under npm's tooling (`npm/*`,
-      `@npmcli/*`, `cacache`) with `^13` ranges, all dev chains. Glob 14 is
-      a major that those ranges and the pin block.
-    - GHSA-g3hv-75wg-m249 (minimatch 10.2.5 and 10.2.6): only the copies under
-      two dev chains. One is npm 11.21.3 and its tooling (`npm/*`, `@npmcli/*`,
-      `cacache`, `@tufjs/models`), which semantic-release uses on the release
-      runner. The other is `@opencode/util`, reached through the dev
-      `@opencode/sdk` and the optional `@opencode/plugin` host peer, which pin it
-      exactly. The copy under markdownlint-cli is dev-only lint. The fix is
+      `@opencode/util` (exact pin) and under the `@npmcli/*` and `cacache`
+      copies it pulls in (`^13` ranges), and 13.0.7 bundled inside npm 12.2.3
+      (`^13.0.6`), all dev chains. Glob 14 is a major that those ranges and the
+      pin block.
+    - GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (minimatch 10.2.5 and
+      10.2.6): only the copies under two dev chains. One is npm 12.2.3 and its
+      tooling (`npm`, `glob`, `@npmcli/arborist`, `libnpmdiff`), which
+      semantic-release uses on the release runner. The other is
+      `@opencode/util`, reached through the dev `@opencode/sdk` and the optional
+      `@opencode/plugin` host peer, which pin it exactly. The copy under markdownlint-cli is dev-only lint. The fix is
       minimatch 11.x, a major that these parents' ranges block.
     - GHSA-r3ph-w7gj-g6xm (js-yaml 5.2.3): only the copy under markdownlint-cli,
       pinned `~5.2.1`; dev-only lint. The shipped js-yaml is 5.6.0, outside the
@@ -312,6 +312,10 @@ env:
     - GHSA-238p-pmpm-9mq7 (katex 0.16.47): docs build and dev only; the fix
       0.18.x is a 0.x minor that mermaid's `^0.16.45` and
       micromark-extension-math's `^0.16.0` block.
+    - GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff (css-what
+      7.0.0): docs build and dev only, through css-select, svgo and astro; not
+      in the published package. The exposure of the docs build was not
+      assessed.
     - GHSA-chp3-j5qr-2vfr (effect 4.0.0-beta.83): reached only through the
       optional `@opencode-ai/plugin` host peer, which pins effect exactly; same
       class as the toml entry. The plugin's `dist/` externalizes it.
