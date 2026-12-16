@@ -1,7 +1,7 @@
 ---
 title: OpenCode v1 names one skill two ways, so generated permissions need per-rule provenance
 date: 2026-10-29
-last_updated: 2026-11-30
+last_updated: 2026-12-16
 category: logic-errors
 module: plugin-permissions
 problem_type: logic_error
@@ -54,26 +54,33 @@ if (
   rule.permission !== 'skill' ||
   rule.setting !== 'allow' ||
   !rule.fromSkillsList ||
-  survivors.get(JSON.stringify([rule.permission, rule.pattern])) !== rule
+  survivorIndex.get(JSON.stringify([rule.permission, rule.pattern])) !== index
 ) {
-  continue
+  return
 }
 const prefixed = formatSkillCommandName(rule.pattern)
+if (prefixed === rule.pattern) return
+const laterIndex = survivorIndex.get(JSON.stringify(['skill', prefixed])) ?? -1
+const later = rules[laterIndex]
 if (
-  prefixed !== rule.pattern &&
-  (explicitSkillSettings.get(prefixed) ?? 'allow') === 'allow'
+  laterIndex > index &&
+  later !== undefined &&
+  !later.fromSkillsList &&
+  later.setting !== 'allow'
 ) {
-  mirrored.push({ permission: 'skill', pattern: prefixed, setting: 'allow' })
+  return
 }
+mirrored.push({ permission: 'skill', pattern: prefixed, setting: 'allow' })
 ```
 
-**2. Generated rules never override user rules.** `withSkillMirrors` first collects every surviving unmarked skill rule into `explicitSkillSettings`. The mirror applies only when the prefixed name has no explicit rule, or its explicit rule is `allow`. A prefixed deny or ask the user wrote stays. A prefixed allow the user wrote agrees with the mirror, so it is moved after the list's `* deny` and not duplicated. The doc comment on `foldPermissionRulesToV1Map` states the rule.
+**2. The list is a layer: a rule written after it wins, and one written before it does not.** `withSkillMirrors` mirrors a surviving list allow unless a deny or ask the user wrote for the prefixed name survives after the list. A prefixed deny or ask written after the list stays, and no mirror is added. One written before the list is mirrored over, so the list wins, as it does for the bare name and on v2 (#1592). A hand-written bare allow written after the list becomes the survivor for that name, so nothing is mirrored and an earlier prefixed deny stays. A prefixed allow the user wrote agrees with the mirror, so it is moved after the list's `* deny` and not duplicated. The doc comment on `foldPermissionRulesToV1Map` states the rule.
 
 **3. Bind ownership to the object that was written.** `denyDisabledSkills` adds a bare and a prefixed deny for each disabled skill at the top level of the host config. It records what it added in a `WeakMap` keyed by the config, storing the `permission` map, the `permission.skill` map, and the added patterns. On the next run it removes those denies only while both maps are still the same objects. A rule the user already wrote for the same name is left alone and never recorded.
 
 Tests in `tests/unit/config-handler.test.ts` pin each rule:
 
-- `a hand-written bare allow that beats a category list is not mirrored over an explicit prefixed deny` and `a list allow followed by a hand-written prefixed deny keeps the deny`: an explicit prefixed deny survives a bare allow, and a deny written after the list keeps winning. A prefixed deny written before the list no longer survives: since #1592 the list wins over it, and `a list written after an explicit prefixed deny is mirrored over it, so the list wins` pins that. The test that pinned the old behavior, `an explicit prefixed deny set before the list is not mirrored over`, was replaced.
+- `a hand-written bare allow that beats a category list is not mirrored over an explicit prefixed deny`, `a list allow followed by a hand-written prefixed deny keeps the deny` and `an explicit prefixed ask or deny written after the list still wins`: a prefixed deny or ask stays when a hand-written bare allow beats the list, or when the deny or ask is written after the list.
+- `a list written after an explicit prefixed deny is mirrored over it, so the list wins` and `a list written after an explicit prefixed ask allows the skill under both name forms`: a prefixed deny or ask written before the list loses to it.
 - `a hand-written prefixed allow is kept as written and not duplicated`: an explicit prefixed allow is kept and not duplicated.
 - `replacing permission.skill between runs does not let re-enabling delete the new deny`: a replaced `permission.skill` map is not touched when a skill is re-enabled.
 
@@ -83,7 +90,7 @@ OpenCode v2 uses one name, so it needs no mirror. `skillResource` strips the `sy
 
 The marker records who wrote a rule, which is the fact the mirror needs. "The name appears in the list" is a weaker fact: it stays true after a user overrides the rule. Because each rule keeps its own marker in written order, the fold reads the winning rule's author directly.
 
-Checking explicit settings before mirroring keeps the order of authority simple: the user's rules, then generated rules. A generated rule can add coverage for the other name but cannot contradict anything the user said about that name.
+Authority follows written order, as it does for every other rule on the agent: a rule written after the list beats the list and its mirror, and a rule written before it does not. The mirror adds coverage for the other name but cannot contradict a later rule the user wrote about that name.
 
 Not every generated rule yields to the user. The orchestration roles' and seats' final denies (`finalDeniesFor` in `src/lib/read-only-policy.ts`: `bash`, `edit` and `task`) are written after every overlay and after this mirror, and a user rule cannot lift them. They name no skill, so the skill-provenance rules here never touch them. The two classes are separate on purpose: provenance rules decide who wins between a user's skill rule and a generated one, while the final denies are a safety floor that no author outranks.
 
@@ -95,7 +102,7 @@ These apply to any host that names one resource two ways, not only OpenCode.
 
 - When two consumers name the same resource differently, generate rules for both names. Keep the two forms in sync by construction, from one source, and not by a second hand-maintained list.
 - Record provenance on each rule, not on each name. A name can have a generated rule and a hand-written rule over time; only the rule that wins has an author.
-- Write down which settings "agree" with a generated rule. Here a prefixed allow agrees and a prefixed deny or ask does not. Without that sentence, "never override the user" gets implemented as "skip anything explicit", which leaves a user's allow in the wrong position.
+- Write down which settings "agree" with a generated rule, and which layer wins. Here a prefixed allow agrees, and a prefixed deny or ask blocks the mirror only when it is written after the list. Without that sentence, "never override the user" gets implemented as "skip anything explicit", which lets a rule from an earlier layer beat the list and leaves a user's allow in the wrong position.
 - Bind ownership of a mutation to the object you wrote into, not to a key path. A user-owned config can be replaced between runs. Test the replacement path directly, as `replacing permission.skill between runs does not let re-enabling delete the new deny` in `tests/unit/config-handler.test.ts` does.
 - Probe the host with each name form before trusting the model of how it evaluates.
 

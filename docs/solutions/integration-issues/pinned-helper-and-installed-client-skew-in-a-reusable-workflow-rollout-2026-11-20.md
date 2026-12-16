@@ -69,7 +69,7 @@ The workflow cannot guard a client on the user's machine, so the cutover leaves 
 
 ### The concurrency group was renamed
 
-The group went from `ce-connect-scheduled` in the old file ([`connect.yaml` at v3.36.0](https://github.com/marcusrbrown/systematic/blob/v3.36.0/.github/workflows/connect.yaml#L26)) to `ce-connect-callee` in the callee (`.github/workflows/connect.yaml:56-61`), and the wrapper sets none (the group `connect-scheduled wrapper concurrency` in `tests/unit/connect-scheduled-workflow.test.ts`). A group serializes only runs that share its name ([GitHub: using concurrency](https://docs.github.com/en/actions/using-jobs/using-concurrency)), so a run still going under the old name and the first run under the new one would not queue behind each other. Drain before the cutover.
+The group went from `ce-connect-scheduled` in the old file ([`connect.yaml` at v3.36.0](https://github.com/marcusrbrown/systematic/blob/v3.36.0/.github/workflows/connect.yaml#L26)) to `ce-connect-callee` in the callee (`.github/workflows/connect.yaml:56-61`), and the wrapper sets none (`sets no concurrency of its own, so it cannot collide with the callee group` in the group `connect-scheduled wrapper concurrency` in `tests/unit/connect-scheduled-workflow.test.ts`). A group serializes only runs that share its name ([GitHub: using concurrency](https://docs.github.com/en/actions/using-jobs/using-concurrency)), so a run still going under the old name and the first run under the new one would not queue behind each other. Drain before the cutover.
 
 ### The cutover checklist
 
