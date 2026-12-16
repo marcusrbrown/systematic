@@ -184,7 +184,7 @@ bun test tests/integration/opencode.test.ts -t 'config hook' 2>&1 | head -20
 #    at tests/integration/opencode.test.ts:107:7
 ```
 
-The duplicate-declaration error is the canary. If your test files emit one
+The line numbers in that error, and in the list above, belong to the merged file during that rebase, not to the file on `main`. The duplicate-declaration error is the canary. If your test files emit one
 after a rebase, this is almost always the cause.
 
 ## Related

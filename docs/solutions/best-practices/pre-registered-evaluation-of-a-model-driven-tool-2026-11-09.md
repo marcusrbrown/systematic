@@ -45,7 +45,7 @@ Commit these before the first labeled run (`tests/manual/connect-eval/PRE-REGIST
 - **One repetition per sweep, with a stop rule and a hard cap.** A sweep ends when the tool says no runs are left. The cap is the expected run count plus two, and every attempt counts, including one lost to transport (`tests/manual/connect-eval/PRE-REGISTRATION.md:89-97`).
 - **No re-run to improve a result, and a miss stops the work** for a human decision (`tests/manual/connect-eval/PRE-REGISTRATION.md:153` and `tests/manual/connect-eval/PRE-REGISTRATION.md:181`).
 - **A deviations log** for anything outside the frozen files, each entry with the evaluation scripts' digest before and after (`tests/manual/connect-eval/PRE-REGISTRATION.md:189-205`).
-- **Evidence outside the repository.** The corpora are other people's projects, so the committed record has aggregate figures only, corpora are named by opaque ids, and a test scans committed files for private terms (`leak check`, `tests/unit/connect-eval-fixture.test.ts:93-145`).
+- **Evidence outside the repository.** The corpora are other people's projects, so the committed record has aggregate figures only, corpora are named by opaque ids, and a test scans committed files for private terms (the group `leak check` in `tests/unit/connect-eval-fixture.test.ts`).
 - **Labels before runs.** A read-only labeler on a different model family, with no access to the tool under test, labels the corpora first, and a person judges those labels before any run (`tests/manual/connect-eval/PRE-REGISTRATION.md:131-135`).
 
 ### Design the planted-defect check to fit one slice

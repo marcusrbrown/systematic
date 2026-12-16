@@ -41,7 +41,7 @@ Carry each warning with the declaration that produced it, as data, from the poin
 
 ## Examples
 
-The tests in `describe('a warning belongs to the declaration that produced it')` assert each row's own warning (`tests/unit/search-external-sources.test.ts:1523-1678`). They cover:
+The tests in `describe('a warning belongs to the declaration that produced it')` assert each row's own warning (in `tests/unit/search-external-sources.test.ts`). They cover:
 
 - a valid user source and an invalid project source of one name, which each keep their own warning while the section list stays empty;
 - an invalid base entry beside a valid local entry, where the valid `user.local` row carries nothing from the base;
@@ -50,7 +50,7 @@ The tests in `describe('a warning belongs to the declaration that produced it')`
 
 The end-to-end check runs the real CLI with a base, a local and a project entry all named `notes`. It asserts one warning per row, in JSON and in the human output (`gives each warning to the declaration that produced it, in JSON and in the human output` in `tests/process/cli.test.ts`).
 
-The not-allowed case checks that the resolver's reply carries no warning that names a proposal, while `inspectSearch` still reports each warning on the right row (`tests/unit/search-external-sources.test.ts:1052-1130`).
+The not-allowed case checks that the resolver's reply carries no warning that names a proposal, while `inspectSearch` still reports each warning on the right row (the group `resolveExternalSources: warnings of a project that is not allowed` in `tests/unit/search-external-sources.test.ts`).
 
 ## Related
 

@@ -27,12 +27,12 @@ Unit-level adapter parity tests only prove the shared core and adapter envelope 
 `tests/integration/pi.test.ts` proves what fake-SDK tests miss:
 
 - real CLI boot (`node .../dist/cli.js --mode rpc`) with the **exact devDependency**; a missing CLI
-  is a hard failure, not a skip (the `PI_CLI` check, `tests/integration/pi.test.ts:92-101`)
-- real packaged plugin loading from an **`npm pack` tarball**, not source (`packTarballOnce` and `extractPackagedPluginAndConfigurePi`, `tests/integration/pi.test.ts:259-355`)
+  is a hard failure, not a skip (the `PI_CLI` check, `tests/integration/pi.test.ts:105-114`)
+- real packaged plugin loading from an **`npm pack` tarball**, not source (`packTarballOnce` and `extractPackagedPluginAndConfigurePi`, `tests/integration/pi.test.ts:280-376`)
 - real manifest-driven wiring of `pi.extensions` / `pi.skills`
-- real RPC/JSONL plumbing between subprocess and test harness (`spawnPiRpc`, `tests/integration/pi.test.ts:584-730`)
+- real RPC/JSONL plumbing between subprocess and test harness (`spawnPiRpc`, `tests/integration/pi.test.ts:605-751`)
 - real model-driven tool execution over SSE, so bootstrap and tool results are observed through the
-  same path the agent uses (`startMockModelServer`, `tests/integration/pi.test.ts:437-555`; the scripted tool-call test, `tests/integration/pi.test.ts:899-946`)
+  same path the agent uses (`startMockModelServer`, `tests/integration/pi.test.ts:458-576`; the scripted tool-call test `systematic_skill resolves a real bundled skill via a scripted tool call` in `tests/integration/pi.test.ts`)
 
 That is the boundary where packaged-runtime regressions actually live.
 
@@ -59,7 +59,7 @@ return {
 }
 ```
 
-Refs: `createIsolatedFixture` and `buildChildEnv`, `tests/integration/pi.test.ts:148-250`; the child spawn, `tests/integration/pi.test.ts:588-600`; shared OpenCode pattern: `assertFixtureEnvironmentRoots`, `tests/integration/opencode.test.ts:195-209`.
+Refs: `createIsolatedFixture` and `buildChildEnv`, `tests/integration/pi.test.ts:169-271`; the child spawn, `tests/integration/pi.test.ts:609-621`; shared OpenCode pattern: `assertFixtureEnvironmentRoots`, `tests/integration/opencode.test.ts:195-209`.
 
 ### 2) Install packaged code offline
 
@@ -75,7 +75,7 @@ fs.writeFileSync(
 
 The key is an offline local source, not npm spec resolution. That exercises real manifest loading
 without network. Use Pi's `--approve` flag for non-interactive project trust. See
-`extractPackagedPluginAndConfigurePi`, `tests/integration/pi.test.ts:297-355`.
+`extractPackagedPluginAndConfigurePi`, `tests/integration/pi.test.ts:318-376`.
 
 ### 3) Put mock model config in the agent dir
 
@@ -89,7 +89,7 @@ fs.writeFileSync(path.join(fixture.agentDir, 'models.json'), JSON.stringify(...)
 
 A project-local `.pi/models.json` is silently ignored (verified empirically — it is not a Pi config
 scope). Scripted multi-turn responses, including `tool_calls` chunks, drive real tool execution.
-Refs: `writeMockModelsConfig`, `tests/integration/pi.test.ts:357-395`; `startMockModelServer`, `tests/integration/pi.test.ts:437-555`.
+Refs: `writeMockModelsConfig`, `tests/integration/pi.test.ts:378-416`; `startMockModelServer`, `tests/integration/pi.test.ts:458-576`.
 
 ### 4) Drive RPC by id, and keep tails for failures
 
@@ -100,19 +100,19 @@ const responsePromise = waitFor((msg) => msg.type === 'response' && msg.id === i
 stdin.write(`${JSON.stringify(withId)}\n`)
 ```
 
-Timeout errors include stdout/stderr tails for diagnosis. Refs: `waitFor`, `tests/integration/pi.test.ts:674-698`.
+Timeout errors include stdout/stderr tails for diagnosis. Refs: `waitFor`, `tests/integration/pi.test.ts:695-719`.
 
 ### 5) Ground observability in what the runtime actually exposes
 
 Do not rely on a command that does not exist.
 
 - The system prompt is **not** exposed by RPC; assert the bootstrap marker in the mock model's
-  captured request payload instead (`tests/integration/pi.test.ts:867-884`).
+  captured request payload instead (`tests/integration/pi.test.ts:888-905`).
 - Extension load is proven by **absence of `extension_error`** plus behavioral markers, not by
-  slash commands (`extensionErrors`, `tests/integration/pi.test.ts:791-796`).
-- Tool success is proven via `tool_execution_end` frames (`tests/integration/pi.test.ts:930-934`).
+  slash commands (`extensionErrors`, `tests/integration/pi.test.ts:812-817`).
+- Tool success is proven via `tool_execution_end` frames (`tests/integration/pi.test.ts:951-955`).
 - Pi registers tools, not commands, so `get_commands` is the wrong load signal
-  (explained in the comment at `tests/integration/pi.test.ts:770-777`).
+  (explained in the comment at `tests/integration/pi.test.ts:791-798`).
 
 ### 6) Hard-fail exact devDependencies
 
@@ -126,7 +126,7 @@ if (!fs.existsSync(PI_CLI)) {
 
 Rule of thumb: **skip guards are for genuinely optional external deps**. If the repo declares an
 exact devDependency, a silent skip creates false-green CI.
-Ref: `PI_CLI`, `tests/integration/pi.test.ts:92-101`.
+Ref: `PI_CLI`, `tests/integration/pi.test.ts:105-114`.
 
 ## Why This Matters
 

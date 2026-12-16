@@ -271,7 +271,7 @@ For future OCX registry and build script changes:
 
 ### Key Files
 - `scripts/build-registry.ts` - Build script with version resolution and validation
-- `tests/unit/registry.test.ts` - Registry test suite with extracted helpers
+- `tests/unit/registry.test.ts` (since removed with the OCX registry in #1688) - Registry test suite with extracted helpers
 - `registry/registry.jsonc` - Registry source definition
 - `.github/workflows/docs.yaml` - Docs deployment workflow
 

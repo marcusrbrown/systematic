@@ -45,7 +45,7 @@ An agent with a shell could change the tree and still get "unchanged" or "closed
 
 ## Solution
 
-Each vector has a real-git fixture in `tests/unit/opencode-operation-observer.test.ts`.
+Each vector had a real-git fixture in the test at the time, `tests/unit/opencode-operation-observer.test.ts`, since removed with the workflow guard.
 
 | Vector | What it fooled | Fix |
 |---|---|---|

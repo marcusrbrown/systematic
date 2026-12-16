@@ -55,7 +55,7 @@ if (redundant) continue
 Each part of the condition covers a different case:
 
 - `files.length > 0`: a kind with no loaded file has nothing to be redundant with. Without it, `every` is vacuously true for an empty list.
-- `files.every((file) => seen.has(file))`: a kind with a loaded file of its own keeps its row. Only a kind whose loaded files were all reported already is redundant. `tests/unit/config.test.ts:7330-7346` (`a present file next to a shared one keeps its kind row`) pins this: the user base is shared with a custom base, the user `.local` file is not, and the user row stays.
+- `files.every((file) => seen.has(file))`: a kind with a loaded file of its own keeps its row. Only a kind whose loaded files were all reported already is redundant. `a present file next to a shared one keeps its kind row` in `tests/unit/config.test.ts` pins this: the user base is shared with a custom base, the user `.local` file is not, and the user row stays.
 - `presence !== 'invalid'`: this fixes the reproduction. The invalid user base never loads, so it has no path. The user kind's only loaded file is the shared `user.local`, so `every` alone would still drop the row. `invalid` presence is the only record of the failure, so it is never redundant.
 
 ## Why This Works
@@ -68,7 +68,7 @@ Each part of the condition covers a different case:
 
 - **Dedupe the members, not the aggregate.** When an aggregate folds several things, compare member identities. Do not remove the aggregate because one member matched.
 - **A failure is not interchangeable with a success.** A dedupe must never remove a failure observation. It is often the only input to a fail-safe.
-- **Test the consumer as well as the metadata.** The group `a file two layers share does not hide the failure of another file` in `tests/process/cli.test.ts` covers an invalid base beside a shared `.local` file, an invalid `.local` file beside a shared base, and an unlinked control. Each case asserts that `loadSearchSettingsForCli` returns `{ enabled: false }` with `unreadable: true`. `tests/unit/config.test.ts:7268-7346` asserts the metadata rows themselves.
+- **Test the consumer as well as the metadata.** The group `a file two layers share does not hide the failure of another file` in `tests/process/cli.test.ts` covers an invalid base beside a shared `.local` file, an invalid `.local` file beside a shared base, and an unlinked control. Each case asserts that `loadSearchSettingsForCli` returns `{ enabled: false }` with `unreadable: true`. The group `a file two layers share hides no other file` in `tests/unit/config.test.ts` asserts the metadata rows themselves.
 - **Config test matrices need alias fixtures and same-name fixtures.** Include a symlinked local file shared across kinds, and entries that share a name across layers (see the related doc on diagnostics). The PR review reproduced both defects with these fixtures; reading the code did not surface them.
 - **After fixing an aliasing bug, rerun the neighbouring matrix: partial alias × invalid sibling.** In #1295 the first alias fix introduced the second defect.
 

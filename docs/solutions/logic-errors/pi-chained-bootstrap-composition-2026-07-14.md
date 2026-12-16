@@ -135,7 +135,7 @@ alongside `usageTemplate`; `getBootstrapContent` appends it inside the
   test (it checks that the profile is inlined, not the output bytes),
   double-run idempotency for profile injection, and a sentinel-collision guard
   asserting no real profile contains the bootstrap markers
-  (`tests/unit/bootstrap.test.ts:239-252`).
+  (`real harness profiles do not contain bootstrap replacement sentinels` in `tests/unit/bootstrap.test.ts`).
 
 When adding a new harness or new per-harness prose, extend `BootstrapDeps`
 with optional, nullable fields consumed inside the existing sentinel zone —

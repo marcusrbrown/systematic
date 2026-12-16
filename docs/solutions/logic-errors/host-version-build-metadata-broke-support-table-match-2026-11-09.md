@@ -60,7 +60,7 @@ SemVer says build metadata is ignored for precedence, so `1.19.5+harness.bf7f7df
 
 ## Prevention
 
-- Pin both directions in tests. `tests/unit/connect-config.test.ts:1318-1368` (the `build metadata` block) asserts that `9999.19.5+harness.bf7f7dfe`, a leading `v` and surrounding whitespace match the floor; that a newer version with build metadata is supported and an older one is not; that `+`, `+abc` and ` +harness ` have no version and are `unobserved`; and that every shipped row matches its own version with the fork suffix. The `prerelease versions` block that follows it pins that `9999.19.5-rc.1` and `9999.19.5-rc.1+build.7` are refused.
+- Pin both directions in tests. The `build metadata` group in `tests/unit/connect-config.test.ts` asserts that `9999.19.5+harness.bf7f7dfe`, a leading `v` and surrounding whitespace match the floor; that a newer version with build metadata is supported and an older one is not; that `+`, `+abc` and ` +harness ` have no version and are `unobserved`; and that every shipped row matches its own version with the fork suffix. The `prerelease versions` block that follows it pins that `9999.19.5-rc.1` and `9999.19.5-rc.1+build.7` are refused.
 - When a gate compares a host-printed string, decide what counts as the same release before writing the comparison, and test the real printed form (`claude --version` prints `2.1.319 (Claude Code)`, so the skill sends only `2.1.319`).
 - Known residual: because build metadata is ignored, any fork build of a pinned core version counts as supported. The support row records an observation on one build; a fork that changes the permission code under the same core version is not distinguished.
 

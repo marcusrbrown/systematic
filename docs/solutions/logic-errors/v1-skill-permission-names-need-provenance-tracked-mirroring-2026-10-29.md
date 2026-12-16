@@ -73,9 +73,9 @@ if (
 
 Tests in `tests/unit/config-handler.test.ts` pin each rule:
 
-- `tests/unit/config-handler.test.ts:1862`, `tests/unit/config-handler.test.ts:1885`, `tests/unit/config-handler.test.ts:1904`: an explicit prefixed deny survives a bare allow, whether set before or after the list.
-- `tests/unit/config-handler.test.ts:1925`: an explicit prefixed allow is kept and not duplicated.
-- `tests/unit/config-handler.test.ts:1946`: a replaced `permission.skill` map is not touched when a skill is re-enabled.
+- `a hand-written bare allow that beats a category list is not mirrored over an explicit prefixed deny` and `a list allow followed by a hand-written prefixed deny keeps the deny`: an explicit prefixed deny survives a bare allow, and a deny written after the list keeps winning. A prefixed deny written before the list no longer survives: since #1592 the list wins over it, and `a list written after an explicit prefixed deny is mirrored over it, so the list wins` pins that. The test that pinned the old behavior, `an explicit prefixed deny set before the list is not mirrored over`, was replaced.
+- `a hand-written prefixed allow is kept as written and not duplicated`: an explicit prefixed allow is kept and not duplicated.
+- `replacing permission.skill between runs does not let re-enabling delete the new deny`: a replaced `permission.skill` map is not touched when a skill is re-enabled.
 
 OpenCode v2 uses one name, so it needs no mirror. `skillResource` strips the `systematic:` prefix from skill rules, so both spellings match the same skill (`src/lib/opencode-v2-permissions.ts`).
 
@@ -96,7 +96,7 @@ These apply to any host that names one resource two ways, not only OpenCode.
 - When two consumers name the same resource differently, generate rules for both names. Keep the two forms in sync by construction, from one source, and not by a second hand-maintained list.
 - Record provenance on each rule, not on each name. A name can have a generated rule and a hand-written rule over time; only the rule that wins has an author.
 - Write down which settings "agree" with a generated rule. Here a prefixed allow agrees and a prefixed deny or ask does not. Without that sentence, "never override the user" gets implemented as "skip anything explicit", which leaves a user's allow in the wrong position.
-- Bind ownership of a mutation to the object you wrote into, not to a key path. A user-owned config can be replaced between runs. Test the replacement path directly, as `tests/unit/config-handler.test.ts:1946` does.
+- Bind ownership of a mutation to the object you wrote into, not to a key path. A user-owned config can be replaced between runs. Test the replacement path directly, as `replacing permission.skill between runs does not let re-enabling delete the new deny` in `tests/unit/config-handler.test.ts` does.
 - Probe the host with each name form before trusting the model of how it evaluates.
 
 ## Related Issues

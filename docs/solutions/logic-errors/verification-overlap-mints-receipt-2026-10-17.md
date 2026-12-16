@@ -139,7 +139,7 @@ Accepted limits, listed in `ARCHITECTURE.md`:
 - Do not release state on an identifier the model controls. Call IDs correlate hooks ([the truncated-output doc](../integration-issues/plugin-tool-output-truncated-before-after-hook-2026-09-26.md)), but they do not identify an execution. When executions cannot be told apart, hold the key until a host boundary.
 - Input the parser rejects can still execute. When the session and tool can still be read, give it a conservative entry rather than dropping it.
 - Recovery guidance must not send the agent into the window the mechanism stops tracking.
-- Pin each state transition with a test that fails when the transition is removed. The tests live in `describe('a verification that overlaps another local call')` in `tests/unit/opencode-workflow-guard.test.ts`:
+- Pin each state transition with a test that fails when the transition is removed. The tests lived in `describe('a verification that overlaps another local call')` in `tests/unit/opencode-workflow-guard.test.ts` at the time (since removed with the workflow guard):
   - Raw `tool.execute.before` and `tool.execute.after` calls interleave the hooks the way parallel tool calls do.
   - `deferredStep` holds a verification's before-snapshot or after-snapshot while another call runs.
   - `expectSealed` checks that no receipt is minted, the guard stays available, and a duplicate after-hook takes no snapshot and mints nothing.

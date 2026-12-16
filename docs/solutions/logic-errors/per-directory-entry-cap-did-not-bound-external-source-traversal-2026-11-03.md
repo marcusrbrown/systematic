@@ -37,9 +37,9 @@ Known limit: the budget is charged after a listing succeeds (`budget.remaining`,
 
 ## Prevention
 - Ask of every limit on an untrusted tree: what costs, and is it counted where it is spent? A counter that resets per directory is not a bound.
-- Test the real calls. `tests/unit/search-external.test.ts:987` uses `entryBudget: 100` and expects one warning, at most 101 entries read and no listing of the second root.
-- Make the file grow between discovery and read. `watchReads` appends at `openSync` time (`tests/unit/search-external.test.ts:926-950`). The tests inject tiny budgets, so they show the limit applied, not a large overrun.
-- `tests/unit/search-external.test.ts:1038` gives two sources that are each under the entry limit but together over it. Both load without warnings, which shows each source has its own budget.
+- Test the real calls. `several directories across two roots that hold no Markdown stop at the budget, with one warning` in `tests/unit/search-external.test.ts` uses `entryBudget: 100` and expects one warning, at most 101 entries read and no listing of the second root.
+- Make the file grow between discovery and read. `watchReads` appends at `openSync` time (`a file that grows past the remaining shared budget is rejected, not indexed, and nothing after it is read` in `tests/unit/search-external.test.ts`). The tests inject tiny budgets, so they show the limit applied, not a large overrun.
+- `each source gets its own budget` in `tests/unit/search-external.test.ts` gives two sources that are each under the entry limit but together over it. Both load without warnings, which shows each source has its own budget.
 
 ## Related Issues
 - [A per-reviewer cap reused as a run-level cap made large ce:review runs die at merge](per-reviewer-cap-reused-as-run-level-cap-2026-10-22.md): the same scope mistake.

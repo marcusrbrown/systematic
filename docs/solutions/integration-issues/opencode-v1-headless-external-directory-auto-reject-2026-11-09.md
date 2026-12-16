@@ -62,8 +62,8 @@ The agent-level allow widens reads to any path, which is already the documented 
 
 ## Prevention
 
-- Pin both halves. `a headless run reads a git checkout outside the project and the marker reaches the parent, with every denied tool still refused` shows the read works and nothing else is lifted (`tests/integration/opencode-v1-isolation.test.ts:340-372`). `without external_directory: allow the same read is auto-rejected, which pins what the entry does` shows the entry is what lets it through, by asserting the `permission requested: external_directory .*auto-rejecting` line (`tests/integration/opencode-v1-isolation.test.ts:374-397`, using `withoutExternalDirectoryAllow`, which throws if there is no entry to remove).
-- In integration tests, resolve temp directories with `fs.realpathSync` before building paths (`tests/integration/opencode-v1-isolation.test.ts:168-179`).
+- Pin both halves. `a headless run reads a git checkout outside the project and the marker reaches the parent, with every denied tool still refused` shows the read works and nothing else is lifted (in `tests/integration/opencode-v1-isolation.test.ts`). `without external_directory: allow the same read is auto-rejected, which pins what the entry does` shows the entry is what lets it through, by asserting the `permission requested: external_directory .*auto-rejecting` line (in the same file, using `withoutExternalDirectoryAllow`, which throws if there is no entry to remove).
+- In integration tests, resolve temp directories with `fs.realpathSync` before building paths (`tests/integration/opencode-v1-isolation.test.ts:190-194` and `:205`).
 - Document the host-config line wherever a headless run is described, and make the failure path release its lock or say it did not.
 - Scope: observed on 1.19.5 only. On v2 2.2.5, `opencode run --standalone` read the external checkout with no prompt; in server or SDK mode an `ask` waited about 60 seconds for its own timeout (both observed once while probing the host, not re-checked).
 

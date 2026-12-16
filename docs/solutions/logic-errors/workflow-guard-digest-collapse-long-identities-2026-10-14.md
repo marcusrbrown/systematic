@@ -88,7 +88,7 @@ Reverting only the ledger change makes the 64 KiB last-character rewrite test fa
 
 - Put a size cap on the evidence it bounds, at parse or store time, never on a shared comparison or digest path.
 - A cap that returns a sentinel collapses distinct values. Reject the input or hash it in full.
-- Test long values that differ only in their last character, past every limit that exists today (excerpt from `tests/unit/receipt-ledger.test.ts`):
+- Test long values that differ only in their last character, past every limit that exists today (excerpt from the test at the time, `tests/unit/receipt-ledger.test.ts`, since removed with the workflow guard):
 
   ```ts
   test.each(['call', 'resource'] as const)(

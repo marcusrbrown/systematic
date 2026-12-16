@@ -28,9 +28,9 @@ tags:
 
 `tests/unit/opencode-pin.test.ts` holds two guards that scan repository source text:
 
-- **R1** (`tests/unit/opencode-pin.test.ts:365`) — the real OpenCode pin literal must appear nowhere under `scripts/` or `tests/`;
+- **R1** (the group `R1: no hardcoded OpenCode pin literal` in `tests/unit/opencode-pin.test.ts`) — the real OpenCode pin literal must appear nowhere under `scripts/` or `tests/`;
   code that needs it calls `readOpencodeSdkPin()` (`scripts/lib/opencode-pin.ts:204`).
-- **R2** (`tests/unit/opencode-pin.test.ts:820`) — fixture files must use unpinnable sentinel versions, never realistic ones.
+- **R2** (the group `R2: fixture version literals stay in the unpinnable sentinel range` in `tests/unit/opencode-pin.test.ts`) — fixture files must use unpinnable sentinel versions, never realistic ones.
 
 R2 exists because R1 had a design flaw. `probeOpencodeAvailability` takes `pin` as a *parameter*,
 so `tests/process/opencode-availability.test.ts` held ~30 arbitrary literals like `'1.18.28'`. When a
@@ -92,7 +92,7 @@ measurement found.
 3. **Never put a realistic value in a parameterised fixture.** If the argument does not need to be
    real, use one reality can never reach: `SENTINEL_PIN = '9999.0.0'` and
    `SENTINEL_MISMATCH_PIN = '9999.0.1'` (`tests/process/opencode-availability.test.ts:32,34`), checked
-   by an anchored `SENTINEL_PATTERN = /^9999\./` (`tests/unit/opencode-pin.test.ts:463`). A
+   by an anchored `SENTINEL_PATTERN = /^9999\./` (`tests/unit/opencode-pin.test.ts:504`). A
    realistic literal in a fixture is a delayed false positive: it fires the moment reality reaches
    it, and it will be "fixed" by picking another realistic value unless the range is impossible.
 
@@ -151,7 +151,7 @@ the opposite direction.
 The shipped design keeps comment awareness — `tryConsumeLineComment` and `tryConsumeBlockComment`
 remain — but as a single pass over the source rather than a separate stripping pass, plus the
 newline bound from Guidance 2. Three regression tests pin both hazards and the bound
-(`tests/unit/opencode-pin.test.ts:859`). What was removed was the two-pass stripper, not comment
+(`a // inside an earlier string does not blind the scanner to a version on a later line`, `a contraction apostrophe in comment prose does not open a phantom string that blinds a later version` and `an apostrophe inside a regex literal in an unrecognised position cannot blind past the current line`, in `tests/unit/opencode-pin.test.ts`). What was removed was the two-pass stripper, not comment
 handling itself.
 
 ## Related
