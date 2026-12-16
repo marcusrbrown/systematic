@@ -260,11 +260,11 @@ describe('publish job', () => {
     expect(envOf(step).GH_TOKEN).toBe(GITHUB_TOKEN_EXPR)
   })
 
-  test('sets up Node 24 without registry-url and requires npm >= 11.5.1', () => {
+  test('sets up Node 26 without registry-url and requires npm >= 11.5.1', () => {
     const node = findStep('publish', 'Setup Node.js')
     expect(String(node.uses)).toMatch(/^actions\/setup-node@/)
     const withBlock = asRecord(node.with, 'with')
-    expect(withBlock['node-version']).toBe(24)
+    expect(withBlock['node-version']).toBe(26)
     expect(withBlock['registry-url']).toBeUndefined()
     const run = runOf(findStep('publish', 'Require npm >= 11.5.1'))
     expect(run).toContain('npm --version')
