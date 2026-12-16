@@ -206,12 +206,36 @@ describe('isInsideSkillsRoot when a path cannot be read', () => {
     }
   })
 
-  test('a root that fails with anything but a missing path allows nothing, even a resource that resolves', () => {
-    for (const code of ['EACCES', 'ELOOP', 'EIO', undefined]) {
-      expect(
-        isInsideSkillsRoot(`${ROOT}/ce-review/*`, ROOT, failingAt(ROOT, code)),
-      ).toBe(false)
+  test('the root is the anchor as given: it is not resolved again, so a root that would fail to resolve does not matter here', () => {
+    const rootOnlyFails: RealPath = (target) => {
+      if (target === ROOT) {
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+      }
+      return real(target)
     }
+    expect(isInsideSkillsRoot(`${ROOT}/ce-review/*`, ROOT, rootOnlyFails)).toBe(
+      true,
+    )
+  })
+
+  test('a request inside the original real root is judged against it, and one inside the place a later resolution would send the root keeps the ask', () => {
+    // After install a `realpath` sends the root path itself somewhere else.
+    const moved: RealPath = (target) =>
+      target === ROOT ? '/elsewhere/dir' : real(target)
+    expect(
+      isInsideSkillsRoot(`${ROOT}/ce-review/references/*`, ROOT, moved),
+    ).toBe(true)
+    expect(isInsideSkillsRoot('/elsewhere/dir/*', ROOT, moved)).toBe(false)
+    expect(isInsideSkillsRoot(`${ROOT}/*`, ROOT, moved)).toBe(false)
+    expect(allowsSkillAccess(request(), ROOT, callBy('read'), moved)).toBe(true)
+    expect(
+      allowsSkillAccess(
+        request({ resources: ['/elsewhere/dir/*'] }),
+        ROOT,
+        callBy('grep'),
+        moved,
+      ),
+    ).toBe(false)
   })
 
   test('a missing path (ENOENT) still resolves through its nearest existing ancestor', () => {
@@ -910,6 +934,55 @@ describe('installSkillAccess', () => {
       expect(fake.registered).toEqual([])
       expect(reports).toHaveLength(1)
       expect(reports[0]).toContain('not inside the package')
+    } finally {
+      fs.rmSync(temp, { recursive: true, force: true })
+    }
+  })
+
+  test('a skills directory swapped for a link after install does not move what is allowed', async () => {
+    const temp = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'oc-v2-skill-access-swap-')),
+    )
+    try {
+      const pkg = path.join(temp, 'pkg')
+      const skills = path.join(pkg, 'skills')
+      const elsewhere = path.join(temp, 'elsewhere')
+      fs.mkdirSync(path.join(skills, 'ce-review'), { recursive: true })
+      fs.mkdirSync(path.join(elsewhere, 'ce-review'), { recursive: true })
+      const fake = host()
+      const { input } = install(fake, pkg)
+      await installSkillAccess(input)
+      const [begin, , evaluate] = fake.registered.map(
+        (entry) => entry.callback as (event: object) => void,
+      )
+      const ask = (directory: string, id: string): SkillAccessRequest => {
+        begin?.({
+          tool: 'grep',
+          sessionID: SESSION,
+          messageID: MESSAGE,
+          id,
+        })
+        return request({
+          resources: [`${directory}/*`],
+          source: { type: 'tool', messageID: MESSAGE, id },
+        })
+      }
+
+      const before = ask(path.join(skills, 'ce-review'), 'before')
+      evaluate?.(before)
+      expect(before.effect).toBe('allow')
+
+      fs.renameSync(skills, path.join(temp, 'original-skills'))
+      fs.symlinkSync(elsewhere, skills, 'dir')
+
+      for (const directory of [
+        path.join(elsewhere, 'ce-review'),
+        path.join(skills, 'ce-review'),
+      ]) {
+        const swapped = ask(directory, `after-${directory}`)
+        evaluate?.(swapped)
+        expect(swapped.effect).toBe('ask')
+      }
     } finally {
       fs.rmSync(temp, { recursive: true, force: true })
     }

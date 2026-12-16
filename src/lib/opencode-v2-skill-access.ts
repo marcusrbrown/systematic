@@ -184,31 +184,34 @@ export function resolveReal(
 }
 
 /**
- * True when `resource` names a directory inside `root`. The host passes a
+ * True when `resource` names a directory inside `realRoot`. The host passes a
  * textual directory glob such as `<dir>/*`: one trailing `/*` is dropped and
- * the rest must be an absolute path with no wildcard. Root and directory are
- * compared by real path, so a directory symlink that points out of the root is
- * not inside it.
+ * the rest must be an absolute path with no wildcard. The directory is
+ * resolved by real path and compared with `realRoot` as given, so a directory
+ * symlink that points out of the root is not inside it.
  */
 export function isInsideSkillsRoot(
   resource: string,
-  root: string,
+  realRoot: string,
   realpath: RealPath = fs.realpathSync,
 ): boolean {
   const directory = resource.endsWith('/*') ? resource.slice(0, -2) : resource
   if (!path.isAbsolute(directory) || /[*?]/.test(directory)) return false
-  return containsReal(root, directory, realpath)
+  return containsReal(realRoot, directory, realpath)
 }
 
-/** True when the real path of `target` is the real path of `root` or below it; false when either cannot be resolved. */
+/**
+ * True when the real path of `target` is `realRoot` or below it; false when it
+ * cannot be resolved. `realRoot` is the anchor from {@link skillsRootOf} and is
+ * never resolved again here.
+ */
 function containsReal(
-  root: string,
+  realRoot: string,
   target: string,
   realpath: RealPath,
 ): boolean {
-  const realRoot = resolveReal(root, realpath)
   const realTarget = resolveReal(path.resolve(target), realpath)
-  if (realRoot === undefined || realTarget === undefined) return false
+  if (realTarget === undefined) return false
   const relative = path.relative(realRoot, realTarget)
   return (
     relative === '' ||
@@ -222,7 +225,9 @@ function containsReal(
  * The real skills directory of a package: `<packageRoot>/skills` by real path,
  * required to be a real child of the package's real root. A `skills` that is a
  * link leading out of the package, or a root that cannot be resolved for any
- * reason but a missing path, gives `undefined`, and nothing is allowed.
+ * reason but a missing path, gives `undefined`, and nothing is allowed. It is
+ * computed once at install: the result is the anchor every request is compared
+ * with, and nothing resolves the root again.
  */
 export function skillsRootOf(
   packageRoot: string,
@@ -258,7 +263,8 @@ function callOfRequest(
  * Whether the hook sets `allow`: an `external_directory` request that would
  * ask, with at least one resource, every one of them inside the skills root,
  * made by a call to a read-class tool. `root` is the real skills directory
- * from {@link skillsRootOf}. For a `read` the call's own file must also be
+ * from {@link skillsRootOf}, used as it is; only the request's directories and
+ * a `read`'s file are resolved here. For a `read` the call's own file must also be
  * inside it: its input path has to be absolute (the host resolves a relative
  * one against a working directory this module cannot see, and expands `~`) and
  * a path that is missing from the input keeps the ask.
