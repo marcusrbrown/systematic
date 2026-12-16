@@ -46,6 +46,18 @@ Through `execute` the model reaches the host's own catalog, and, with `execute` 
 
 If the host cannot offer the setting as written, one diagnostic per session says so and nothing takes its place. For example, `shell` on a host that offers no direct shell tool leaves the request with no tool. The one exception is `both` on a host that has moved the shell inside `execute`: the request offers `execute` alone and no diagnostic is reported. The prompt still names both tools, because it is composed before the host builds the request.
 
+## Starting subagents from a script
+
+`sketcher` has no `subagent` tool, but a script run through `execute` can start subagents with the host's `agent()` global. This is a host feature you opt into: it needs the host flag `experimental.codemode_agents` (host 2.4.3 or later) and `sketcher.tools` set to `execute` or `both`.
+
+```jsonc title="OpenCode config"
+{
+  "experimental": { "codemode_agents": true }
+}
+```
+
+`await agent(prompt)` starts a child in its own session and returns its final text; the child is the host's `general` agent on the model of the `sketcher` session unless the call names another agent. A call can name any agent that may run as a subagent, by its bare name (`explorer`, `correctness-reviewer`), and an `agents.<name>.model` overlay sets the model that agent runs on. `sketcher` and `orchestrator` cannot be children, and a child cannot start a child. The usage line's totals and cost cover only the `sketcher` agent's own model steps since the last compaction. They leave out the children a script starts, the host's `llm()` global and any other model call a script makes. Nothing limits how many children a script starts. An `agents.sketcher.permission` overlay of `subagent: deny` turns it off: the call then fails with `Permission denied: subagent`.
+
 ## Skills
 
 The system text ends with a `<skills>` block. Each entry holds a skill's name, description and the path of its `SKILL.md`, and the block is built once when the plugin starts, so it stays the same for the whole session.
@@ -68,8 +80,8 @@ After each completed step, the model sees one line:
 |---|---|
 | `turn N` | The count of `sketcher` model steps since the last compaction, or since the session began if there has been none. |
 | `context C / W tokens` | The step's whole prompt (input plus cache reads and writes) and the model's context window. |
-| `total in I (cached K) out O` | Tokens over all counted steps. `in` includes cached tokens. `out` includes reasoning tokens. |
-| `$X.XX` | Running cost over all counted steps. |
+| `total in I (cached K) out O` | Tokens over all counted `sketcher` steps. `in` includes cached tokens. `out` includes reasoning tokens. Subagents and other model calls made from a script are not counted. |
+| `$X.XX` | Running cost over all counted `sketcher` steps, with the same exclusions. |
 | `M.M min elapsed` | Time from the start of the first counted step to the end of this step. |
 
 `turn`, the totals, the cost and the elapsed time count the steps the host still stores, so they start again after the host compacts the session. `context` is always the step's whole prompt.
