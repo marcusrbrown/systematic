@@ -57,6 +57,10 @@ const AGENTS_GUIDE_SENTENCE = 'Scripts you run with `execute` also have'
 // a host below that has no such entry, with the flag on or off.
 const HOST_HAS_AGENTS_GUIDE =
   Bun.semver.order(EXACT_OPENCODE_VERSION, '2.4.3') >= 0
+// The host default `experimental.subagent_depth` is 1 below 2.6.0 and 2 from it: from 2.6.0 a child can
+// start a grandchild unless its permissions deny `subagent`.
+const HOST_ALLOWS_GRANDCHILD =
+  Bun.semver.order(EXACT_OPENCODE_VERSION, '2.6.0') >= 0
 
 const MCP_FIXTURE_PATH = path.resolve(
   import.meta.dir,
@@ -1809,17 +1813,20 @@ if (HOST === 'v2') {
             )
             expect(meterLines(resumed)).toEqual([])
             // The cap counts the steps across the compaction: steps 1 and 2, then 3 and 4 after it. Step 4 is the
-            // last, so the host sends no tool choice but `none` and the closing text; the summary was no step.
-            expect(requests.map(toolChoice)).toEqual([
+            // last, so the host sends no tool choice before it and the closing text on it; the summary was no step.
+            // On the last step the host sends `tool_choice: none` (below 2.6.0) or no field and refuses the
+            // calls itself (from 2.6.0); S9b in sketcher-probe.test.ts asserts the refusal on every host.
+            expect(requests.slice(0, 4).map(toolChoice)).toEqual([
               undefined,
               undefined,
               undefined,
               undefined,
-              'none',
             ])
             const last = requests[4]
-            expect(chatMessageText(messagesOf(last).at(-1))).toContain(
-              'MAXIMUM STEPS REACHED',
+            expect(toolChoice(last) ?? 'none').toBe('none')
+            // The closing text: `CRITICAL - MAXIMUM STEPS REACHED` up to 2.5.1, `This is your last step` from 2.6.0.
+            expect(chatMessageText(messagesOf(last).at(-1))).toMatch(
+              /MAXIMUM STEPS REACHED|This is your last step/,
             )
             // The first step after the compaction is turn 1 again, and its context figure is the shorter prompt.
             expect(lineTexts(last)).toEqual([
@@ -2100,7 +2107,7 @@ if (HOST === 'v2') {
           )
 
           test(
-            'a child cannot start a child of its own: the call fails inside the child and no grandchild session or request exists',
+            'a child starts a grandchild only where the host default depth allows it: refused inside the child below 2.6.0, a grandchild session from 2.6.0',
             async () => {
               host.script.on('c9', [
                 toolCallTurn('c9-x', 'execute', {
@@ -2108,19 +2115,34 @@ if (HOST === 'v2') {
                 }),
                 { text: 'CHILD-9 done' },
               ])
-              host.script.on('c9b', [{ text: 'should not run' }])
+              host.script.on('c9b', [{ text: 'GRANDCHILD-9 ran' }])
               const { sessionID, result } = await runScript(
                 host,
                 'AG4',
                 'return await agent("go @@c9")',
               )
               expect(result).toBe('CHILD-9 done')
-              // The child's own script saw the refusal.
               const [childAnswer] = toolResults(host.requestsFor('c9')[1])
-              expect(childAnswer).toStartWith('ERR ')
               const children = await childSessions(host, sessionID)
               expect(children).toHaveLength(1)
-              expect(host.requestsFor('c9b')).toEqual([])
+              const listed = await host.client.session.list({
+                parentID: sessionID,
+              })
+              const childID = listed.data[0]?.id
+              expect(childID).toBeDefined()
+              const grandchildren = await childSessions(host, childID ?? '')
+              if (HOST_ALLOWS_GRANDCHILD) {
+                // `experimental.subagent_depth` defaults to 2 from 2.6.0, so the child's own script starts a grandchild.
+                expect(childAnswer).toContain('GRANDCHILD-9 ran')
+                expect(grandchildren).toHaveLength(1)
+                expect(grandchildren[0]?.parentID).toBe(childID)
+                expect(host.requestsFor('c9b')).toHaveLength(1)
+              } else {
+                // Below 2.6.0 the default depth is 1: the child's own script saw the refusal.
+                expect(childAnswer).toStartWith('ERR ')
+                expect(grandchildren).toEqual([])
+                expect(host.requestsFor('c9b')).toEqual([])
+              }
             },
             TIMEOUT_MS,
           )

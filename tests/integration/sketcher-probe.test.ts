@@ -1458,8 +1458,12 @@ if (HOST === 'v2') {
             })
             expect(requests).toHaveLength(3)
             expect(choices.slice(0, 2)).toEqual([undefined, undefined])
-            expect(choices[2]).toBe('none')
-            expect(chatMessageText(tail)).toContain('MAXIMUM STEPS REACHED')
+            // `none` on the limit step up to 2.5.1; no field from 2.6.0, which refuses the calls itself (S9b).
+            expect(choices[2] ?? 'none').toBe('none')
+            // The closing text: `CRITICAL - MAXIMUM STEPS REACHED` up to 2.5.1, `This is your last step` from 2.6.0.
+            expect(chatMessageText(tail)).toMatch(
+              /MAXIMUM STEPS REACHED|This is your last step/,
+            )
           },
           TIMEOUT_MS,
         )
