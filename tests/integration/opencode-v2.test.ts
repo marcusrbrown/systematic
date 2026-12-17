@@ -11,7 +11,10 @@ import {
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { requireOpencodeAvailable } from '../../scripts/lib/opencode-availability.js'
+import {
+  requireOpencodeAvailable,
+  resolveTargetOpencodePin,
+} from '../../scripts/lib/opencode-availability.js'
 import { findAgentsInDir } from '../../src/lib/agents.js'
 import { createConfigHandler } from '../../src/lib/config-handler.js'
 import { SEARCH_ERRORS } from '../../src/lib/search-core.js'
@@ -118,6 +121,11 @@ import {
 // This file targets the v2 host whatever `SYSTEMATIC_OPENCODE_HOST` says, so
 // every harness call below names the host explicitly.
 const HOST = 'v2'
+
+// From 2.6.0 the host's Code Mode resolves a registry tool by name when the
+// same request offers it to the model directly, listed in the catalog or not.
+const HOST_RESOLVES_OFFERED_TOOLS_IN_EXECUTE =
+  Bun.semver.order(resolveTargetOpencodePin(HOST), '2.6.0') >= 0
 
 requireOpencodeAvailable(getOpencodeAvailability(HOST))
 if (!isOpencodeAvailable(HOST)) {
@@ -1085,21 +1093,48 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
               : JSON.stringify(result.found)
           expect(foundText).toContain('docs/solutions/zebra-flake.md')
           expect(foundText).toContain('Zebra crossing flake')
+          // The catalog above lists only the copy. A script can still name a
+          // registry tool, and the host's answer depends on its version.
           for (const name of [
             'systematic_skill',
             'systematic_task_message',
             'systematic_task_status',
             'systematic_task_cancel',
           ]) {
-            expect(result.attempts[name]).toContain(`Unknown tool '${name}'`)
+            if (HOST_RESOLVES_OFFERED_TOOLS_IN_EXECUTE) {
+              // From 2.6.0 a tool the request offers directly resolves by name
+              // in `execute` although the catalog does not list it, so the
+              // call reaches the tool's argument validation.
+              expect([...toolModel.toolNames]).toContain(name)
+              expect(result.attempts[name]).toContain(
+                `Invalid arguments for tool "${name}"`,
+              )
+            } else {
+              // Below 2.6.0 only the catalog is callable.
+              expect(result.attempts[name]).toContain(`Unknown tool '${name}'`)
+            }
           }
-          // The registry id the host reports for the nested call.
+          // The registry id the host reports for each nested call, in call
+          // order: the copy, then (from 2.6.0) the four calls the script made by
+          // name, and the direct search the model made last.
           expect(
             probe
               .events()
               .filter((event) => event.agent === 'build')
               .map((event) => event.tool),
-          ).toEqual(['execute', 'systematic_code_search', 'systematic_search'])
+          ).toEqual([
+            'execute',
+            'systematic_code_search',
+            ...(HOST_RESOLVES_OFFERED_TOOLS_IN_EXECUTE
+              ? [
+                  'systematic_skill',
+                  'systematic_task_message',
+                  'systematic_task_status',
+                  'systematic_task_cancel',
+                ]
+              : []),
+            'systematic_search',
+          ])
         } finally {
           toolModel.stop()
           await host.server.stop()
