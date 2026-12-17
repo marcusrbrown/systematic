@@ -106,15 +106,15 @@ Reviewing with:
 ### Build Agent List
 
 Always include:
-- `systematic:document-review:coherence-reviewer`
-- `systematic:document-review:feasibility-reviewer`
+- `coherence-reviewer`
+- `feasibility-reviewer`
 
 Add activated conditional personas:
-- `systematic:document-review:product-lens-reviewer`
-- `systematic:document-review:design-lens-reviewer`
-- `systematic:document-review:security-lens-reviewer`
-- `systematic:document-review:scope-guardian-reviewer`
-- `systematic:document-review:adversarial-document-reviewer`
+- `product-lens-reviewer`
+- `design-lens-reviewer`
+- `security-lens-reviewer`
+- `scope-guardian-reviewer`
+- `adversarial-document-reviewer`
 
 ### Dispatch
 

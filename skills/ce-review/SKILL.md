@@ -157,37 +157,37 @@ Routing rules:
 
 | Agent | Focus |
 |-------|-------|
-| `systematic:review:correctness-reviewer` | Logic errors, edge cases, state bugs, error propagation |
-| `systematic:review:testing-reviewer` | Coverage gaps, weak assertions, brittle tests |
-| `systematic:review:project-standards-reviewer` | AGENTS.md compliance -- frontmatter, references, naming, portability |
+| `correctness-reviewer` | Logic errors, edge cases, state bugs, error propagation |
+| `testing-reviewer` | Coverage gaps, weak assertions, brittle tests |
+| `project-standards-reviewer` | AGENTS.md compliance -- frontmatter, references, naming, portability |
 
 **Cross-cutting conditional (selected per diff):**
 
 | Agent | Select when diff touches... |
 |-------|---------------------------|
-| `systematic:review:maintainability-reviewer` | Materially adds/reshapes abstractions, coupling, state/control-flow complexity, naming/ownership, or a broad refactor. Dead-code removal alone does not select it |
-| `systematic:review:security-reviewer` | Auth, public endpoints, user input, permissions |
-| `systematic:review:performance-reviewer` | DB queries, data transforms, caching, async |
-| `systematic:review:api-contract-reviewer` | Routes, serializers, type signatures, versioning |
-| `systematic:review:data-migrations-reviewer` | Migrations, schema changes, backfills |
-| `systematic:review:reliability-reviewer` | Error handling, retries, timeouts, background jobs |
-| `systematic:review:adversarial-reviewer` | >=50 added or changed lines of executable production code (deleted lines do not count), excluding tests, generated files, lockfiles, instruction/prose Markdown, JSON schemas, and config; OR regardless of file type for auth, payments, data mutations, external APIs, or another explicitly high-risk domain |
-| `systematic:review:cli-readiness-reviewer` | CLI command definitions, argument parsing, CLI framework usage, command handler implementations |
-| `systematic:review:previous-comments-reviewer` | Reviewing a PR that has existing review comments or threads |
+| `maintainability-reviewer` | Materially adds/reshapes abstractions, coupling, state/control-flow complexity, naming/ownership, or a broad refactor. Dead-code removal alone does not select it |
+| `security-reviewer` | Auth, public endpoints, user input, permissions |
+| `performance-reviewer` | DB queries, data transforms, caching, async |
+| `api-contract-reviewer` | Routes, serializers, type signatures, versioning |
+| `data-migrations-reviewer` | Migrations, schema changes, backfills |
+| `reliability-reviewer` | Error handling, retries, timeouts, background jobs |
+| `adversarial-reviewer` | >=50 added or changed lines of executable production code (deleted lines do not count), excluding tests, generated files, lockfiles, instruction/prose Markdown, JSON schemas, and config; OR regardless of file type for auth, payments, data mutations, external APIs, or another explicitly high-risk domain |
+| `cli-readiness-reviewer` | CLI command definitions, argument parsing, CLI framework usage, command handler implementations |
+| `previous-comments-reviewer` | Reviewing a PR that has existing review comments or threads |
 
 **Stack-specific conditional (selected per diff):**
 
 | Agent | Select when diff touches... |
 |-------|---------------------------|
-| `systematic:review:kieran-typescript-reviewer` | TypeScript components, services, hooks, utilities, or shared types |
+| `kieran-typescript-reviewer` | TypeScript components, services, hooks, utilities, or shared types |
 
 **CE conditional (selected per diff):**
 
 | Agent | Select when diff includes... |
 |-------|------------------------------|
-| `systematic:review:agent-native-reviewer` | User- or agent-facing UI/CLI/tool/workflow capability, or a changed access path where agent parity/discoverability is material |
-| `systematic:research:learnings-researcher` | Bug/regression/hardening work, a recurring failure class, a documented solution/module change, or a plan/PR citing relevant prior art |
-| `systematic:review:deployment-verification-agent` | Database migrations, schema changes, or data backfills |
+| `agent-native-reviewer` | User- or agent-facing UI/CLI/tool/workflow capability, or a changed access path where agent parity/discoverability is material |
+| `learnings-researcher` | Bug/regression/hardening work, a recurring failure class, a documented solution/module change, or a plan/PR citing relevant prior art |
+| `deployment-verification-agent` | Database migrations, schema changes, or data backfills |
 
 ## Review Scope
 
@@ -469,7 +469,7 @@ Persona sub-agents do focused, scoped work. Dispatch the named bundled agent for
 
 Dispatch named bundled agents for all persona and CE sub-agents. The named agent applies the user's configured model assignment; model policy is user-owned configuration, not a skill-level dispatch parameter.
 
-The same applies to CE conditional agents (`systematic:review:agent-native-reviewer`, `systematic:research:learnings-researcher`, `systematic:review:deployment-verification-agent`): dispatch each by its bundled name so its configured assignment applies.
+The same applies to CE conditional agents (`agent-native-reviewer`, `learnings-researcher`, `deployment-verification-agent`): dispatch each by its bundled name so its configured assignment applies.
 
 The orchestrator (this skill) stays on the default model because it handles intent discovery, reviewer selection, finding merge/dedup, and synthesis -- tasks that benefit from stronger reasoning.
 
@@ -673,7 +673,7 @@ Compare the output with the pinned `HEAD:`, `HEAD_COMMIT:`, and `FINGERPRINT:`. 
 
 Output only the stale reason, with the pinned head and the current head (each is the `HEAD:` value, its `HEAD_COMMIT:`, and the first 12 characters of its `FINGERPRINT:`), and a request to run again: `Review stale. Reason: the head moved from <pinned head> to <current head> during the review, so no verdict is issued. Re-run the review.` Then a Coverage section that says what was withheld: findings, verdict, fixes, run artifact, and todos. In headless mode the envelope is `Code review stale (headless mode). Reason: the head moved from <pinned head> to <current head> during the review, so no verdict is issued. Re-run the review.`, followed by the same Coverage lines, with no `Artifact:` line, and it still ends with "Review complete". The parent's own fixes are not a moved head, because the re-check runs before any fix. Per-agent records written during Stage 4 are left as they are and are never summarized into an artifact.
 
-When the head has not moved, call `finalize` with `applied_fixes: []` to synthesize the run's report projection -- verdict, findings, coverage, disposition counts, and every queue (`fixer`, `residual`, `report_only`) -- from `merge`'s output, `prepare`'s output, the screen results, the dispatch records, the Stage 5b validator lifecycle results, and the Stage 2b plan assessment below. See [pipeline invocation: finalize](./references/pipeline-invocation.md#finalize) for the exact envelope. This first call's `report.queues` feeds the post-review action sets directly (see Step 1 under [After Review](#after-review)); a fix-applying mode calls `finalize` again after fixes land with the real `applied_fixes`, and only that second call is persisted.
+When the head has not moved, call `finalize` with `applied_fixes: []` to synthesize the run's report projection -- verdict, findings, coverage, disposition counts, and every queue (`report.queues.fixer`, `report.queues.residual`, `report.queues.report_only`) -- from `merge`'s output, `prepare`'s output, the screen results, the dispatch records, the Stage 5b validator lifecycle results, and the Stage 2b plan assessment below. See [pipeline invocation: finalize](./references/pipeline-invocation.md#finalize) for the exact envelope. This first call's `report.queues` feeds the post-review action sets directly (see Step 1 under [After Review](#after-review)); a fix-applying mode calls `finalize` again after fixes land with the real `applied_fixes`, and only that second call is persisted.
 
 **Plan assessment.** Read the plan's Requirements Trace and Implementation Units located in Stage 2b, and check each one against the diff: met / not addressed / partially addressed. For every requirement or unit not clearly met, produce one plan-assessment result:
 

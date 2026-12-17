@@ -124,7 +124,7 @@ Launch research subagents. Each returns text data to the orchestrator.
 
 <parallel_tasks>
 
-#### 1. **Context Analyzer** — `systematic:research:repo-research-analyst`
+#### 1. **Context Analyzer** — `repo-research-analyst`
    - Extracts conversation history
    - Reads `references/schema.yaml` for enum validation and **track classification**
    - Determines the track (bug or knowledge) from the problem_type
@@ -138,7 +138,7 @@ Launch research subagents. Each returns text data to the orchestrator.
    - Does not invent enum values, categories, or frontmatter fields from memory; reads the schema and mapping files above
    - Does not force bug-track fields onto knowledge-track learnings or vice versa
 
-#### 2. **Solution Extractor** — `systematic:research:repo-research-analyst`
+#### 2. **Solution Extractor** — `repo-research-analyst`
    - Reads `references/schema.yaml` for track classification (bug vs knowledge)
    - Adapts output structure based on the problem_type track
    - Incorporates auto memory excerpts (if provided by the orchestrator) as supplementary evidence -- conversation history and the verified fix take priority; if memory notes contradict the conversation, note the contradiction as cautionary context
@@ -160,7 +160,7 @@ Launch research subagents. Each returns text data to the orchestrator.
    - **When to Apply**: Conditions or situations where this applies
    - **Examples**: Concrete before/after or usage examples showing the practice in action
 
-#### 3. **Related Docs Finder** — `systematic:research:learnings-researcher`
+#### 3. **Related Docs Finder** — `learnings-researcher`
    - Searches `docs/solutions/` for related documentation
    - Identifies cross-references and links
    - Finds related GitHub issues
@@ -315,11 +315,11 @@ After the learning is written and the refresh decision is made, check whether th
 
 Based on problem type, optionally invoke specialized agents to review the documentation:
 
-- **performance_issue** → `systematic:review:performance-reviewer`
-- **security_issue** → `systematic:review:security-reviewer`
-- **database_issue** → `systematic:review:data-migrations-reviewer`
-- Any code-heavy issue → always run `systematic:review:code-simplicity-reviewer`, and additionally run the kieran reviewer that matches the repo's primary stack:
-  - TypeScript/JavaScript → also run `systematic:review:kieran-typescript-reviewer`
+- **performance_issue** → `performance-reviewer`
+- **security_issue** → `security-reviewer`
+- **database_issue** → `data-migrations-reviewer`
+- Any code-heavy issue → always run `code-simplicity-reviewer`, and additionally run the kieran reviewer that matches the repo's primary stack:
+  - TypeScript/JavaScript → also run `kieran-typescript-reviewer`
   - Other stacks → no kieran reviewer needed
 
 </parallel_tasks>
@@ -505,18 +505,18 @@ Writes the final learning directly into `docs/solutions/`.
 Based on problem type, these agents can enhance documentation:
 
 ### Code Quality & Review
-- **systematic:review:kieran-typescript-reviewer**: Reviews code examples for TypeScript best practices
-- **systematic:review:code-simplicity-reviewer**: Ensures solution code is minimal and clear
-- **systematic:review:pattern-recognition-specialist**: Identifies anti-patterns or repeating issues
+- **`kieran-typescript-reviewer`**: Reviews code examples for TypeScript best practices
+- **`code-simplicity-reviewer`**: Ensures solution code is minimal and clear
+- **`pattern-recognition-specialist`**: Identifies anti-patterns or repeating issues
 
 ### Specific Domain Experts
-- **systematic:review:performance-reviewer**: Analyzes performance_issue category solutions
-- **systematic:review:security-reviewer**: Reviews security_issue solutions for vulnerabilities
-- **systematic:review:data-migrations-reviewer**: Reviews database_issue migrations and queries
+- **`performance-reviewer`**: Analyzes performance_issue category solutions
+- **`security-reviewer`**: Reviews security_issue solutions for vulnerabilities
+- **`data-migrations-reviewer`**: Reviews database_issue migrations and queries
 
 ### Enhancement & Research
-- **systematic:research:best-practices-researcher**: Enriches solution with industry best practices
-- **systematic:research:framework-docs-researcher**: Links to framework/library documentation references
+- **`best-practices-researcher`**: Enriches solution with industry best practices
+- **`framework-docs-researcher`**: Links to framework/library documentation references
 
 ### When to Invoke
 - **Auto-triggered** (optional): Agents can run post-documentation for enhancement

@@ -128,7 +128,7 @@ Systematic provides source-owned category model defaults in TypeScript code for 
 
 `ai:systematic` is a machine identity string for Systematic-owned operations, used as the `by` field on operations and the `X-Agent-Id` header where applicable. Keep it lowercase and stable.
 
-Do not use `ai:systematic` as a skill-reference pattern. Skill and agent references use their own namespaces, such as `systematic:writing-skills` or `systematic:research:best-practices-researcher`.
+Do not use `ai:systematic` as a skill-reference pattern. Skill references use `systematic:<skill>`, such as `systematic:writing-skills`. Agent references use the bare filename stem in backticks, such as `best-practices-researcher`.
 
 ### Public-Facing Voice
 

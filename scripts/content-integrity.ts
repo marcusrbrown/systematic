@@ -4,68 +4,63 @@
  *
  * Enforces content invariants across Systematic's shipped assets:
  *
- * 1. **Cross-skill reference integrity** — every `systematic:<category>:<name>`
- *    reference in bundled skills and agents resolves to an actual
- *    `agents/<category>/<name>.md` file. Catches phantom dispatch directives left
- *    over from sync operations or sub-agent bulk edits.
- *
- * 2. **Sub-file reference integrity** — every `references/foo.md`, `scripts/foo.sh`,
+ * 1. **Sub-file reference integrity** — every `references/foo.md`, `scripts/foo.sh`,
  *    `templates/foo.md`, or `assets/foo.md` mentioned in a
  *    `skills/<name>/SKILL.md` resolves to a real file in that skill's directory.
  *    Catches drift from CEP syncs that imported the SKILL.md but missed the
  *    referenced sub-files (the failure mode that motivated this PR).
  *
- * 3. **Banned-pattern scan** — a fixed list of CC/CEP strings (branding, tool
+ * 2. **Banned-pattern scan** — a fixed list of CC/CEP strings (branding, tool
  *    names, plugin prefix, paths, env vars) appears only inside documented
  *    allowlist entries. Catches accidental reintroduction of Claude Code or
  *    Compound Engineering refs after the v2.4.0 divorce.
  *
- * 4. **Skill frontmatter integrity** — bundled skills declare required fields
+ * 3. **Skill frontmatter integrity** — bundled skills declare required fields
  *    and use only frontmatter keys recognized by the runtime loader.
  *
- * 5. **Agent model portability** — bundled agents inherit the user's configured
+ * 4. **Agent model portability** — bundled agents inherit the user's configured
  *    model instead of hardcoding provider-specific model IDs.
  *
- * 6. **Agent mode** — bundled agents must declare `mode: subagent` explicitly so
+ * 5. **Agent mode** — bundled agents must declare `mode: subagent` explicitly so
  *    they remain invisible to primary-agent discovery regardless of future
  *    OpenCode default changes. The orchestrator and `sketcher` are the two
  *    exceptions, by name, and must declare `mode: primary`.
  *
- * 7. **Agent temperature** — bundled agents must declare an explicit `temperature:`
+ * 6. **Agent temperature** — bundled agents must declare an explicit `temperature:`
  * as a finite number in frontmatter. A missing, null, or non-numeric value is
  * treated as absent — there is no runtime fallback — so only a real finite
  * number satisfies this invariant. `sketcher` is the one exception, by name.
  *
- * 8. **Skill argument-hint** — bundled skills whose body references the literal
+ * 7. **Skill argument-hint** — bundled skills whose body references the literal
  *    `$ARGUMENTS` outside fenced code blocks or blockquotes must declare a non-empty
  *    `argument-hint` field in frontmatter. Fenced code blocks are stripped before
  *    scanning so skills that only document the placeholder are not flagged.
  *
- * 9. **Dispatch identifier integrity** — every `subagent_type` value resolves to
+ * 8. **Dispatch identifier integrity** — every `subagent_type` value resolves to
  *    a bundled agent stem, and inline-code near-misses of bundled agent stems
  *    are rejected. Bundled examples must name agents this package ships.
  *
- * 10. **Plugin hook parity** — named contributor-facing root documents that
- *     assert the registered hook set must match the keys returned by the plugin
- *     entry point.
+ * 9. **Plugin hook parity** — named contributor-facing root documents that
+ *    assert the registered hook set must match the keys returned by the plugin
+ *    entry point.
  *
- * 11. **Architecture codemap completeness** — every TypeScript module directly
+ * 10. **Architecture codemap completeness** — every TypeScript module directly
  *     under `src/lib/` must appear in the `ARCHITECTURE.md` codemap or in its
  *     visible codemap-exclusion list, and every codemap entry must resolve to a
  *     module on disk.
  *
- * 12. **Library module-table completeness** — every TypeScript module directly
+ * 11. **Library module-table completeness** — every TypeScript module directly
  *     under `src/lib/` must appear in `src/lib/AGENTS.md`'s module tables or in
  *     its visible module-table exclusion list, and every table entry must
  *     resolve to a module on disk.
  *
- * 13. **Migrated skill identifiers** — skills marked
+ * 12. **Migrated skill identifiers** — skills marked
  *     `metadata['harness-portability'] === 'neutral-v1'` must use neutral
  *     lexical vocabulary; exact harness syntax belongs in the harness profiles.
  *
- * 14. **Skill resource paths** — a backticked `references/...`, `scripts/...` or
+ * 13. **Skill resource paths** — a backticked `references/...`, `scripts/...` or
  *     `assets/...` path in a nested skill file (not the `SKILL.md` entry file,
- *     which rule 2 covers) must exist under that skill's directory or at the
+ *     which rule 1 covers) must exist under that skill's directory or at the
  *     repository root. Lines inside fenced blocks are checked too. Globs and
  *     placeholders are ignored.
  *
@@ -85,8 +80,8 @@
  * Solution docs are intentionally excluded from banned-pattern enforcement
  * because historical docs may legitimately reference CC/CEP terms.
  *
- * Agent categories are discovered at runtime from `agents/` subdirectories so
- * adding a new category auto-extends coverage without a regex update.
+ * Agent categories are discovered at runtime from `agents/` subdirectories and
+ * listed by `--verbose`.
  *
  * Usage:
  *   bun scripts/content-integrity.ts            # Run against the repo; exit 0/1
@@ -180,14 +175,6 @@ export interface AllowlistWarning {
 // ---------------------------------------------------------------------------
 // Check result types
 // ---------------------------------------------------------------------------
-
-export interface PhantomRef {
-  file: string
-  line: number
-  reference: string
-  category: string
-  name: string
-}
 
 export interface PhantomSkillRef {
   file: string
@@ -375,7 +362,6 @@ export interface CheckResult {
   rootDir: string
   categories: string[]
   allowlistWarnings: AllowlistWarning[]
-  phantomRefs: PhantomRef[]
   phantomSkillRefs: PhantomSkillRef[]
   staleSkillLoadNameViolations: StaleSkillLoadNameViolation[]
   brokenSubfileRefs: BrokenSubfileRef[]
@@ -732,66 +718,13 @@ export function collectScanTargets(rootDir: string): ScanTargets {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Reference-integrity check
-// ---------------------------------------------------------------------------
-
-/**
- * Match `systematic:<category>:<name>` references. The category list is
- * built at runtime from `discoverCategories`, so the final regex is assembled
- * per-invocation rather than hardcoded.
- */
-function buildReferenceRegex(categories: readonly string[]): RegExp | null {
-  if (categories.length === 0) return null
-  const escaped = categories.map(escapeRegex).join('|')
-  // Category + name both kebab-case-ish: [a-z0-9-]+
-  return new RegExp(`systematic:(${escaped}):([a-z0-9-]+)`, 'g')
-}
-
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export function checkReferenceIntegrity(
-  rootDir: string,
-  markdownFiles: readonly string[],
-  categories: readonly string[],
-): PhantomRef[] {
-  const regex = buildReferenceRegex(categories)
-  if (!regex) return []
-
-  const phantoms: PhantomRef[] = []
-
-  for (const relPath of markdownFiles) {
-    const absPath = path.join(rootDir, relPath)
-    const content = readFileSafe(absPath)
-    if (content === null) continue
-
-    const lines = content.split('\n')
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i] ?? ''
-      for (const match of line.matchAll(regex)) {
-        const [ref, category, name] = match as unknown as [
-          string,
-          string,
-          string,
-        ]
-        const targetPath = path.join(rootDir, 'agents', category, `${name}.md`)
-        if (!fs.existsSync(targetPath)) {
-          phantoms.push({
-            file: relPath,
-            line: i + 1,
-            reference: ref,
-            category,
-            name,
-          })
-        }
-      }
-    }
-  }
-
-  return phantoms
-}
+// ---------------------------------------------------------------------------
+// Skill-reference integrity check
+// ---------------------------------------------------------------------------
 
 /**
  * Match `ce:<name>` skill references (e.g. `ce:brainstorm`, `` `ce:work` ``).
@@ -3585,11 +3518,6 @@ export function checkContentIntegrity(rootDir: string): CheckResult {
     allScannedFiles,
   )
 
-  const phantomRefs = checkReferenceIntegrity(
-    rootDir,
-    targets.markdown,
-    categories,
-  )
   const phantomSkillRefs = checkSkillReferenceIntegrity(
     rootDir,
     targets.markdown,
@@ -3664,7 +3592,6 @@ export function checkContentIntegrity(rootDir: string): CheckResult {
     rootDir,
     categories,
     allowlistWarnings,
-    phantomRefs,
     phantomSkillRefs,
     staleSkillLoadNameViolations,
     brokenSubfileRefs,
@@ -3726,7 +3653,6 @@ function printResult(result: CheckResult, verbose: boolean): void {
     process.stderr.write(`drift-allowlist warning: ${w.message}\n`)
   }
 
-  printPhantomRefs(result.phantomRefs)
   printPhantomSkillRefs(result.phantomSkillRefs)
   printStaleSkillLoadNames(result.staleSkillLoadNameViolations)
   printBrokenSubfileRefs(result.brokenSubfileRefs)
@@ -3796,16 +3722,6 @@ function printResult(result: CheckResult, verbose: boolean): void {
         `hookParityViolations: ${result.hookParityViolations.length}\n` +
         `libModuleTableCompletenessViolations: ${result.libModuleTableCompletenessViolations.length}\n` +
         `exemptHits: ${result.exemptHits.length}\n`,
-    )
-  }
-}
-
-function printPhantomRefs(phantomRefs: readonly PhantomRef[]): void {
-  if (phantomRefs.length === 0) return
-  process.stderr.write(`\nPhantom references (${phantomRefs.length}):\n`)
-  for (const p of phantomRefs) {
-    process.stderr.write(
-      `  ${p.file}:${p.line}  ${p.reference}  (no such agent: agents/${p.category}/${p.name}.md)\n`,
     )
   }
 }
@@ -4079,7 +3995,6 @@ function printDocFrontmatterViolations(
 
 function totalViolations(result: CheckResult): number {
   return (
-    result.phantomRefs.length +
     result.phantomSkillRefs.length +
     result.staleSkillLoadNameViolations.length +
     result.brokenSubfileRefs.length +

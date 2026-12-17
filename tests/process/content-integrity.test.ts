@@ -218,7 +218,6 @@ describe('checkContentIntegrity — dispatch identifier wiring', () => {
       expect(result.dispatchIdentifierViolations[0]?.identifier).toBe(
         'not-a-bundled-agent',
       )
-      expect(result.phantomRefs).toEqual([])
       expect(result.phantomSkillRefs).toEqual([])
       expect(result.brokenSubfileRefs).toEqual([])
       expect(result.bannedPatterns).toEqual([])
@@ -360,7 +359,7 @@ describe('CLI', () => {
     const root = makeFixtureRepo()
     try {
       writeAgent(root, 'research', 'a')
-      writeCompliantSkill(root, 'foo', 'Clean skill. systematic:research:a\n')
+      writeCompliantSkill(root, 'foo', 'Clean skill. See the a agent.\n')
 
       const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
         cwd: REPO_ROOT,
@@ -375,12 +374,11 @@ describe('CLI', () => {
     }
   })
 
-  test('exits 1 when phantom references exist', () => {
+  test('exits 1 when a dispatch names an agent that is not bundled', () => {
     const root = makeFixtureRepo()
     try {
-      // At least one agents/ category must exist for the reference regex to build.
-      fs.mkdirSync(path.join(root, 'agents', 'research'), { recursive: true })
-      writeCompliantSkill(root, 'foo', 'systematic:research:ghost\n')
+      writeAgent(root, 'research', 'a')
+      writeCompliantSkill(root, 'foo', 'task({ subagent_type: "ghost" })\n')
 
       const result = Bun.spawnSync(['bun', SCRIPT_PATH, root], {
         cwd: REPO_ROOT,
@@ -389,7 +387,6 @@ describe('CLI', () => {
       })
 
       expect(result.exitCode).toBe(1)
-      expect(result.stderr.toString()).toContain('Phantom references')
       expect(result.stderr.toString()).toContain('ghost')
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
