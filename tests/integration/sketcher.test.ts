@@ -77,6 +77,10 @@ const BOOTSTRAP_MARKER = '<SYSTEMATIC_WORKFLOWS>'
 const SKETCHER_PROMPT_MARKER = 'You run inside a minimal framework'
 const SKETCHER = 'sketcher'
 const ORCHESTRATOR = 'orchestrator'
+// A second model of the scripted provider, for the agent overlay of the Code Mode agents group.
+const SECOND_MODEL_ID = 'systematic-host-contract-second-model'
+const PARENT_MODEL_REF = `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}`
+const SECOND_MODEL_REF = `${SCRIPTED_PROVIDER_ID}/${SECOND_MODEL_ID}`
 
 type Entry = Record<string, unknown>
 
@@ -191,14 +195,17 @@ interface HostOptions {
     cost?: { input: number; output: number }
     limit?: { context: number }
   }
+  /** Ids of more models of the scripted provider, with the same settings as `model`. */
+  extraModels?: string[]
 }
 
-/** The host config with the scripted model's price and window set. */
+/** The host config with the scripted model's price and window set, and any extra models added. */
 function withModelSettings(
   config: string,
   settings: HostOptions['model'],
+  extraModels: string[] = [],
 ): string {
-  if (settings === undefined) return config
+  if (settings === undefined && extraModels.length === 0) return config
   const parsed: unknown = JSON.parse(config)
   if (!isRecord(parsed) || !isRecord(parsed.providers)) return config
   const provider = parsed.providers[SCRIPTED_PROVIDER_ID]
@@ -206,6 +213,9 @@ function withModelSettings(
   const model = provider.models[SCRIPTED_MODEL_ID]
   if (!isRecord(model)) return config
   Object.assign(model, settings)
+  for (const id of extraModels) {
+    provider.models[id] = { name: id, ...settings }
+  }
   return JSON.stringify(parsed)
 }
 
@@ -230,6 +240,7 @@ async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
           'v2',
         ),
         options.model,
+        options.extraModels,
       ),
       undefined,
       'v2',
@@ -1935,6 +1946,288 @@ if (HOST === 'v2') {
           },
           TIMEOUT_MS,
         )
+      })
+
+      describe('Code Mode agents from a sketcher script', () => {
+        let host: SketcherHost
+        let denied: SketcherHost | undefined
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: {
+              sketcher: { enabled: true, tools: 'both' },
+              agents: { explorer: { model: SECOND_MODEL_REF } },
+            },
+            config: { experimental: { codemode_agents: true } },
+            // A price, so the meter line has a cost part a child's tokens could change.
+            model: {
+              cost: { input: 1000, output: 2000 },
+              limit: { context: 200_000 },
+            },
+            extraModels: [SECOND_MODEL_ID],
+          })
+          if (HOST_HAS_AGENTS_GUIDE) {
+            denied = await startSketcherHost({
+              systematic: {
+                sketcher: { enabled: true, tools: 'both' },
+                agents: { [SKETCHER]: { permission: { subagent: 'deny' } } },
+              },
+              config: { experimental: { codemode_agents: true } },
+            })
+          }
+        }, 600_000)
+
+        afterAll(async () => {
+          await host.stop()
+          await denied?.stop()
+        }, TIMEOUT_MS)
+
+        /** One `execute` call by a fresh sketcher session; the session id, its requests and the call's result. */
+        async function runScript(
+          on: SketcherHost,
+          directive: string,
+          code: string,
+          usage?: { prompt: number; completion: number },
+        ) {
+          on.script.on(directive, [
+            {
+              ...toolCallTurn(`${directive}-x`, 'execute', { code }),
+              ...(usage === undefined ? {} : { usage }),
+            },
+            { text: `${directive}-DONE` },
+          ])
+          const sessionID = await on.newSession(SKETCHER)
+          await on.runTurn(sessionID, `@@${directive} go`)
+          const requests = on.requestsFor(directive)
+          return {
+            sessionID,
+            requests,
+            result: toolResults(requests[1])[0] ?? '',
+          }
+        }
+
+        /** The child sessions of a session: who they belong to, the agent and the model each recorded, and their tokens. */
+        async function childSessions(on: SketcherHost, parentID: string) {
+          const listed = await on.client.session.list({ parentID })
+          const found: {
+            parentID: string | undefined
+            agent: string
+            model: string
+            inputTokens: number
+          }[] = []
+          for (const entry of listed.data) {
+            const child = await on.client.session.get({ sessionID: entry.id })
+            found.push({
+              parentID: child.parentID,
+              agent: String(child.agent),
+              model: `${child.model?.providerID}/${child.model?.id}`,
+              inputTokens: child.tokens?.input ?? 0,
+            })
+          }
+          return found
+        }
+
+        if (HOST_HAS_AGENTS_GUIDE) {
+          test(
+            'a script starts a default child that is a child session of the sketcher session and gets its text back',
+            async () => {
+              host.script.on('c1', [{ text: 'CHILD-1 says hi' }])
+              const { sessionID, result } = await runScript(
+                host,
+                'AG1',
+                'return await agent("say hi @@c1")',
+              )
+              expect(result).toBe('CHILD-1 says hi')
+              const children = await childSessions(host, sessionID)
+              expect(children).toHaveLength(1)
+              expect(children[0]?.parentID).toBe(sessionID)
+              // The host's default child agent, on the parent's model.
+              expect(children[0]?.agent).toBe('general')
+              expect(children[0]?.model).toBe(PARENT_MODEL_REF)
+              expect(host.requestsFor('c1')).toHaveLength(1)
+            },
+            TIMEOUT_MS,
+          )
+
+          test(
+            'a bundled agent is named by its bare name, runs on its overlay model when it has one and on the parent’s model when it has none',
+            async () => {
+              host.script.on('c5', [{ text: 'CHILD-5 explorer' }])
+              host.script.on('c6', [{ text: 'CHILD-6 reviewer' }])
+              const { sessionID, result } = await runScript(
+                host,
+                'AG2',
+                'const a = await agent("scan @@c5", { agent: "explorer" })\nconst b = await agent("review @@c6", { agent: "correctness-reviewer" })\nreturn [a, b]',
+              )
+              expect(JSON.parse(result)).toEqual([
+                'CHILD-5 explorer',
+                'CHILD-6 reviewer',
+              ])
+              const byAgent = Object.fromEntries(
+                (await childSessions(host, sessionID)).map((child) => [
+                  child.agent,
+                  child.model,
+                ]),
+              )
+              expect(byAgent).toEqual({
+                explorer: SECOND_MODEL_REF,
+                'correctness-reviewer': PARENT_MODEL_REF,
+              })
+              // The model the child's request named, not only the session's record.
+              expect(host.requestsFor('c5')[0]?.model).toBe(SECOND_MODEL_ID)
+              expect(host.requestsFor('c6')[0]?.model).toBe(SCRIPTED_MODEL_ID)
+            },
+            TIMEOUT_MS,
+          )
+
+          test(
+            'a child named sketcher or orchestrator is refused and starts no session and no request',
+            async () => {
+              host.script.on('c7', [{ text: 'should not run' }])
+              const { sessionID, result } = await runScript(
+                host,
+                'AG3',
+                'const out = []\nfor (const name of ["sketcher", "orchestrator"]) {\n  out.push(await agent("x @@c7", { agent: name }).catch((error) => "ERR " + error.message))\n}\nreturn out',
+              )
+              expect(JSON.parse(result)).toEqual([
+                'ERR Agent sketcher cannot run as a subagent',
+                'ERR Agent orchestrator cannot run as a subagent',
+              ])
+              expect(await childSessions(host, sessionID)).toEqual([])
+              expect(host.requestsFor('c7')).toEqual([])
+            },
+            TIMEOUT_MS,
+          )
+
+          test(
+            'a child cannot start a child of its own: the call fails inside the child and no grandchild session or request exists',
+            async () => {
+              host.script.on('c9', [
+                toolCallTurn('c9-x', 'execute', {
+                  code: 'return await agent("deeper @@c9b").catch((error) => "ERR " + error.message)',
+                }),
+                { text: 'CHILD-9 done' },
+              ])
+              host.script.on('c9b', [{ text: 'should not run' }])
+              const { sessionID, result } = await runScript(
+                host,
+                'AG4',
+                'return await agent("go @@c9")',
+              )
+              expect(result).toBe('CHILD-9 done')
+              // The child's own script saw the refusal.
+              const [childAnswer] = toolResults(host.requestsFor('c9')[1])
+              expect(childAnswer).toStartWith('ERR ')
+              const children = await childSessions(host, sessionID)
+              expect(children).toHaveLength(1)
+              expect(host.requestsFor('c9b')).toEqual([])
+            },
+            TIMEOUT_MS,
+          )
+
+          test(
+            'two children awaited together come back in one tool result',
+            async () => {
+              host.script.on('c11', [{ text: 'CHILD-11 A' }])
+              host.script.on('c12', [{ text: 'CHILD-12 B' }])
+              const { sessionID, requests, result } = await runScript(
+                host,
+                'AG5',
+                'return await Promise.all([agent("a @@c11"), agent("b @@c12")])',
+              )
+              expect(toolResults(requests[1])).toHaveLength(1)
+              expect(JSON.parse(result)).toEqual(['CHILD-11 A', 'CHILD-12 B'])
+              const children = await childSessions(host, sessionID)
+              expect(children).toHaveLength(2)
+              for (const child of children) {
+                expect(child.parentID).toBe(sessionID)
+              }
+              expect(host.requestsFor('c11')).toHaveLength(1)
+              expect(host.requestsFor('c12')).toHaveLength(1)
+            },
+            TIMEOUT_MS,
+          )
+
+          test(
+            'the request after a call that starts a child is the previous request plus the assistant, tool and meter messages, and the meter counts only the sketcher session',
+            async () => {
+              host.script.on('c13', [
+                // A big child: if its tokens counted, the line would show them.
+                {
+                  text: 'CHILD-13 big',
+                  usage: { prompt: 50_000, completion: 5000 },
+                },
+              ])
+              const { sessionID, requests } = await runScript(
+                host,
+                'AG6',
+                'return await agent("work @@c13")',
+                { prompt: 1000, completion: 100 },
+              )
+              expect(requests).toHaveLength(2)
+              const [before, after] = requests
+              expect(extendsPrevious(before, after)).toBe(true)
+              expect(roles(after).slice(roles(before).length)).toEqual([
+                'assistant',
+                'tool',
+                'user',
+              ])
+              const messages = messagesOf(after)
+              const lines = meterLines(after)
+              expect(lines).toHaveLength(1)
+              // The meter line is the last message and follows the tool message directly.
+              expect(lines[0]?.index).toBe(messages.length - 1)
+              expect(messages[(lines[0]?.index ?? 0) - 1]?.role).toBe('tool')
+              const text = lines[0]?.text ?? ''
+              expect(text).toMatch(METER_LINE)
+              // 1,000 prompt and 100 output tokens at $1,000 and $2,000 per million: $1.20. The child's 55,000 would show.
+              expect(text).toStartWith(
+                '[harness] turn 1 | context 1,000 / 200,000 tokens | total in 1,000 (cached 0) out 100 | $1.20 | ',
+              )
+              // The child did report its tokens, to its own session.
+              const [child] = await childSessions(host, sessionID)
+              expect(child?.inputTokens).toBe(50_000)
+            },
+            TIMEOUT_MS,
+          )
+
+          test(
+            'a subagent deny on sketcher refuses the call, starts nothing and leaves the host’s llm-only guide',
+            async () => {
+              if (denied === undefined) throw new Error('no denied host')
+              denied.script.on('c10', [{ text: 'should not run' }])
+              const { sessionID, requests, result } = await runScript(
+                denied,
+                'AG7',
+                'return await agent("x @@c10").catch((error) => "ERR " + error.message)',
+              )
+              expect(result).toBe('ERR Permission denied: subagent')
+              expect(await childSessions(denied, sessionID)).toEqual([])
+              expect(denied.requestsFor('c10')).toEqual([])
+              const system = systemText(requests[0])
+              expect(system).toContain('## llm() in Code Mode')
+              expect(system).not.toContain('await agent(')
+            },
+            TIMEOUT_MS,
+          )
+        } else {
+          // A host below 2.4.3 has no flag to turn on and no `agent()` global.
+          test(
+            'with the flag set, agent() is unknown to a script and no child starts',
+            async () => {
+              host.script.on('c30', [{ text: 'should not run' }])
+              const { sessionID, result } = await runScript(
+                host,
+                'AG8',
+                'return await agent("x @@c30")',
+              )
+              expect(result).toContain("Unknown identifier 'agent'")
+              expect(await childSessions(host, sessionID)).toEqual([])
+              expect(host.requestsFor('c30')).toEqual([])
+            },
+            TIMEOUT_MS,
+          )
+        }
       })
     },
   )
