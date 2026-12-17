@@ -138,7 +138,8 @@ harness:
   by `scripts/build-claude-code-plugin.ts`. The build flattens agent personas, composes an output
   style from the using-systematic skill body, the worktree placement rule and the Claude Code
   profile, emits a declarative `SessionStart` hook, and translates internal identifiers
-  (`ce:<name>`, `systematic:<category>:<name>`) into Claude Code's plugin-namespaced form. The
+  (`ce:<name>` for skills, a backticked bare `<agent-stem>` for agents) into Claude Code's
+  plugin-namespaced form. The
   generated bundle is never committed to `main` — CI publishes it to the orphan
   `claude-code-plugin` branch when a release is published. Users install it through Claude Code's
   plugin marketplace, pointed at `.claude-plugin/marketplace.json`.
@@ -316,8 +317,11 @@ These must hold at all times. CI enforces them via the content-integrity gate.
    These fields are listed in `SECURITY_OVERLAY_FIELDS` and are stripped during config merging. A
    `systematic.local.json` file has the trust of the file beside it, never project trust.
 
-4. **No phantom skill references.** Any `systematic:*` name referenced in skill or agent content
+4. **No phantom skill references.** Any `ce:<name>` skill referenced in skill or agent content
    must correspond to a real bundled skill. The content-integrity gate catches dangling references.
+   Bundled text names an agent by its bare filename stem in backticks, the form every OpenCode
+   dispatch path resolves. The gate checks `subagent_type` values and near-miss spans, not every
+   agent mention.
 
 5. **Nothing throws into the v2 host, except an invalid user-level config.** `setup` rejects on an
    invalid user-level `systematic.json` (mirroring v1's throw at load); a failing project file is
@@ -607,7 +611,7 @@ version is not evidence for another.
 ## Cross-Cutting Concerns
 
 **Content-integrity gate** (`scripts/content-integrity.ts`) — runs in the CI build job. Catches
-phantom `systematic:*` references, dispatch identifier integrity issues, frontmatter/model
+phantom `ce:<name>` skill references, dispatch identifier integrity issues, frontmatter/model
 contract violations, banned CC/CEP patterns, and stale `docs/plans/` status. Ignoring fenced code
 blocks, it flags plans marked `status: active` with at least one ticked checkbox and no unticked
 checkboxes. It does not inspect deliverables or verify that work shipped. `checkSolutionSchema`

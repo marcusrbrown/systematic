@@ -20,11 +20,9 @@ function dispatchedPersonaFiles(): string[] {
   if (start === -1 || end === -1 || end < start) {
     throw new Error('Build Agent List not found')
   }
-  const agents = [
-    ...SKILL.slice(start, end).matchAll(
-      /`systematic:document-review:([a-z-]+)`/g,
-    ),
-  ].map((m) => m[1] ?? '')
+  const agents = [...SKILL.slice(start, end).matchAll(/^- `([a-z-]+)`$/gm)].map(
+    (m) => m[1] ?? '',
+  )
   return [...new Set(agents)].map((name) => `agents/document-review/${name}.md`)
 }
 

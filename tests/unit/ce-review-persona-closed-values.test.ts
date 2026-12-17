@@ -75,7 +75,7 @@ function dispatchedPersonaFiles(): string[] {
     throw new Error('persona catalog sections not found')
   }
   const agents = [
-    ...CATALOG.slice(start, end).matchAll(/`systematic:review:([a-z-]+)`/g),
+    ...CATALOG.slice(start, end).matchAll(/^\| `[a-z-]+` \| `([a-z-]+)` \|/gm),
   ].map((m) => m[1] ?? '')
   return [...new Set(agents)].map((name) => `agents/review/${name}.md`)
 }

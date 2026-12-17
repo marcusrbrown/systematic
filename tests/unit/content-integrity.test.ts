@@ -25,7 +25,6 @@ import {
   checkLibModuleTableCompleteness,
   checkMigratedSkillIdentifiers,
   checkPlanFrontmatterParse,
-  checkReferenceIntegrity,
   checkRemovedNamesOverlap,
   checkSkillReferenceIntegrity,
   checkSkillResourcePaths,
@@ -1405,90 +1404,6 @@ describe('loadAllowlist', () => {
       expect(
         broadWarnings.some((w) => w.pathGlob === 'agents/research/**'),
       ).toBe(false)
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-})
-
-describe('checkReferenceIntegrity', () => {
-  test('resolves references that exist and flags ones that do not', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeAgent(root, 'research', 'real-agent')
-      writeSkill(
-        root,
-        'foo',
-        'See systematic:research:real-agent for details.\n' +
-          'Dispatch systematic:research:ghost-agent as needed.\n',
-      )
-
-      const targets = collectScanTargets(root)
-      const phantoms = checkReferenceIntegrity(root, targets.markdown, [
-        'research',
-      ])
-
-      expect(phantoms).toHaveLength(1)
-      expect(phantoms[0]).toMatchObject({
-        file: 'skills/foo/SKILL.md',
-        line: 2,
-        reference: 'systematic:research:ghost-agent',
-        category: 'research',
-        name: 'ghost-agent',
-      })
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('reports multiple phantoms on the same line', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeSkill(
-        root,
-        'foo',
-        'See systematic:research:a and systematic:review:b on the same line.',
-      )
-      const targets = collectScanTargets(root)
-      const phantoms = checkReferenceIntegrity(root, targets.markdown, [
-        'research',
-        'review',
-      ])
-      expect(phantoms).toHaveLength(2)
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('returns empty when categories list is empty', () => {
-    const root = makeFixtureRepo()
-    try {
-      writeSkill(root, 'foo', 'systematic:research:anything')
-      const targets = collectScanTargets(root)
-      expect(checkReferenceIntegrity(root, targets.markdown, [])).toEqual([])
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  test('auto-extends coverage when a new category is added at runtime', () => {
-    const root = makeFixtureRepo()
-    try {
-      // Category "new-category" doesn't match the legacy hardcoded regex, but
-      // the gate reads agents/ at runtime, so references resolve or fail correctly.
-      writeAgent(root, 'new-category', 'foo')
-      writeSkill(root, 'bar', 'Dispatch systematic:new-category:foo.\n')
-
-      const categories = discoverCategories(root)
-      expect(categories).toContain('new-category')
-
-      const targets = collectScanTargets(root)
-      const phantoms = checkReferenceIntegrity(
-        root,
-        targets.markdown,
-        categories,
-      )
-      expect(phantoms).toEqual([])
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }
@@ -3386,7 +3301,7 @@ describe('checkDispatchIdentifiers', () => {
         'foo',
         'Use `ce-architecture-strategist` when dispatching.\n' +
           'The path `agents/review/architecture-strategist.md` is valid.\n' +
-          'The canonical reference `systematic:review:architecture-strategist` is valid.\n' +
+          'The namespaced identifier `systematic:review:architecture-strategist` is not a near-miss.\n' +
           'Skill names `ce-plan` and `ce-review` are not agent identifiers.\n' +
           'Plain ce-architecture-strategist prose is not an inline-code token.\n',
       )
@@ -3416,11 +3331,10 @@ describe('checkContentIntegrity (top-level)', () => {
     const root = makeFixtureRepo()
     try {
       writeAgent(root, 'research', 'a')
-      writeCompliantSkill(root, 'foo', 'See systematic:research:a.\n')
+      writeCompliantSkill(root, 'foo', 'See the a agent.\n')
       writeFile(root, 'src/lib/foo.ts', '// clean\nexport const x = 1\n')
 
       const result = checkContentIntegrity(root)
-      expect(result.phantomRefs).toEqual([])
       expect(result.brokenSubfileRefs).toEqual([])
       expect(result.bannedPatterns).toEqual([])
       expect(result.frontmatterViolations).toEqual([])
@@ -3435,21 +3349,18 @@ describe('checkContentIntegrity (top-level)', () => {
     }
   })
 
-  test('reports both phantom refs and banned patterns in one pass', () => {
+  test('reports both phantom skill refs and banned patterns in one pass', () => {
     const root = makeFixtureRepo()
     try {
-      writeAgent(root, 'research', 'real')
       writeSkill(
         root,
         'foo',
-        'systematic:research:real is fine.\n' +
-          'systematic:research:phantom is not.\n' +
-          'TaskCreate is also not.\n',
+        'ce:phantom is not a skill.\n' + 'TaskCreate is also not.\n',
       )
 
       const result = checkContentIntegrity(root)
-      expect(result.phantomRefs).toHaveLength(1)
-      expect(result.phantomRefs[0]?.name).toBe('phantom')
+      expect(result.phantomSkillRefs).toHaveLength(1)
+      expect(result.phantomSkillRefs[0]?.name).toBe('phantom')
       expect(result.bannedPatterns).toHaveLength(1)
       expect(result.bannedPatterns[0]?.pattern).toBe('TaskCreate')
     } finally {
@@ -6460,15 +6371,7 @@ describe('integration: real repo', () => {
   test('content-integrity gate passes against current HEAD', () => {
     const result = checkContentIntegrity(REPO_ROOT)
 
-    // Zero phantoms, zero non-exempt banned patterns, zero warnings.
-    assertNoViolations(
-      result.phantomRefs,
-      (v) => {
-        const p = v as (typeof result.phantomRefs)[number]
-        return `${p.file}:${p.line}  ${p.reference}`
-      },
-      'Phantom references in repo',
-    )
+    // Zero non-exempt banned patterns, zero warnings.
     assertNoViolations(
       result.bannedPatterns,
       (v) => {
@@ -6553,7 +6456,6 @@ describe('integration: real repo', () => {
     expect(result.solutionSchemaViolations).toEqual([])
     expect(result.solutionLifecycleViolations).toEqual([])
 
-    expect(result.phantomRefs).toEqual([])
     expect(result.brokenSubfileRefs).toEqual([])
     expect(result.skillResourcePathViolations).toEqual([])
     expect(result.bannedPatterns).toEqual([])

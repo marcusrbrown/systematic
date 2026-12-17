@@ -205,47 +205,45 @@ Use the plan's own `Context & Research` and `Sources & References` as evidence. 
 
 For each selected section, choose the smallest useful agent set. Do **not** run every agent. Use at most **1-3 agents per section** and usually no more than **8 agents total**.
 
-Use fully-qualified agent names inside Task calls.
-
 #### 3.1 Deterministic Section-to-Agent Mapping
 
 **Requirements Trace / Open Questions classification**
-- `systematic:workflow:spec-flow-analyzer` for missing user flows, edge cases, and handoff gaps
-- `systematic:research:repo-research-analyst` (Scope: `architecture, patterns`) for repo-grounded patterns, conventions, and implementation reality checks
+- `spec-flow-analyzer` for missing user flows, edge cases, and handoff gaps
+- `repo-research-analyst` (Scope: `architecture, patterns`) for repo-grounded patterns, conventions, and implementation reality checks
 
 **Context & Research / Sources & References gaps**
-- `systematic:research:learnings-researcher` (make `scope: past-work` the first line of the prompt and `exclude: <path of the plan being deepened>` the second line) for institutional knowledge, past solved problems, and earlier plans, brainstorms and ideation docs
-- `systematic:research:framework-docs-researcher` for official framework or library behavior
-- `systematic:research:best-practices-researcher` for current external patterns and industry guidance
-- Add `systematic:research:git-history-analyzer` only when historical rationale or prior art is materially missing
+- `learnings-researcher` (make `scope: past-work` the first line of the prompt and `exclude: <path of the plan being deepened>` the second line) for institutional knowledge, past solved problems, and earlier plans, brainstorms and ideation docs
+- `framework-docs-researcher` for official framework or library behavior
+- `best-practices-researcher` for current external patterns and industry guidance
+- Add `git-history-analyzer` only when historical rationale or prior art is materially missing
 
 **Key Technical Decisions**
-- `systematic:review:architecture-strategist` for design integrity, boundaries, and architectural tradeoffs
-- Add `systematic:research:framework-docs-researcher` or `systematic:research:best-practices-researcher` when the decision needs external grounding beyond repo evidence
+- `architecture-strategist` for design integrity, boundaries, and architectural tradeoffs
+- Add `framework-docs-researcher` or `best-practices-researcher` when the decision needs external grounding beyond repo evidence
 
 **High-Level Technical Design**
-- `systematic:review:architecture-strategist` for validating that the technical design accurately represents the intended approach and identifying gaps
-- `systematic:research:repo-research-analyst` (Scope: `architecture, patterns`) for grounding the technical design in existing repo patterns and conventions
-- Add `systematic:research:best-practices-researcher` when the technical design involves a DSL, API surface, or pattern that benefits from external validation
+- `architecture-strategist` for validating that the technical design accurately represents the intended approach and identifying gaps
+- `repo-research-analyst` (Scope: `architecture, patterns`) for grounding the technical design in existing repo patterns and conventions
+- Add `best-practices-researcher` when the technical design involves a DSL, API surface, or pattern that benefits from external validation
 
 **Implementation Units / Verification**
-- `systematic:research:repo-research-analyst` (Scope: `patterns`) for concrete file targets, patterns to follow, and repo-specific sequencing clues
-- `systematic:review:pattern-recognition-specialist` for consistency, duplication risks, and alignment with existing patterns
-- Add `systematic:workflow:spec-flow-analyzer` when sequencing depends on user flow or handoff completeness
+- `repo-research-analyst` (Scope: `patterns`) for concrete file targets, patterns to follow, and repo-specific sequencing clues
+- `pattern-recognition-specialist` for consistency, duplication risks, and alignment with existing patterns
+- Add `spec-flow-analyzer` when sequencing depends on user flow or handoff completeness
 
 **System-Wide Impact**
-- `systematic:review:architecture-strategist` for cross-boundary effects, interface surfaces, and architectural knock-on impact
+- `architecture-strategist` for cross-boundary effects, interface surfaces, and architectural knock-on impact
 - Add the specific specialist that matches the risk:
-  - `systematic:review:performance-reviewer` for scalability, latency, throughput, and resource-risk analysis
-  - `systematic:review:security-reviewer` for auth, validation, exploit surfaces, and security boundary review
-  - `systematic:review:data-migrations-reviewer` for migrations, persistent state safety, consistency, and data lifecycle risks
+  - `performance-reviewer` for scalability, latency, throughput, and resource-risk analysis
+  - `security-reviewer` for auth, validation, exploit surfaces, and security boundary review
+  - `data-migrations-reviewer` for migrations, persistent state safety, consistency, and data lifecycle risks
 
 **Risks & Dependencies / Operational Notes**
 - Use the specialist that matches the actual risk:
-  - `systematic:review:security-reviewer` for security, auth, privacy, and exploit risk
-  - `systematic:review:data-migrations-reviewer` for persistent data safety, constraints, transaction boundaries, and migration realism
-  - `systematic:review:deployment-verification-agent` for rollout checklists, rollback planning, and launch verification
-  - `systematic:review:performance-reviewer` for capacity, latency, and scaling concerns
+  - `security-reviewer` for security, auth, privacy, and exploit risk
+  - `data-migrations-reviewer` for persistent data safety, constraints, transaction boundaries, and migration realism
+  - `deployment-verification-agent` for rollout checklists, rollback planning, and launch verification
+  - `performance-reviewer` for capacity, latency, and scaling concerns
 
 #### 3.2 Agent Prompt Shape
 

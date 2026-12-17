@@ -100,7 +100,7 @@ Before generating ideas, gather codebase context.
 
 Run agents in parallel and wait for every final report before you proceed, because the results are needed first. An agent has returned only when its final report arrives; a launch handle is not a result (see the active harness profile's *Dispatch results and continuation* section), and waiting is not a reason to dispatch it again:
 
-1. **Quick context scan** — dispatch `systematic:research:repo-research-analyst` with this prompt:
+1. **Quick context scan** — dispatch `repo-research-analyst` with this prompt:
 
    > Read the project's AGENTS.md (or AGENTS.md only as compatibility fallback, then README.md if neither exists), then discover the top-level directory layout using the native file-search/glob tool (e.g., `Glob` with pattern `*` or `*/*` in OpenCode). Return a concise summary (under 30 lines) covering:
    > - project shape (language, framework, top-level directory layout)
@@ -112,9 +112,9 @@ Run agents in parallel and wait for every final report before you proceed, becau
    >
    > Focus hint: {focus_hint}
 
-2. **Learnings search** — dispatch `systematic:research:learnings-researcher`, making `scope: past-work` the first line of the prompt, then a brief summary of the ideation focus.
+2. **Learnings search** — dispatch `learnings-researcher`, making `scope: past-work` the first line of the prompt, then a brief summary of the ideation focus.
 
-3. **Issue intelligence** (conditional) — if issue-tracker intent was detected in Phase 0.2, dispatch `systematic:research:issue-intelligence-analyst` with the focus hint. If a focus hint is present, pass it so the agent can weight its clustering toward that area. Run this in parallel with agents 1 and 2.
+3. **Issue intelligence** (conditional) — if issue-tracker intent was detected in Phase 0.2, dispatch `issue-intelligence-analyst` with the focus hint. If a focus hint is present, pass it so the agent can weight its clustering toward that area. Run this in parallel with agents 1 and 2.
 
    If the agent returns an error (gh not installed, no remote, auth failure), log a warning to the user ("Issue analysis unavailable: {reason}. Proceeding with standard ideation.") and continue with the existing two-agent grounding.
 
@@ -131,7 +131,7 @@ Consolidate all results into a short grounding summary. When issue intelligence 
 
 **Slack context** (opt-in) — never auto-dispatch. Route by condition:
 
-- **Tools available + user asked**: Dispatch `systematic:research:slack-researcher` with the focus hint in parallel with other Phase 1 agents. Include findings in the grounding summary.
+- **Tools available + user asked**: Dispatch `slack-researcher` with the focus hint in parallel with other Phase 1 agents. Include findings in the grounding summary.
 - **Tools available + user didn't ask**: Note in output: "Slack tools detected. Ask me to search Slack for organizational context at any point, or include it in your next prompt."
 - **No tools + user asked**: Note in output: "Slack context was requested but no Slack tools are available. Install and authenticate the Slack plugin to enable organizational context search."
 

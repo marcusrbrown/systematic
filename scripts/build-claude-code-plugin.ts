@@ -5,11 +5,11 @@
  * Generates a self-contained, EPHEMERAL `claude-code/` plugin bundle from the
  * existing `skills/` + `agents/` source. The bundle is a gitignored build
  * artifact — never committed, always regenerated. Source stays canonical and
- * phantom-validated (scripts/content-integrity.ts); this build applies a
+ * content-checked (scripts/content-integrity.ts); this build applies a
  * build-time identifier translation so generated skill/agent bodies reference
  * Claude Code's real plugin-namespaced identifiers (`systematic:<skill-dir>`,
- * `systematic:<agent-stem>`) instead of Systematic's internal `ce:<name>` /
- * `systematic:<category>:<name>` source forms.
+ * `systematic:<agent-stem>`) instead of Systematic's source forms: `ce:<name>`
+ * for skills and a backticked bare `<agent-stem>` for agents.
  *
  * The bundle is a STATIC artifact — no runtime TypeScript ships inside it.
  * CC copies plugins to a per-session cache, so every file must be
@@ -281,8 +281,8 @@ export function buildSourceInventory(rootDir: string): SourceInventory {
 
 /**
  * Candidate identifier tokens in generated bodies: bare `ce:<x>` source refs,
- * qualified `systematic:<category>:<name>` agent refs, and bare
- * `systematic:<name>` refs. Boundary-aware (word boundaries only) so partial
+ * qualified `systematic:<category>:<name>` agent refs (rewritten when present),
+ * and bare `systematic:<name>` refs. Boundary-aware (word boundaries only) so partial
  * matches inside unrelated words are never touched.
  */
 const IDENTIFIER_TOKEN_RE =
@@ -296,12 +296,45 @@ const IDENTIFIER_TOKEN_RE =
  *   systematic:<category>:<name>    -> systematic:<name>   (iff agent stem exists)
  *   systematic:<name>                (bare, left as-is; validated by
  *                                     checkGeneratedNamespace, not rewritten here)
+ *   `<agent-stem>`                  -> `systematic:<agent-stem>` (a backticked span exactly
+ *                                     equal to a bundled agent stem, outside frontmatter)
+ *
+ * Source text names an agent by its bare stem in backticks. Claude Code
+ * dispatches a plugin agent by its plugin-scoped name, so that span gets the
+ * prefix. The primary agents (`orchestrator`, `sketcher`) are not in the
+ * inventory and are never rewritten.
  *
  * Unknown/unresolvable candidates are left untouched deliberately — rewriting
  * to a guess would fabricate an identifier that doesn't exist in the bundle.
  * `checkGeneratedNamespace` catches anything left unresolved.
  */
 export function translateIdentifiers(
+  content: string,
+  inventory: SourceInventory,
+): string {
+  const translated = translateIdentifierTokens(content, inventory)
+  const frontmatter = FRONTMATTER_RE.exec(translated)?.[0] ?? ''
+  return (
+    frontmatter +
+    prefixBacktickedAgentStems(translated.slice(frontmatter.length), inventory)
+  )
+}
+
+const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/
+
+/** A single-backtick span holding only a kebab-case word, not part of a longer backtick run. */
+const BACKTICKED_WORD_RE = /(?<!`)`([a-z0-9-]+)`(?!`)/g
+
+function prefixBacktickedAgentStems(
+  body: string,
+  inventory: SourceInventory,
+): string {
+  return body.replace(BACKTICKED_WORD_RE, (match, word: string) =>
+    inventory.agentStems.has(word) ? `\`systematic:${word}\`` : match,
+  )
+}
+
+function translateIdentifierTokens(
   content: string,
   inventory: SourceInventory,
 ): string {
@@ -377,9 +410,8 @@ const QUALIFIED_RE = /\bsystematic:[a-z0-9-]+:[a-z0-9-]+\b/g
 const BARE_RE = /\bsystematic:[a-z0-9-]+\b/g
 
 /**
- * Post-translation integrity gate — the CC equivalent of
- * `checkReferenceIntegrity` in scripts/content-integrity.ts. Fails the build
- * (never emits a bundle with a dangling/untranslated reference) when:
+ * Post-translation integrity gate. Fails the build (never emits a bundle with
+ * a dangling/untranslated reference) when:
  *   - a source `ce:<name>` form survived translation,
  *   - a qualified `systematic:<category>:<name>` form survived translation,
  *   - a bare `systematic:<name>` doesn't resolve to a bundled skill or agent.

@@ -48,7 +48,7 @@ Count each category in the upstream files before you adapt, and again after. Use
 - **Banned strings.** Rewrite `AskUserQuestion`, `TaskCreate`, `Claude Code`, `CLAUDE.md`, `.claude/`, `${CLAUDE_PLUGIN_ROOT}` and upstream namespaces in harness-neutral terms. Use an exemption in `scripts/.drift-allowlist.json`, with a reason, only for historical text quoted verbatim.
 - **Force-loads.** `@file` becomes a plain `references/<file>` path.
 - **Script calls.** Every fenced block that runs a bundled script starts with `SKILL_DIR="<skill directory stated when this skill loads>";`. Never write a bare `bash scripts/x.sh`, `${CLAUDE_PLUGIN_ROOT}` or `${CLAUDE_SKILL_DIR}`. `tests/unit/skill-script-invocation.test.ts` enforces this.
-- **References.** Agents are `systematic:<category>:<name>`. Import every skill or agent the content depends on, or remove the reference. Never leave a reference dangling, and never turn a qualified ID into a bare name.
+- **References.** Name an agent by its bare filename stem in backticks. Convert an upstream `compound-engineering:<category>:<name>` to that stem, never to a `systematic:<category>:<name>` form. Import every skill or agent the content depends on, or remove the reference. Never leave a reference dangling.
 - **Upstream-only coupling.** This covers upstream settings files, `CONCEPTS.md`, skills Systematic doesn't ship, and variables nothing defines. Map each to a Systematic mechanism or leave it out. An input the user supplies becomes `$ARGUMENTS`, with an `argument-hint`. Systematic's config is a strict schema, so a skill can't read an ad hoc settings file.
 - **New agents.** A dispatched agent can't read its parent skill's files, so put anything it needs, such as a rubric, in the dispatch prompt. Decide explicitly whether to export each one as a Pi persona (`CURATED_PERSONAS` in `src/lib/pi-subagents-personas.ts`).
 - **Counts.** Update the bundled skill and agent counts in `README.md`, and any agent list README.
@@ -75,7 +75,7 @@ bun run surfaces:drift
 bun run claude-code:build
 ```
 
-`claude-code:build` translates `ce:` and qualified references for the Claude Code bundle, and it fails on anything left unresolved. `content-integrity` doesn't run that translation.
+`claude-code:build` translates `ce:` references and backticked agent stems for the Claude Code bundle, and it fails on anything left unresolved. `content-integrity` doesn't run that translation.
 
 Run the unit tests for the files you touched. A content import doesn't need integration tests. Then check `git diff --stat`: the only files beyond your own edits should be the regenerated surfaces.
 
@@ -106,6 +106,6 @@ Write the title as public prose.
 - `docs/solutions/workflow-issues/registry-drift-on-skill-description-change-2026-05-20.md`
 - `docs/solutions/integration-issues/reconciliation-sync-reference-integrity-20260417.md`
 - `docs/solutions/integration-issues/sync-cep-missing-sub-files-SyncCEP-20260219.md`
-- `docs/solutions/best-practices/qualified-persona-ids-are-canonical-validated-references-2026-07-17.md`
+- `docs/solutions/best-practices/qualified-persona-ids-are-canonical-validated-references-2026-07-17.md` (stale: bundled text now uses bare stems)
 - `docs/solutions/best-practices/anchor-bundled-script-paths-in-skill-prose-2026-08-24.md`
 - `docs/solutions/integration-issues/cross-harness-tools-frontmatter-divergence-2026-08-16.md`

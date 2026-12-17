@@ -593,6 +593,68 @@ describe('translateIdentifiers — inventory-driven rewrite', () => {
   })
 })
 
+describe('translateIdentifiers — backticked agent stems', () => {
+  const inventory = {
+    skillDirs: new Set(['ce-review']),
+    agentStems: new Set(['correctness-reviewer', 'fixer']),
+  }
+
+  test('a backticked span equal to an agent stem gets the plugin prefix', () => {
+    expect(
+      translateIdentifiers('Dispatch `correctness-reviewer` now.', inventory),
+    ).toBe('Dispatch `systematic:correctness-reviewer` now.')
+  })
+
+  test('a table cell naming an agent is rewritten', () => {
+    expect(
+      translateIdentifiers(
+        '| `correctness-reviewer` | Logic errors |',
+        inventory,
+      ),
+    ).toBe('| `systematic:correctness-reviewer` | Logic errors |')
+  })
+
+  test('a bare word outside backticks is unchanged', () => {
+    expect(
+      translateIdentifiers('The correctness-reviewer runs first.', inventory),
+    ).toBe('The correctness-reviewer runs first.')
+  })
+
+  test('a span that is not exactly a stem is unchanged', () => {
+    const text =
+      'Read `agents/review/correctness-reviewer.md`, then `report.queues.fixer` and `fixer-queue`.'
+    expect(translateIdentifiers(text, inventory)).toBe(text)
+  })
+
+  test('an already prefixed id is unchanged', () => {
+    expect(
+      translateIdentifiers(
+        'Dispatch `systematic:correctness-reviewer`.',
+        inventory,
+      ),
+    ).toBe('Dispatch `systematic:correctness-reviewer`.')
+  })
+
+  test('a stem the inventory lacks, such as a primary agent, is unchanged', () => {
+    expect(translateIdentifiers('Hand off to `orchestrator`.', inventory)).toBe(
+      'Hand off to `orchestrator`.',
+    )
+  })
+
+  test('frontmatter is left alone and the body is rewritten', () => {
+    const content =
+      '---\nname: fixer\ndescription: "Pairs with `correctness-reviewer`"\n---\nAsk `fixer` to apply it.\n'
+    expect(translateIdentifiers(content, inventory)).toBe(
+      '---\nname: fixer\ndescription: "Pairs with `correctness-reviewer`"\n---\nAsk `systematic:fixer` to apply it.\n',
+    )
+  })
+
+  test('a longer backtick run is not read as a span', () => {
+    const text = '```fixer```\n'
+    expect(translateIdentifiers(text, inventory)).toBe(text)
+  })
+})
+
 describe('buildSourceInventory', () => {
   test('collects skill dir names and agent stems from a fixture repo', () => {
     const root = makeFixtureRepo()
@@ -1049,6 +1111,72 @@ describe('real repo: ce:review validator ships in the Claude Code skill tree', (
     expect(packaged?.equals(fs.readFileSync(path.join(REPO_ROOT, rel)))).toBe(
       true,
     )
+  })
+})
+
+describe('real repo: agent names in the Claude Code bundle', () => {
+  const files = generatePluginFiles(
+    REPO_ROOT,
+    PLACEHOLDER_VALIDATOR_BUNDLE,
+    PLACEHOLDER_SEARCH_BUNDLE,
+  )
+  const inventory = buildSourceInventory(REPO_ROOT)
+
+  test('source names agents by backticked bare stem and the build prefixes them', () => {
+    const source = fs.readFileSync(
+      path.join(REPO_ROOT, 'skills/ce-review/SKILL.md'),
+      'utf8',
+    )
+    const built = files.get('skills/ce-review/SKILL.md')?.toString('utf8') ?? ''
+    const prefixed = [...built.matchAll(/`systematic:([a-z0-9-]+)`/g)].filter(
+      (m) => inventory.agentStems.has(m[1] ?? ''),
+    )
+
+    expect(source).toContain('`correctness-reviewer`')
+    expect(prefixed.length).toBeGreaterThan(0)
+    expect(built).toContain('`systematic:correctness-reviewer`')
+    expect(built).not.toContain('`correctness-reviewer`')
+  })
+
+  test('no translated Markdown file keeps a bare agent stem in backticks, and prefixed stems are present', () => {
+    const bareStems: { relPath: string; span: string }[] = []
+    let prefixedCount = 0
+
+    for (const [relPath, content] of files) {
+      if (!relPath.endsWith('.md')) continue
+      for (const [, span = ''] of content
+        .toString('utf8')
+        .matchAll(/(?<!`)`([^`\n]+)`(?!`)/g)) {
+        if (inventory.agentStems.has(span)) bareStems.push({ relPath, span })
+        const prefix = 'systematic:'
+        if (
+          span.startsWith(prefix) &&
+          inventory.agentStems.has(span.slice(prefix.length))
+        ) {
+          prefixedCount++
+        }
+      }
+    }
+
+    expect(bareStems).toEqual([])
+    expect(prefixedCount).toBeGreaterThan(0)
+    expect(
+      files.get('skills/ce-review/SKILL.md')?.toString('utf8') ?? '',
+    ).toContain('`report.queues.fixer`')
+  })
+
+  test('the bundle holds no three-part agent form', () => {
+    for (const [relPath, content] of files) {
+      if (relPath.startsWith('bin/')) continue
+      expect({
+        relPath,
+        hits: content
+          .toString('utf8')
+          .match(
+            /systematic:(?:design|document-review|research|review|workflow):[a-z0-9-]+/g,
+          ),
+      }).toEqual({ relPath, hits: null })
+    }
   })
 })
 
