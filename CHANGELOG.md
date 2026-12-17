@@ -4,6 +4,38 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.44.1](https://github.com/marcusrbrown/systematic/compare/v3.44.0...v3.44.1) (2026-12-17)
+
+### Bug Fixes
+
+* **skills:** name agents by bare stem in bundled text ([#1778](https://github.com/marcusrbrown/systematic/issues/1778)) ([861d449](https://github.com/marcusrbrown/systematic/commit/861d449cd4c7d3a497d683c0cd9b024af62fcfa7))
+
+### Build System
+
+* **dev:** bump semantic-release to 26.0.2 and @semantic-release/exec to 8.0.0 ([#1769](https://github.com/marcusrbrown/systematic/issues/1769)) ([78a0574](https://github.com/marcusrbrown/systematic/commit/78a057406570a4b380e7b92ca73315573823e6d8))
+* **dev:** pin OpenCode v2 to 2.6.1 ([#1776](https://github.com/marcusrbrown/systematic/issues/1776)) ([168e657](https://github.com/marcusrbrown/systematic/commit/168e657364733c8df8ec7e788cedadff80be7b1f))
+* **dev:** resolve semver to a patched version ([#1764](https://github.com/marcusrbrown/systematic/issues/1764)) ([933b57f](https://github.com/marcusrbrown/systematic/commit/933b57f69e383e951d5a1756354a86ad28e2f208))
+
+### Documentation
+
+* **guides:** describe OpenCode's own subagents beside the bundled ones ([#1775](https://github.com/marcusrbrown/systematic/issues/1775)) ([4ce9a44](https://github.com/marcusrbrown/systematic/commit/4ce9a44f8ff03ab9fcc600db8076b1037a315b67))
+* **sketcher:** say how a script starts subagents and what the usage line counts ([#1770](https://github.com/marcusrbrown/systematic/issues/1770)) ([4214541](https://github.com/marcusrbrown/systematic/commit/4214541fbfb5ed57e6222d24b02b24f14fd3bc8a))
+* **solutions:** cite tests by name and mark cites to removed tests ([#1767](https://github.com/marcusrbrown/systematic/issues/1767)) ([c44f825](https://github.com/marcusrbrown/systematic/commit/c44f8258d16196ae0b5cad81bd4fdf4e94cda78d))
+* **solutions:** correct cites to moved tests and the isolate-agent default ([#1765](https://github.com/marcusrbrown/systematic/issues/1765)) ([2becb6e](https://github.com/marcusrbrown/systematic/commit/2becb6e0f48a19bd014cb79836a8b87d19a2ee3f))
+
+### Continuous Integration
+
+* run CI and the release job on Node 26 ([#1766](https://github.com/marcusrbrown/systematic/issues/1766)) ([413ded9](https://github.com/marcusrbrown/systematic/commit/413ded957b71fa5f6162ef6971a266d85b543da6))
+
+### Miscellaneous Chores
+
+* **connect:** remove the one-time stamp-revisions operation ([#1753](https://github.com/marcusrbrown/systematic/issues/1753)) ([c26fb1c](https://github.com/marcusrbrown/systematic/commit/c26fb1c6287f3ead271e29e8a82d3e12bb0c4b52))
+* **deps:** update bfra-me/.github to v4.50.0 ([#1773](https://github.com/marcusrbrown/systematic/issues/1773)) ([6d3132a](https://github.com/marcusrbrown/systematic/commit/6d3132a624b98a9330aee49b60b00e61c27499e1))
+* **deps:** update dependency @biomejs/biome to v2.6.11 ([#1750](https://github.com/marcusrbrown/systematic/issues/1750)) ([e61e2e8](https://github.com/marcusrbrown/systematic/commit/e61e2e87b3c721b65889f192de40604790b8ef78))
+* **deps:** update fro-bot/agent to v0.167.0 ([#1768](https://github.com/marcusrbrown/systematic/issues/1768)) ([b05371d](https://github.com/marcusrbrown/systematic/commit/b05371d22303accf643ff319fde2d15a144fbecb))
+* **deps:** update fro-bot/agent to v0.167.1 ([#1772](https://github.com/marcusrbrown/systematic/issues/1772)) ([3cc3113](https://github.com/marcusrbrown/systematic/commit/3cc3113e552b611fb32e0cff75d8b3bb3cb9bd8a))
+* **dev:** update dependency rimraf to v6.1.5 ([#1758](https://github.com/marcusrbrown/systematic/issues/1758)) ([624b45f](https://github.com/marcusrbrown/systematic/commit/624b45f533d90c47ad3a1fa6bf7aef7679b23bd0))
+
 ## [3.44.0](https://github.com/marcusrbrown/systematic/compare/v3.43.3...v3.44.0) (2026-12-16)
 
 ### Features
