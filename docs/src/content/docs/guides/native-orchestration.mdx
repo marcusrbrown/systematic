@@ -166,6 +166,23 @@ Both are also denied the three child-control tools. On v2 a session-level allow 
 - **v1:** each file carries `task: deny`, and the host's default subagent depth limit (`subagent_depth`, 1) stops a child from nesting. Both are defaults, not a guard. An operator overlay that grants `task` to either role, or a higher `subagent_depth`, allows nesting.
 - **v2:** the tool guard refuses both roles the `subagent` tool, the three child-control tools, `automation_create` and `automation_resume`, whatever the session's permission rules say. If the guard cannot register, the two roles are left out of the plan with the other guarded agents.
 
+## OpenCode's own subagents
+
+OpenCode ships two subagents of its own, `general` and `explore`. They are separate from Systematic's `fixer` and `explorer`. When all four are enabled, the host lists all four to a model that can dispatch (on v2 the list is built in the host's `subagent` tool, and it leaves out hidden agents and any the dispatching agent's permissions deny).
+
+- **`explore` is read-only; `explorer` is not.** On v2 `explore` denies every tool except shell, grep, glob, read, `webfetch` and `websearch`, and its prompt forbids creating files, including temporary files and reports. `explorer` may write scratch files and briefs, run builds and tests, and use `systematic_search` and the skill tools. It is denied dispatch only.
+- **Where a model is set.** `agents.<name>.model` in `systematic.json` applies to bundled agents only. A host agent's name there is rejected when the config loads, so `agents.general` and `agents.explore` fail with an unrecognized key. Set a host agent's model in the OpenCode config. On v2 that is `agents.<name>.model`, written `provider/model` or `provider/model#variant`. On v1 it is `agent.<name>.model` plus a separate `variant`.
+- **`disabled_agents` does not reroute.** It removes a bundled agent and its routing line from the orchestrator prompt. It does not send that work to `general` or `explore`.
+
+```jsonc title="OpenCode config (v2)"
+{
+  "agents": {
+    "general": { "model": "provider-a/model-a#variant" },
+    "explore": { "model": "provider-b/model-b" }
+  }
+}
+```
+
 ## Council
 
 The council is a procedure the orchestrator follows, not an agent. It sends the same brief to each seat, records one entry per seat with a status (valid, failed, malformed or unavailable), and synthesizes from the valid entries only. Partial coverage is labeled. With no usable entry it makes no recommendation. Dissent stays attributed to its seat, and a seat that exhausts its retries counts as failed. Seats that share a provider run one at a time.
