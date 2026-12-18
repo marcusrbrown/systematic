@@ -1,6 +1,7 @@
 ---
 title: An eval of a multi-agent workflow must run the real system, not a rewritten one
 date: 2026-11-16
+last_updated: 2026-12-18
 category: best-practices
 module: skill-evals
 problem_type: best_practice
@@ -11,11 +12,13 @@ symptoms:
   - "A fix for config leakage forced every subagent onto one model"
   - "The treatment arm loaded the method in every attempt, and most attempts were cut off by the time limit"
   - "A first screen ran in a workspace without the files the fixtures read, so most attempts hit failed tool calls"
+  - "A child ran on the parent's model because the agent a live parent chose had no model mapping"
 applies_when:
   - "Evaluating a workflow that dispatches subagents, such as ce:review, through the real OpenCode host"
   - "Comparing two skill-text trees, or a plugin on against off, with recorded sessions"
   - "Setting the attempt time limit or the credential route for a paid campaign"
   - "Replaying a seeded session in a sandboxed workspace"
+  - "Comparing agents with a live parent that chooses which subagent to dispatch"
 tags:
   - evals
   - isolation
@@ -52,6 +55,12 @@ An evaluation of a skill edit ran `ce:review` through the real OpenCode host, wi
 
 7. **Prove the sandbox lets the workflow's own commands run, at no cost, before a paid run.** Two environment refusals followed the workspace fix: 18 shell heredocs failed because zsh writes a heredoc's temp file under `$TMPPREFIX` (`/tmp/zsh` by default), outside the write sandbox, and 18 reads of installed skill files failed under `external_directory: deny`. Point `TMPPREFIX` into the attempt's directory, and allow only the directory skills load from. A scripted-provider run on the real host, which costs nothing, shows that a heredoc and both skill reads complete and that `/etc/hosts` is still refused.
 
+8. **Map every agent a live parent could dispatch, and gate on the host's resolved registry.** A comparison of the bundled `fixer` agent with the host's `general` mapped only those two agents to the child model. In the first paid session the live orchestrator dispatched `explorer`, which had no mapping and so inherited the parent's larger model. The check from item 3 caught it. The repair has three parts. Give every bundled subagent a model overlay, with the list read at run time from the packed plugin's agent files, and set the host's own subagents in the host config. A category overlay is the wrong tool where the category also holds a primary agent. Before any paid call, read the host's registry and stop if any subagent would resolve to another model, and stop too if the registry holds far fewer agents than expected, so the check cannot pass on an empty list. Label an attempt whose parent or child ran on another model as an infrastructure failure and do not score it. One gap stays open: council seats are created at run time and are not in the agent files, so this check does not see them.
+
+9. **Read limits and sampling fields from the request, not from the configuration.** The same comparison reported a 32,000-token output cap. The request log showed 128,000 on every attempt, which is the model's catalogue default: the cap existed only in the write-up. Set the cap in one place, and have a free probe against a stub upstream stop the run when the cap on the request differs from the configured one. Check it again on each session's own requests. Sampling fields need the same reading. `fixer` declares a temperature, and the host did not forward one for the model in use, so a difference the configuration implied did not exist between the arms.
+
+10. **Treat an isolation statement as a claim to check.** The attempts ran in containers, and the write-up said the acceptance tests did too. They ran on the host machine, executing files a model had edited. Run acceptance in a container with no network and a read-only file system, and confirm where it ran from the run's own record.
+
 A skill edit that needs only wording checks does not need an eval. Use `writing-skills` RED/GREEN scenarios, and build an eval only when someone asked to measure ([Size a skill refresh to the ask](../workflow-issues/size-a-skill-refresh-to-the-ask-2026-10-25.md)).
 
 ## Related
@@ -61,4 +70,5 @@ A skill edit that needs only wording checks does not need an eval. Use `writing-
 - [Evaluate a model-driven tool with a pre-registered protocol](pre-registered-evaluation-of-a-model-driven-tool-2026-11-09.md) covers outcome labels, seeds and judges for the same kind of eval.
 - [Prove a dispatched subagent reached a plugin tool on a real host](prove-a-dispatched-subagent-reached-a-plugin-tool-on-a-real-host-2026-10-31.md) is the integration-test counterpart for a child session.
 - [Eval fixtures need headroom](https://github.com/marcusrbrown/metacogs/blob/main/docs/solutions/best-practices/eval-fixture-headroom-baseline-screen-before-skill-arm-2026-10-29.md) (metacogs) covers screening a baseline before a treatment arm.
-- `.agents/skills/running-with-without-evals/SKILL.md` and `tests/manual/with-without-eval/run-arm.sh` are the harness.
+- [A session-level allow overrides an agent's deny](../integration-issues/opencode-v2-session-allow-overrides-agent-deny-2026-11-09.md): a blanket session allow in a harness hides the permission difference between two agents.
+- `.agents/skills/running-with-without-evals/SKILL.md` and `tests/manual/with-without-eval/run-arm.sh` are the harness. Items 8 to 10 come from a separate scratch harness that is not in the repository; issue #1777 records that comparison's result.
