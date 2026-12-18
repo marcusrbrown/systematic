@@ -13,6 +13,7 @@ tags:
   - content-integrity
   - content-integrity-gate
 last_refreshed: 2026-11-05
+last_updated: 2026-12-18
 environment: 'Systematic plugin / CEP upstream sync / reconciliation-only policy'
 symptoms:
   - 'Three bundled skills (`ce-brainstorm`, `ce-ideate`, `ce-plan`) dispatch `systematic:research:slack-researcher` but no such agent exists in `agents/research/`'
@@ -95,14 +96,16 @@ done < <(grep -rhoE 'systematic:(research|review|workflow|design|docs|document-r
 [ $MISSING -gt 0 ] && echo "FAIL: $MISSING phantom refs" && exit 1
 ```
 
-This logic is now implemented in `scripts/content-integrity.ts` (the `checkReferenceIntegrity` check) and runs on every CI build.
+`scripts/content-integrity.ts` does not contain this script's check: there is no `checkReferenceIntegrity`, and no rule validates a `systematic:<category>:<name>` reference against `agents/<category>/<name>.md`. What the gate checks for agent and skill references is listed below.
 
 **If doing future reconciliation-only syncs**, always include this step — either in the sync tooling itself, or as a post-sync verification in the calling workflow. The sync tooling that previously existed (`convert-cc-defs` skill, `check-cep-upstream.ts` script) never had a reference-integrity step, and neither did the CLI `convert` command (removed in v3.0.0, commit `a8dd8763`). Imports now follow `.agents/skills/importing-upstream-content/SKILL.md`, which ends with `bun scripts/content-integrity.ts`.
 
-**CI drift gate should include reference integrity** (not just string patterns). This is now implemented in `scripts/content-integrity.ts`, which runs on every CI build and asserts:
+**CI drift gate should include reference integrity** (not just string patterns). `scripts/content-integrity.ts` runs on every CI build and asserts:
 
 1. Zero known-stale CEP/CC patterns in actionable source files
-2. Every `systematic:*` reference resolves to an existing file
+2. Every `subagent_type` value in `skills/` and `agents/` text is a bundled agent stem, and a backticked token that ends in `-<stem>` without being a stem fails as a near miss (`checkDispatchIdentifiers`). A bare agent name in prose is not validated.
+3. Every `ce:<name>` reference resolves to a `skills/ce-<name>/` directory (`checkSkillReferenceIntegrity`)
+4. Every sub-file path in a `SKILL.md`, and every backticked `references/`, `scripts/` or `assets/` path in a nested skill file, resolves to a real file (`checkSubfileReferences`, `checkSkillResourcePaths`)
 
 **Prefer explicit import over implicit reference** when pulling upstream updates. If an update introduces a new reference that doesn't resolve locally, either:
 - Import the referenced definition (and its transitive refs), or

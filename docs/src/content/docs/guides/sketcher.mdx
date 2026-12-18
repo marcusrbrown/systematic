@@ -48,7 +48,7 @@ If the host cannot offer the setting as written, one diagnostic per session says
 
 ## Starting subagents from a script
 
-`sketcher` has no `subagent` tool, but a script run through `execute` can start subagents with the host's `agent()` global. This is a host feature you opt into: it needs the host flag `experimental.codemode_agents` (host 2.4.3 or later) and `sketcher.tools` set to `execute` or `both`.
+`sketcher` has no `subagent` tool, but a script run through `execute` can start subagents with the host's `agent()` global. This is a host feature you opt into: it needs the host flag `experimental.codemode_agents` (host 2.4.3 or later) and `sketcher.tools` set to `execute` or `both`. `experimental.codemode_agents` is a host setting, so every agent that has `execute` gets the host's guide for these functions, not only `sketcher`.
 
 ```jsonc title="OpenCode config"
 {
