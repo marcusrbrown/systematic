@@ -505,18 +505,18 @@ Writes the final learning directly into `docs/solutions/`.
 Based on problem type, these agents can enhance documentation:
 
 ### Code Quality & Review
-- **systematic:kieran-typescript-reviewer**: Reviews code examples for TypeScript best practices
-- **systematic:code-simplicity-reviewer**: Ensures solution code is minimal and clear
-- **systematic:pattern-recognition-specialist**: Identifies anti-patterns or repeating issues
+- **`systematic:kieran-typescript-reviewer`**: Reviews code examples for TypeScript best practices
+- **`systematic:code-simplicity-reviewer`**: Ensures solution code is minimal and clear
+- **`systematic:pattern-recognition-specialist`**: Identifies anti-patterns or repeating issues
 
 ### Specific Domain Experts
-- **systematic:performance-reviewer**: Analyzes performance_issue category solutions
-- **systematic:security-reviewer**: Reviews security_issue solutions for vulnerabilities
-- **systematic:data-migrations-reviewer**: Reviews database_issue migrations and queries
+- **`systematic:performance-reviewer`**: Analyzes performance_issue category solutions
+- **`systematic:security-reviewer`**: Reviews security_issue solutions for vulnerabilities
+- **`systematic:data-migrations-reviewer`**: Reviews database_issue migrations and queries
 
 ### Enhancement & Research
-- **systematic:best-practices-researcher**: Enriches solution with industry best practices
-- **systematic:framework-docs-researcher**: Links to framework/library documentation references
+- **`systematic:best-practices-researcher`**: Enriches solution with industry best practices
+- **`systematic:framework-docs-researcher`**: Links to framework/library documentation references
 
 ### When to Invoke
 - **Auto-triggered** (optional): Agents can run post-documentation for enhancement

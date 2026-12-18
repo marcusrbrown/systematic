@@ -134,7 +134,7 @@ Name each family in three to five plain words of your own. If `ruleCount` is 0, 
 
 ## Step 5: Dispatch one family at a time
 
-Delegate to the agent named `connections-researcher`, one family per dispatch and one dispatch at a time. The agent already holds its instructions and its answer format. Send this block, filled from the helper's values, and nothing else: no instruction of your own, no paraphrase of the task, no lock, nonce or pid. The one optional section below is helper output, so it adds no text of yours.
+Delegate to the agent named `systematic:connections-researcher`, one family per dispatch and one dispatch at a time. The agent already holds its instructions and its answer format. Send this block, filled from the helper's values, and nothing else: no instruction of your own, no paraphrase of the task, no lock, nonce or pid. The one optional section below is helper output, so it adds no text of yours.
 
 ```text
 run: <runId>

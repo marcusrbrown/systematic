@@ -205,8 +205,6 @@ Use the plan's own `Context & Research` and `Sources & References` as evidence. 
 
 For each selected section, choose the smallest useful agent set. Do **not** run every agent. Use at most **1-3 agents per section** and usually no more than **8 agents total**.
 
-Use fully-qualified agent names inside Task calls.
-
 #### 3.1 Deterministic Section-to-Agent Mapping
 
 **Requirements Trace / Open Questions classification**

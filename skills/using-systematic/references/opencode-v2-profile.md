@@ -36,9 +36,7 @@ subagent({ agent: "systematic-implementer", sessionID: "<prior-session-id>", des
 Skill text that names OpenCode's `task` tool with `subagent_type` means the `subagent` tool with `agent` on this host, and `task_id` means `sessionID`.
 
 `agent` takes a bare agent stem — OpenCode registers bundled agents under
-their filename stem, not a namespaced identifier. Prose that *refers* to an agent
-uses the canonical `systematic:<category>:<name>` form instead, which the
-content-integrity gate validates against real agent files. Leave `model` unset
+their filename stem. Leave `model` unset
 unless the user names a model.
 
 ### Dispatch results and continuation
