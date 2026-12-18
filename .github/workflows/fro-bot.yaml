@@ -295,10 +295,10 @@ env:
       and moves with a lockfile refresh.
     - GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c (glob 13.x): every 13.x copy
       is affected and the fix is glob 14.0.6. The copies are 13.0.5 under
-      `@opencode/util` (exact pin) and under the `@npmcli/*` and `cacache`
-      copies it pulls in (`^13` ranges), and 13.0.7 bundled inside npm 12.2.3
-      (`^13.0.6`), all dev chains. Glob 14 is a major that those ranges and the
-      pin block.
+      `@opencode/util` (exact pin), 13.0.7 under `@npmcli/map-workspaces`,
+      `@npmcli/package-json` and `cacache` (`^13` ranges), and 13.0.7 bundled
+      inside npm 12.2.3 (`^13.0.6`), all dev chains. Glob 14 is a major that
+      those ranges and the pin block.
     - GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (minimatch 10.2.5 and
       10.2.6): only the copies under two dev chains. One is npm 12.2.3 and its
       tooling (`npm`, `glob`, `@npmcli/arborist`, `libnpmdiff`), which
