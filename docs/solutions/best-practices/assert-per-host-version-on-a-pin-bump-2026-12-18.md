@@ -93,7 +93,7 @@ The relaxed form to avoid:
 expect(childAnswer).toMatch(/GRANDCHILD-9 ran|^ERR /)
 ```
 
-A trap in this repository: `tests/unit/opencode-pin.test.ts` fails when any file under `scripts/` or `tests/` contains a pinned version as a literal, comments included. A comment that named the range between two pins failed it. Word a comment by the threshold ("below the version that introduced it"), and check that a gate's threshold literal does not equal a current pin or floor. When a later pin lands on a threshold, that literal has to change.
+A trap in this repository: `tests/unit/opencode-pin.test.ts` fails when any `.ts` file under `scripts/` or `tests/` contains a pinned version as a literal, comments included. A comment that named the range between two pins failed it. Word a comment by the threshold ("below the version that introduced it"), and check that a gate's threshold literal does not equal a current pin or floor. When a later pin lands on a threshold, keep the boundary and change only how it is written: moving the threshold would select the wrong assertion on the first version that has the behaviour.
 
 ## Related
 
