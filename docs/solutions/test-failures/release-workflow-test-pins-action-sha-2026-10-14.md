@@ -12,7 +12,7 @@ root_cause: logic_error
 resolution_type: test_fix
 severity: medium
 tags: [renovate, github-actions, sha-pinning, workflow-tests, test-fix, regex-manager, host-floor]
-last_updated: 2026-11-16
+last_updated: 2026-12-18
 ---
 
 # A workflow test asserted an exact action SHA, so every Renovate bump failed the Test check
@@ -66,7 +66,7 @@ The workflows pin every action to a full commit SHA, and Renovate owns which SHA
 - Workflow tests pin invariants: which action a step uses, step ids, inputs, secret wiring, and that actions are SHA-pinned. They never pin a value a dependency bot rotates.
 - Before adding a per-step assertion, check whether a file-wide test already covers the invariant.
 - Before merging a workflow test, apply a dependency bump to the workflow and re-run it. The test should still pass.
-- Tests check behavior at the current version, never the version itself. A test that compares a restated version with a pin adds a hand step to every bump and proves nothing the real-host jobs do not. When one fails on a Renovate PR, delete it.
+- Tests check behavior at the current version, never the version itself. A test that compares a restated version with a pin adds a hand step to every bump and proves nothing the real-host jobs do not. When one fails on a Renovate PR, delete it. The anti-pattern is a copy of a pin that rotates. A fixed behaviour threshold that selects assertions across the supported host versions is not a copy of a pin; see [`assert-per-host-version-on-a-pin-bump-2026-12-18.md`](../best-practices/assert-per-host-version-on-a-pin-bump-2026-12-18.md).
 - Decide first what a version in source means. If it must equal a pin, it gets a `renovate:` annotation and a regex manager, so Renovate moves both together and `postUpgradeTasks` regenerates whatever depends on it. If it records the lowest version where something was observed, it is a floor: it follows no pin, and it gets no annotation.
 
 ## The same failure with a version restated in source

@@ -1,6 +1,7 @@
 ---
 title: Build and publish a harness plugin from CI instead of committing it
 date: 2026-07-18
+last_updated: 2026-12-18
 category: best-practices
 module: claude-code-harness
 problem_type: architecture_pattern
@@ -27,7 +28,7 @@ applies_when:
 
 Systematic ships the same skills and agents to three harnesses. OpenCode and Pi load them through a runtime plugin, but Claude Code consumes a **plugin bundle**: a directory (`.claude-plugin/plugin.json` + `skills/` + `agents/` + `output-styles/` + `hooks/`) that the host copies to a cache on install. Two forces collide:
 
-1. Claude Code namespaces plugin skills as `systematic:<skill-dir>` and subagents as `systematic:<agent-stem>` — different from Systematic's canonical `ce:<name>` and `systematic:<category>:<name>` reference forms.
+1. Claude Code namespaces plugin skills as `systematic:<skill-dir>` and subagents as `systematic:<agent-stem>` — different from Systematic's source forms: `ce:<name>` for skills and a backticked bare stem for agents.
 2. The plugin files must exist at an install source (a git ref the marketplace points at), but committing 148 copied skill/agent files into `main` duplicates the source of truth and rots.
 
 The first implementation committed the generated bundle plus a drift check. That was the wrong instinct — it put copies in `main`. The shipped pattern removes them entirely.
@@ -36,11 +37,12 @@ The first implementation committed the generated bundle plus a drift check. That
 
 **Build to gitignored staging; never commit the bundle.** `scripts/build-claude-code-plugin.ts` generates the bundle into `claude-code/`, which is gitignored build-only staging (`.gitignore`; assert `git ls-files claude-code/` is 0 in CI/tests). There is no committed artifact, so there is no drift check — the build *is* the source of truth.
 
-**Translate identifiers on generated output only; keep source canonical.** The build rewrites references in the *generated* bodies to the host's namespace, leaving source untouched (source stays phantom-validated by `checkReferenceIntegrity`). Rules, inventory-driven and boundary-aware:
+**Translate identifiers on generated output only; keep source canonical.** The build rewrites references in the *generated* bodies to the host's namespace, leaving source untouched. Source names an agent by a backticked bare stem, and no gate rule validates that stem (`checkReferenceIntegrity` does not exist; `scripts/content-integrity.ts` checks `subagent_type` values and `-<stem>` near misses only). Rules in `translateIdentifiers`, inventory-driven and boundary-aware:
 
 - `ce:<x>` → `systematic:ce-<x>` when `skills/ce-<x>/` exists
-- `systematic:<category>:<name>` → `systematic:<name>` when the flattened agent stem exists
-- bare `systematic:<name>` kept only if it resolves to a bundled skill dir or agent stem
+- a single-backtick span that exactly equals a bundled agent stem → `` `systematic:<stem>` ``, outside frontmatter
+- a leftover three-part `systematic:<category>:<name>` → `systematic:<name>` when the agent stem exists; source text does not use that form
+- bare `systematic:<name>` is left as-is and checked by `checkGeneratedNamespace`
 
 Candidate matching uses a boundary-aware regex (`\b(?:ce:[a-z0-9-]+|systematic:[a-z0-9-]+(?::[a-z0-9-]+)?)\b`), and each candidate is looked up in an inventory built from the real discovered components — unknown tokens are never fabricated. A generated-namespace integrity gate (`checkGeneratedNamespace`) fails the build if any untranslated `ce:` form, leftover qualified ref, or unresolvable bare id survives. This is the build-output analogue of the source reference-integrity gate.
 
@@ -92,7 +94,7 @@ esac
 ## Related
 
 - [neutral-v1 marker + migrated-set identifier gate](./neutral-v1-marker-migrated-set-identifier-gate-2026-07-17.md) — sibling gate concept. Boundary: that gate operates on source marked `neutral-v1`; this translation operates only on *generated* output. Do not extend either to rewrite canonical source IDs.
-- [Qualified persona IDs are canonical validated references](./qualified-persona-ids-are-canonical-validated-references-2026-07-17.md) — the canonical complement: source keeps qualified IDs (phantom-validated); the CC build translates them only in generated output, preserving validation coverage on both sides.
+- [Bundled text names an agent by the bare stem the dispatching host resolves](./bundled-text-names-agents-by-the-bare-stem-hosts-resolve-2026-12-18.md) — the source form for agent names; the CC build prefixes the bare stem only in generated output.
 - [reconciliation-sync reference integrity](../integration-issues/reconciliation-sync-reference-integrity-20260417.md) — origin of the reference-integrity checks; the source-side skill-ref gate added in this arc is its descendant.
 - [OpenCode plugin named exports break the loader](../integration-issues/opencode-plugin-named-exports-break-loader-2026-05-11.md) — published-artifact shape gate; packaging precedent.
 - [Typed config validation via build-time codegen](./typed-config-validation-build-time-codegen-2026-05-16.md) and [Registry drift on skill description change](../workflow-issues/registry-drift-on-skill-description-change-2026-05-20.md) — generated-artifact precedents.
