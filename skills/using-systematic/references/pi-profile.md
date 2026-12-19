@@ -39,7 +39,7 @@ systematic_delegate({
 
 `disabled_agents` and `agents.<name>.disable` do not reach packaged personas. Turn one off with `/agents → Disable`, or all with `packageAgents: false` in `subagents.json`.
 
-Tested against pi-subagents 0.22.0 on Pi 1.3.0. Versions outside the tested range are unsupported but nonfatal.
+Tested against pi-subagents 0.27.0 on Pi 1.10.0. Versions outside the tested range are unsupported but nonfatal.
 
 ```bash
 systematic pi-subagents preview [--scope project|global]
