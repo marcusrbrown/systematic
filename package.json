@@ -128,7 +128,7 @@
     "@tintinweb/pi-subagents": "0.27.0",
     "@types/bun": "latest",
     "@types/node": "26.6.12",
-    "agent-browser": "0.39.4",
+    "agent-browser": "0.45.1",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "conventional-changelog-conventionalcommits": "10.4.1",
