@@ -2,7 +2,7 @@
 title: "A real-host CI job catches launcher, stdin, and signal bugs that every offline gate passes"
 module: integration-test-harness
 date: 2026-09-06
-last_updated: 2026-10-28
+last_updated: 2026-12-18
 problem_type: workflow_issue
 component: testing_framework
 severity: medium
@@ -59,7 +59,7 @@ bugs no offline gate could reach; one of them had passed a full local real-host 
    expect(firstHostGroup).toContain(loadedPids[0])
    ```
 
-   `processGroupMemberPids` reads `ps -eo pid,pgid` (portable across BSD and GNU `ps`). Recording
+   Reading `ps -eo pid,pgid` is a portable way to list group members (BSD and GNU `ps`). Recording
    `process.ppid` in the probe and asserting `pid === launcher || ppid === launcher` is a valid
    shell-free alternative. Leave `host.pid` meaning the group leader — reaping depends on it.
 
@@ -91,12 +91,20 @@ bugs no offline gate could reach; one of them had passed a full local real-host 
    alongside pins for two hazards the same fixture work surfaced (a `Bun.serve` + sync-spawn
    deadlock on the test thread, and group reaping on timeout) and, in
    `tests/process/opencode-host-no-spawn.test.ts`, the invariant that importing the fixture
-   spawns nothing. The other three bugs are guarded only by the integration tests that fixed
-   them; the bare-binary and `process.emit` classes are pinnable host-free by a source scan over
-   `tests/integration/` and `scripts/` (no argv beginning with bare `opencode`; no `process.emit`
-   of a terminal signal) — `tests/manual/` is excluded because its human-run probes intentionally
-   use the developer's own `opencode`. That guard is queued follow-up. Prove each pin bidirectionally: fails with the fix reverted, passes
-   with it restored.
+   spawns nothing. The bare-binary and `process.emit` classes are pinned host-free by two source
+   scans in `tests/unit/spawn-and-signal-conventions.test.ts`:
+
+   - `guard: no bare opencode launch` — its first test fails if any `spawn`, `spawnSync`,
+     `execFile`, `execFileSync` or `exec` call under `tests/integration/` or `scripts/` takes the
+     literal `'opencode'` as its command (a string or the first array element); `tests/manual/`
+     is excluded because its human-run probes intentionally use the developer's own `opencode`.
+   - `guard: no process.emit of a terminal signal (SIGINT/SIGTERM/SIGHUP/SIGQUIT)` — its first
+     test fails if any file under `tests/` calls `process.emit` with one of those four signals
+     (the guard's own file is exempt because its fixtures hold the banned text).
+
+   The pid-identity bug has no surviving pin: the integration test that asserted process-group
+   membership was deleted with the workflow guard. Prove each pin bidirectionally: fails with the
+   fix reverted, passes with it restored.
 
 Diagnostic traps:
 
