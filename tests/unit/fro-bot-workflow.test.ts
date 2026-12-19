@@ -1301,8 +1301,7 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-2xp8-p559-r942',
       'GHSA-4x64-245j-54h4',
       'GHSA-9j36-46c5-8qff',
-      // dev-only js-yaml, docs-only katex, optional-peer effect
-      'GHSA-r3ph-w7gj-g6xm',
+      // docs-only katex, optional-peer effect
       'GHSA-238p-pmpm-9mq7',
       'GHSA-chp3-j5qr-2vfr',
     ]) {
@@ -1318,6 +1317,8 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-mwp4-54f8-5fhr',
       // postcss-selector-parser is fixed by a lockfile refresh, not accepted
       'GHSA-rj75-hqrm-r3gf',
+      // js-yaml 5.2.3 left the lockfile with markdownlint-cli 0.50.1
+      'GHSA-r3ph-w7gj-g6xm',
     ]) {
       expect(block).not.toContain(id)
     }

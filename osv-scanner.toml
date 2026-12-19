@@ -165,21 +165,15 @@ id = "GHSA-qxr8-q827-836c"
 reason = "Every glob 13.x is affected and the fix is glob 14.0.6: the copies are 13.0.5 under @opencode/util (exact pin), 13.0.7 under @npmcli/map-workspaces, @npmcli/package-json and cacache (^13 ranges), and 13.0.7 bundled in npm 12.2.3 (^13.0.6), all in dev chains, so none ships."
 effectiveUntil = 2027-03-13
 
-# minimatch 10.2.5 and 10.2.6: npm tooling, @opencode/util and markdownlint-cli dev copies
+# minimatch 10.2.5 and 10.2.6: npm tooling and @opencode/util dev copies
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
-reason = "minimatch 10.2.5 and 10.2.6 are copies under npm tooling, @opencode/util and markdownlint-cli in dev chains, so they do not ship; the fix is minimatch 11.x, which their ^10 ranges block."
+reason = "minimatch 10.2.5 and 10.2.6 are copies under npm tooling and @opencode/util in dev chains, so they do not ship; the fix is minimatch 11.x, which their ^10 ranges block."
 effectiveUntil = 2027-03-13
 
 [[IgnoredVulns]]
 id = "GHSA-c859-jr93-m5j4"
-reason = "minimatch 10.2.5 and 10.2.6 are copies under npm tooling, @opencode/util and markdownlint-cli in dev chains, so they do not ship; the fix is minimatch 11.x, which their ^10 ranges block."
-effectiveUntil = 2027-03-13
-
-# js-yaml 5.2.3: markdownlint-cli copy
-[[IgnoredVulns]]
-id = "GHSA-r3ph-w7gj-g6xm"
-reason = "js-yaml 5.2.3 is the copy under markdownlint-cli (pinned ~5.2.1), dev-only lint; the shipped js-yaml is 5.6.0."
+reason = "minimatch 10.2.5 and 10.2.6 are copies under npm tooling and @opencode/util in dev chains, so they do not ship; the fix is minimatch 11.x, which their ^10 ranges block."
 effectiveUntil = 2027-03-13
 
 # katex 0.16.47: docs build via mermaid

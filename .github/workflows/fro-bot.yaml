@@ -304,11 +304,8 @@ env:
       tooling (`npm`, `glob`, `@npmcli/arborist`, `libnpmdiff`), which
       semantic-release uses on the release runner. The other is
       `@opencode/util`, reached through the dev `@opencode/sdk` and the optional
-      `@opencode/plugin` host peer, which pin it exactly. The copy under markdownlint-cli is dev-only lint. The fix is
-      minimatch 11.x, a major that these parents' ranges block.
-    - GHSA-r3ph-w7gj-g6xm (js-yaml 5.2.3): only the copy under markdownlint-cli,
-      pinned `~5.2.1`; dev-only lint. The shipped js-yaml is 5.6.0, outside the
-      range.
+      `@opencode/plugin` host peer, which pin it exactly. The fix is minimatch
+      11.x, a major that these parents' ranges block.
     - GHSA-238p-pmpm-9mq7 (katex 0.16.47): docs build and dev only; the fix
       0.18.x is a 0.x minor that mermaid's `^0.16.45` and
       micromark-extension-math's `^0.16.0` block.
