@@ -1,7 +1,7 @@
 ---
 title: On OpenCode v2 a session-level allow overrides an agent's deny, so a read-only subagent needs an execute.before allowlist
 date: 2026-11-09
-last_updated: 2026-11-30
+last_updated: 2026-12-18
 category: integration-issues
 module: opencode-v2-adapter
 problem_type: integration_issue
@@ -75,7 +75,7 @@ The hook must be registered directly. If it ran through a never-throw wrapper th
 
 ## Why This Works
 
-The failure came from treating a rule list as a boundary. Rules are ordered, user-controlled and per-session, and the tool namespace they match against grows with the host. An allowlist enforced in code, at the point every call passes through, does not depend on rule order or on knowing every tool name. The remaining deny entries still do useful work: they make the host stop offering the tools, which saves the model a refused call, and they are the real boundary on v1.
+The failure came from treating a rule list as a boundary. Rules are ordered, user-controlled and per-session, and the tool namespace they match against grows with the host. An allowlist enforced in code, at the point every tool call passes through (the `execute.before` hook that `installToolGuard` registers in `src/lib/opencode-v2-tool-guard.ts`), does not depend on rule order or on knowing every tool name. A subagent started with Code Mode `agent()` is not a tool call and does not pass through that hook ([a host-wide flag enabled for one agent changes every agent's request](../best-practices/enabling-a-host-flag-for-one-agent-changes-every-agent-2026-12-18.md)). The remaining deny entries still do useful work: they make the host stop offering the tools, which saves the model a refused call, and they are the real boundary on v1.
 
 ## Prevention
 

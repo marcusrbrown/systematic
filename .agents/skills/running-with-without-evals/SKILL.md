@@ -11,7 +11,7 @@ A with/without eval captures real `opencode run` transcripts on the same task, o
 
 **Core principle:** the result is only worth publishing if it would survive a hostile reader who has the transcripts. That means pre-registering the bar before you run, keeping a clean baseline, including the control that could disprove your thesis, and conceding what the baseline already does well.
 
-The reusable harness lives at `tests/manual/with-without-eval/run-arm.sh`. Reuse it; don't reinvent the isolation.
+The reusable harness lives at `tests/manual/with-without-eval/run-arm.sh`. Reuse it; don't reinvent the isolation. The recipe isolates configuration. It is not a sandbox (see [Auth](#isolation-recipe-the-part-that-bites)).
 
 ## When to use
 
@@ -40,7 +40,7 @@ The reusable harness lives at `tests/manual/with-without-eval/run-arm.sh`. Reuse
 
 The script pins `XDG_DATA_HOME` (holds `auth.json`, or the paid model won't authenticate) and `XDG_CACHE_HOME` (holds the model catalog, or `ProviderModelNotFoundError`) to the real paths and reads `auth.json` in place. `OPENCODE_CONFIG_CONTENT` sets the per-arm plugin array.
 
-**The trade-off.** A private `HOME` flattens the owner's per-agent routing: every subagent runs the arm model. The script writes `<out-dir>/<arm>.models.txt` with the model of every child session, so state in the result which models ran and that routing was flattened. An eval that must run the owner's real routing needs a different harness.
+**The trade-off.** A private `HOME` drops the owner's per-agent routing, so a child with no model of its own inherits the arm model. The script sets no model for any child and does not check that every child ran the arm model. It writes `<out-dir>/<arm>.models.txt` with the model of each child session spawned through the `task` tool (the `jq` filter selects `.part.tool == "task"`); a child started another way is not listed. Read the file for every run, and state in the result which models ran and that routing was flattened. An eval that must run the owner's real routing needs a different harness.
 
 **Auth.** The script loads no auth plugins, so OAuth-only providers (for example `anthropic`) do not resolve from `auth.json`. Check with `opencode models <provider>` before a paid run. For those, export `CLIPROXY_API_KEY` to opt in to the CLIProxy route: both arms point the `anthropic` and `openai` providers at `https://cliproxy.fro.bot/v1` (model ids stay `anthropic/claude-sonnet-5-5`), the key lives only in a mode-0600 `auth.json` in a private data dir deleted on exit, and the script fails the run if `<out-dir>` contains the key (`key_leak_files`). Paid calls use only the routes the owner has approved. This is configuration isolation, not a sandbox: agent shell commands run as the same user and can read that `auth.json` or reach the network, and the scan catches only the literal key. Use a key scoped to evals.
 

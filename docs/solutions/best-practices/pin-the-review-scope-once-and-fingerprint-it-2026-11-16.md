@@ -1,6 +1,7 @@
 ---
 title: Pin the review scope once, hand children values instead of a diff, and fingerprint the content
 date: 2026-11-16
+last_updated: 2026-12-18
 category: best-practices
 module: ce-review
 problem_type: design_pattern
@@ -30,7 +31,7 @@ After the base resolves, the parent pins the scope: the checkout path, the base 
 - **Head is `working tree` when the checkout is dirty**, and the commit otherwise. The commit is recorded either way (`skills/ce-review/SKILL.md:337`, `HEAD_PIN`).
 - **Checkout path.** Every child runs `git -C <checkout_path>` against it, so a reviewer launched from another directory still reads the intended tree.
 - **Manifest.** The path, status (`A`, `M`, `D`, `R`, `T`), rename source and line counts. It names every changed path, so no diff is needed to know what changed.
-- **Children read one path at a time.** `git -C <checkout_path> diff -U10 <base_sha> <head> -- <path>` reads a diff and `git -C <checkout_path> show <base_sha>:<path>` reads old source. A range-wide diff or log is not permitted (`skills/ce-review/references/diff-scope.md:7-17`). Finding validators receive the same pin, so a validator checks a cited path against the same tree (`skills/ce-review/SKILL.md:621`).
+- **Children read one path at a time.** `git -C <checkout_path> diff -U10 <base_sha> <head> -- <path>` reads a diff and `git -C <checkout_path> show <base_sha>:<path>` reads old source. With AFT 0.72.0, the `diff -U10` form prompts in a child whose agent has a blanket deny ([a permission prompt in a child session can come from the shell plugin](../workflow-issues/child-session-permission-prompt-can-come-from-the-shell-plugin-2026-12-18.md)). A range-wide diff or log is not permitted (`skills/ce-review/references/diff-scope.md:7-17`). Finding validators receive the same pin, so a validator checks a cited path against the same tree (`skills/ce-review/SKILL.md:621`).
 
 ### Fingerprint the content, not the counts
 

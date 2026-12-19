@@ -16,14 +16,17 @@ applies_when:
   - Refactoring or neutralizing skill/agent bodies that mention systematic:<category>:<name> IDs
   - Considering a gate that would ban qualified persona IDs
   - Reviewing a harness-portability change that converts persona references
-status: stale
-stale_reason: "Bundled skills and agents now name an agent by its bare filename stem in backticks. The `checkReferenceIntegrity` rule this doc relies on was removed, and the qualified form no longer appears under `skills/` or `agents/`."
-stale_date: 2026-12-17
+status: superseded
+superseded_by: docs/solutions/best-practices/bundled-text-names-agents-by-the-bare-stem-hosts-resolve-2026-12-18.md
+superseded_date: 2026-12-18
+last_updated: 2026-12-18
 ---
 
 > **Note (2026-12-17):** Bundled text now uses bare stems, because every OpenCode dispatch path resolves the bare stem and none resolves the qualified form. This document is kept as a record of the earlier decision.
 
 # Qualified persona IDs are canonical validated references, not dispatch bugs
+
+Superseded by [Bundled text names an agent by the bare stem the dispatching host resolves](./bundled-text-names-agents-by-the-bare-stem-hosts-resolve-2026-12-18.md). The rules below do not apply to current bundled text.
 
 ## Context
 
