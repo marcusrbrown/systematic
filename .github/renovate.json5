@@ -54,13 +54,6 @@
     },
     {
       description:
-        'Keep the docs workspace on js-yaml 4. Starlight 0.42 default-imports js-yaml, which v5 removed. Drop this rule when Starlight moves to 0.43, which uses yaml instead.',
-      matchFileNames: ['docs/package.json'],
-      matchPackageNames: ['js-yaml'],
-      allowedVersions: '<5',
-    },
-    {
-      description:
         'Keep the cross-spawn override on 7.x. cross-spawn 8 has no default export, and every consumer default-imports it and declares 7.x.',
       matchPackageNames: ['cross-spawn'],
       allowedVersions: '<8',
