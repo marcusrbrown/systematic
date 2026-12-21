@@ -124,7 +124,7 @@
     "@opencode/client": "2.6.1",
     "@opencode/plugin": "2.6.1",
     "@opencode/sdk": "2.6.1",
-    "@semantic-release/exec": "8.0.0",
+    "@semantic-release/exec": "8.0.1",
     "@tintinweb/pi-subagents": "0.27.0",
     "@types/bun": "latest",
     "@types/node": "26.6.12",
