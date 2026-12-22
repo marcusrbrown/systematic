@@ -316,6 +316,20 @@ env:
     - GHSA-chp3-j5qr-2vfr (effect 4.0.0-beta.83): reached only through the
       optional `@opencode-ai/plugin` host peer, which pins effect exactly; same
       class as the toml entry. The plugin's `dist/` externalizes it.
+    - GHSA-fc4x-77cm-c82f (promzard 4.0.0): only the copy bundled inside npm
+      12.2.3, under `init-package-json`, which semantic-release brings to the
+      release runner; dev-only toolchain, not shipped. The bug needs
+      attacker-chosen context property names, which nothing in this repository
+      supplies. The latest release is affected and no patched version exists;
+      drop this accept when a fixed promzard ships.
+    - GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr, GHSA-5pwf-qwq7-cwxj,
+      GHSA-f3vc-4w2g-4762, GHSA-pvqx-4ghw-x6gp, GHSA-qx47-vpjg-465w (domutils
+      3.2.2): dev and docs build only, under htmlparser2 8 (`@opencode/core`,
+      by way of the dev `@opencode/sdk`) and css-select 6 (svgo and astro); not
+      in the published package, and it sees only this repository's own pages.
+      The fix is domutils 4.1.0, which the `^3` ranges of both parents block,
+      and domutils 4 removes functions css-select 6 calls, so an override is not
+      a fix. Drop this accept when both parents allow domutils 4.
     Report these under Security as accepted, with the advisory id. Do not log
     them under Needs Human Attention, do not count them toward the 3-report
     CONTINUITY escalation, and do not open a repair PR for them. An accept
