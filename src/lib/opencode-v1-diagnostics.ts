@@ -19,15 +19,20 @@ const TOAST_POINTER = 'Full text: OpenCode log, service=systematic.'
 const START_DELAY_MS = 5_000
 /** How long a queued diagnostic waits for others to share its toast. */
 const COALESCE_MS = 1_000
-/** How long the host shows a toast, and how long a summary asks for. */
-const TOAST_MS = 5_000
-const SUMMARY_TOAST_MS = 8_000
+/** How long every toast is asked to stay, and so how far apart they are sent. */
+const TOAST_MS = 8_000
+/**
+ * A sentence that starts `See <http(s) URL>`, with any words after the URL. A
+ * toast cannot be clicked and is short; the line and the log keep the URL.
+ */
+const SEE_URL_SENTENCE =
+  /(?<=^\s*|[.!?]\s+)See\s+https?:\/\/\S*[^\s.,;:!?)\]](?:\s+(?:[^.!?]|[.!?](?!\s|$))*)?[.!?]?(?=\s|$)/g
 
 interface ToastBody {
   readonly title: string
   readonly message: string
   readonly variant: 'warning' | 'error'
-  readonly duration?: number
+  readonly duration: number
 }
 
 /** The two host calls the sink makes. A client may have neither. */
@@ -114,7 +119,9 @@ export function toastText(
   roots: ToastRoots,
 ): string {
   const source = toast ?? line.replace(/^(?:\[systematic\] |systematic: )/, '')
-  const flat = abbreviate(source, roots).replace(/\s+/g, ' ').trim()
+  const flat = abbreviate(source.replace(SEE_URL_SENTENCE, ''), roots)
+    .replace(/\s+/g, ' ')
+    .trim()
   return flat.length > TOAST_TEXT_LIMIT
     ? `${flat.slice(0, TOAST_TEXT_LIMIT - 1)}…`
     : flat
@@ -173,13 +180,13 @@ function toastBody(items: readonly QueuedToast[]): ToastBody | undefined {
   const shown = stopped ?? items[0]
   if (shown === undefined) return undefined
   const sentence = /[.!?…]$/.test(shown.text) ? shown.text : `${shown.text}.`
-  const summary = items.length > 1
-  const lead = summary ? `${items.length} problems, most serious: ` : ''
+  const lead =
+    items.length > 1 ? `${items.length} problems, most serious: ` : ''
   return {
     title: TOAST_TITLE,
     message: `${lead}${sentence} ${TOAST_POINTER}`,
     variant: stopped === undefined ? 'warning' : 'error',
-    ...(summary && { duration: SUMMARY_TOAST_MS }),
+    duration: TOAST_MS,
   }
 }
 
@@ -215,7 +222,7 @@ export function createV1Diagnostics(
     queue.pending = false
     const body = toastBody(queue.items.splice(0))
     if (body === undefined) return
-    queue.quietUntil = scheduler.now() + (body.duration ?? TOAST_MS)
+    queue.quietUntil = scheduler.now() + body.duration
     detach(() => client.tui?.showToast?.({ body, query: { directory } }))
   }
 

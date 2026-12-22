@@ -268,11 +268,16 @@ describe('v1 diagnostics in an interactive screen', () => {
     expect(toast?.query).toEqual({ directory: projectDir })
     expect(toast?.body.title).toBe('Systematic')
     expect(toast?.body.variant).toBe('warning')
-    expect(toast?.body).not.toHaveProperty('duration')
+    expect(toast?.body.duration).toBe(8_000)
     expect(toast?.body.message).toStartWith(
       '`workflow_guard` in config (~/.config/opencode/systematic.json) has been removed and is ignored.',
     )
-    expect(toast?.body.message).toEndWith(` ${POINTER}`)
+    expect(toast?.body.message).toBe(
+      `\`workflow_guard\` in config (~/.config/opencode/systematic.json) has been removed and is ignored. Delete it from that file to silence this warning. ${POINTER}`,
+    )
+    expect(host.logs[0]?.message).toEndWith(
+      ' See https://fro.bot/systematic/reference/configuration#removed-settings for details.',
+    )
   })
 
   test('sends one summary for three ignored settings and logs each', async () => {
@@ -443,7 +448,7 @@ describe('v1 toast pacing', () => {
     ])
   })
 
-  test('sends the next toast no sooner than five seconds after the last', () => {
+  test('sends the next toast no sooner than eight seconds after the last', () => {
     const scheduler = fakeScheduler()
     const host = fakeClient()
     const diagnostics = sink({ client: host.client, scheduler })
@@ -452,13 +457,16 @@ describe('v1 toast pacing', () => {
 
     scheduler.advance(2_000)
     diagnostics.warn('b', fixable('b'))
-    scheduler.advance(2_999)
+    scheduler.advance(5_999)
     expect(host.toasts).toHaveLength(1)
     scheduler.advance(1)
     expect(host.toasts).toHaveLength(2)
+    expect(host.toasts.map((toast) => toast.body.duration)).toEqual([
+      8_000, 8_000,
+    ])
   })
 
-  test('waits out the longer time a summary stays on screen', () => {
+  test('holds the same gap after a summary', () => {
     const scheduler = fakeScheduler()
     const host = fakeClient()
     const diagnostics = sink({ client: host.client, scheduler })
@@ -656,6 +664,51 @@ describe('toast text', () => {
     homeDir: '/home/someone',
     directory: '/home/someone/src/project',
   }
+
+  test('drops a sentence that refers to a URL, with its words', () => {
+    for (const reference of [
+      'See https://fro.bot/systematic/reference/configuration#removed-settings for details.',
+      'See http://example.test/a.',
+      'See https://example.test/a',
+      'See\nhttps://example.test/v3.0.0/ for the `a.b` notes.',
+    ]) {
+      expect(toastText(`Delete \`a\`. ${reference}`, undefined, roots)).toBe(
+        'Delete `a`.',
+      )
+    }
+  })
+
+  test('keeps what follows a dropped reference', () => {
+    expect(
+      toastText(
+        'See https://example.test/a. Delete it. See https://example.test/b for more! Then restart.',
+        undefined,
+        roots,
+      ),
+    ).toBe('Delete it. Then restart.')
+  })
+
+  test('drops a reference from a short text too', () => {
+    expect(
+      toastText('line', 'Fix it. See https://example.test/a.', roots),
+    ).toBe('Fix it.')
+  })
+
+  test('leaves any other URL, and a line with none, as they are', () => {
+    for (const line of [
+      'The source https://example.test/a was dropped.',
+      'Set it (see https://example.test/a) and restart.',
+      'See the log. Nothing else to read.',
+    ]) {
+      expect(toastText(line, undefined, roots)).toBe(line)
+    }
+  })
+
+  test('drops the reference before the length cut', () => {
+    const line = `${'x'.repeat(190)}. See https://example.test/${'a'.repeat(100)} for details.`
+
+    expect(toastText(line, undefined, roots)).toBe(`${'x'.repeat(190)}.`)
+  })
 
   test('drops the line prefix', () => {
     expect(toastText('[systematic] `a` is ignored.', undefined, roots)).toBe(
@@ -1172,6 +1225,7 @@ describe('the toast of every shared and v1 diagnostic', () => {
         directory: paths.directory,
       })
       expect(text.length).toBeLessThanOrEqual(TOAST_TEXT_LIMIT)
+      expect(text).not.toMatch(/https?:|\bSee\b/)
       for (const kept of template.keeps) expect(text).toContain(kept)
     })
   }
