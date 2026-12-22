@@ -144,7 +144,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 **Verification:**
 - Each scenario has two recorded answers with the deciding sentence quoted. At least the scenarios for the ask rule, the stop rule and the order rule show the contradiction or the old behaviour.
 
-- [ ] **Unit 2: State the write, stop and commit rules in the entry file**
+- [x] **Unit 2: State the write, stop and commit rules in the entry file**
 
 **Goal:** `SKILL.md` states R1 to R5 and R7 once each, and no sentence in it disagrees.
 
@@ -175,7 +175,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 **Verification:**
 - The content gate passes. A read of the file finds one statement of each rule and no sentence that orders the check, report and commit differently.
 
-- [ ] **Unit 3: Make the reference files agree**
+- [x] **Unit 3: Make the reference files agree**
 
 **Goal:** The four reference files carry the detail of the rules and restate none of them differently.
 
@@ -200,7 +200,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 **Verification:**
 - The content gate passes, including the nested-file resource path rule. No reference file points at another reference file.
 
-- [ ] **Unit 4: Reword the two outside sentences and fix the records**
+- [x] **Unit 4: Reword the two outside sentences and fix the records**
 
 **Goal:** Text outside the skill describes a `ce:connect` refresh as it works, and records that cite the skill are right.
 

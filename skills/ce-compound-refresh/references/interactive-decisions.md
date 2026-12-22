@@ -4,12 +4,14 @@ Read this file in interactive mode only, on entering Phase 3, before the first d
 
 ### Interactive mode
 
-Most Updates and Consolidations should be applied directly without asking. Only ask the user when:
+Apply a clear Keep, a clear Update and a Consolidate with a clear canonical doc without asking, and list them in the report. Only ask the user when:
 
 - The right action is genuinely ambiguous (Update vs Replace vs Consolidate vs Delete)
 - You are about to Delete a document **and** the evidence is not unambiguous (see auto-delete criteria in Phase 2). When auto-delete criteria are met, proceed without asking.
 - You are about to Consolidate and the choice of canonical doc is not clear-cut
 - You are about to create a successor via Replace
+
+These cases do not replace the Delete cascade's confirmation in Lifecycle Consistency (`SKILL.md`), which still applies.
 
 Do **not** ask questions about whether code changes were intentional, whether the user wants to fix bugs in the code, or other concerns outside doc maintenance. Stay in your lane — doc accuracy.
 
@@ -27,7 +29,7 @@ Question rules:
 
 #### Focused Scope
 
-For a single artifact, present:
+For a single artifact that needs no question, do not ask: apply the action and say what was applied. When it needs one, present:
 
 - file path
 - 2-4 bullets of evidence
@@ -53,16 +55,16 @@ Do not list all five actions unless all five are genuinely plausible.
 
 For several learnings:
 
-1. Group obvious **Keep** cases together
-2. Group obvious **Update** cases together when the fixes are straightforward
-3. Present **Consolidate** cases together when the canonical doc is clear
+1. Apply obvious **Keep** cases and list them together
+2. Apply obvious **Update** cases and list them together when the fixes are straightforward
+3. Apply **Consolidate** cases and list them together when the canonical doc is clear
 4. Present **Replace** cases individually or in very small groups
 5. Present **Delete** cases individually unless they are strong auto-delete candidates
 
-Ask for confirmation in stages:
+Then ask, in stages, only about the cases that need a question:
 
-1. Confirm grouped Keep/Update recommendations
-2. Then handle Consolidate groups (present the canonical doc and what gets merged)
+1. Ambiguous cases
+2. Then handle Consolidate groups whose canonical doc is not clear (present the candidate docs and what gets merged)
 3. Then handle Replace one at a time
 4. Then handle Delete one at a time unless the deletion is unambiguous and safe to auto-apply
 
@@ -72,7 +74,7 @@ If the user asked for a sweeping refresh, keep the interaction incremental:
 
 1. Narrow scope first
 2. Investigate a manageable batch
-3. Present recommendations
+3. Apply and ask as in Batch Scope
 4. Ask whether to continue to the next batch
 
 Do not front-load the user with a full maintenance queue.
