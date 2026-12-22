@@ -800,6 +800,43 @@ describe('v1 toasts of a startup that throws', () => {
     expect(host.toasts[0]?.body.message).toStartWith('`workflow_guard` ')
   })
 
+  test('reports a skipped project file again after a startup that throws, then once', async () => {
+    // The project file is skipped, and the user's bootstrap file then throws.
+    writeProjectConfig({ bootstrap: 'nope' })
+    const notAFile = path.join(root, 'not-a-file')
+    fs.mkdirSync(notAFile, { recursive: true })
+    writeUserConfig({ bootstrap: { enabled: true, file: notAFile } })
+    const scheduler = fakeScheduler()
+    const host = fakeClient()
+    const skipped = (lines: readonly unknown[]) =>
+      lines.filter((line) => String(line).includes('was skipped:'))
+    const logged = () => skipped(host.logs.map((entry) => entry.message))
+    const written = () => skipped(warn.mock.calls.map(([line]) => line))
+    await failureOf(() => startPlugin(host.client, scheduler, false))
+    scheduler.advance(60_000)
+    expect([logged().length, written().length, host.toasts.length]).toEqual([
+      1, 1, 0,
+    ])
+
+    // Only the bootstrap is fixed, in the same process.
+    writeUserConfig({})
+    const hooks = await startPlugin(host.client, scheduler, false)
+    scheduler.advance(60_000)
+
+    expect([logged().length, written().length]).toEqual([2, 2])
+    expect(host.toasts.map((toast) => toast.body.message)).toEqual([
+      expect.stringContaining('Project config was skipped.'),
+    ])
+
+    await runConfigHook(hooks)
+    await runConfigHook(hooks)
+    scheduler.advance(60_000)
+
+    expect([logged().length, written().length, host.toasts.length]).toEqual([
+      2, 2, 1,
+    ])
+  })
+
   test('does not take the toasts of an earlier startup with it', async () => {
     writeUserConfig({ workflow_guard: true })
     const scheduler = fakeScheduler()

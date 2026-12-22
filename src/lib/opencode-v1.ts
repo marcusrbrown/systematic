@@ -13,7 +13,7 @@ import {
   createV1ChildPort,
   type V1ChildClient,
 } from './child-control.js'
-import { loadConfigWithSources } from './config.js'
+import { type LoadConfigOptions, loadConfigWithSources } from './config.js'
 import { createConfigHandler } from './config-handler.js'
 import {
   createV1Diagnostics,
@@ -104,6 +104,7 @@ const buildV1Hooks = (
     lookupDeadlineMs = DEFAULT_LOOKUP_DEADLINE_MS,
   }: OpenCodeV1Deps,
   diagnostics: V1Diagnostics,
+  onSkippedProjectNotice: LoadConfigOptions['onSkippedProjectNotice'],
 ): Hooks => {
   const bundledSkillsDir = path.join(packageRoot, 'skills')
   const bundledAgentsDir = path.join(packageRoot, 'agents')
@@ -115,6 +116,7 @@ const buildV1Hooks = (
   const skillOutputStore = createSkillOutputStore()
   const { config } = loadConfigWithSources(directory, {
     warningSink: diagnostics.warn,
+    onSkippedProjectNotice,
   })
   // Snapshot bootstrap once per plugin init so the cached system prefix stays
   // stable across requests. Custom bootstrap file edits take effect on restart.
@@ -353,11 +355,16 @@ export const createOpenCodeV1Hooks = async (
     client: input.client as unknown as V1DiagnosticClient,
     directory: input.directory,
   })
+  const forgetSkippedNotices: (() => void)[] = []
   try {
-    return buildV1Hooks(input, deps, diagnostics)
+    return buildV1Hooks(input, deps, diagnostics, (forget) => {
+      forgetSkippedNotices.push(forget)
+    })
   } catch (error) {
-    // A plugin that did not start toasts nothing from the attempt.
+    // A plugin that did not start toasts nothing from the attempt, and the next
+    // start reports the project file it skipped as if for the first time.
     diagnostics.discard()
+    for (const forget of forgetSkippedNotices) forget()
     throw error
   }
 }

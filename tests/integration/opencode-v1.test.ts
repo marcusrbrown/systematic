@@ -427,12 +427,13 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       TIMEOUT_MS,
     )
 
-    // `serve` is not an interactive screen, so the line stays on standard error.
-    // An attached client gets the toast from the event stream. The host's own
+    // Delivery only: a paced repeat could not arrive for 8 s, so the unit tests
+    // own "once". `serve` is not an interactive screen, so the line stays on
+    // standard error. An attached client gets the toast from the event stream. The host's own
     // `--print-logs` mirrors its log there too, so the standard-error check reads
     // the line as the plugin wrote it, at the start of a line.
     test(
-      'a diagnostic the person can fix toasts once on serve and stays on standard error and in the host log',
+      'a diagnostic the person can fix reaches an attached client as a toast on serve and stays on standard error and in the host log',
       async () => {
         const { pluginUrl } = extractPackagedPlugin(fixture)
         seedProjectOpencodeDir(fixture)
@@ -471,10 +472,7 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
           while (toasts.length === 0 && Date.now() < deadline) {
             await Bun.sleep(100)
           }
-          // Long enough for a second toast from the config hook's own load.
-          await Bun.sleep(3_000)
 
-          expect(toasts).toHaveLength(1)
           expect(toasts[0]?.title).toBe('Systematic')
           expect(toasts[0]?.variant).toBe('warning')
           expect(toasts[0]?.message).toStartWith(

@@ -1910,6 +1910,12 @@ export interface LoadConfigOptions {
    * problem it is. Defaults to `console.warn` with the message alone.
    */
   warningSink?: (message: string, notice?: DiagnosticNotice) => void
+  /**
+   * Told of each skipped project file this load records as reported, with a
+   * way to take the record back. A caller that abandons what it loaded calls
+   * it, so a later load in the same process reports the file again.
+   */
+  onSkippedProjectNotice?: (forget: () => void) => void
 }
 
 /** The default sink: the message alone reaches `console.warn`. */
@@ -2164,11 +2170,15 @@ function noticeSkippedProjectConfig(
   filePath: string,
   reason: string,
   warningSink: DiagnosticReporter,
+  onRecorded: LoadConfigOptions['onSkippedProjectNotice'],
 ): void {
   const file = resolveConfigSourcePath(filePath)
   const seen = `${path.resolve(projectDir)}\0${file}\0${reason}`
   if (skippedProjectNotices.has(seen)) return
   skippedProjectNotices.add(seen)
+  onRecorded?.(() => {
+    skippedProjectNotices.delete(seen)
+  })
   warningSink(
     `[systematic] project config (${sanitizeDiagnosticText(filePath)}) was skipped: ${reason}. None of its settings were loaded. Fix the file to apply them.`,
     diagnosticNotice(
@@ -2572,6 +2582,7 @@ export function loadConfigWithSources(
         retried.skippedProject.path,
         retried.skippedProject.reason,
         warningSink,
+        options?.onSkippedProjectNotice,
       )
     }
     return retried
@@ -2641,6 +2652,7 @@ function loadConfigLayers(
   const project = loadProjectSource({
     attempt,
     projectDir,
+    onSkippedProjectNotice: options?.onSkippedProjectNotice,
     includeProject,
     paths,
     projectFailure,
@@ -2943,6 +2955,7 @@ function loadConfigLayers(
 function loadProjectSource(input: {
   readonly attempt: LoadAttempt
   readonly projectDir: string
+  readonly onSkippedProjectNotice: LoadConfigOptions['onSkippedProjectNotice']
   readonly includeProject: boolean
   readonly paths: ReturnType<typeof getConfigPaths>
   readonly projectFailure: 'skip' | 'throw'
@@ -2979,6 +2992,7 @@ function loadProjectSource(input: {
         filePath,
         reason,
         attempt.warningSink,
+        input.onSkippedProjectNotice,
       ),
     allowProjectProfiles: input.allowProjectProfiles,
     projectAllowed: input.projectAllowed,
