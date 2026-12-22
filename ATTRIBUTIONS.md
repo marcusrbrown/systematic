@@ -515,7 +515,7 @@ limitations under the License.
 
 ### Files derived
 
-The list is grouped by directory because it covers 126 files. Every file under a listed skill directory is derived unless a bullet says otherwise.
+The list is grouped by directory because it covers 130 files. Every file under a listed skill directory is derived unless a bullet says otherwise.
 
 Agents (36 files):
 
@@ -525,9 +525,9 @@ Agents (36 files):
 - `agents/review/`: `adversarial-reviewer`, `agent-native-reviewer`, `api-contract-reviewer`, `architecture-strategist`, `cli-readiness-reviewer`, `code-simplicity-reviewer`, `correctness-reviewer`, `data-migrations-reviewer`, `deployment-verification-agent`, `kieran-typescript-reviewer`, `maintainability-reviewer`, `pattern-recognition-specialist`, `performance-reviewer`, `previous-comments-reviewer`, `project-standards-reviewer`, `reliability-reviewer`, `security-reviewer`, `testing-reviewer`
 - `agents/workflow/`: `bug-reproduction-validator`, `pr-comment-resolver`, `spec-flow-analyzer`
 
-Skills (90 files in 26 directories):
+Skills (94 files in 26 directories):
 
-- `skills/agent-native-architecture/` (15 files), `skills/agent-native-audit/`, `skills/ce-brainstorm/` (8), `skills/ce-compound/` (4), `skills/ce-compound-refresh/` (4), `skills/ce-ideate/` (2), `skills/ce-work/` (2), `skills/compound-docs/` (4), `skills/deepen-plan/`, `skills/deploy-docs/`, `skills/document-review/` (5), `skills/frontend-design/`, `skills/git-clean-gone-branches/` (2), `skills/git-commit/`, `skills/git-commit-push-pr/`, `skills/git-worktree/` (2), `skills/lfg/`, `skills/onboarding/` (2), `skills/report-bug-ce/`, `skills/reproduce-bug/`, `skills/resolve-pr-feedback/` (5), `skills/slfg/`, `skills/test-browser/`, `skills/todos/` (2; it merges upstream's `todo-create`, `todo-triage` and `todo-resolve`)
+- `skills/agent-native-architecture/` (15 files), `skills/agent-native-audit/`, `skills/ce-brainstorm/` (8), `skills/ce-compound/` (4), `skills/ce-compound-refresh/` (8), `skills/ce-ideate/` (2), `skills/ce-work/` (2), `skills/compound-docs/` (4), `skills/deepen-plan/`, `skills/deploy-docs/`, `skills/document-review/` (5), `skills/frontend-design/`, `skills/git-clean-gone-branches/` (2), `skills/git-commit/`, `skills/git-commit-push-pr/`, `skills/git-worktree/` (2), `skills/lfg/`, `skills/onboarding/` (2), `skills/report-bug-ce/`, `skills/reproduce-bug/`, `skills/resolve-pr-feedback/` (5), `skills/slfg/`, `skills/test-browser/`, `skills/todos/` (2; it merges upstream's `todo-create`, `todo-triage` and `todo-resolve`)
 - `skills/ce-plan/`: all files except `references/prior-art-survey-schema.json`, which was written in Systematic
 - `skills/ce-review/`: `SKILL.md` and `references/` `ce-agent-dispatch.md`, `diff-scope.md`, `findings-schema.json`, `headless-mode.md`, `headless-output.md`, `persona-catalog.md`, `re-ask.md`, `report-only-mode.md`, `resolve-base.sh`, `review-output-template.md`, `scope-branch.md`, `scope-pr.md` and `subagent-template.md`. The other files in the directory were written in Systematic.
 
@@ -541,7 +541,7 @@ Five of these files were imported from upstream and have since been largely rewr
 - Model fields were removed from every bundled agent (#336), so the agents are model-free. Frontmatter was otherwise mapped to the fields Systematic's loader reads.
 - Systematic did not follow upstream's 2026-04-18 rename to a `ce-` prefix (#503). Some names differ from upstream's current ones, for example `document-review` (`ce-doc-review`), `git-commit` (`ce-commit`), `git-commit-push-pr` (`ce-commit-push-pr`), `git-clean-gone-branches` (`ce-clean-gone-branches`), `git-worktree` (`ce-worktree`) and `report-bug-ce` (`ce-report-bug`).
 - The `.mjs` scripts under `skills/` are formatted by Biome (single quotes, no semicolons), so they differ from upstream line by line while keeping the same logic. A CodeQL fix in #261 also changed some regexes in `skills/onboarding/scripts/inventory.mjs`.
-- The files have been edited in Systematic, not re-synced, since #290. Measured by line overlap with the version shipped at #290, 72 of the 95 derived files that existed then still match at least 90% of their lines, and 19 more match 50% to 90%. Four fall below 50%: `skills/ce-review/references/persona-catalog.md`, `skills/document-review/references/review-output-template.md`, and two `skills/compound-docs/` files that were replaced with the `ce-compound` versions. The five largely rewritten files above are counted separately. The other 26 derived files were added after #290 (in #319, #486 and later).
+- The files have been edited in Systematic, not re-synced, since #290. Measured by line overlap with the version shipped at #290, 72 of the 95 derived files that existed then still match at least 90% of their lines, and 19 more match 50% to 90%. Four fall below 50%: `skills/ce-review/references/persona-catalog.md`, `skills/document-review/references/review-output-template.md`, and two `skills/compound-docs/` files that were replaced with the `ce-compound` versions. The five largely rewritten files above are counted separately. The other 30 derived files were added after #290 (in #319, #486 and later).
 - Per-file copyright comments are not used. The 24 entry-point `SKILL.md` files of derived skills carry `license: MIT` in their frontmatter: every skill listed above except `skills/frontend-design/` (`Apache-2.0`, from `pbakaus/impeccable`) and `skills/git-worktree/` (lineage only). Agents and sub-files carry no field, so this section is their attribution surface.
 
 ### Future refresh discipline

@@ -1,6 +1,6 @@
 # Execution and Reporting
 
-Read this file before the first write of any kind to a document under review, or before reporting a review that changed nothing, once per run.
+Read this file before the first write of any kind to a document under review, or before reporting a completed review that changed nothing, once per run.
 
 ### Keep Flow
 
@@ -48,7 +48,7 @@ If a doc cluster has 3+ overlapping docs, process pairwise: consolidate the two 
 
 Process Replace candidates **one at a time, sequentially**. Each replacement is written by a subagent to protect the main context window.
 
-The three documentation contract files (the frontmatter schema, the category mapping and the section template) were read at Phase 4, as `SKILL.md` directs.
+The three support files (the frontmatter schema, the category mapping and the section template) are read when Phase 4 of `SKILL.md` says to, before a replacement writer is dispatched.
 
 Do not let replacement subagents invent frontmatter fields, enum values, or section order from memory.
 

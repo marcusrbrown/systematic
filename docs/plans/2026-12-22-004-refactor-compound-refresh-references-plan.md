@@ -232,7 +232,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
 **Verification:**
 - The gate passes; the entry file's size is recorded.
 
-- [ ] **Unit 5: Records and verification**
+- [ ] **Unit 5: Records and verification** (records and static checks done; fresh-reader check and live run pending)
 
 **Goal:** The inventory and docs are right, and the move is shown to lose nothing and to be followed.
 
