@@ -1,7 +1,7 @@
 ---
 title: "refactor: Move branch-only ce:review text into reference files"
 type: refactor
-status: active
+status: completed
 date: 2026-12-22
 ---
 
@@ -275,7 +275,7 @@ Backticked paths such as `references/resolve-base.sh` are skill-root paths, not 
 - A reader who never opens `re-ask.md` still knows every terminal outcome, the caps, and that a rejected payload is never repaired or replaced.
 - `tests/unit/ce-review-acceptance-contract.test.ts` passes.
 
-- [ ] **Unit 5: List the new files and check the move**
+- [x] **Unit 5: List the new files and check the move**
 
 **Goal:** The new files fall under the stop rule, and the move is shown to preserve the text and the order of decisions.
 
