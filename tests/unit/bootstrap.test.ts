@@ -536,11 +536,12 @@ describe('harness profile size budget', () => {
 // ---------------------------------------------------------------------------
 
 describe('INTERNAL_AGENT_SIGNATURES skip heuristic', () => {
-  test('exports the 3 documented signatures', () => {
+  test('exports the 4 documented signatures', () => {
     expect(INTERNAL_AGENT_SIGNATURES).toEqual([
       'You are a title generator',
       'You are a helpful AI assistant tasked with summarizing conversations',
       'Summarize what was done in this conversation',
+      'You are a context summarization agent',
     ])
   })
 })

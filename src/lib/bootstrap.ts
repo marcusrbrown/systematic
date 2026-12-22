@@ -10,14 +10,15 @@ import {
 import { parseFrontmatter } from './frontmatter.js'
 
 // Signatures used to identify OpenCode internal agents (title generator,
-// summarizer, etc.) so bootstrap injection can be skipped. Exported for
-// test access — must NOT be re-exported from the plugin entry point
+// summarizer, compaction, etc.) so bootstrap injection can be skipped. Exported
+// for test access — must NOT be re-exported from the plugin entry point
 // (src/index.ts) because OpenCode's plugin loader expects a single function
 // export; additional named exports break loading.
 export const INTERNAL_AGENT_SIGNATURES = [
   'You are a title generator',
   'You are a helpful AI assistant tasked with summarizing conversations',
   'Summarize what was done in this conversation',
+  'You are a context summarization agent',
 ]
 
 const BOOTSTRAP_MARKER_OPEN = '<SYSTEMATIC_WORKFLOWS>'
