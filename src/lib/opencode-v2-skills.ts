@@ -461,8 +461,9 @@ function parseToolInput(input: unknown): SkillToolInput {
  * tool name and call id. Nothing depends on the host's marker text. The store is
  * read, not emptied: the host builds each request from history, so the same
  * result is restored on every later request.
- * A cut part the store lacks is read from `durable`; a request with none returns `undefined` before any await.
- * A result whose calling message cannot be identified is left as the host cut it.
+ * A result the store lacks is read from `durable`, cut or not, because its shape does not show a cut.
+ * A request with nothing to read returns `undefined` before any await.
+ * A result whose calling message cannot be identified is left as the host sent it.
  */
 export function restoreSkillResults(
   store: SkillOutputStore,
@@ -524,17 +525,14 @@ function restorePart(
     part.result = restoredResult(part.result, full)
     return
   }
-  if (durable !== undefined && isCutByHost(part.result))
+  if (durable !== undefined && holdsOutput(part.result))
     pending.push({ part, ids: { sessionID, messageID, callID: part.id } })
 }
 
-/** A host cut adds a marker part, so a cut skill is a `content` result of more than one part. */
-function isCutByHost(result: unknown): boolean {
+/** The kinds a successful load reaches the request as; an error is another kind. */
+function holdsOutput(result: unknown): boolean {
   return (
-    isRecord(result) &&
-    result.type === 'content' &&
-    Array.isArray(result.value) &&
-    result.value.length > 1
+    isRecord(result) && (result.type === 'text' || result.type === 'content')
   )
 }
 

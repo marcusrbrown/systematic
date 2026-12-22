@@ -1671,7 +1671,180 @@ describe('durable skill output: failures leave what is stored intact and never b
   })
 })
 
+/** A skill result of one text part, which is also the shape a host cut can take. */
+function textRequest(sessionID: string, callID: string, text: string) {
+  return {
+    sessionID,
+    messages: [textToolResultMessage(callID, 'systematic_skill', text)],
+  }
+}
+
+function storageReads(storage: ReturnType<typeof createFakeStorage>): number {
+  return storage.calls.filter((call) => call.op === 'get').length
+}
+
+/** One head and tail in a single text part, with a note where the middle was. */
+const SINGLE_PART_CUT = 'HEAD\n\n[lines 9-99 of 120 cut (40 KB)]\n\nTAIL'
+
 describe('durable skill output: restore on a store miss', () => {
+  test('a new process restores a skill the host cut to one text part, in full and still as text', async () => {
+    const storage = createFakeStorage()
+    const before = await setup(undefined, { storage })
+    const loaded = await (await registeredTool(before)).execute(
+      { name: OVER_LIMIT_SKILL },
+      toolContext({ sessionID: 's-one', id: 'call-one' }),
+    )
+    const after = await setup(undefined, { storage })
+    const event = textRequest('s-one', 'call-one', SINGLE_PART_CUT)
+
+    await contextHook(after)(event)
+
+    expect(event.messages[0]?.content[0]?.result).toEqual({
+      type: 'text',
+      value: loaded.content ?? '',
+    })
+    expect(errorMessages()).toEqual([])
+  })
+
+  test('a skill cut to one text part is read once, then served from memory', async () => {
+    const storage = createFakeStorage()
+    await createDurableSkillOutputs(storage).put(ids('c1'), 'FULL')
+    const host = await setup(undefined, { storage })
+    const hook = contextHook(host)
+    storage.calls.length = 0
+
+    for (let request = 0; request < 3; request++) {
+      const event = textRequest('s', 'c1', SINGLE_PART_CUT)
+      await hook(event)
+      expect(
+        event.messages[0]?.content[0]?.result,
+        `request ${request + 1}`,
+      ).toEqual({ type: 'text', value: 'FULL' })
+    }
+
+    expect(storageReads(storage)).toBe(1)
+  })
+
+  test('an uncut skill is read once and left as the host sent it', async () => {
+    const storage = createFakeStorage()
+    await createDurableSkillOutputs(storage).put(ids('c1'), 'SHORT')
+    const host = await setup(undefined, { storage })
+    const hook = contextHook(host)
+    storage.calls.length = 0
+
+    for (let request = 0; request < 3; request++) {
+      const event = textRequest('s', 'c1', 'SHORT')
+      const sent = event.messages[0]?.content[0]?.result
+      await hook(event)
+      expect(event.messages[0]?.content[0]?.result).toBe(
+        sent as NonNullable<typeof sent>,
+      )
+      expect(sent).toEqual({ type: 'text', value: 'SHORT' })
+    }
+
+    expect(storageReads(storage)).toBe(1)
+  })
+
+  test('an error result, or another kind, is left alone and causes no storage read', async () => {
+    const storage = createFakeStorage()
+    await createDurableSkillOutputs(storage).put(ids('c1'), 'FULL')
+    const host = await setup(undefined, { storage })
+    const hook = contextHook(host)
+    storage.calls.length = 0
+
+    for (const result of [
+      { type: 'error', value: { error: 'boom', content: [] } },
+      { type: 'json', value: { any: 'thing' } },
+    ]) {
+      const part = {
+        type: 'tool-result',
+        id: 'c1',
+        name: 'systematic_skill',
+        result: structuredClone(result),
+      }
+      const returned = hook({
+        sessionID: 's',
+        messages: [{ role: 'tool', content: [part] }],
+      })
+
+      expect(returned, result.type).toBeUndefined()
+      expect(part.result, result.type).toEqual(result)
+    }
+
+    expect(storage.calls).toEqual([])
+  })
+
+  /** Forty results, `c1` oldest; ids match what {@link ids} and `toolContext` produce. */
+  const LOADS = Array.from({ length: 40 }, (_, index) => `c${index + 1}`)
+
+  function historyOf(callIDs: string[], textFor: (callID: string) => string) {
+    return {
+      sessionID: 's',
+      messages: callIDs.map((callID) =>
+        textToolResultMessage(callID, 'systematic_skill', textFor(callID)),
+      ),
+    }
+  }
+
+  test('after a restart, a history with more loads than are kept reads each load once', async () => {
+    const storage = createFakeStorage()
+    let clock = Date.now()
+    const durable = createDurableSkillOutputs(storage, { now: () => clock++ })
+    for (const callID of LOADS) {
+      await durable.put(ids(callID), `FULL-${callID}`)
+    }
+    const host = await setup(undefined, { storage })
+    const hook = contextHook(host)
+    const reads: number[] = []
+
+    for (let request = 0; request < 3; request++) {
+      storage.calls.length = 0
+      const event = historyOf(LOADS, () => 'CUT')
+      await hook(event)
+      reads.push(storageReads(storage))
+      // The oldest eight were trimmed from storage and stay as the host sent them.
+      expect(
+        event.messages.map((message) => message.content[0]?.result.value),
+      ).toEqual([
+        ...LOADS.slice(0, 8).map(() => 'CUT'),
+        ...LOADS.slice(8).map((callID) => `FULL-${callID}`),
+      ])
+    }
+
+    expect(reads).toEqual([40, 0, 0])
+  })
+
+  test('in one process, the loads that memory dropped are looked for once, not on every request', async () => {
+    // Loads in one millisecond would let storage and memory drop different calls.
+    let clock = Date.now()
+    const now = spyOn(Date, 'now').mockImplementation(() => clock++)
+    try {
+      const storage = createFakeStorage()
+      const host = await setup(undefined, { storage })
+      const tool = await registeredTool(host)
+      const full = new Map<string, string>()
+      for (const callID of LOADS) {
+        const loaded = await tool.execute(
+          { name: UNDER_LIMIT_SKILL },
+          toolContext({ sessionID: 's', id: callID }),
+        )
+        full.set(callID, loaded.content ?? '')
+      }
+      const hook = contextHook(host)
+      const reads: number[] = []
+
+      for (let request = 0; request < 3; request++) {
+        storage.calls.length = 0
+        await hook(historyOf(LOADS, (callID) => full.get(callID) ?? ''))
+        reads.push(storageReads(storage))
+      }
+
+      expect(reads).toEqual([8, 0, 0])
+    } finally {
+      now.mockRestore()
+    }
+  })
+
   test('a new process with the same storage restores a cut skill in full, as the same kind', async () => {
     const storage = createFakeStorage()
     const before = await setup(undefined, { storage })
@@ -1879,7 +2052,7 @@ describe('durable skill output: restore on a store miss', () => {
   })
 })
 
-describe('durable skill output: no work without a cut skill part', () => {
+describe('durable skill output: no work without a skill result to restore', () => {
   /** A request with this one result, run through a hook over a spying storage. */
   async function hookOver(message: unknown, store?: Record<string, unknown>) {
     const storage = createFakeStorage()
@@ -1906,24 +2079,6 @@ describe('durable skill output: no work without a cut skill part', () => {
   test('returns nothing, not a promise, and never touches storage', async () => {
     const cases: [string, unknown][] = [
       ['a user message', { role: 'user', content: [{ type: 'text' }] }],
-      [
-        'a whole skill as text',
-        {
-          role: 'tool',
-          content: [
-            {
-              type: 'tool-result',
-              id: 'c1',
-              name: 'systematic_skill',
-              result: { type: 'text', value: 'FULL' },
-            },
-          ],
-        },
-      ],
-      [
-        'a whole skill as one content part',
-        toolResultMessage('c1', 'systematic_skill', ['FULL']),
-      ],
       [
         'a cut result of another tool',
         toolResultMessage('c1', 'skill', ['CUT', 'marker']),
