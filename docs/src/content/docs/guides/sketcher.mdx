@@ -77,7 +77,7 @@ Naming a tool only stops `sketcher` from removing it. It adds no tool and change
 - The text that is cut from a request depends on `tools` alone. With `shell`, a kept `execute` comes without the Code Mode catalog text, a kept MCP tool comes without the MCP server instructions, and the host's skill guidance stays cut.
 - The agent's prompt does not change. Its tool line still follows `tools`.
 
-An MCP server configured with `codemode: false` stays out of Code Mode, so its tools are direct tools only and `sketcher` removes them. With `execute` or `both`, a report names each such server once per session and says whether all or some of its offered tools were removed. To reach them, let the server into Code Mode in the host config, or list their tool ids in `extra_tools`. With `shell` there is no such report. There is also none if the host does not give `sketcher` its list of tools and servers.
+An MCP server configured with `codemode: false` stays out of Code Mode, so its tools are direct tools only and `sketcher` removes them. With `execute` or `both`, a report names each such server once per session and says whether all or some of its offered tools were removed. To reach them, list their tool ids in `extra_tools`, or, if the request keeps `execute`, let the server into Code Mode in the host config. The report names Code Mode only in that case. With `shell` there is no such report. There is also none if the host does not give `sketcher` its list of tools and servers.
 
 `sketcher` writes its reports to the standard error of the OpenCode server. A default OpenCode v2 setup discards that output. To see the reports, run the server with `opencode serve` in a terminal. A named tool that the request does not offer is reported once per session:
 

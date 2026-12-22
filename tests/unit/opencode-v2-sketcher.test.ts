@@ -1284,6 +1284,17 @@ const oneServer = (name: string, amount: 'all' | 'some') =>
 /** Lets a report that waits on answered reads go out. */
 const settled = () => Bun.sleep(0)
 
+/** A host answer the test gives, or refuses, when it chooses. */
+const deferred = <T>() => {
+  let resolve: (value: T) => void = () => {}
+  let reject: (reason: Error) => void = () => {}
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 describe('installSketcher: MCP servers that stay out of Code Mode', () => {
   const mcpHost = (
     tools: SketcherTools = 'both',
@@ -1359,6 +1370,31 @@ describe('installSketcher: MCP servers that stay out of Code Mode', () => {
       'sketcher removed tools of MCP servers that stay out of Code Mode: "team.docs" (some of its offered tools), "tracker" (all of its offered tools); to reach them, let each server into Code Mode in the host config, or list their tool ids in sketcher.extra_tools',
     ])
   })
+
+  test.each([
+    [
+      'one server',
+      DOCS_TOOLS,
+      'sketcher removed tools of an MCP server that stays out of Code Mode: "team.docs" (all of its offered tools); to reach them, list their tool ids in sketcher.extra_tools',
+    ],
+    [
+      'several servers',
+      [...DOCS_TOOLS, 'tracker_create'],
+      'sketcher removed tools of MCP servers that stay out of Code Mode: "team.docs" (all of its offered tools), "tracker" (all of its offered tools); to reach them, list their tool ids in sketcher.extra_tools',
+    ],
+  ])(
+    'with both and no execute offered, the remedy for %s is extra_tools alone',
+    async (_name, ids, report) => {
+      const host = await mcpHost('both')
+      const event = request({ tools: ['shell', ...ids] })
+      await send(host, event)
+      expect(Object.keys(event.tools)).toEqual(['shell'])
+      expect(messages).toEqual([
+        'sketcher.tools is "both" but this host offers no execute tool to the agent; it is not substituted',
+        report,
+      ])
+    },
+  )
 
   test('with shell nothing is reported and the host is not read', async () => {
     const host = await mcpHost('shell')
@@ -1489,6 +1525,54 @@ describe('installSketcher: MCP servers that stay out of Code Mode', () => {
     down = false
     await send(host, offering(DOCS_TOOLS))
     expect(messages).toEqual([oneServer('team.docs', 'all')])
+  })
+
+  test('requests of two sessions that overlap share the reads, and each session gets its own report', async () => {
+    const registry = deferred<unknown>()
+    const servers = deferred<unknown>()
+    const host = await mcpHost('both', [], {
+      registered: () => registry.promise,
+      servers: () => servers.promise,
+    })
+    const first = () => offering(DOCS_TOOLS)
+    const second = () => offering(['tracker_create'], 'ses_2')
+    // Nothing to wait on: each hook is done when it returns, with both reads held.
+    expect(host.hooks[0]?.callback(first())).toBeUndefined()
+    expect(host.hooks[0]?.callback(second())).toBeUndefined()
+    await settled()
+    expect(messages).toEqual([])
+    registry.resolve(REGISTRY)
+    servers.resolve(await serverList(SERVERS))
+    await settled()
+    const reports = [oneServer('team.docs', 'all'), oneServer('tracker', 'all')]
+    expect(messages).toEqual(reports)
+    expect(host.calls.tools).toBe(1)
+    expect(host.calls.servers).toBe(1)
+    // Each report was made for its own session, so neither request is told again.
+    await send(host, first())
+    await send(host, second())
+    expect(messages).toEqual(reports)
+  })
+
+  test('a shared read that fails reports to neither session, and a later request of either reads again', async () => {
+    const registry = deferred<unknown>()
+    let answer = registry.promise
+    const host = await mcpHost('both', [], { registered: () => answer })
+    host.hooks[0]?.callback(offering(DOCS_TOOLS))
+    host.hooks[0]?.callback(offering(DOCS_TOOLS, 'ses_2'))
+    await settled()
+    registry.reject(new Error('registry is down'))
+    await settled()
+    expect(messages).toEqual([])
+    expect(host.calls.tools).toBe(1)
+    answer = Promise.resolve(REGISTRY)
+    await send(host, offering(DOCS_TOOLS, 'ses_2'))
+    await send(host, offering(DOCS_TOOLS))
+    expect(messages).toEqual([
+      oneServer('team.docs', 'all'),
+      oneServer('team.docs', 'all'),
+    ])
+    expect(host.calls.tools).toBe(3)
   })
 
   describe('a read the host never answers', () => {
@@ -1918,13 +2002,6 @@ describe('installSketcher: the meter lines', () => {
 
   describe('a lookup the host never answers', () => {
     const never = () => new Promise<never>(() => {})
-    const deferred = <T>() => {
-      let resolve: (value: T) => void = () => {}
-      const promise = new Promise<T>((r) => {
-        resolve = r
-      })
-      return { promise, resolve }
-    }
     const flush = async (): Promise<void> => {
       for (let tick = 0; tick < 50; tick++) await Promise.resolve()
     }

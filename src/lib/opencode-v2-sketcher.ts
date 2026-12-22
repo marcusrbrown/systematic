@@ -438,7 +438,10 @@ function removedServers(
   })
 }
 
-function unreachableServers(servers: readonly RemovedServer[]): string {
+function unreachableServers(
+  servers: readonly RemovedServer[],
+  executeKept: boolean,
+): string {
   const named = servers
     .map(
       ({ name, all }) =>
@@ -449,7 +452,11 @@ function unreachableServers(servers: readonly RemovedServer[]): string {
     servers.length === 1
       ? ['an MCP server that stays', 'the server']
       : ['MCP servers that stay', 'each server']
-  return `sketcher removed tools of ${subject} out of Code Mode: ${named}; to reach them, let ${remedied} into Code Mode in the host config, or list their tool ids in sketcher.extra_tools`
+  // A server let into Code Mode is reached only through `execute`.
+  const codeMode = executeKept
+    ? `let ${remedied} into Code Mode in the host config, or `
+    : ''
+  return `sketcher removed tools of ${subject} out of Code Mode: ${named}; to reach them, ${codeMode}list their tool ids in sketcher.extra_tools`
 }
 
 /** Like `oncePerSession`, but once per session for each name: one message covers the names not yet reported. */
@@ -486,6 +493,21 @@ function oncePerSession(report: (message: string) => void) {
   }
 }
 
+/** Callers that arrive while `read` is pending share its promise. It is forgotten once it settles, so nothing is cached. */
+function sharedWhilePending<T>(read: () => Promise<T>): () => Promise<T> {
+  let inFlight: Promise<T> | undefined
+  return () => {
+    if (inFlight === undefined) {
+      const forget = (): void => {
+        inFlight = undefined
+      }
+      inFlight = read()
+      inFlight.then(forget, forget)
+    }
+    return inFlight
+  }
+}
+
 export const installSketcher: V2Installer = async ({
   ctx,
   snapshot,
@@ -508,7 +530,7 @@ export const installSketcher: V2Installer = async ({
   // A model's window is kept once a model list has answered; a failed list is not kept, so the next request asks again.
   const windowCache = new Map<string, number | undefined>()
 
-  // One host read per slot (the model list, one session's context, the tool list or the MCP server list) is pending at a time: a request that finds it busy goes without what the read gives, and the slot frees when the host promise settles.
+  // One host read per slot (the model list, one session's context, the tool list or the MCP server list) is pending at a time, and the slot frees when the host promise settles. A request that finds a meter read busy goes without what it gives; the server reports share a pending registry read.
   const pending = new Set<string>()
 
   // A lookup past its deadline rejects and is aborted. Every supported host (2.4.2 and later) forwards the signal, so the host cancels the call and the slot frees at the deadline; the slot stays held only while a call neither settles nor honours the abort (`ctx.tool.list` takes no signal). For the meter, that request goes without lines or window, which breaks the cache prefix once.
@@ -598,6 +620,13 @@ export const installSketcher: V2Installer = async ({
     }
   }
 
+  const readRegisteredTools = sharedWhilePending(() =>
+    lookup('tool-list', () => ctx.tool.list()),
+  )
+  const readServers = sharedWhilePending(() =>
+    lookup('mcp-list', (options) => ctx.mcp.list(undefined, options)),
+  )
+
   // Never rejects: it runs after the hook has returned.
   const reportRemovedServers = async (
     sessionID: string,
@@ -610,8 +639,8 @@ export const installSketcher: V2Installer = async ({
     if (!offered.some((key) => !kept.includes(key) && key.includes('_'))) return
     try {
       const [registered, listed] = await Promise.all([
-        lookup('tool-list', () => ctx.tool.list()),
-        lookup('mcp-list', (options) => ctx.mcp.list(undefined, options)),
+        readRegisteredTools(),
+        readServers(),
       ])
       const affected = removedServers(registered, listed, offered, kept)
       reportServerOnce(
@@ -620,6 +649,7 @@ export const installSketcher: V2Installer = async ({
         (fresh) =>
           unreachableServers(
             affected.filter((server) => fresh.includes(server.name)),
+            kept.includes(EXECUTE_TOOL),
           ),
       )
     } catch {
