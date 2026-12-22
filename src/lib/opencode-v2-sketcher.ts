@@ -19,7 +19,8 @@ import { isRecord } from './validation.js'
  * text holds the bundled agent's composed prompt. A request whose agent has
  * another name, or a `sketcher` with a prompt of the user's own, is left
  * completely alone. For a bundled `sketcher` request the hook keeps only the
- * tool keys the configured setting selects, cuts Systematic's bootstrap entry
+ * tool keys that `sketcher.tools` selects and the ids `sketcher.extra_tools`
+ * lists, cuts Systematic's bootstrap entry
  * and the host's skills entry from the system text, and, for `shell`, cuts the
  * Code Mode catalog, the Code Mode agents guide and the MCP server instructions
  * too, which that agent cannot use; their update messages are not cut. Entries
@@ -38,6 +39,22 @@ import { isRecord } from './validation.js'
  * A setting the host cannot offer is reported once per session and nothing
  * stands in for it. The one exception is `both` where the shell lives inside
  * `execute`: that is `execute` alone, with no report.
+ *
+ * A listed id is kept only when the request already offers it as a direct
+ * tool; the hook adds none. Ids match literally. A listed id the request does
+ * not offer is reported once per session per id, apart from the report of the
+ * setting above. The instruction cuts follow `sketcher.tools` alone.
+ *
+ * Under `execute` or `both`, an MCP server that stays out of Code Mode
+ * (`codemode: false`) has no way left to `sketcher` once its direct tools are
+ * removed. After the request is limited, the hook reads the host's registered
+ * tools and MCP servers and reports each such server once per session, saying
+ * whether all or some of its offered tools were removed. A tool belongs to a
+ * server when its registration stays out of Code Mode and its namespace is the
+ * server's name as the host writes it. The reads are made for each request that
+ * removed a possible MCP tool, so a server that connects late is seen; nothing
+ * waits for them, and a read that fails or does not answer in time only skips
+ * this report.
  *
  * On a `context` request the hook also inserts one meter line per finished
  * `sketcher` step into the request's messages, built from the stored steps and never written to the
@@ -70,8 +87,8 @@ const EXECUTE_TOOL = 'execute'
 /** Sessions remembered as already reported, so a long-lived host stays bounded. */
 const REMEMBERED_SESSIONS = 512
 
-/** How long one meter lookup may take, as long as the other v2 host-call deadlines. */
-const METER_LOOKUP_DEADLINE_MS = 2000
+/** How long one host read may take, as long as the other v2 host-call deadlines. */
+const LOOKUP_DEADLINE_MS = 2000
 
 /** What the hook does to one bundled `sketcher` request. */
 export interface SketcherDecision {
@@ -81,6 +98,8 @@ export interface SketcherDecision {
   cutKeys: readonly string[]
   /** Why the setting cannot be offered as written, when it cannot. */
   diagnostic?: string
+  /** The `extra_tools` ids the request does not offer, each once; absent when there are none. */
+  missing?: readonly string[]
 }
 
 export interface SketcherRequestFacts {
@@ -90,6 +109,8 @@ export interface SketcherRequestFacts {
   /** The tool keys the host built for the request. */
   toolKeys: readonly string[]
   tools: SketcherTools
+  /** The user's `sketcher.extra_tools` ids. Read only: it can be the default config's own array. */
+  extraTools: readonly string[]
   /** The bundled agent's composed system text. */
   composed: string
 }
@@ -136,6 +157,22 @@ function selectTools(
   }
 }
 
+/** The selection with each listed id the request offers added, and the listed ids it does not offer. */
+function withExtraTools(
+  selected: ReturnType<typeof selectTools>,
+  extraTools: readonly string[],
+  toolKeys: readonly string[],
+): Pick<SketcherDecision, 'keep' | 'diagnostic' | 'missing'> {
+  const named = [...new Set(extraTools)]
+  const offered = named.filter((id) => toolKeys.includes(id))
+  const missing = named.filter((id) => !toolKeys.includes(id))
+  return {
+    ...selected,
+    keep: [...new Set([...selected.keep, ...offered])],
+    ...(missing.length > 0 ? { missing } : {}),
+  }
+}
+
 /**
  * What to do to one request, or `undefined` when the request is not a bundled
  * `sketcher` request and must be left alone. Pure.
@@ -145,7 +182,11 @@ export function decideSketcherRequest(
 ): SketcherDecision | undefined {
   if (facts.agent !== SKETCHER_AGENT) return undefined
   if (!carriesComposedText(facts.systemTexts, facts.composed)) return undefined
-  const selected = selectTools(facts.tools, facts.toolKeys)
+  const selected = withExtraTools(
+    selectTools(facts.tools, facts.toolKeys),
+    facts.extraTools,
+    facts.toolKeys,
+  )
   const always = [
     SKETCHER_BOOTSTRAP_INSTRUCTION_KEY,
     SKILL_GUIDANCE_INSTRUCTION_KEY,
@@ -340,6 +381,105 @@ function meterTarget(
   return { sessionID, messages }
 }
 
+function notOffered(ids: readonly string[], executeKept: boolean): string {
+  // Quoted, so an id with stray whitespace shows as it was written.
+  const named = ids.map((id) => JSON.stringify(id)).join(', ')
+  const message = `sketcher.extra_tools names ${named}, not offered as a direct tool on this request; nothing is substituted`
+  if (!executeKept) return message
+  return `${message}; ${ids.length === 1 ? 'it' : 'they'} may be reachable through execute`
+}
+
+/** An MCP server some of whose offered tools a request lost. */
+interface RemovedServer {
+  name: string
+  /** Every tool of the server that the request offered was removed. */
+  all: boolean
+}
+
+/** A server's name as the host writes it in the namespace and ids of its tools. */
+function mcpNamespace(server: string): string {
+  return server.replace(/[^A-Za-z0-9_-]/g, '_')
+}
+
+/** The ids of the registered tools that stay out of Code Mode, by namespace. */
+function directNamespaces(registered: unknown): Map<string, string[]> {
+  const byNamespace = new Map<string, string[]>()
+  if (!Array.isArray(registered)) return byNamespace
+  for (const tool of registered) {
+    if (!isRecord(tool) || typeof tool.id !== 'string') continue
+    const { options } = tool
+    if (!isRecord(options) || options.codemode !== false) continue
+    if (typeof options.namespace !== 'string') continue
+    const ids = byNamespace.get(options.namespace) ?? []
+    ids.push(tool.id)
+    byNamespace.set(options.namespace, ids)
+  }
+  return byNamespace
+}
+
+/** The listed MCP servers that stay out of Code Mode and lost an offered tool, from the host's two answers. */
+function removedServers(
+  registered: unknown,
+  listed: unknown,
+  offered: readonly string[],
+  kept: readonly string[],
+): RemovedServer[] {
+  const servers =
+    isRecord(listed) && Array.isArray(listed.data) ? listed.data : []
+  const direct = directNamespaces(registered)
+  return servers.flatMap((server): RemovedServer[] => {
+    if (!isRecord(server) || typeof server.name !== 'string') return []
+    const ids = direct.get(mcpNamespace(server.name)) ?? []
+    const present = ids.filter((id) => offered.includes(id))
+    const removed = present.filter((id) => !kept.includes(id))
+    return removed.length === 0
+      ? []
+      : [{ name: server.name, all: removed.length === present.length }]
+  })
+}
+
+function unreachableServers(
+  servers: readonly RemovedServer[],
+  executeKept: boolean,
+): string {
+  const named = servers
+    .map(
+      ({ name, all }) =>
+        `${JSON.stringify(name)} (${all ? 'all' : 'some'} of its offered tools)`,
+    )
+    .join(', ')
+  const [subject, remedied] =
+    servers.length === 1
+      ? ['an MCP server that stays', 'the server']
+      : ['MCP servers that stay', 'each server']
+  // A server let into Code Mode is reached only through `execute`.
+  const codeMode = executeKept
+    ? `let ${remedied} into Code Mode in the host config, or `
+    : ''
+  return `sketcher removed tools of ${subject} out of Code Mode: ${named}; to reach them, ${codeMode}list their tool ids in sketcher.extra_tools`
+}
+
+/** Like `oncePerSession`, but once per session for each name: one message covers the names not yet reported. */
+function oncePerSessionAndName(report: (message: string) => void) {
+  const reported = new Map<string, Set<string>>()
+  return (
+    sessionID: string,
+    names: readonly string[],
+    message: (fresh: readonly string[]) => string,
+  ): void => {
+    const seen = reported.get(sessionID) ?? new Set<string>()
+    const fresh = names.filter((name) => !seen.has(name))
+    if (fresh.length === 0) return
+    for (const name of fresh) seen.add(name)
+    reported.set(sessionID, seen)
+    if (reported.size > REMEMBERED_SESSIONS) {
+      const oldest = reported.keys().next().value
+      if (oldest !== undefined) reported.delete(oldest)
+    }
+    report(message(fresh))
+  }
+}
+
 function oncePerSession(report: (message: string) => void) {
   const reported = new Set<string>()
   return (sessionID: string, message: string): void => {
@@ -350,6 +490,21 @@ function oncePerSession(report: (message: string) => void) {
       if (oldest !== undefined) reported.delete(oldest)
     }
     report(message)
+  }
+}
+
+/** Callers that arrive while `read` is pending share its promise. It is forgotten once it settles, so nothing is cached. */
+function sharedWhilePending<T>(read: () => Promise<T>): () => Promise<T> {
+  let inFlight: Promise<T> | undefined
+  return () => {
+    if (inFlight === undefined) {
+      const forget = (): void => {
+        inFlight = undefined
+      }
+      inFlight = read()
+      inFlight.then(forget, forget)
+    }
+    return inFlight
   }
 }
 
@@ -367,16 +522,18 @@ export const installSketcher: V2Installer = async ({
   if (composed === undefined) {
     throw new Error('the sketcher agent has no composed prompt')
   }
-  const { tools } = snapshot.config.sketcher
+  const { tools, extra_tools: extraTools } = snapshot.config.sketcher
   const reportOnce = oncePerSession(report)
+  const reportMissingOnce = oncePerSessionAndName(report)
+  const reportServerOnce = oncePerSessionAndName(report)
   const reportMeterOnce = oncePerSession(report)
   // A model's window is kept once a model list has answered; a failed list is not kept, so the next request asks again.
   const windowCache = new Map<string, number | undefined>()
 
-  // One host read per slot (the model list, or one session's context) is pending at a time: a request that finds it busy goes without lines or window, and the slot frees when the host promise settles.
+  // One host read per slot (the model list, one session's context, the tool list or the MCP server list) is pending at a time, and the slot frees when the host promise settles. A request that finds a meter read busy goes without what it gives; the server reports share a pending registry read.
   const pending = new Set<string>()
 
-  // A lookup past its deadline rejects and is aborted. Every supported host (2.4.2 and later) forwards the signal, so the host cancels the call and the slot frees at the deadline; the slot stays held only while a call neither settles nor honours the abort. That request goes without lines or window, which breaks the cache prefix once.
+  // A lookup past its deadline rejects and is aborted. Every supported host (2.4.2 and later) forwards the signal, so the host cancels the call and the slot frees at the deadline; the slot stays held only while a call neither settles nor honours the abort (`ctx.tool.list` takes no signal). For the meter, that request goes without lines or window, which breaks the cache prefix once.
   const lookup = async <T>(
     slot: string,
     call: (options: { signal: AbortSignal }) => Promise<T>,
@@ -386,7 +543,7 @@ export const installSketcher: V2Installer = async ({
     }
     pending.add(slot)
     let failure: unknown
-    const result = await bounded(METER_LOOKUP_DEADLINE_MS, async (signal) => {
+    const result = await bounded(LOOKUP_DEADLINE_MS, async (signal) => {
       const read = Promise.resolve().then(() => call({ signal }))
       const release = (): void => {
         pending.delete(slot)
@@ -401,9 +558,7 @@ export const installSketcher: V2Installer = async ({
     })
     if (result.ok) return result.value
     throw result.timedOut
-      ? new Error(
-          `the host did not answer within ${METER_LOOKUP_DEADLINE_MS} ms`,
-        )
+      ? new Error(`the host did not answer within ${LOOKUP_DEADLINE_MS} ms`)
       : failure
   }
 
@@ -465,27 +620,72 @@ export const installSketcher: V2Installer = async ({
     }
   }
 
+  const readRegisteredTools = sharedWhilePending(() =>
+    lookup('tool-list', () => ctx.tool.list()),
+  )
+  const readServers = sharedWhilePending(() =>
+    lookup('mcp-list', (options) => ctx.mcp.list(undefined, options)),
+  )
+
+  // Never rejects: it runs after the hook has returned.
+  const reportRemovedServers = async (
+    sessionID: string,
+    offered: readonly string[],
+    kept: readonly string[],
+  ): Promise<void> => {
+    // Under `shell` there is no Code Mode to let a server into.
+    if (tools === 'shell') return
+    // The host ids an MCP tool `<namespace>_<tool>`, so a removed key with no `_` is none.
+    if (!offered.some((key) => !kept.includes(key) && key.includes('_'))) return
+    try {
+      const [registered, listed] = await Promise.all([
+        readRegisteredTools(),
+        readServers(),
+      ])
+      const affected = removedServers(registered, listed, offered, kept)
+      reportServerOnce(
+        sessionID,
+        affected.map((server) => server.name),
+        (fresh) =>
+          unreachableServers(
+            affected.filter((server) => fresh.includes(server.name)),
+            kept.includes(EXECUTE_TOOL),
+          ),
+      )
+    } catch {
+      // Only this report is lost: the request is already limited, and the next one reads again.
+    }
+  }
+
   /** Limits a bundled `sketcher` request in place; false when the request is not one. */
   const limit = (event: Record<string, unknown>): boolean => {
     if (typeof event.agent !== 'string') return false
     const toolMap = isRecord(event.tools) ? event.tools : undefined
     if (toolMap === undefined) return false
+    const toolKeys = Object.keys(toolMap)
     const decision = decideSketcherRequest({
       agent: event.agent,
       systemTexts: systemTextsOf(event.system),
-      toolKeys: Object.keys(toolMap),
+      toolKeys,
       tools,
+      extraTools,
       composed,
     })
     if (decision === undefined) return false
     keepOnly(toolMap, decision.keep)
     cutInstructionEntries(event.system, decision.cutKeys)
     cutHostUpdateMessages(event.messages)
+    const sessionID = typeof event.sessionID === 'string' ? event.sessionID : ''
     if (decision.diagnostic !== undefined) {
-      const sessionID =
-        typeof event.sessionID === 'string' ? event.sessionID : ''
       reportOnce(sessionID, decision.diagnostic)
     }
+    if (decision.missing !== undefined) {
+      const executeKept = decision.keep.includes(EXECUTE_TOOL)
+      reportMissingOnce(sessionID, decision.missing, (ids) =>
+        notOffered(ids, executeKept),
+      )
+    }
+    void reportRemovedServers(sessionID, toolKeys, decision.keep)
     return true
   }
 

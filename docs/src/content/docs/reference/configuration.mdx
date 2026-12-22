@@ -1388,7 +1388,7 @@ Path to a text file whose contents are appended to the orchestrator prompt, for 
 
 ## sketcher
 
-`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on, `tools` selects what it can reach and `project_skills` adds the project's own skills to its skills list. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.
+`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on, `tools` selects what it can reach, `extra_tools` names more direct tools it keeps and `project_skills` adds the project's own skills to its skills list. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.
 
 **Type:** `object`
 **Examples:**
@@ -1403,6 +1403,15 @@ Path to a text file whose contents are appended to the orchestrator prompt, for 
 {
   "enabled": true,
   "tools": "both"
+}
+```
+
+```json
+{
+  "enabled": true,
+  "extra_tools": [
+    "question"
+  ]
 }
 ```
 
@@ -1459,6 +1468,29 @@ execute
 
 ```json
 both
+```
+
+
+### extra_tools
+
+Exact tool ids, such as `question`, that the `sketcher` agent keeps in addition to what `tools` selects, only when the host offers them as direct tools. User-owned only, and a change applies on restart.
+
+**Type:** `string`[]
+**Default:** `[]`
+
+**Examples:**
+
+```json
+[
+  "question"
+]
+```
+
+```json
+[
+  "question",
+  "systematic_search"
+]
 ```
 
 

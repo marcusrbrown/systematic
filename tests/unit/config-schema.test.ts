@@ -519,13 +519,14 @@ describe('SystematicConfigSchema', () => {
       if (result.success) expect(result.data).not.toHaveProperty('sketcher')
     })
 
-    test('an empty block resolves to off with the shell tool and no project skills', () => {
+    test('an empty block resolves to off with the shell tool, no extra tools and no project skills', () => {
       const result = SystematicConfigSchema.safeParse({ sketcher: {} })
       expect(result.success).toBe(true)
       if (result.success) {
         expect(result.data.sketcher).toEqual({
           enabled: false,
           tools: 'shell',
+          extra_tools: [],
           project_skills: false,
         })
       }
@@ -540,6 +541,7 @@ describe('SystematicConfigSchema', () => {
         expect(result.data.sketcher).toEqual({
           enabled: true,
           tools: 'both',
+          extra_tools: [],
           project_skills: false,
         })
       }
@@ -554,6 +556,7 @@ describe('SystematicConfigSchema', () => {
         expect(result.data.sketcher).toEqual({
           enabled: false,
           tools: 'execute',
+          extra_tools: [],
           project_skills: false,
         })
       }
@@ -615,6 +618,42 @@ describe('SystematicConfigSchema', () => {
         if (result.success) {
           expect(result.data.sketcher?.project_skills).toBe(project_skills)
         }
+      }
+    })
+
+    test('extra_tools keeps every non-empty id as written', () => {
+      // No id is rejected by name, trimmed, case-folded or deduplicated.
+      const extra_tools = [
+        'question',
+        'question',
+        'Question',
+        ' question',
+        'subagent',
+        'skill',
+        'shell',
+        'execute',
+      ]
+      const result = SystematicConfigSchema.safeParse({
+        sketcher: { extra_tools },
+      })
+      expect(result.success).toBe(true)
+      if (result.success) {
+        expect(result.data.sketcher?.extra_tools).toEqual(extra_tools)
+      }
+    })
+
+    test.each([
+      ['a non-string entry', ['question', 1], ['sketcher', 'extra_tools', 1]],
+      ['an empty string entry', [''], ['sketcher', 'extra_tools', 0]],
+      ['a string in place of a list', 'question', ['sketcher', 'extra_tools']],
+      ['null in place of a list', null, ['sketcher', 'extra_tools']],
+    ])('rejects %s at the extra_tools path', (_label, extra_tools, at) => {
+      const result = SystematicConfigSchema.safeParse({
+        sketcher: { extra_tools },
+      })
+      expect(result.success).toBe(false)
+      if (!result.success) {
+        expect(firstIssue(result.error.issues).path).toEqual(at)
       }
     })
 
