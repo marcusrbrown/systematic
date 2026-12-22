@@ -358,10 +358,13 @@ function wireText(output: unknown): string {
 }
 
 /**
- * The cut the host leaves in a result over its limit: a final part such as
- * `[showing lines 1-515 of 936 (last line cut); full output saved to <path>]`.
+ * The note the host leaves in a result over its limit. Older hosts add it as a
+ * final part, `[showing lines 1-515 of 936 (last line cut); full output saved to <path>]`.
+ * Newer ones put it between the kept start and end of one text part,
+ * `[part of lines 100-200 of 936 cut (40 KB); full output saved to <path>]`.
  */
-const HOST_TRUNCATION_MARKER = /\[showing (?:lines \d+-\d+|0 lines) of \d+/
+const HOST_TRUNCATION_MARKER =
+  /\[(?:showing (?:lines \d+-\d+|0 lines) of \d+|(?:part of )?(?:lines \d+-\d+|line \d+) of \d+ cut \(|\d+(?:\.\d+)? (?:bytes?|KB|MB) cut; )/
 
 /** Every `function_call_output` value for one call id, in request order: one id can be reused across turns. */
 function functionCallOutputList(
@@ -2937,7 +2940,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           // The continuation request carried the whole skill, no cut marker.
           expect(toolModel.toolResults).toHaveLength(1)
           expect(toolModel.toolResults[0]).toBe(expected)
-          expect(toolModel.toolResults[0]).not.toContain('[showing lines')
+          expect(toolModel.toolResults[0]).not.toMatch(HOST_TRUNCATION_MARKER)
 
           // A later turn rebuilds the request from history: still whole.
           await host.client.session.prompt({
@@ -3006,7 +3009,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           // The continuation request and the follow-up both carry the load.
           expect(liveOutputs).toHaveLength(2)
 
-          // A new process: its store is empty, so the hook has nothing to restore.
+          // A new process: the stored copy matches what the host kept.
           const restarted = await startAgentHost(
             pluginSpec,
             responses,
@@ -3092,8 +3095,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           expect(liveOutputs).toHaveLength(1)
           const original = liveOutputs[0]
           // The raw wire value of the live load, whole and with no cut marker.
-          // The host sends a result over its limit as a one-part array, not a
-          // string, so the shape is part of what a restart must keep.
+          // A restored cut result goes out as a one-part array or as a string,
+          // depending on the host, so a restart must keep the live shape.
           expect(
             wireText(original) === expected,
             'the live load is whole',
