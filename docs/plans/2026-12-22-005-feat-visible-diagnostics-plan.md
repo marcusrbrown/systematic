@@ -154,9 +154,9 @@ Research files, outside the repository: `~/.cache/systematic-scratch/freehand/vi
 - **v1 mode test.** The screen is kept clean when `Bun.isMainThread` is `false` (the local TUI) or `process.argv` has `--mini`. In every other case standard error is written as today. The host log is written in every mode. Both inputs are read through one small function with injectable values, so tests can set them.
 - **Toast pacing, both hosts.** Qualifying diagnostics queue per project directory. A diagnostic is flushed after a short coalescing delay, and never sooner than one toast duration after the previous flush for that directory, so Systematic does not replace its own toast while it is on screen. A flush with one waiting diagnostic sends it; a flush with several sends the summary (D10).
 - **v1 toast timing (D3).** Nothing is flushed before an unref'd timer fires 5 s after the first plugin start in the process. A project whose plugin starts later than that follows the pacing rule alone. Toasts are sent in every mode; `run` and `--mini` show none.
-- **v2 server part keeps a bounded list and answers a pull.** Per location, the server part keeps the distinct qualifying notices, each with its own full line, and the last 200 emitted lines (every diagnostic, toast or not) with a count of dropped older ones. A notice's line is kept with the notice, so it outlives the 200-line window. The notice list has its own fixed bound. One RPC method takes no input and returns everything for the calling location with a server epoch. One event says "changed" and carries no content. The RPC is registered first in setup, before the asset plan, so the "nothing installs" diagnostic can be fetched. If registration fails, standard error is still written and nothing else changes.
-- **v2 TUI part reconciles by pulling.** It subscribes to "changed" first, then pulls. It pulls again on every "changed" for its location, on every connect and reconnect of the host's data stream, when the viewed project changes if the host exposes that (Unit 4), and when the command runs. After each pull it toasts the notices it has not shown for that server epoch and location. A pull that answers `rpc.unavailable` is retried at a slow, capped interval and does not give up while the TUI is open. A new epoch means the server restarted, so its notices toast again. Nothing is awaited in a way that can block the TUI, and no handler may throw, because a rejection there prints over the screen.
-- **The v2 command is `/systematic-diagnostics`.** It is a slash command and a palette entry labelled "Systematic: diagnostics". It shows the distinct notices first, then the recent lines, newest first, with the dropped count. Unit 4 confirms the host supports that form on the pin and the floor.
+- **v2 server part keeps a bounded list and answers a pull.** Per location, the server part keeps the distinct qualifying notices, each with its own full line, and the last 200 emitted lines (every diagnostic, toast or not) with a count of dropped older ones. A notice's line is kept with the notice, so it outlives the 200-line window. The notice list has its own fixed bound. One RPC method returns everything for one location with a server epoch; the caller passes the location explicitly (Unit 4). One event says "changed" and carries no content. The RPC is registered first in setup, before the asset plan, so the "nothing installs" diagnostic can be fetched. If registration fails, standard error is still written and nothing else changes.
+- **v2 TUI part reconciles by pulling.** It subscribes to "changed" first, then pulls for the project the person is viewing. It pulls again on every "changed" whose location is the viewed project, on every connect and reconnect of the host's data stream, and when the command runs. Nothing fires when the viewed project changes (Unit 4), so a project the person switches to shows its waiting notices at its next diagnostic or when the command runs; this is a stated limit. The first toast is sent no sooner than 1 s after the TUI part starts, because an earlier one is lost on the floor. After each pull it toasts the notices it has not shown for that server epoch and location. A pull that answers `rpc.unavailable` is retried at a slow, capped interval and does not give up while the TUI is open. A new epoch means the server restarted, so its notices toast again. Nothing is awaited in a way that can block the TUI, and no handler may throw, because a rejection there prints over the screen.
+- **The v2 command is `/systematic-diagnostics`.** It is a slash command and a palette entry labelled "Systematic: diagnostics". It opens the scrolling select dialog with one row per entry: the distinct notices first, then the recent lines, newest first, with the dropped count. A row is cut at the dialog edge, so choosing a row opens that entry's full line in the alert dialog, which wraps. It is registered from `setup` (Unit 4).
 - **One `./tui` module valid on both hosts.** The default export is `{ id, tui, setup }`. `setup` is the v2 part. `tui` is a v1 no-op, present only because v1's installer registers the entry. It is built on its own, with no shared chunk with the server entry and no runtime import from a host package.
 - **Phase 2 starts with a mechanics proof.** Four v2 facts were read in source and not run: auto-loading `./tui` from a packed install, registering a command from `setup`, `rpc.*` events on the data stream, and whether the alert dialog scrolls. Unit 4 runs them in a live TUI before any v2 code is designed around them.
 
@@ -176,7 +176,6 @@ Research files, outside the repository: `~/.cache/systematic-scratch/freehand/vi
 
 - The exact toast length and duration on each host. Start from 200 characters and the host default; settle it in the live checks (Units 3 and 8).
 - The v1 coalescing delay. Start from 1 s.
-- Whether the v2 command is registered from `setup` or from a rendered slot, and whether the list uses the alert dialog or the select dialog. Unit 4 decides.
 - Whether v2 locations share one module instance. The `globalThis` dedupe state makes the answer not matter for dedupe; the store is per location either way.
 - Whether the v1 worker test holds on 1.18.29 for `serve`, `attach` and `--mini`, which were not run. Unit 3 runs them.
 
@@ -260,7 +259,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 - No test that asserts printed text on the CLI, Pi or Claude Code paths changes.
 - The module table and codemap entries for the new module pass the content gate.
 
-- [ ] **Unit 2: v1 delivery: clean screen, host log, held toasts**
+- [x] **Unit 2: v1 delivery: clean screen, host log, held toasts**
 
 **Goal:** On v1, diagnostics go to the host log, stay off an interactive screen, and qualifying ones toast once per project per process.
 
@@ -339,7 +338,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 
 ### Phase 2: OpenCode v2
 
-- [ ] **Unit 4: Prove the v2 TUI mechanics**
+- [x] **Unit 4: Prove the v2 TUI mechanics** (observed 2026-12-22 on 2.6.4 and 2.4.2; results below, evidence rows land with Unit 8)
 
 **Goal:** The four unrun v2 facts are observed on the pin and the floor before any v2 code depends on them.
 
@@ -355,6 +354,18 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 - Observe: the TUI part loads with no user config; a command can be registered and run (from `setup`, and from a rendered slot if that fails); a server event arrives through the data stream after the TUI part starts, and after a server restart; a pull before the server plugin registers answers `rpc.unavailable` and later succeeds; a dialog shows 200 lines usably; what a second TUI and a second project directory receive.
 - Also observe: whether the TUI part can learn that the viewed project changed; whether a toast replaces or stacks; whether the dialog wraps a long line or cuts it; and how the host's resolver reports the `./tui` entry.
 - If a fact fails on the floor only, bring the owner the choice between a degraded floor behavior and raising the floor. If the TUI part cannot load from the package at all, stop Phase 2 and return to the owner.
+
+**Observed (both versions unless noted):**
+- The TUI part loads from the installed package's `./tui` export with no TUI config, from global or project-only plugin config.
+- A call with no location goes to the server's root directory, and can answer `rpc.unavailable` forever when the plugin is listed only for another project. The working call passes the project location explicitly. A method with no input is called with `null`.
+- "changed" arrives on both subscription routes. Each payload carries the location's directory, and every TUI receives every location's events.
+- After a server restart the TUI reconnects by itself, both subscriptions fire again, and a pull returns a new epoch. An event emitted while disconnected is not replayed.
+- `keymap.layer` from `setup` works and does not throw; the command runs by slash name and from the palette.
+- The alert dialog wraps a long line and does not scroll. The select dialog scrolls and cuts a long row.
+- A second toast replaces the first; each stays about 5 s. A toast sent at setup time was lost on 2.4.2 and shown on 2.6.4.
+- The viewed project can be read on demand from the router. Nothing fires when it changes.
+- v1 1.19.6: installing the package writes a `tui.json` entry, the TUI starts cleanly, and the `tui` function is called once.
+- Not determined: toast variant colours; why `opencode plugin list` printed nothing while the TUI part was active.
 
 **Test expectation:** none -- a recorded probe; nothing ships from this unit except evidence rows.
 
@@ -379,7 +390,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 - `report` takes a required class and identity. Classify the 35 v2-only templates with D1, and add them to the table in `src/lib/AGENTS.md`. The safe guard's failure reporter takes the class from its caller: installer registration is `degraded`; a request-time callback is `degraded` only where D1 says the request lost something promised (the bootstrap put, the Sketcher request limit), and `none` otherwise. The table names each request-time site and its class.
 - The four bare `console` call sites and the loader warnings on the v2 path go through the reporter, with the same printed text.
 - The store and the RPC registration happen first in setup. The store is created even when registration fails.
-- The pull takes no input and answers for the calling location only. The event carries no line.
+- The pull answers for the location the caller names. The event carries no line.
 - Per-session reporters (`oncePerSession`) stay as they are for standard error; the notice dedupe is the core's.
 
 **Execution note:** Implement test-first, starting with the real-host pull.
@@ -469,7 +480,9 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 - Edge case: a "changed" event for another location -> no pull.
 - Edge case: the first pulls answer `rpc.unavailable` for longer than a minute -> retries continue at the capped interval, and the notices toast once the pull succeeds.
 - Edge case: a notice raised between subscribing and the first pull, and one raised while the data stream is disconnected -> each is toasted after the next pull.
-- Edge case: the viewed project changes to one with a waiting notice -> a pull and a toast for it (if Unit 4 found the signal; otherwise this case is recorded as the D7 limit).
+- Edge case: the viewed project changes to one with a waiting notice, then a "changed" event for it arrives, or the command runs -> a pull for that project and a toast for the waiting notice.
+- Edge case: a notice waiting when the TUI part starts -> its toast is sent no sooner than 1 s after start.
+- Happy path: the command's list, then choosing a row -> the select dialog shows notices first; the alert dialog shows the chosen entry's full line.
 - Edge case: the command when a notice's line has left the 200-line window -> the notice's full line is shown.
 - Edge case: the same notice returned by two pulls -> one toast.
 - Edge case (AE4): a new server epoch with the same notice -> it toasts again.
