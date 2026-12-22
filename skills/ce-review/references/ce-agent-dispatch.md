@@ -1,0 +1,7 @@
+# CE agent dispatch
+
+Read when Stage 3 selected any CE conditional agent, before launching the parallel team.
+
+**CE conditional agents** (agent-native-reviewer, learnings-researcher) are dispatched as standard Agent calls when their Stage 3 triggers apply, in parallel with the persona agents. Give them the same review context bundle the personas receive (entry mode, any PR metadata gathered in Stage 1, intent summary, review base branch name when known, the pinned checkout path, base SHA, head, and manifest, and `UNTRACKED:` scope notes, with no inline diff) plus the selection reason and triggering surface. The bundle also carries the one-path rule and the exact command: read one path's diff per call with the filled-in path diff command, never run a diff or log with no path, `git diff --stat`, `git diff --name-only`, or several paths in one call, and treat the manifest as the complete file list. Do not invoke them with a generic "review this" prompt. Their output is unstructured and synthesized separately in Stage 6; they never receive a raw-return dispatch record.
+
+**CE conditional agents** (deployment-verification-agent) are also dispatched as standard Agent calls when applicable. Pass the same review context bundle, including the one-path diff rule and command, plus the selection reason and triggering surface (for example, which migration files triggered the agent). Their output is unstructured and must be preserved for Stage 6 synthesis just like the other CE conditional agents.

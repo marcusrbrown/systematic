@@ -249,9 +249,9 @@ Backticked paths such as `references/resolve-base.sh` are skill-root paths, not 
 - `tests/process/ce-review-diff-handoff-contract.test.ts` still finds its fences.
 - Neither scope file is needed to learn `SKILL_DIR`: its definition is no longer in the branch path.
 
-- [ ] **Unit 4: Move three conditional passages, narrowly**
+- [x] **Unit 4: Move two conditional passages, narrowly**
 
-**Goal:** Text needed only when a CE agent is selected, a return is rejected, or a validator is dispatched loads only then.
+**Goal:** Text needed only when a CE agent is selected or a return is rejected loads only then.
 
 **Requirements:** R1–R4, R6
 
@@ -260,21 +260,19 @@ Backticked paths such as `references/resolve-base.sh` are skill-root paths, not 
 **Files:**
 - Create: `skills/ce-review/references/ce-agent-dispatch.md` (lines 575 and 577)
 - Create: `skills/ce-review/references/re-ask.md` (the continuation-specific part of lines 595–614)
-- Create: `skills/ce-review/references/validation-pass.md` (the dispatch part of lines 642–652)
 - Modify: `skills/ce-review/SKILL.md`
 
 **Approach:**
 - CE agent dispatch: the pointer sits before the parallel launch (near line 472), not after prompt construction. Line 579, the gate boundary every CE dispatch must carry, stays in `SKILL.md`: the CE agent files do not carry that rule themselves.
-- Re-ask: these stay in `SKILL.md`: the cap of two returns and two screens, "a report that is not final is not a return", the rule that an exit 1 without the envelope starts no re-ask, the terminal-result table, all of line 614, and lines 616–622. Only the instructions for resuming a rejected reviewer move. The pointer sits at the rejection decision and names the condition "exit 1 with the rejection envelope".
-- Validation pass: these stay: line 642 (validators for exactly the named findings, including none), lines 645–646 (the closed outcomes and carrying every result into `finalize`), line 652, and a direct pointer to `references/validator-template.md`. The dispatch instructions and validator-specific detail move.
-- If what is left to move from re-ask or validation is under 1 KB, that passage stays inline whole (R6).
+- Re-ask: these stay in `SKILL.md`: the cap of two returns and two screens, "a report that is not final is not a return", the rule that an exit 1 without the envelope starts no re-ask, the terminal-result table, all of line 614, and lines 616–622. The two sentences that forbid repairing a rejected payload, dispatching a replacement, and reading the validator source also stay. Only the instructions for resuming a rejected reviewer move. The pointer sits at the rejection decision and names the condition "exit 1 with the rejection envelope".
+- Validation pass: stays inline whole. What could move without breaking the list or making a reference file name another saves under 1 KB after its pointer (R6).
 - The fence after `**Re-resolve the head.**` in Stage 6 is not touched.
 
 **Test scenarios:**
 - Test expectation: none -- no code or helper behaviour changes.
 
 **Verification:**
-- A reader who never opens `re-ask.md` or `validation-pass.md` still knows every terminal outcome, the caps, and what to pass to `finalize` when no validator ran.
+- A reader who never opens `re-ask.md` still knows every terminal outcome, the caps, and that a rejected payload is never repaired or replaced.
 - `tests/unit/ce-review-acceptance-contract.test.ts` passes.
 
 - [ ] **Unit 5: List the new files and check the move**
