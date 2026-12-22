@@ -967,6 +967,73 @@ describe('bootstrap reader diagnostics', () => {
     ])
   })
 
+  function composeWithFile(file: string) {
+    const subjects: string[] = []
+    const content = composeBootstrapContent(
+      { bootstrap: { enabled: true, file }, disabled_skills: [] },
+      {
+        bundledSkillsDir: skillsDir,
+        profile: 'opencode',
+        report: (_line, notice) => subjects.push(notice.identity.subject),
+      },
+    )
+    return { content, subjects }
+  }
+
+  test('reports nothing for unreadable packaged files a custom file replaces', () => {
+    const file = path.join(testDir, 'custom.md')
+    fs.writeFileSync(file, 'Custom bootstrap\n')
+    const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(composeWithFile(file)).toEqual({
+        content: 'Custom bootstrap\n',
+        subjects: [],
+      })
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  test('falls back to the packaged block, with its report, when the custom file is absent', () => {
+    const references = path.join(skillsDir, 'using-systematic/references')
+    fs.mkdirSync(references, { recursive: true })
+    fs.writeFileSync(
+      path.join(skillsDir, 'using-systematic/SKILL.md'),
+      '---\nname: using-systematic\n---\nPackaged body',
+    )
+    fs.writeFileSync(rulePath(), 'Placement rule')
+
+    const { content, subjects } = composeWithFile(
+      path.join(testDir, 'absent.md'),
+    )
+
+    expect(content).toContain('Packaged body')
+    expect(content).toContain('Placement rule')
+    expect(subjects).toEqual(['opencode-profile.md'])
+  })
+
+  test('throws EISDIR for a custom path that is a directory, reading no packaged file', () => {
+    const directory = path.join(testDir, 'not-a-file')
+    fs.mkdirSync(directory)
+    const subjects: string[] = []
+
+    expect(() =>
+      composeBootstrapContent(
+        {
+          bootstrap: { enabled: true, file: directory },
+          disabled_skills: [],
+        },
+        {
+          bundledSkillsDir: skillsDir,
+          profile: 'opencode',
+          report: (_line, notice) => subjects.push(notice.identity.subject),
+        },
+      ),
+    ).toThrow('EISDIR')
+    expect(subjects).toEqual([])
+  })
+
   test('returns the same value when the reporter throws', () => {
     const report = () => {
       throw new Error('sink broke')

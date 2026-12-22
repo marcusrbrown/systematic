@@ -942,6 +942,35 @@ describe('toast text', () => {
     )
   })
 
+  test('leaves a home directory that does not start a path', () => {
+    const alex = { homeDir: '/home/alex', directory: '/home/alex/src/app' }
+    for (const text of [
+      '/mnt/snapshot/home/alex/config.json',
+      '/mnt/snapshot/home/alex/src/app/config.json',
+      '/home/alexander/x',
+    ]) {
+      expect(toastText(text, undefined, alex)).toBe(text)
+    }
+  })
+
+  test('shortens a root that starts a path, after any delimiter', () => {
+    const alex = { homeDir: '/home/alex', directory: '/home/alex/src/app' }
+    for (const [text, expected] of [
+      ['/home/alex/config.json', '~/config.json'],
+      ['Read /home/alex/config.json', 'Read ~/config.json'],
+      ['(/home/alex/config.json)', '(~/config.json)'],
+      ['`/home/alex/config.json`', '`~/config.json`'],
+      ['\'/home/alex/a\' "/home/alex/b"', '\'~/a\' "~/b"'],
+      ['[/home/alex/a] {/home/alex/b} </home/alex/c>', '[~/a] {~/b} <~/c>'],
+      ['file=/home/alex/a', 'file=~/a'],
+      ['file:/home/alex/a', 'file:~/a'],
+      ['/home/alex/a,/home/alex/b;/home/alex/c', '~/a,~/b;~/c'],
+      ['(/home/alex/src/app/systematic.json)', '(./systematic.json)'],
+    ] as const) {
+      expect(toastText(text, undefined, alex)).toBe(expected)
+    }
+  })
+
   test('leaves the filesystem root alone', () => {
     expect(toastText('/a/b', undefined, { homeDir: '/', directory: '/' })).toBe(
       '/a/b',
