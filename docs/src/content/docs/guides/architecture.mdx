@@ -95,6 +95,41 @@ What differs from v1:
 
 Invalid configuration is the one failure that stops the plugin. Any other failure inside a v2 callback is logged to the OpenCode server's standard error with a `systematic:` prefix and does not stop the session.
 
+## Diagnostics on OpenCode v1
+
+Systematic reports the problems it finds, such as a setting it ignored or a file it could not read. Where a report goes depends on how you run OpenCode.
+
+| How you run OpenCode | Host log | Standard error | Toast |
+|---|---|---|---|
+| Local TUI (`opencode`) | Yes | No. Nothing is written on the screen | Yes |
+| `opencode --mini` | Yes | No. Nothing is written on the screen | None is shown |
+| `opencode run` | Yes | Yes | No screen shows one |
+| `opencode serve` | Yes | Yes | An attached TUI shows it |
+
+A toast appears for a problem you can fix, and for a feature that stopped working. Other reports, such as a deprecated setting that still works, get no toast.
+
+- Each problem shows once per project for each server start.
+- Several waiting problems show as one summary. It gives the count and describes the most serious one. A feature that stopped working is more serious than a setting you can fix.
+- Toasts have the title `Systematic`. They appear about five seconds after the plugin starts.
+- A toast can shorten the report. The host log has the full text.
+
+The host log is `~/.local/share/opencode/log/opencode.log`, or `$XDG_DATA_HOME/opencode/log/opencode.log` when `XDG_DATA_HOME` is set. Search it for `service=systematic`:
+
+```bash
+grep service=systematic ~/.local/share/opencode/log/opencode.log
+```
+
+Toasts have limits:
+
+- A toast is sent once. A TUI that attaches to `opencode serve` later does not see it.
+- A toast from another plugin at the same moment can replace it.
+- A `run` that ends within about five seconds sends none.
+- When one `opencode serve` has several projects open, an attached TUI shows the toasts of all of them. A path inside the project that raised the problem is written from `.`.
+
+An invalid Systematic user config stops the plugin from loading. The TUI shows nothing about it, and `opencode run` prints nothing. The error is in the host log, on a `failed to load plugin` line. That line does not have `service=systematic`.
+
+On OpenCode v2, Systematic writes these reports to the server's standard error. A default setup discards that output, so you do not see them. `systematic config show` prints the config problems it finds.
+
 ## Code Map
 
 For developers looking to contribute or understand the implementation, here are the key modules:

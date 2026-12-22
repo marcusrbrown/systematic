@@ -2,6 +2,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { SystematicConfig } from './config.js'
+import {
+  type DiagnosticReporter,
+  diagnosticNotice,
+  emitDiagnostic,
+} from './diagnostics.js'
 import { parseFrontmatter } from './frontmatter.js'
 
 // Signatures used to identify OpenCode internal agents (title generator,
@@ -121,10 +126,20 @@ export interface BootstrapDeps {
   profileBlock?: string
 }
 
+/** A read failure's system code, such as `ENOENT`: never its message. */
+function readErrorCode(error: unknown): string {
+  return error instanceof Error &&
+    'code' in error &&
+    typeof error.code === 'string'
+    ? error.code
+    : 'read failed'
+}
+
 /** Reads a harness capability profile from the packaged using-systematic references. */
 export function readHarnessProfile(
   bundledSkillsDir: string,
   name: string,
+  report?: DiagnosticReporter,
 ): string | null {
   const profilePath = path.join(
     bundledSkillsDir,
@@ -134,8 +149,18 @@ export function readHarnessProfile(
   try {
     return fs.readFileSync(profilePath, 'utf8')
   } catch (error) {
-    console.error(
+    emitDiagnostic(
+      report,
+      console.error,
       `Failed to read harness profile ${profilePath}: ${error instanceof Error ? error.message : String(error)}`,
+      diagnosticNotice(
+        'degraded',
+        'harness-profile-unreadable',
+        path.basename(profilePath),
+        undefined,
+        // A long install path would cut the file name off a toast.
+        `The ${name} harness profile could not be read, so its guidance is missing from the system prompt: ${path.basename(profilePath)} (${readErrorCode(error)}). Reinstall Systematic.`,
+      ),
     )
     return null
   }
@@ -144,6 +169,7 @@ export function readHarnessProfile(
 /** Reads the shared worktree placement rule from the packaged using-systematic references. */
 export function readWorktreePlacementRule(
   bundledSkillsDir: string,
+  report?: DiagnosticReporter,
 ): string | null {
   const rulePath = path.join(
     bundledSkillsDir,
@@ -152,8 +178,17 @@ export function readWorktreePlacementRule(
   try {
     return fs.readFileSync(rulePath, 'utf8').trim()
   } catch (error) {
-    console.error(
+    emitDiagnostic(
+      report,
+      console.error,
       `Failed to read worktree placement rule ${rulePath}: ${error instanceof Error ? error.message : String(error)}`,
+      diagnosticNotice(
+        'degraded',
+        'worktree-rule-unreadable',
+        path.basename(rulePath),
+        undefined,
+        `The worktree placement rule could not be read, so it is missing from the system prompt: ${path.basename(rulePath)} (${readErrorCode(error)}). Reinstall Systematic.`,
+      ),
     )
     return null
   }
@@ -230,6 +265,11 @@ function getSkillUsageTemplate(): string {
 Bundled skills ship with the Systematic plugin and are discoverable via \`systematic_skill\`.`
 }
 
+/** The placement rule belongs to the `git-worktree` skill. */
+function usesWorktreeRule(config: BootstrapContentConfig): boolean {
+  return !config.disabled_skills.includes('git-worktree')
+}
+
 export function getBootstrapContent(
   config: BootstrapContentConfig,
   deps: BootstrapDeps,
@@ -263,8 +303,7 @@ export function getBootstrapContent(
   const content = body.trim()
   const skillUsage = usageTemplate ?? getSkillUsageTemplate()
   const ruleSection =
-    worktreePlacementRule === undefined ||
-    config.disabled_skills.includes('git-worktree')
+    worktreePlacementRule === undefined || !usesWorktreeRule(config)
       ? ''
       : `\n\n${worktreePlacementRule}`
   const profileSection = profileBlock === undefined ? '' : `\n\n${profileBlock}`
@@ -286,6 +325,8 @@ export interface BootstrapCompositionOptions {
   profile: string
   /** Skill usage block. Omit to use the OpenCode v1 default. */
   usageTemplate?: string
+  /** Receives the readers' diagnostics. Omit to write them to standard error. */
+  report?: DiagnosticReporter
 }
 
 /**
@@ -294,21 +335,24 @@ export interface BootstrapCompositionOptions {
  *
  * A host selects its profile and skill usage template here without touching
  * another host's wiring. Read failures are logged by the readers and leave the
- * section out, as before. Reading order (rule, then profile) is kept because
- * it decides the order of any logged errors.
+ * section out, as before. A file the block would not use is not read, so it
+ * raises nothing. Reading order (rule, then profile) is kept because it decides
+ * the order of any logged errors.
  */
 export function composeBootstrapContent(
   config: BootstrapContentConfig,
   options: BootstrapCompositionOptions,
 ): string | null {
-  const { bundledSkillsDir, profile, usageTemplate } = options
+  const { bundledSkillsDir, profile, usageTemplate, report } = options
+  if (!config.bootstrap.enabled) return null
   return getBootstrapContent(config, {
     bundledSkillsDir,
     usageTemplate,
-    // Always supplied; getBootstrapContent omits it when git-worktree is disabled.
-    worktreePlacementRule:
-      readWorktreePlacementRule(bundledSkillsDir) ?? undefined,
+    worktreePlacementRule: usesWorktreeRule(config)
+      ? (readWorktreePlacementRule(bundledSkillsDir, report) ?? undefined)
+      : undefined,
     // Profile files owned by skills/using-systematic/references/.
-    profileBlock: readHarnessProfile(bundledSkillsDir, profile) ?? undefined,
+    profileBlock:
+      readHarnessProfile(bundledSkillsDir, profile, report) ?? undefined,
   })
 }

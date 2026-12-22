@@ -28,6 +28,12 @@ import {
   unionPins,
 } from './connect-config.js'
 import {
+  type Diagnostic,
+  type DiagnosticNotice,
+  type DiagnosticReporter,
+  diagnosticNotice,
+} from './diagnostics.js'
+import {
   REMOVED_BUNDLED_AGENT_CATEGORIES,
   REMOVED_CONFIG_KEYS,
 } from './removed-names.js'
@@ -580,16 +586,17 @@ function sanitizeDiagnosticText(input: string): string {
  * many of its warnings are individually reported. State is local to one
  * call (a fresh counter per load), not module-global.
  */
-function createBoundedStripWarningSink(
-  warningSink: (message: string) => void,
-): { readonly sink: (message: string) => void; suppressedCount(): number } {
+function createBoundedStripWarningSink(warningSink: DiagnosticReporter): {
+  readonly sink: DiagnosticReporter
+  suppressedCount(): number
+} {
   let emitted = 0
   let suppressed = 0
   return {
-    sink(message: string) {
+    sink(message, notice) {
       if (emitted < MAX_STRIP_WARNINGS) {
         emitted++
-        warningSink(message)
+        warningSink(message, notice)
       } else {
         suppressed++
       }
@@ -681,7 +688,8 @@ export function warnDroppedNames(
   field: string,
   warned: Set<string>,
   removalVersion?: string,
-  warningSink: (message: string) => void = console.warn,
+  warningSink: DiagnosticReporter = printWarning,
+  declaringFile: (name: string) => string | undefined = () => undefined,
 ): void {
   for (const name of dropped) {
     if (warned.has(name)) continue
@@ -692,6 +700,12 @@ export function warnDroppedNames(
       : ''
     warningSink(
       `[systematic] "${displayName}" in \`${field}\` is no longer a bundled name and will be ignored.${removalNote} Remove it from your config to silence this warning. See ${MIGRATION_DOCS_URL} for migration guidance.`,
+      diagnosticNotice(
+        'fixable',
+        'removed-name',
+        `${field}.${name}`,
+        declaringFile(name),
+      ),
     )
   }
 }
@@ -1013,7 +1027,7 @@ interface ConfigSourceLoadInput {
   readonly layer: ConfigSourceLayer
   readonly invalidSource: 'throw' | 'report'
   /** Where strip and validation warnings go. For the project layer this is the bounded, alias-buffered sink. */
-  readonly warningSink: (message: string) => void
+  readonly warningSink: DiagnosticReporter
   /** Called in `report` mode for a file that failed to load. Not buffered or capped. */
   readonly reportInvalid: (
     filePath: string,
@@ -1152,15 +1166,17 @@ function splitSearchBlock(
   config: RawSystematicConfig,
   filePath: string,
   trust: ConfigSourceKind,
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
   projectAllowed: () => boolean,
 ): { config: RawSystematicConfig; search: SearchSettingsSource | undefined } {
   if (!Object.hasOwn(config, 'search')) return { config, search: undefined }
   const { search: rawSearch, ...rest } = config as Record<string, unknown>
+  const listed: (readonly [string, DiagnosticNotice])[] = []
   const validation = validateSearchConfig(
     rawSearch,
     trust === 'project' ? 'project' : 'user',
     filePath,
+    (message, notice) => listed.push([message, notice]),
   )
   const hideEntryWarnings =
     trust === 'project' &&
@@ -1169,7 +1185,11 @@ function splitSearchBlock(
   const warnings = hideEntryWarnings
     ? withoutEntryWarnings(validation)
     : validation.warnings
-  for (const message of warnings) warningSink(message)
+  const file = resolveConfigSourcePath(filePath)
+  for (const [message, { noticeClass, identity }] of listed) {
+    if (!warnings.includes(message)) continue
+    warningSink(message, { noticeClass, identity: { ...identity, file } })
+  }
   return {
     config: rest as RawSystematicConfig,
     search:
@@ -1296,7 +1316,7 @@ function emitTopLevelProtectedFieldWarning(
   projectSource: FileConfigSource | null,
   fieldPath: ConfigProtectedFieldPath,
   messageTemplate: string,
-  sink: (message: string) => void,
+  sink: DiagnosticReporter,
 ): void {
   if (
     !projectSource?.protectedFields.some(
@@ -1306,13 +1326,21 @@ function emitTopLevelProtectedFieldWarning(
     return
   }
   const safePath = sanitizeDiagnosticText(projectSource.path)
-  sink(`[systematic] ${messageTemplate.replace('%PATH%', safePath)}`)
+  sink(
+    `[systematic] ${messageTemplate.replace('%PATH%', safePath)}`,
+    diagnosticNotice(
+      'fixable',
+      'project-protected-field',
+      fieldPath,
+      projectSource.canonicalPath,
+    ),
+  )
 }
 
 /** One per-path warning for each user-only `search` field a project source set. */
 function emitProjectSearchProtectedWarnings(
   projectSource: FileConfigSource | null,
-  sink: (message: string) => void,
+  sink: DiagnosticReporter,
 ): void {
   for (const [, fieldPath] of PROJECT_PROTECTED_SEARCH_FIELDS) {
     emitTopLevelProtectedFieldWarning(
@@ -1478,7 +1506,7 @@ function stripProjectProtectedFields(
 function stripProjectSecurityOverlayFields(
   rawConfig: RawSystematicConfig,
   filePath: string,
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
 ): RawSystematicConfig {
   const agents = stripSecurityOverlayEntries(
     rawConfig.agents,
@@ -1505,7 +1533,7 @@ function stripSecurityOverlayEntries(
   overlayMap: unknown,
   mapKey: 'agents' | 'categories',
   filePath: string,
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
 ): unknown {
   if (!isRecord(overlayMap)) return overlayMap
 
@@ -1601,7 +1629,7 @@ interface ProfileSelectionInput {
    * having already happened upstream.
    */
   readonly allowProjectProfiles: boolean
-  readonly warningSink: (message: string) => void
+  readonly warningSink: DiagnosticReporter
 }
 
 interface ProfileSelectionResult {
@@ -1740,6 +1768,22 @@ function selectorSourceLabel(source: ConfigSourceKind | 'environment'): string {
   return source === 'environment' ? 'SYSTEMATIC_PROFILE' : `${source} config`
 }
 
+/** The real path of the file whose `profile` field selected, if a file did. */
+function profileSelectorFile(
+  input: ProfileSelectionInput,
+  source: ConfigSourceKind | 'environment',
+): string | undefined {
+  if (source === 'environment') return undefined
+  const { layers } = input
+  const candidates = {
+    custom: [layers.customLocal, layers.custom],
+    project: [layers.project],
+    user: [layers.userLocal, layers.user],
+  }[source]
+  return candidates.find((file) => file?.config.profile !== undefined)
+    ?.canonicalPath
+}
+
 /**
  * Resolve which named profile bundle (if any) is active for this load,
  * implementing the selection table from plan
@@ -1796,6 +1840,12 @@ function resolveActiveProfile(
   if (fallbackLookup !== undefined && trustedDefault !== undefined) {
     input.warningSink(
       `[systematic] profile "${sanitizeDiagnosticText(requested)}" (selected by ${selectorSourceLabel(selection.source)}) is not defined in \`profiles\`; falling back to your default profile "${sanitizeDiagnosticText(trustedDefault)}". See ${PROFILE_DOCS_URL} for how to define a profile.`,
+      diagnosticNotice(
+        'fixable',
+        'profile-fallback',
+        requested,
+        profileSelectorFile(input, selection.source),
+      ),
     )
     return {
       activeProfile: trustedDefault,
@@ -1818,6 +1868,12 @@ function resolveActiveProfile(
         : ''
   input.warningSink(
     `[systematic] profile "${sanitizeDiagnosticText(requested)}"${sourceNote} is not defined in \`profiles\`; using base configuration (no profile).${alsoMissingNote} See ${PROFILE_DOCS_URL} for how to define a profile.`,
+    diagnosticNotice(
+      'fixable',
+      'profile-missing',
+      requested,
+      profileSelectorFile(input, selection.source),
+    ),
   )
   return {
     activeProfile: null,
@@ -1849,7 +1905,22 @@ export interface LoadConfigOptions {
   homeDir?: string
   userConfigDir?: string
   customConfigDir?: string | null
-  warningSink?: (message: string) => void
+  /**
+   * Receives each load warning. `notice` says how much it matters and which
+   * problem it is. Defaults to `console.warn` with the message alone.
+   */
+  warningSink?: (message: string, notice?: DiagnosticNotice) => void
+  /**
+   * Told of each skipped project file this load records as reported, with a
+   * way to take the record back. A caller that abandons what it loaded calls
+   * it, so a later load in the same process reports the file again.
+   */
+  onSkippedProjectNotice?: (forget: () => void) => void
+}
+
+/** The default sink: the message alone reaches `console.warn`. */
+function printWarning(message: string): void {
+  console.warn(message)
 }
 
 export function loadConfig(
@@ -1918,19 +1989,19 @@ function resolveAliasedConfigFiles(
  * when not aliased.
  */
 function createAliasStripTracker(
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
   aliasedFile: AliasedConfigFile | undefined,
 ): {
-  readonly sink: (message: string) => void
-  readonly buffered: readonly string[]
+  readonly sink: DiagnosticReporter
+  readonly buffered: readonly Diagnostic[]
 } {
   if (aliasedFile === undefined) {
     return { sink: warningSink, buffered: [] }
   }
-  const buffered: string[] = []
+  const buffered: Diagnostic[] = []
   return {
-    sink: (message: string) => {
-      buffered.push(message)
+    sink: (line, notice) => {
+      buffered.push({ line, ...notice })
     },
     buffered,
   }
@@ -1961,10 +2032,10 @@ function isAliasNoticeEligible(input: {
  */
 function emitAliasFailureDiagnostics(input: {
   readonly aliasedFile: AliasedConfigFile | undefined
-  readonly buffered: readonly string[]
+  readonly buffered: readonly Diagnostic[]
   readonly aliasLoaded: boolean
   readonly projectLoaded: boolean
-  readonly warningSink: (message: string) => void
+  readonly warningSink: DiagnosticReporter
 }): void {
   if (
     !isAliasNoticeEligible({
@@ -1975,7 +2046,9 @@ function emitAliasFailureDiagnostics(input: {
     return
   }
   if (input.projectLoaded && input.aliasLoaded) return
-  for (const message of input.buffered) input.warningSink(message)
+  for (const { line, ...notice } of input.buffered) {
+    input.warningSink(line, notice)
+  }
 }
 
 /**
@@ -1994,7 +2067,7 @@ function buildAliasSuccessNotice(input: {
   readonly aliasLoaded: boolean
   readonly projectConfigPath: string
   readonly projectLoaded: boolean
-  readonly warningSink: (message: string) => void
+  readonly warningSink: DiagnosticReporter
 }): (() => void) | undefined {
   if (
     !isAliasNoticeEligible({
@@ -2013,6 +2086,12 @@ function buildAliasSuccessNotice(input: {
   return () => {
     warningSink(
       `[systematic] project config (${sanitizeDiagnosticText(projectConfigPath)}) and ${layer} config (${sanitizeDiagnosticText(aliasedPath)}) resolve to the same file; protected fields stripped from the project pass (security-overlay fields, \`profiles\`, \`allow_project_profiles\`) apply through the ${trust}-trust pass instead.`,
+      diagnosticNotice(
+        'none',
+        'project-config-alias',
+        layer,
+        resolveConfigSourcePath(projectConfigPath),
+      ),
     )
   }
 }
@@ -2029,7 +2108,7 @@ const REMOVED_SETTINGS_DOCS_URL =
  */
 function warnRemovedKeys(
   sources: readonly FileConfigSource[],
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
 ): void {
   const reported = new Set<string>()
   for (const source of sources) {
@@ -2039,6 +2118,7 @@ function warnRemovedKeys(
       reported.add(identity)
       warningSink(
         `[systematic] \`${key}\` in config (${sanitizeDiagnosticText(source.path)}) has been removed and is ignored. Delete it from that file to silence this warning. See ${REMOVED_SETTINGS_DOCS_URL} for details.`,
+        diagnosticNotice('fixable', 'removed-key', key, source.canonicalPath),
       )
     }
   }
@@ -2051,23 +2131,27 @@ function warnRemovedKeys(
  * and says so once.
  */
 function createInvalidFileReporter(
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
 ): (filePath: string, code: ConfigSourceErrorCode, reason: string) => void {
   const reported = new Set<string>()
   return (filePath, code) => {
-    const identity = `${resolveConfigSourcePath(filePath)}\0${code}`
+    const file = resolveConfigSourcePath(filePath)
+    const identity = `${file}\0${code}`
     if (reported.has(identity)) return
     reported.add(identity)
     warningSink(
       `[systematic] config file (${sanitizeDiagnosticText(filePath)}) is invalid (${code}) and was not loaded.`,
+      // Only a `report` load asks for this: a command that shows the result.
+      diagnosticNotice('none', 'config-file-invalid', 'config file', file),
     )
   }
 }
 
 /**
- * The project files already reported as skipped in this process, by real file
- * and reason. OpenCode v1 loads the config at init and again on every config
- * hook, so without this a skipped file would warn on each of those loads.
+ * The project files already reported as skipped in this process, by project
+ * directory, real file and reason. OpenCode v1 loads the config at init and
+ * again on every config hook, so without this a skipped file would warn on each
+ * of those loads.
  */
 const skippedProjectNotices = new Set<string>()
 
@@ -2077,20 +2161,34 @@ export function resetSkippedProjectConfigNotices(): void {
 }
 
 /**
- * Warn that a project config file was skipped, once per file and reason for
- * the process. It names the file and the reason; `reason` never holds a value
- * or file content (see `describeConfigSourceFailure`).
+ * Warn that a project config file was skipped, once per project directory, file
+ * and reason for the process. It names the file and the reason; `reason` never
+ * holds a value or file content (see `describeConfigSourceFailure`).
  */
 function noticeSkippedProjectConfig(
+  projectDir: string,
   filePath: string,
   reason: string,
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
+  onRecorded: LoadConfigOptions['onSkippedProjectNotice'],
 ): void {
-  const identity = `${resolveConfigSourcePath(filePath)}\0${reason}`
-  if (skippedProjectNotices.has(identity)) return
-  skippedProjectNotices.add(identity)
+  const file = resolveConfigSourcePath(filePath)
+  const seen = `${path.resolve(projectDir)}\0${file}\0${reason}`
+  if (skippedProjectNotices.has(seen)) return
+  skippedProjectNotices.add(seen)
+  onRecorded?.(() => {
+    skippedProjectNotices.delete(seen)
+  })
   warningSink(
     `[systematic] project config (${sanitizeDiagnosticText(filePath)}) was skipped: ${reason}. None of its settings were loaded. Fix the file to apply them.`,
+    diagnosticNotice(
+      'fixable',
+      'project-config-skipped',
+      'project config',
+      file,
+      // The line ends on the remedy, which a long path and reason push out.
+      `Project config was skipped. Fix ${sanitizeDiagnosticText(filePath)} to apply its settings: ${reason}.`,
+    ),
   )
 }
 
@@ -2187,11 +2285,20 @@ function loadUserLevelSources(
  */
 function emitProjectLocationWarnings(
   paths: ReturnType<typeof getConfigPaths>,
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
 ): void {
+  const unread = (kind: string, file: string, toast?: string) =>
+    diagnosticNotice(
+      'fixable',
+      kind,
+      'project config',
+      resolveConfigSourcePath(file),
+      toast,
+    )
   if (paths.ignoredProjectConfig !== undefined) {
     warningSink(
       `[systematic] project config (${sanitizeDiagnosticText(paths.projectConfig)}) takes precedence over (${sanitizeDiagnosticText(paths.ignoredProjectConfig)}), which is ignored; the two files are never merged.`,
+      unread('project-config-shadowed', paths.ignoredProjectConfig),
     )
   }
   if (paths.startDirProjectConfig !== undefined) {
@@ -2201,6 +2308,12 @@ function emitProjectLocationWarnings(
         paths.projectRoot,
         paths.projectConfig,
         sanitizeDiagnosticText,
+      ),
+      // Three paths do not fit a toast; the repository root is left out.
+      unread(
+        'project-config-below-root',
+        paths.startDirProjectConfig,
+        `${sanitizeDiagnosticText(paths.startDirProjectConfig)} is not read. Project config is read from ${sanitizeDiagnosticText(paths.projectConfig)}.`,
       ),
     )
   }
@@ -2392,7 +2505,7 @@ function mergeBootstrap(sources: readonly FileConfigSource[]): BootstrapConfig {
 
 /** One pass over the config layers; see `loadConfigWithSources` for the retry around it. */
 interface LoadAttempt {
-  readonly warningSink: (message: string) => void
+  readonly warningSink: DiagnosticReporter
   /** Leave the project file out. The reason names why, for `skippedProject`. */
   readonly omitProjectBecause?: string
   /** Set once a project file has become a source of this pass. */
@@ -2416,7 +2529,7 @@ export function loadConfigWithSources(
   projectDir: string,
   options?: LoadConfigOptions,
 ): SourceAwareConfigResult {
-  const warningSink = options?.warningSink ?? console.warn
+  const warningSink = options?.warningSink ?? printWarning
   if (
     !(options?.includeProject ?? true) ||
     options?.projectFailure === 'throw'
@@ -2429,13 +2542,13 @@ export function loadConfigWithSources(
 
   // Warnings are held until the outcome is known: a retry drops the ones the
   // failed pass produced, which describe a project file that no longer applies.
-  const held: string[] = []
-  const flush = (messages: readonly string[]) => {
-    for (const message of messages) warningSink(message)
+  const held: Diagnostic[] = []
+  const flush = (diagnostics: readonly Diagnostic[]) => {
+    for (const { line, ...notice } of diagnostics) warningSink(line, notice)
   }
   const attempt: LoadAttempt = {
-    warningSink: (message) => {
-      held.push(message)
+    warningSink: (line, notice) => {
+      held.push({ line, ...notice })
     },
     projectContributed: false,
   }
@@ -2448,12 +2561,12 @@ export function loadConfigWithSources(
       flush(held)
       throw error
     }
-    const retryHeld: string[] = []
+    const retryHeld: Diagnostic[] = []
     let retried: SourceAwareConfigResult
     try {
       retried = loadConfigLayers(projectDir, options, {
-        warningSink: (message) => {
-          retryHeld.push(message)
+        warningSink: (line, notice) => {
+          retryHeld.push({ line, ...notice })
         },
         omitProjectBecause: PROJECT_CONFIG_MERGE_FAILURE_REASON,
         projectContributed: false,
@@ -2465,9 +2578,11 @@ export function loadConfigWithSources(
     flush(retryHeld)
     if (retried.skippedProject) {
       noticeSkippedProjectConfig(
+        projectDir,
         retried.skippedProject.path,
         retried.skippedProject.reason,
         warningSink,
+        options?.onSkippedProjectNotice,
       )
     }
     return retried
@@ -2536,6 +2651,8 @@ function loadConfigLayers(
 
   const project = loadProjectSource({
     attempt,
+    projectDir,
+    onSkippedProjectNotice: options?.onSkippedProjectNotice,
     includeProject,
     paths,
     projectFailure,
@@ -2607,6 +2724,12 @@ function loadConfigLayers(
   if (suppressedStripCount > 0) {
     projectStrip.sink(
       `[systematic] ${suppressedStripCount} additional project-config protected-field warning(s) in (${sanitizeDiagnosticText(paths.projectConfig)}) were suppressed.`,
+      diagnosticNotice(
+        'none',
+        'project-protected-fields-suppressed',
+        'project config',
+        resolveConfigSourcePath(paths.projectConfig),
+      ),
     )
   }
 
@@ -2683,6 +2806,10 @@ function loadConfigLayers(
     warned,
     'v3.0.0',
     warningSink,
+    (name) => {
+      const overlay = mergedOverlays.categories[name]
+      return overlay && resolveConfigSourcePath(overlay.sourcePath)
+    },
   )
   const droppedCategorySet = new Set(droppedCategories)
   const overlays: SourcedOverlayConfigMap =
@@ -2747,12 +2874,18 @@ function loadConfigLayers(
     result.disabled_skills,
     CURRENT_SKILL_NAMES_SET,
   )
+  // The first file in chain order that lists the name declared it.
+  const listingFile =
+    (field: 'disabled_skills' | 'disabled_agents') => (name: string) =>
+      sources.find((source) => source.config[field]?.includes(name))
+        ?.canonicalPath
   warnDroppedNames(
     droppedSkills,
     'disabled_skills',
     warned,
     undefined,
     warningSink,
+    listingFile('disabled_skills'),
   )
 
   const droppedAgents = computeDroppedNames(
@@ -2765,6 +2898,7 @@ function loadConfigLayers(
     warned,
     undefined,
     warningSink,
+    listingFile('disabled_agents'),
   )
 
   const droppedSkillSet = new Set(droppedSkills)
@@ -2820,10 +2954,12 @@ function loadConfigLayers(
  */
 function loadProjectSource(input: {
   readonly attempt: LoadAttempt
+  readonly projectDir: string
+  readonly onSkippedProjectNotice: LoadConfigOptions['onSkippedProjectNotice']
   readonly includeProject: boolean
   readonly paths: ReturnType<typeof getConfigPaths>
   readonly projectFailure: 'skip' | 'throw'
-  readonly stripSink: (message: string) => void
+  readonly stripSink: DiagnosticReporter
   readonly allowProjectProfiles: boolean
   readonly projectAllowed: () => boolean
 }): LoadedConfigSource {
@@ -2842,21 +2978,27 @@ function loadProjectSource(input: {
       failure: attempt.omitProjectBecause,
     }
   }
-  const held: string[] = []
+  const held: Diagnostic[] = []
   const loaded = loadConfigSource({
     filePath: paths.projectConfig,
     layer: 'project',
     invalidSource: input.projectFailure === 'throw' ? 'throw' : 'report',
-    warningSink: (message) => {
-      held.push(message)
+    warningSink: (line, notice) => {
+      held.push({ line, ...notice })
     },
     reportInvalid: (filePath, _code, reason) =>
-      noticeSkippedProjectConfig(filePath, reason, attempt.warningSink),
+      noticeSkippedProjectConfig(
+        input.projectDir,
+        filePath,
+        reason,
+        attempt.warningSink,
+        input.onSkippedProjectNotice,
+      ),
     allowProjectProfiles: input.allowProjectProfiles,
     projectAllowed: input.projectAllowed,
   })
   if (loaded.source !== null) {
-    for (const message of held) input.stripSink(message)
+    for (const { line, ...notice } of held) input.stripSink(line, notice)
   }
   return loaded
 }
@@ -3257,7 +3399,7 @@ function assertRoutingInvariants(
   overlays: SourcedOverlayConfigMap,
   piSubagentsOverlays: SourcedOverlayConfigMap,
   disabledAgents: ReadonlySet<string>,
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
 ): void {
   const targets = collectRoutingTargets(overlays, disabledAgents)
 
@@ -3276,10 +3418,25 @@ function assertRoutingInvariants(
     }
   }
 
-  for (const warning of collectWrittenLegacyPiSubagentsThinkingWarnings(
-    piSubagentsOverlays,
-  )) {
-    warningSink(warning)
+  for (const scope of ['agents', 'categories'] as const) {
+    for (const [key, overlay] of Object.entries(piSubagentsOverlays[scope])) {
+      // One written field at a time, so each warning keeps its declaring file.
+      const one: SourcedOverlayConfigMap = { agents: {}, categories: {} }
+      one[scope][key] = overlay
+      for (const warning of collectWrittenLegacyPiSubagentsThinkingWarnings(
+        one,
+      )) {
+        warningSink(
+          warning,
+          diagnosticNotice(
+            'none',
+            'legacy-pi-thinking',
+            `pi_subagents.${scope}.${key}.thinking`,
+            resolveConfigSourcePath(overlay.sourcePath),
+          ),
+        )
+      }
+    }
   }
 }
 
@@ -3471,7 +3628,7 @@ function stripProjectSecurityOverlay(
   sourcePath: string,
   keyPath: string,
   value: Record<string, unknown>,
-  warningSink: (message: string) => void,
+  warningSink: DiagnosticReporter,
 ): Record<string, unknown> {
   const safeKeyPath = sanitizeDiagnosticText(keyPath)
   const safeSourcePath = sanitizeDiagnosticText(sourcePath)
@@ -3482,6 +3639,12 @@ function stripProjectSecurityOverlay(
       delete stripped[field]
       warningSink(
         `[systematic] \`${safeKeyPath}.${field}\` in project config (${safeSourcePath}) is only valid in user config or OPENCODE_CONFIG_DIR config and has been ignored.`,
+        diagnosticNotice(
+          'fixable',
+          'project-protected-field',
+          `${keyPath}.${field}`,
+          resolveConfigSourcePath(sourcePath),
+        ),
       )
     }
   }

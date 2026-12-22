@@ -3,8 +3,10 @@
  * user-level file selection, and a reader that never touches project config.
  *
  * Import rule: this module may import only zod, jsonc-parser, node builtins,
- * `opencode-config-dir.ts` and `search-bounded-read.ts` (each node builtins only) and TYPES from `search-core.ts`. It must never import `config.ts` or
- * `config-schema.ts`; both of those import this module, never the reverse.
+ * `opencode-config-dir.ts` and `search-bounded-read.ts` (each node builtins
+ * only), and TYPES from `search-core.ts` and `diagnostics.ts`. It must never
+ * import `config.ts` or `config-schema.ts`; both of those import this module,
+ * never the reverse.
  * The `systematic-search` bin bundles it, and pulling in `config.ts` would
  * drag the whole config loader (and its jsonc build) into that bundle.
  * `trustProtected` lives in `config-schema.ts`, so the two user-only fields
@@ -36,6 +38,7 @@ import {
   printParseErrorCode,
 } from 'jsonc-parser'
 import { z } from 'zod'
+import type { DiagnosticNotice } from './diagnostics.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
 import { readBytesBounded } from './search-bounded-read.js'
 import {
@@ -495,7 +498,17 @@ function validateEntry(
   }
 }
 
+/**
+ * Told each warning as it is listed, with its class and which problem it is.
+ * The identity names no file: the caller knows which one it passed.
+ */
+export type SearchWarningListener = (
+  message: string,
+  notice: DiagnosticNotice,
+) => void
+
 interface ValidationState {
+  readonly onWarning: SearchWarningListener | undefined
   readonly trust: SearchConfigTrust
   readonly sourcePath: string
   readonly warnings: string[]
@@ -507,9 +520,18 @@ interface ValidationState {
 }
 
 /** List a warning unless the cap is reached. Returns whether it was listed. */
-function warn(state: ValidationState, message: string): boolean {
+function warn(
+  state: ValidationState,
+  message: string,
+  kind: string,
+  subject: string,
+): boolean {
   if (state.warnings.length < MAX_DETAIL_WARNINGS) {
     state.warnings.push(message)
+    state.onWarning?.(message, {
+      noticeClass: 'fixable',
+      identity: { kind, subject },
+    })
     return true
   }
   state.suppressed += 1
@@ -523,7 +545,7 @@ function validateSources(
   if (!Array.isArray(raw)) {
     state.structural = true
     state.unreadable = true
-    warn(state, fieldWarning(state.trust, state.sourcePath, 'search.sources'))
+    warnInvalidField(state, 'search.sources')
     return undefined
   }
   const kept: SearchSourceEntry[] = []
@@ -549,7 +571,13 @@ function validateSources(
     const warnings: string[] = []
     for (const issue of result.excludeIssues) {
       const message = excludeWarning(state.sourcePath, label, issue)
-      if (warn(state, message)) warnings.push(message)
+      const listed = warn(
+        state,
+        message,
+        'search-exclude-dropped',
+        `search source ${label} exclude[${issue.index}]`,
+      )
+      if (listed) warnings.push(message)
     }
     state.entries.push({
       kind: 'kept',
@@ -560,6 +588,15 @@ function validateSources(
     })
   })
   return kept
+}
+
+function warnInvalidField(state: ValidationState, field: string): void {
+  warn(
+    state,
+    fieldWarning(state.trust, state.sourcePath, field),
+    'search-invalid-field',
+    field,
+  )
 }
 
 /** Record a dropped entry and warn about it. */
@@ -576,7 +613,14 @@ function dropEntry(
     index,
     label,
     reason,
-    warnings: warn(state, message) ? [message] : [],
+    warnings: warn(
+      state,
+      message,
+      'search-source-dropped',
+      `search source ${label}`,
+    )
+      ? [message]
+      : [],
   })
 }
 
@@ -586,14 +630,7 @@ function validateAllowList(
 ): string[] | undefined {
   if (!Array.isArray(raw)) {
     state.unreadable = true
-    warn(
-      state,
-      fieldWarning(
-        state.trust,
-        state.sourcePath,
-        'search.allow_project_sources',
-      ),
-    )
+    warnInvalidField(state, 'search.allow_project_sources')
     return undefined
   }
   const kept: string[] = []
@@ -607,6 +644,8 @@ function validateAllowList(
     warn(
       state,
       `[systematic] ${rejected} ${rejected === 1 ? 'entry' : 'entries'} in \`search.allow_project_sources\` in ${state.sourcePath} ${rejected === 1 ? 'is' : 'are'} not an absolute or ~-prefixed path and ${rejected === 1 ? 'has' : 'have'} been ignored; ${rejected === 1 ? 'it allows' : 'they allow'} nothing${unreadableTail(state.trust)}`,
+      'search-allow-entry-ignored',
+      'search.allow_project_sources',
     )
   }
   return kept
@@ -643,7 +682,7 @@ function validateUserOnlyFields(
     if (typeof value.enabled === 'boolean') settings.enabled = value.enabled
     else {
       state.unreadable = true
-      warn(state, fieldWarning(state.trust, state.sourcePath, 'search.enabled'))
+      warnInvalidField(state, 'search.enabled')
     }
   }
   if (Object.hasOwn(value, 'allow_project_sources')) {
@@ -670,8 +709,10 @@ export function validateSearchConfig(
   value: unknown,
   trust: SearchConfigTrust,
   sourcePath: string,
+  onWarning?: SearchWarningListener,
 ): SearchConfigValidation {
   const state: ValidationState = {
+    onWarning,
     trust,
     sourcePath: displaySafe(sourcePath),
     warnings: [],
@@ -682,7 +723,7 @@ export function validateSearchConfig(
     structural: false,
   }
   if (!isRecord(value)) {
-    warn(state, fieldWarning(trust, state.sourcePath, 'search'))
+    warnInvalidField(state, 'search')
     return {
       settings: undefined,
       unreadable: true,
@@ -696,7 +737,12 @@ export function validateSearchConfig(
   const settings: MutableSettings = {}
   if (hasUnknownKey(value)) {
     state.unreadable = true
-    warn(state, unknownKeyWarning(trust, state.sourcePath))
+    warn(
+      state,
+      unknownKeyWarning(trust, state.sourcePath),
+      'search-unknown-field',
+      'search',
+    )
   }
   if (trust === 'user') validateUserOnlyFields(value, state, settings)
   if (Object.hasOwn(value, 'sources')) {
@@ -705,9 +751,12 @@ export function validateSearchConfig(
   }
 
   if (state.suppressed > 0) {
-    state.warnings.push(
-      `[systematic] ${state.suppressed} more \`search\` problem(s) in ${state.sourcePath} were not listed.`,
-    )
+    const message = `[systematic] ${state.suppressed} more \`search\` problem(s) in ${state.sourcePath} were not listed.`
+    state.warnings.push(message)
+    state.onWarning?.(message, {
+      noticeClass: 'none',
+      identity: { kind: 'search-problems-unlisted', subject: 'search' },
+    })
   }
   return {
     settings,

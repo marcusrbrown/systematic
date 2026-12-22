@@ -13,8 +13,14 @@ import {
   createV1ChildPort,
   type V1ChildClient,
 } from './child-control.js'
-import { loadConfigWithSources } from './config.js'
+import { type LoadConfigOptions, loadConfigWithSources } from './config.js'
 import { createConfigHandler } from './config-handler.js'
+import {
+  createV1Diagnostics,
+  type V1DiagnosticClient,
+  type V1Diagnostics,
+  type V1DiagnosticsOptions,
+} from './opencode-v1-diagnostics.js'
 import { createSearchTool, isSearchEnabled } from './search-tool.js'
 import {
   createSkillOutputStore,
@@ -62,6 +68,11 @@ export interface OpenCodeV1Deps {
    * need not wait for the default; not a config field.
    */
   lookupDeadlineMs?: number
+  /**
+   * Internal seam so tests can set the screen mode and move the toast clock;
+   * not a config field.
+   */
+  diagnostics?: Pick<V1DiagnosticsOptions, 'interactive' | 'scheduler'>
 }
 
 /**
@@ -85,17 +96,16 @@ const getPackageVersion = (packageJsonPath: string): string => {
   }
 }
 
-/**
- * OpenCode v1 adapter: wires the shared core into the five v1 hooks. Its output is
- * pinned byte for byte by the v1 golden tests.
- */
-export const createOpenCodeV1Hooks = async (
+/** Builds the hooks. Nothing here waits, so a failure is thrown from the call. */
+const buildV1Hooks = (
   { client, directory }: PluginInput,
   {
     packageRoot,
     lookupDeadlineMs = DEFAULT_LOOKUP_DEADLINE_MS,
   }: OpenCodeV1Deps,
-): Promise<Hooks> => {
+  diagnostics: V1Diagnostics,
+  onSkippedProjectNotice: LoadConfigOptions['onSkippedProjectNotice'],
+): Hooks => {
   const bundledSkillsDir = path.join(packageRoot, 'skills')
   const bundledAgentsDir = path.join(packageRoot, 'agents')
   const bundledCommandsDir = path.join(packageRoot, 'commands')
@@ -104,12 +114,16 @@ export const createOpenCodeV1Hooks = async (
   let hasLoggedInit = false
   let userOutputLimitSet = false
   const skillOutputStore = createSkillOutputStore()
-  const { config } = loadConfigWithSources(directory)
+  const { config } = loadConfigWithSources(directory, {
+    warningSink: diagnostics.warn,
+    onSkippedProjectNotice,
+  })
   // Snapshot bootstrap once per plugin init so the cached system prefix stays
   // stable across requests. Custom bootstrap file edits take effect on restart.
   const bootstrapContent = composeBootstrapContent(config, {
     bundledSkillsDir,
     profile: 'opencode',
+    report: diagnostics.error,
   })
 
   // Session id -> whether the session has a parent.
@@ -180,6 +194,7 @@ export const createOpenCodeV1Hooks = async (
     bundledSkillsDir,
     bundledAgentsDir,
     bundledCommandsDir,
+    report: diagnostics.warn,
   })
 
   // Child control is built once and attached to the returned hooks object only
@@ -196,7 +211,7 @@ export const createOpenCodeV1Hooks = async (
   const resumeGuard = createResumeGuard(childControl)
 
   // Warns once per init when Slim is declared next to the orchestrator.
-  const slimPreflight = createSlimPreflight({ directory })
+  const slimPreflight = createSlimPreflight({ directory }, diagnostics.warn)
 
   const tools: NonNullable<Hooks['tool']> = {
     systematic_skill: createSkillTool({
@@ -325,4 +340,31 @@ export const createOpenCodeV1Hooks = async (
   }
 
   return hooks
+}
+
+/**
+ * OpenCode v1 adapter: wires the shared core into the five v1 hooks. Its output is
+ * pinned byte for byte by the v1 golden tests.
+ */
+export const createOpenCodeV1Hooks = async (
+  input: PluginInput,
+  deps: OpenCodeV1Deps,
+): Promise<Hooks> => {
+  const diagnostics = createV1Diagnostics({
+    ...deps.diagnostics,
+    client: input.client as unknown as V1DiagnosticClient,
+    directory: input.directory,
+  })
+  const forgetSkippedNotices: (() => void)[] = []
+  try {
+    return buildV1Hooks(input, deps, diagnostics, (forget) => {
+      forgetSkippedNotices.push(forget)
+    })
+  } catch (error) {
+    // A plugin that did not start toasts nothing from the attempt, and the next
+    // start reports the project file it skipped as if for the first time.
+    diagnostics.discard()
+    for (const forget of forgetSkippedNotices) forget()
+    throw error
+  }
 }

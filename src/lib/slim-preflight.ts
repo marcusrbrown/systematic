@@ -17,6 +17,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  type DiagnosticReporter,
+  diagnosticNotice,
+  emitDiagnostic,
+} from './diagnostics.js'
 import { readBytesBounded } from './search-bounded-read.js'
 
 export const SLIM_PACKAGE_NAME = 'oh-my-opencode-slim'
@@ -154,6 +159,9 @@ function printable(declaration: string): string {
     : clean
 }
 
+/** The warning's two fixes, which a toast would cut off the full line. */
+const SLIM_TOAST = `${SLIM_PACKAGE_NAME} registers the same agents as Systematic. Remove it from the \`plugin\` list, or set \`disabled_agents\` in systematic.json, then restart OpenCode.`
+
 /** The one warning: it names the declaration and both fixes. */
 export function formatSlimWarning(declaration: string): string {
   return `[systematic] "${printable(declaration)}" is declared in your OpenCode \`plugin\` list, and Systematic registers its own explorer, oracle, designer, fixer and orchestrator agents. Both plugins register those names, so a session carries two sets of agents and two bootstraps. Remove oh-my-opencode-slim from the \`plugin\` list, or disable Systematic's agents with \`disabled_agents\` in systematic.json (for example "orchestrator", "explorer", "oracle", "designer" and "fixer"), then restart OpenCode. Systematic continues to load.`
@@ -163,10 +171,12 @@ export function formatSlimWarning(declaration: string): string {
  * The check the v1 `config` hook runs on the host config it is handed, with
  * whether that run emitted the orchestrator. It warns once per plugin init:
  * later runs are quiet whether or not Slim is still there. It never throws, and
- * with the orchestrator not emitted it does not read the plugin list.
+ * with the orchestrator not emitted it does not read the plugin list. The
+ * warning goes to `report`, or to `console.warn` without one.
  */
 export function createSlimPreflight(
   options: SlimLookupOptions,
+  report?: DiagnosticReporter,
 ): (hostConfig: unknown, orchestratorEmitted: boolean) => void {
   let warned = false
   return (hostConfig, orchestratorEmitted) => {
@@ -179,7 +189,19 @@ export function createSlimPreflight(
       const declaration = findSlimDeclaration(plugins, options)
       if (declaration === undefined) return
       warned = true
-      console.warn(formatSlimWarning(declaration))
+      emitDiagnostic(
+        report,
+        console.warn,
+        formatSlimWarning(declaration),
+        // The subject is the package: a declaration can be a path or a URL.
+        diagnosticNotice(
+          'fixable',
+          'slim-declared',
+          SLIM_PACKAGE_NAME,
+          undefined,
+          SLIM_TOAST,
+        ),
+      )
     } catch {
       // A preflight never blocks the host.
     }

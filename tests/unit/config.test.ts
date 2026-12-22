@@ -27,14 +27,21 @@ import {
 import { CONFIG_PROTECTED_FIELD_PATHS } from '../../src/lib/config-protected-fields.js'
 import { loadConnectAllowList } from '../../src/lib/connect-config.js'
 import {
+  claimDiagnostic,
+  type DiagnosticNotice,
+  resetDiagnosticClaims,
+} from '../../src/lib/diagnostics.js'
+import {
   REMOVED_BUNDLED_AGENT_CATEGORIES,
   REMOVED_BUNDLED_AGENT_NAMES,
+  REMOVED_BUNDLED_SKILL_NAMES,
   REMOVED_CONFIG_KEYS,
 } from '../../src/lib/removed-names.js'
 import {
   type RoutingTarget,
   resolveRouting,
 } from '../../src/lib/routing-resolver.js'
+import { validateExcludeList } from '../../src/lib/search-exclude.js'
 import { loadProjectSearchSources } from '../../src/lib/search-user-config.js'
 import { createTempDirTracker } from '../helpers/temp-dirs.js'
 import { withXdgConfigHome } from '../helpers/xdg-env.js'
@@ -9426,5 +9433,717 @@ describe('sketcher config field', () => {
       // The path, not the bare name: an unknown key would name that too.
       expect(() => t.load()).toThrow(at)
     })
+  })
+})
+
+// ── Diagnostic classes and identities ──────────────────────────────────────
+
+const V3_GUIDE = 'https://fro.bot/systematic/guides/v3-migration/'
+const PROFILE_GUIDE =
+  'https://fro.bot/systematic/reference/configuration#profiles'
+const UNREADABLE_TAIL =
+  '; search still runs and its results carry a `config unreadable` note. The rest of the file still loads.'
+const PROTECTED_TAIL =
+  'is only valid in user config or OPENCODE_CONFIG_DIR config and has been ignored.'
+
+interface DiagnosticSandbox {
+  readonly root: string
+  readonly project: string
+  readonly userFile: string
+  readonly projectFile: string
+  /** Write JSON, or a string as it is, making the folders. */
+  write(file: string, content: unknown): string
+}
+
+interface ExpectedDiagnostic {
+  readonly line: string
+  readonly noticeClass: 'fixable' | 'degraded' | 'none'
+  readonly kind: string
+  readonly subject: string
+  readonly file?: string
+  readonly toast?: string
+}
+
+interface DiagnosticCase {
+  readonly name: string
+  readonly arrange: (sandbox: DiagnosticSandbox) => {
+    readonly from?: string
+    readonly options?: LoadConfigOptions
+    readonly expected: readonly ExpectedDiagnostic[]
+  }
+}
+
+function createDiagnosticSandbox(): DiagnosticSandbox {
+  const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-diagnostic-')),
+  )
+  const project = path.join(root, 'project')
+  fs.mkdirSync(project, { recursive: true })
+  return {
+    root,
+    project,
+    userFile: path.join(root, 'home/.config/opencode/systematic.json'),
+    projectFile: path.join(project, '.opencode/systematic.json'),
+    write(file, content) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(
+        file,
+        typeof content === 'string' ? content : JSON.stringify(content),
+      )
+      return file
+    },
+  }
+}
+
+function sandboxOptions(sandbox: DiagnosticSandbox): LoadConfigOptions {
+  return {
+    homeDir: path.join(sandbox.root, 'home'),
+    userConfigDir: path.dirname(sandbox.userFile),
+    customConfigDir: null,
+  }
+}
+
+/** A case where one user-level `search` block raises the expected warnings. */
+function searchCase(
+  name: string,
+  search: unknown,
+  expected: (file: string) => readonly ExpectedDiagnostic[],
+): DiagnosticCase {
+  return {
+    name,
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.userFile, { search })
+      return { expected: expected(sandbox.userFile) }
+    },
+  }
+}
+
+function excludeReason(pattern: string): string | undefined {
+  const validation = validateExcludeList([pattern])
+  return validation.ok ? validation.issues[0]?.reason : undefined
+}
+
+const REMOVED_SKILL = REMOVED_BUNDLED_SKILL_NAMES[0] ?? ''
+const REMOVED_AGENT = REMOVED_BUNDLED_AGENT_NAMES[0] ?? ''
+const REMOVED_CATEGORY = REMOVED_BUNDLED_AGENT_CATEGORIES[0] ?? ''
+const REMOVED_KEY = REMOVED_CONFIG_KEYS[0] ?? ''
+
+const protectedTopLevelCase = (
+  field: string,
+  value: unknown,
+  extra = '',
+): DiagnosticCase => ({
+  name: `protected project field ${field}`,
+  arrange: (sandbox) => {
+    const [head, leaf] = field.split('.')
+    sandbox.write(sandbox.projectFile, {
+      [head ?? field]: leaf === undefined ? value : { [leaf]: value },
+    })
+    return {
+      expected: [
+        {
+          line: `[systematic] \`${field}\` in project config (${sandbox.projectFile}) ${PROTECTED_TAIL}${extra}`,
+          noticeClass: 'fixable',
+          kind: 'project-protected-field',
+          subject: field,
+          file: sandbox.projectFile,
+        },
+      ],
+    }
+  },
+})
+
+const DIAGNOSTIC_CASES: readonly DiagnosticCase[] = [
+  {
+    name: 'removed skill and agent names in disabled lists',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.userFile, {
+        disabled_skills: [REMOVED_SKILL],
+        disabled_agents: [REMOVED_AGENT],
+      })
+      const line = (name: string, field: string) =>
+        `[systematic] "${name}" in \`${field}\` is no longer a bundled name and will be ignored. Remove it from your config to silence this warning. See ${V3_GUIDE} for migration guidance.`
+      return {
+        expected: [
+          {
+            line: line(REMOVED_SKILL, 'disabled_skills'),
+            noticeClass: 'fixable',
+            kind: 'removed-name',
+            subject: `disabled_skills.${REMOVED_SKILL}`,
+            file: sandbox.userFile,
+          },
+          {
+            line: line(REMOVED_AGENT, 'disabled_agents'),
+            noticeClass: 'fixable',
+            kind: 'removed-name',
+            subject: `disabled_agents.${REMOVED_AGENT}`,
+            file: sandbox.userFile,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'removed category overlay',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.userFile, {
+        categories: { [REMOVED_CATEGORY]: { model: 'a/b' } },
+      })
+      return {
+        expected: [
+          {
+            line: `[systematic] "categories.${REMOVED_CATEGORY}" in \`categories\` is no longer a bundled name and will be ignored. It was removed in v3.0.0. Remove it from your config to silence this warning. See ${V3_GUIDE} for migration guidance.`,
+            noticeClass: 'fixable',
+            kind: 'removed-name',
+            subject: `categories.${REMOVED_CATEGORY}`,
+            file: sandbox.userFile,
+          },
+        ],
+      }
+    },
+  },
+  protectedTopLevelCase(
+    'profiles',
+    { p: {} },
+    ' Its bundles are not selectable even if this project also sets `profile`.',
+  ),
+  protectedTopLevelCase('allow_project_profiles', true),
+  protectedTopLevelCase('connect', {}),
+  protectedTopLevelCase('council_seats', []),
+  protectedTopLevelCase('orchestrator_routing_file', 'routing.md'),
+  protectedTopLevelCase('sketcher', {}),
+  protectedTopLevelCase(
+    'search.enabled',
+    false,
+    ' A project config may set `search.sources` only.',
+  ),
+  protectedTopLevelCase(
+    'search.allow_project_sources',
+    [],
+    ' A project config may set `search.sources` only.',
+  ),
+  {
+    name: 'protected project overlay field',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.projectFile, {
+        agents: { 'correctness-reviewer': { model: 'a/b' } },
+      })
+      return {
+        expected: [
+          {
+            line: `[systematic] \`agents.correctness-reviewer.model\` in project config (${sandbox.projectFile}) ${PROTECTED_TAIL}`,
+            noticeClass: 'fixable',
+            kind: 'project-protected-field',
+            subject: 'agents.correctness-reviewer.model',
+            file: sandbox.projectFile,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'protected project warnings past the 20-item cap',
+    arrange: (sandbox) => {
+      const keys = Array.from({ length: 22 }, (_, index) => `a${index}`)
+      sandbox.write(sandbox.projectFile, {
+        agents: Object.fromEntries(keys.map((key) => [key, { model: 'a/b' }])),
+      })
+      return {
+        expected: [
+          ...keys.slice(0, 20).map((key) => ({
+            line: `[systematic] \`agents.${key}.model\` in project config (${sandbox.projectFile}) ${PROTECTED_TAIL}`,
+            noticeClass: 'fixable' as const,
+            kind: 'project-protected-field',
+            subject: `agents.${key}.model`,
+            file: sandbox.projectFile,
+          })),
+          {
+            line: `[systematic] 2 additional project-config protected-field warning(s) in (${sandbox.projectFile}) were suppressed.`,
+            noticeClass: 'none',
+            kind: 'project-protected-fields-suppressed',
+            subject: 'project config',
+            file: sandbox.projectFile,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'project file that is also the custom file',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.projectFile, {
+        agents: { 'correctness-reviewer': { model: 'a/b' } },
+      })
+      return {
+        options: { customConfigDir: path.dirname(sandbox.projectFile) },
+        expected: [
+          {
+            line: `[systematic] project config (${sandbox.projectFile}) and custom config (${sandbox.projectFile}) resolve to the same file; protected fields stripped from the project pass (security-overlay fields, \`profiles\`, \`allow_project_profiles\`) apply through the custom-trust pass instead.`,
+            noticeClass: 'none',
+            kind: 'project-config-alias',
+            subject: 'custom',
+            file: sandbox.projectFile,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'removed key',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.userFile, { [REMOVED_KEY]: true })
+      return {
+        expected: [
+          {
+            line: `[systematic] \`${REMOVED_KEY}\` in config (${sandbox.userFile}) has been removed and is ignored. Delete it from that file to silence this warning. See https://fro.bot/systematic/reference/configuration#removed-settings for details.`,
+            noticeClass: 'fixable',
+            kind: 'removed-key',
+            subject: REMOVED_KEY,
+            file: sandbox.userFile,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'invalid user file in report mode',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.userFile, '{')
+      return {
+        options: { invalidSource: 'report' },
+        expected: [
+          {
+            line: `[systematic] config file (${sandbox.userFile}) is invalid (parse-failed) and was not loaded.`,
+            noticeClass: 'none',
+            kind: 'config-file-invalid',
+            subject: 'config file',
+            file: sandbox.userFile,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'skipped project file',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.projectFile, { bootstrap: 'nope' })
+      return {
+        expected: [
+          {
+            line: `[systematic] project config (${sandbox.projectFile}) was skipped: schema validation failed at \`bootstrap\`. None of its settings were loaded. Fix the file to apply them.`,
+            noticeClass: 'fixable',
+            kind: 'project-config-skipped',
+            subject: 'project config',
+            file: sandbox.projectFile,
+            toast: `Project config was skipped. Fix ${sandbox.projectFile} to apply its settings: schema validation failed at \`bootstrap\`.`,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'repository-root project file shadows the .opencode file',
+    arrange: (sandbox) => {
+      fs.mkdirSync(path.join(sandbox.project, '.git'))
+      const rootFile = sandbox.write(
+        path.join(sandbox.project, '.systematic.json'),
+        {},
+      )
+      sandbox.write(sandbox.projectFile, {})
+      return {
+        expected: [
+          {
+            line: `[systematic] project config (${rootFile}) takes precedence over (${sandbox.projectFile}), which is ignored; the two files are never merged.`,
+            noticeClass: 'fixable',
+            kind: 'project-config-shadowed',
+            subject: 'project config',
+            file: sandbox.projectFile,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'project file below the repository root',
+    arrange: (sandbox) => {
+      fs.mkdirSync(path.join(sandbox.project, '.git'))
+      sandbox.write(sandbox.projectFile, {})
+      const from = path.join(sandbox.project, 'sub')
+      const below = sandbox.write(
+        path.join(from, '.opencode/systematic.json'),
+        {},
+      )
+      return {
+        from,
+        expected: [
+          {
+            line: `[systematic] project config (${below}) is below the repository root (${sandbox.project}) and is not read; project config is read from (${sandbox.projectFile}).`,
+            noticeClass: 'fixable',
+            kind: 'project-config-below-root',
+            subject: 'project config',
+            file: below,
+            toast: `${below} is not read. Project config is read from ${sandbox.projectFile}.`,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'missing profile with a default to fall back to',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.userFile, {
+        profile: 'base',
+        profiles: { base: {} },
+      })
+      sandbox.write(sandbox.projectFile, { profile: 'nope' })
+      return {
+        expected: [
+          {
+            line: `[systematic] profile "nope" (selected by project config) is not defined in \`profiles\`; falling back to your default profile "base". See ${PROFILE_GUIDE} for how to define a profile.`,
+            noticeClass: 'fixable',
+            kind: 'profile-fallback',
+            subject: 'nope',
+            file: sandbox.projectFile,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'missing profile with no fallback',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.userFile, { profile: 'nope' })
+      return {
+        expected: [
+          {
+            line: `[systematic] profile "nope" is not defined in \`profiles\`; using base configuration (no profile). See ${PROFILE_GUIDE} for how to define a profile.`,
+            noticeClass: 'fixable',
+            kind: 'profile-missing',
+            subject: 'nope',
+            file: sandbox.userFile,
+          },
+        ],
+      }
+    },
+  },
+  {
+    name: 'deprecated pi_subagents thinking',
+    arrange: (sandbox) => {
+      sandbox.write(sandbox.userFile, {
+        pi_subagents: {
+          agents: { 'correctness-reviewer': { thinking: 'low' } },
+        },
+      })
+      return {
+        expected: [
+          {
+            line: '[systematic] pi_subagents.agents.correctness-reviewer.thinking is deprecated; set agents.correctness-reviewer.pi.thinking instead. The legacy value is honoured only when the new location is unset, and support for it will be removed in a future release.',
+            noticeClass: 'none',
+            kind: 'legacy-pi-thinking',
+            subject: 'pi_subagents.agents.correctness-reviewer.thinking',
+            file: sandbox.userFile,
+          },
+        ],
+      }
+    },
+  },
+  searchCase(
+    'unknown and invalid search fields',
+    { enabled: 'yes', surprise: 1 },
+    (file) => [
+      {
+        line: `[systematic] \`search\` in ${file} contains an unknown field (its name is not shown) that has been ignored${UNREADABLE_TAIL}`,
+        noticeClass: 'fixable',
+        kind: 'search-unknown-field',
+        subject: 'search',
+        file,
+      },
+      {
+        line: `[systematic] \`search.enabled\` in ${file} is invalid and has been ignored${UNREADABLE_TAIL}`,
+        noticeClass: 'fixable',
+        kind: 'search-invalid-field',
+        subject: 'search.enabled',
+        file,
+      },
+    ],
+  ),
+  searchCase(
+    'dropped search source',
+    { sources: [{ name: 'docs' }] },
+    (file) => [
+      {
+        line: `[systematic] search source "docs" in ${file} was dropped: the format must be markdown or deciduous. Its valid siblings still load.`,
+        noticeClass: 'fixable',
+        kind: 'search-source-dropped',
+        subject: 'search source "docs"',
+        file,
+      },
+    ],
+  ),
+  searchCase(
+    'dropped exclude pattern',
+    {
+      sources: [
+        {
+          name: 'docs',
+          format: 'markdown',
+          roots: ['~/notes'],
+          projects: ['~/work'],
+          exclude: ['/abs'],
+        },
+      ],
+    },
+    (file) => [
+      {
+        line: `[systematic] \`exclude[0]\` of search source "docs" in ${file} was dropped: ${excludeReason('/abs')}. The source and its other patterns still load.`,
+        noticeClass: 'fixable',
+        kind: 'search-exclude-dropped',
+        subject: 'search source "docs" exclude[0]',
+        file,
+      },
+    ],
+  ),
+  searchCase(
+    'ignored allow-list entry',
+    { allow_project_sources: ['relative'] },
+    (file) => [
+      {
+        line: `[systematic] 1 entry in \`search.allow_project_sources\` in ${file} is not an absolute or ~-prefixed path and has been ignored; it allows nothing${UNREADABLE_TAIL}`,
+        noticeClass: 'fixable',
+        kind: 'search-allow-entry-ignored',
+        subject: 'search.allow_project_sources',
+        file,
+      },
+    ],
+  ),
+  searchCase(
+    'search problems past the listing cap',
+    { sources: [1, 2, 3, 4, 5, 6, 7] },
+    (file) => [
+      ...[0, 1, 2, 3, 4].map((index) => ({
+        line: `[systematic] search source #${index} in ${file} was dropped: it is not an object. Its valid siblings still load.`,
+        noticeClass: 'fixable' as const,
+        kind: 'search-source-dropped',
+        subject: `search source #${index}`,
+        file,
+      })),
+      {
+        line: `[systematic] 2 more \`search\` problem(s) in ${file} were not listed.`,
+        noticeClass: 'none',
+        kind: 'search-problems-unlisted',
+        subject: 'search',
+        file,
+      },
+    ],
+  ),
+]
+
+/** Load with a sink that records both arguments. */
+function recordDiagnostics(
+  from: string,
+  options: LoadConfigOptions,
+): [string, DiagnosticNotice | undefined][] {
+  const received: [string, DiagnosticNotice | undefined][] = []
+  loadConfigWithSources(from, {
+    ...options,
+    warningSink: (line, notice) => received.push([line, notice]),
+  })
+  return received
+}
+
+describe('config diagnostics', () => {
+  let sandbox: DiagnosticSandbox
+
+  beforeEach(() => {
+    sandbox = createDiagnosticSandbox()
+    resetSkippedProjectConfigNotices()
+  })
+
+  afterEach(() => {
+    fs.rmSync(sandbox.root, { recursive: true, force: true })
+  })
+
+  function load(
+    from = sandbox.project,
+    options: LoadConfigOptions = {},
+  ): [string, DiagnosticNotice | undefined][] {
+    return recordDiagnostics(from, { ...sandboxOptions(sandbox), ...options })
+  }
+
+  const identities = (
+    received: readonly [string, DiagnosticNotice | undefined][],
+  ) => received.map(([, notice]) => notice?.identity)
+
+  for (const diagnosticCase of DIAGNOSTIC_CASES) {
+    test(`hands the sink the line, class and identity: ${diagnosticCase.name}`, () => {
+      const arranged = diagnosticCase.arrange(sandbox)
+
+      const received = load(arranged.from, arranged.options)
+
+      expect(received).toEqual(
+        arranged.expected.map(
+          ({ line, noticeClass, kind, subject, file, toast }) => [
+            line,
+            {
+              noticeClass,
+              identity: { kind, subject, ...(file && { file }) },
+              ...(toast && { toast }),
+            },
+          ],
+        ),
+      )
+    })
+
+    test(`prints each line once, alone, by default: ${diagnosticCase.name}`, () => {
+      const arranged = diagnosticCase.arrange(sandbox)
+      const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        loadConfigWithSources(arranged.from ?? sandbox.project, {
+          ...sandboxOptions(sandbox),
+          ...arranged.options,
+        })
+        expect(warnSpy.mock.calls as unknown[][]).toEqual(
+          arranged.expected.map(({ line }) => [line]),
+        )
+      } finally {
+        warnSpy.mockRestore()
+      }
+    })
+  }
+
+  test('gives the same key ignored in two files two identities', () => {
+    sandbox.write(sandbox.userFile, { [REMOVED_KEY]: true })
+    sandbox.write(sandbox.projectFile, { [REMOVED_KEY]: true })
+
+    expect(identities(load())).toEqual([
+      { kind: 'removed-key', subject: REMOVED_KEY, file: sandbox.userFile },
+      { kind: 'removed-key', subject: REMOVED_KEY, file: sandbox.projectFile },
+    ])
+  })
+
+  test('gives one identity to a file reached by two paths', () => {
+    sandbox.write(sandbox.userFile, { [REMOVED_KEY]: true })
+    const link = path.join(sandbox.root, 'linked-config')
+    fs.symlinkSync(path.dirname(sandbox.userFile), link)
+
+    const direct = load()
+    const linked = load(sandbox.project, { userConfigDir: link })
+
+    expect(identities(linked)).toEqual(identities(direct))
+    expect(linked[0]?.[0]).toContain(link)
+  })
+
+  test('gives one identity to a declaration reached through two layers', () => {
+    // The custom directory is a link to the user directory.
+    sandbox.write(sandbox.userFile, { [REMOVED_KEY]: true })
+    const link = path.join(sandbox.root, 'linked-config')
+    fs.symlinkSync(path.dirname(sandbox.userFile), link)
+
+    expect(
+      identities(load(sandbox.project, { customConfigDir: link })),
+    ).toEqual([
+      { kind: 'removed-key', subject: REMOVED_KEY, file: sandbox.userFile },
+    ])
+  })
+
+  test('claims a warning raised for two project directories once each', () => {
+    resetDiagnosticClaims()
+    sandbox.write(sandbox.userFile, { [REMOVED_KEY]: true })
+    const other = path.join(sandbox.root, 'other')
+    fs.mkdirSync(other)
+    const claims = (from: string) =>
+      load(from).map(
+        ([, notice]) =>
+          notice !== undefined && claimDiagnostic(notice.identity, from),
+      )
+
+    expect(claims(sandbox.project)).toEqual([true])
+    expect(claims(sandbox.project)).toEqual([false])
+    expect(claims(other)).toEqual([true])
+    resetDiagnosticClaims()
+  })
+
+  test('sends a skipped project file to the sink once for each project directory', () => {
+    // Two directories of one repository read the same project file.
+    fs.mkdirSync(path.join(sandbox.project, '.git'))
+    sandbox.write(sandbox.projectFile, { bootstrap: 'nope' })
+    const [first, second] = ['a', 'b'].map((name) => {
+      const directory = path.join(sandbox.project, name)
+      fs.mkdirSync(directory)
+      return directory
+    }) as [string, string]
+
+    expect(load(first).map(([, n]) => n?.identity.kind)).toEqual([
+      'project-config-skipped',
+    ])
+    expect(load(first)).toEqual([])
+    expect(load(second).map(([, n]) => n?.identity.kind)).toEqual([
+      'project-config-skipped',
+    ])
+    expect(load(second)).toEqual([])
+  })
+
+  test('keeps the class and identity of warnings held and replayed by a retry', () => {
+    // The project file loads alone but breaks the merge: the profile it
+    // selects sets a variant with no model. The retry leaves the file out.
+    sandbox.write(sandbox.userFile, {
+      [REMOVED_KEY]: true,
+      profiles: {
+        p: { agents: { 'correctness-reviewer': { variant: 'high' } } },
+      },
+    })
+    sandbox.write(sandbox.projectFile, { profile: 'p' })
+
+    expect(load().map(([, notice]) => notice)).toEqual([
+      {
+        noticeClass: 'fixable',
+        identity: {
+          kind: 'removed-key',
+          subject: REMOVED_KEY,
+          file: sandbox.userFile,
+        },
+      },
+      {
+        noticeClass: 'fixable',
+        identity: {
+          kind: 'project-config-skipped',
+          subject: 'project config',
+          file: sandbox.projectFile,
+        },
+        toast: `Project config was skipped. Fix ${sandbox.projectFile} to apply its settings: it could not be combined with the other config layers.`,
+      },
+    ])
+  })
+
+  test('keeps the class and identity of strip warnings buffered for an aliased file', () => {
+    // As the custom file it fails, so the buffered project warnings are flushed.
+    sandbox.write(sandbox.projectFile, {
+      agents: { 'correctness-reviewer': { model: 5 } },
+    })
+
+    const received = load(sandbox.project, {
+      customConfigDir: path.dirname(sandbox.projectFile),
+      invalidSource: 'report',
+    })
+
+    expect(received.map(([, n]) => [n?.noticeClass, n?.identity.kind])).toEqual(
+      [
+        ['none', 'config-file-invalid'],
+        ['fixable', 'project-protected-field'],
+      ],
+    )
+  })
+
+  test('lets a throwing sink propagate, as before', () => {
+    sandbox.write(sandbox.userFile, { [REMOVED_KEY]: true })
+
+    expect(() =>
+      loadConfigWithSources(sandbox.project, {
+        ...sandboxOptions(sandbox),
+        warningSink: () => {
+          throw new Error('sink broke')
+        },
+      }),
+    ).toThrow('sink broke')
   })
 })

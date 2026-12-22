@@ -427,6 +427,86 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       TIMEOUT_MS,
     )
 
+    // Delivery only: a paced repeat could not arrive for 8 s, so the unit tests
+    // own "once". `serve` is not an interactive screen, so the line stays on
+    // standard error. An attached client gets the toast from the event stream. The host's own
+    // `--print-logs` mirrors its log there too, so the standard-error check reads
+    // the line as the plugin wrote it, at the start of a line.
+    test(
+      'a diagnostic the person can fix reaches an attached client as a toast on serve and stays on standard error and in the host log',
+      async () => {
+        const { pluginUrl } = extractPackagedPlugin(fixture)
+        seedProjectOpencodeDir(fixture)
+        fs.writeFileSync(
+          path.join(fixture.projectDir, '.opencode/systematic.json'),
+          JSON.stringify({ workflow_guard: true }),
+        )
+        const project = fs.realpathSync(fixture.projectDir)
+        const server = await startOpencodeServer(
+          fixture,
+          JSON.stringify({ plugin: [pluginUrl], snapshot: false }),
+        )
+        const toasts: { title?: string; message: string; variant: string }[] =
+          []
+        try {
+          const client = createOpencodeClient({
+            baseUrl: server.url,
+            directory: project,
+          })
+          // Subscribing loads the directory's plugins, ahead of the delayed toast.
+          // One attempt, so the stream ends when the server stops. (Aborting it
+          // by signal leaves the SDK's reader cancel rejecting unhandled.)
+          const { stream } = await client.event.subscribe(
+            { directory: project },
+            { sseMaxRetryAttempts: 1 },
+          )
+          void (async () => {
+            for await (const event of stream) {
+              if (event.type === 'tui.toast.show') {
+                toasts.push(event.properties)
+              }
+            }
+          })()
+
+          const deadline = Date.now() + 60_000
+          while (toasts.length === 0 && Date.now() < deadline) {
+            await Bun.sleep(100)
+          }
+
+          expect(toasts[0]?.title).toBe('Systematic')
+          expect(toasts[0]?.variant).toBe('warning')
+          expect(toasts[0]?.message).toStartWith(
+            '`workflow_guard` in config (./.opencode/systematic.json) has been removed and is ignored.',
+          )
+          expect(toasts[0]?.message).toEndWith(
+            ' Full text: OpenCode log, service=systematic.',
+          )
+          const written = server
+            .output()
+            .split('\n')
+            .filter((line) => line.startsWith('[systematic] `workflow_guard`'))
+          expect(written.length).toBeGreaterThan(0)
+
+          const logDir = path.join(fixture.xdgDataHome, 'opencode/log')
+          const logged = fs
+            .readdirSync(logDir)
+            .flatMap((file) =>
+              fs.readFileSync(path.join(logDir, file), 'utf8').split('\n'),
+            )
+            .filter(
+              (line) =>
+                line.includes('service=systematic') &&
+                line.includes('workflow_guard'),
+            )
+          expect(logged.length).toBeGreaterThan(0)
+          expect(logged[0]).toContain('level=WARN')
+        } finally {
+          await server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
     // The two skill tools ask for permission under different names on v1: the
     // native `skill` tool asks with the bare name, `systematic_skill` with
     // `systematic:<name>`. These two tests run both through the real host.
