@@ -122,7 +122,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 
 ## Implementation Units
 
-- [ ] **Unit 1: Record the baseline**
+- [x] **Unit 1: Record the baseline**
 
 **Goal:** What readers do with the current text is on record before any sentence changes.
 
