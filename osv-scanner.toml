@@ -151,7 +151,7 @@ effectiveUntil = 2027-03-13
 # glob 13.0.5: @opencode/util exact pin
 [[IgnoredVulns]]
 id = "GHSA-3g3m-2fjr-6pw4"
-reason = "glob 13.0.5 under @opencode/util 2.6.1 (exact pin, via the dev @opencode/sdk) is the only affected lockfile copy and cannot move; npm 12.2.3 bundles glob 13.0.7, which is patched, and none of it ships."
+reason = "glob 13.0.5 under @opencode/util 2.6.4 (exact pin, via the dev @opencode/sdk) is the only affected lockfile copy and cannot move; npm 12.2.3 bundles glob 13.0.7, which is patched, and none of it ships."
 effectiveUntil = 2027-03-13
 
 # glob 13.x: fixed only in 14.0.6, blocked by ^13 ranges and the @opencode/util exact pin
