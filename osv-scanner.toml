@@ -197,3 +197,9 @@ effectiveUntil = 2027-03-13
 id = "GHSA-9j36-46c5-8qff"
 reason = "css-what 7.0.0 is a docs-workspace build dependency (css-select, svgo, astro), not in the published package; the advisories are call-stack overflows on deeply nested selectors and raw CSS delimiters re-emitted, and the docs build's exposure was not assessed."
 effectiveUntil = 2027-03-13
+
+# promzard 4.0.0: init-package-json under npm 12.2.3; no fixed release exists
+[[IgnoredVulns]]
+id = "GHSA-fc4x-77cm-c82f"
+reason = "promzard 4.0.0 is dev-only, under semantic-release's bundled npm through init-package-json, and the bug needs attacker-chosen context property names, which nothing in this repository supplies; the latest release is affected and no patched version exists, so remove this when a fixed promzard ships."
+effectiveUntil = 2027-03-13

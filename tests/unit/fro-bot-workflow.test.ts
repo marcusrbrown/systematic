@@ -1304,6 +1304,8 @@ describe('Fro Bot autoheal strategies', () => {
       // docs-only katex, optional-peer effect
       'GHSA-238p-pmpm-9mq7',
       'GHSA-chp3-j5qr-2vfr',
+      // npm-bundled promzard
+      'GHSA-fc4x-77cm-c82f',
     ]) {
       expect(block).toContain(id)
     }
