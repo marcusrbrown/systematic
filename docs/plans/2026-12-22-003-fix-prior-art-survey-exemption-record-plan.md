@@ -1,7 +1,7 @@
 ---
 title: "fix: Let a plan that is exempt from the prior-art survey start in ce:work"
 type: fix
-status: active
+status: completed
 date: 2026-12-22
 ---
 
@@ -144,7 +144,7 @@ The August design never said how a skipped survey shows up in the plan. Its firs
 
 ## Implementation Units
 
-- [ ] **Unit 1: Record what the two skills do today**
+- [x] **Unit 1: Record what the two skills do today**
 
 **Goal:** Observed behavior of the current text, to compare against after the change.
 
@@ -168,7 +168,7 @@ The August design never said how a skipped survey shows up in the plan. Its firs
 **Verification:**
 - Each answer is recorded word for word. Scenario (a) is expected to stop today; if it does not, report that before continuing.
 
-- [ ] **Unit 2: `ce:plan` records the exemption**
+- [x] **Unit 2: `ce:plan` records the exemption**
 
 **Goal:** A planner that applies an exemption writes the line, and nothing tells it to omit the section.
 
@@ -197,7 +197,7 @@ The August design never said how a skipped survey shows up in the plan. Its firs
 - No sentence in `skills/ce-plan/` tells a planner to omit the section.
 - `tests/unit/ce-plan-template-contract.test.ts` and `tests/unit/content-integrity.test.ts` pass, and the content gate is clean.
 
-- [ ] **Unit 3: `ce:work` starts an exempt plan**
+- [x] **Unit 3: `ce:work` starts an exempt plan**
 
 **Goal:** The pre-start partition has an exempt case, and each state has exactly one branch.
 
@@ -226,7 +226,7 @@ The August design never said how a skipped survey shows up in the plan. Its firs
 - The line is character-identical in `skills/ce-plan/SKILL.md` and `skills/ce-work/SKILL.md`.
 - `bun run surfaces:affected --run` and `bun run surfaces:drift` pass.
 
-- [ ] **Unit 4: Plan review checks an exemption claim**
+- [x] **Unit 4: Plan review checks an exemption claim**
 
 **Goal:** A plan that claims an exemption but changes behavior is caught at review.
 
