@@ -203,3 +203,34 @@ effectiveUntil = 2027-03-13
 id = "GHSA-fc4x-77cm-c82f"
 reason = "promzard 4.0.0 is dev-only, under semantic-release's bundled npm through init-package-json, and the bug needs attacker-chosen context property names, which nothing in this repository supplies; the latest release is affected and no patched version exists, so remove this when a fixed promzard ships."
 effectiveUntil = 2027-03-13
+
+# domutils 3.2.2: under htmlparser2 8 (@opencode/core) and css-select 6 (astro, svgo)
+[[IgnoredVulns]]
+id = "GHSA-42h4-gpjh-8xhf"
+reason = "removeSubsets() uses excessive CPU on deep or wide documents; domutils 3.2.2 is dev and docs-build only (@opencode/sdk, @opencode/core and htmlparser2 8; astro, svgo and css-select 6), is not in the published package, and sees only this repository's own pages. The fix is in 4.1.0, which css-select 6 and htmlparser2 8 cannot use (they declare ^3, and domutils 4 removes functions css-select 6 calls); remove this when both parents allow domutils 4."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-67qx-9g9r-35qr"
+reason = "getFeed() multiplies media from nested feed items until memory runs out; domutils 3.2.2 is dev and docs-build only (@opencode/sdk, @opencode/core and htmlparser2 8; astro, svgo and css-select 6), is not in the published package, and sees only this repository's own pages. The fix is in 4.1.0, which css-select 6 and htmlparser2 8 cannot use (they declare ^3, and domutils 4 removes functions css-select 6 calls); remove this when both parents allow domutils 4."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-5pwf-qwq7-cwxj"
+reason = "findOne(), existsOne() and getElementById() overflow the stack on deep documents; domutils 3.2.2 is dev and docs-build only (@opencode/sdk, @opencode/core and htmlparser2 8; astro, svgo and css-select 6), is not in the published package, and sees only this repository's own pages. The fix is in 4.1.0, which css-select 6 and htmlparser2 8 cannot use (they declare ^3, and domutils 4 removes functions css-select 6 calls); remove this when both parents allow domutils 4."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-f3vc-4w2g-4762"
+reason = "Text extraction overflows the stack on deep documents; domutils 3.2.2 is dev and docs-build only (@opencode/sdk, @opencode/core and htmlparser2 8; astro, svgo and css-select 6), is not in the published package, and sees only this repository's own pages. The fix is in 4.1.0, which css-select 6 and htmlparser2 8 cannot use (they declare ^3, and domutils 4 removes functions css-select 6 calls); remove this when both parents allow domutils 4."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-pvqx-4ghw-x6gp"
+reason = "compareDocumentPosition() takes quadratic time on deep documents; domutils 3.2.2 is dev and docs-build only (@opencode/sdk, @opencode/core and htmlparser2 8; astro, svgo and css-select 6), is not in the published package, and sees only this repository's own pages. The fix is in 4.1.0, which css-select 6 and htmlparser2 8 cannot use (they declare ^3, and domutils 4 removes functions css-select 6 calls); remove this when both parents allow domutils 4."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-qx47-vpjg-465w"
+reason = "find() and findAll() take quadratic time on deep documents; domutils 3.2.2 is dev and docs-build only (@opencode/sdk, @opencode/core and htmlparser2 8; astro, svgo and css-select 6), is not in the published package, and sees only this repository's own pages. The fix is in 4.1.0, which css-select 6 and htmlparser2 8 cannot use (they declare ^3, and domutils 4 removes functions css-select 6 calls); remove this when both parents allow domutils 4."
+effectiveUntil = 2027-03-13

@@ -1306,6 +1306,13 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-chp3-j5qr-2vfr',
       // npm-bundled promzard
       'GHSA-fc4x-77cm-c82f',
+      // domutils 3.2.2 (htmlparser2 and css-select copies)
+      'GHSA-42h4-gpjh-8xhf',
+      'GHSA-67qx-9g9r-35qr',
+      'GHSA-5pwf-qwq7-cwxj',
+      'GHSA-f3vc-4w2g-4762',
+      'GHSA-pvqx-4ghw-x6gp',
+      'GHSA-qx47-vpjg-465w',
     ]) {
       expect(block).toContain(id)
     }
