@@ -48,6 +48,9 @@ subdirectory of core modules.
   hook, the messages transform, and the system transform) through `src/lib/opencode-v1.ts`.
   `setup` returns at once for the reduced context a v1 host passes, and otherwise runs
   `setupOpenCodeV2` (`src/lib/opencode-v2.ts`)
+- `src/tui.ts` — the package's `./tui` entry, loaded by a TUI and not by the server: a
+  default-export object with `id`, `tui` (v1, does nothing) and `setup` (v2). Built on its own, and
+  it uses only what the host passes in
 - `src/pi.ts` — Pi extension factory (`systematicPiExtension`), registers `before_agent_start` for
   bootstrap injection plus the `systematic_skill` and `systematic_delegate` tools.
 - `src/cli.ts` — CLI commands: `list`, `capabilities`, `validate-review-artifact <path>`,
@@ -274,6 +277,7 @@ branch ref. Users install via `claude plugin marketplace add marcusrbrown/system
 | File | Role |
 |------|------|
 | `src/index.ts` | OpenCode plugin entry — default-export object with `id`, `setup` and `server` |
+| `src/tui.ts` | TUI entry (`./tui` export) — default-export object with `id`, `tui` and `setup` |
 | `src/pi.ts` | Pi extension entry — `systematicPiExtension` default export |
 | `src/cli.ts` | CLI entry — `list`, `capabilities`, `validate-review-artifact`, `validate-review-return`, `search`, `config`, `setup --harness`, `pi-subagents` commands |
 | `src/claude-code-validator.ts` | Claude Code bundled validator logic — review-artifact validation with isolated dependencies |

@@ -419,7 +419,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 - Every existing test that asserts v2 standard-error text passes unchanged.
 - The real-host file passes on the pin and, run locally, on the floor.
 
-- [ ] **Unit 6: The `./tui` entry point and its packaging**
+- [x] **Unit 6: The `./tui` entry point and its packaging**
 
 **Goal:** The package ships a TUI entry that both hosts accept and that the packaging checks cover.
 
@@ -449,7 +449,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 - `bun run build` then the packaging process tests pass.
 - The main entry's exports and the isolated-install test are unchanged.
 
-- [ ] **Unit 7: v2 TUI part: toasts and the diagnostics command**
+- [x] **Unit 7: v2 TUI part: toasts and the diagnostics command**
 
 **Goal:** A v2 TUI shows each project notice once per server start, one summary when several wait, and a command that lists the full lines.
 
@@ -478,7 +478,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 - Happy path (AE12): the command with two lines, one raised before the TUI part started -> both shown; after a new epoch with none, the empty state.
 - Happy path: a "changed" event for this location -> a pull and a toast for the new notice only.
 - Edge case: a "changed" event for another location -> no pull.
-- Edge case: the first pulls answer `rpc.unavailable` for longer than a minute -> retries continue at the capped interval, and the notices toast once the pull succeeds.
+- Edge case: the first pulls answer `rpc.unavailable` -> retries back off and stop after a bounded number (about two minutes); the next connect, "changed" or command run starts them again, and the notices toast once a pull succeeds.
 - Edge case: a notice raised between subscribing and the first pull, and one raised while the data stream is disconnected -> each is toasted after the next pull.
 - Edge case: the viewed project changes to one with a waiting notice, then a "changed" event for it arrives, or the command runs -> a pull for that project and a toast for the waiting notice.
 - Edge case: a notice waiting when the TUI part starts -> its toast is sent no sooner than 1 s after start.

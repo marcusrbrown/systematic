@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { Host } from '@opencode/plugin/host'
 import { readOpencodeHostPins } from '../../scripts/lib/opencode-pin.ts'
 import { generateAll } from '../../src/lib/pi-subagents-personas.js'
 import { createTempDirTracker } from '../helpers/temp-dirs.js'
@@ -16,6 +17,7 @@ const DIST_DIR = path.join(ROOT_DIR, 'dist')
 const DIST_INDEX = path.join(DIST_DIR, 'index.js')
 const DIST_PI = path.join(DIST_DIR, 'pi.js')
 const DIST_CLI = path.join(DIST_DIR, 'cli.js')
+const DIST_TUI = path.join(DIST_DIR, 'tui.js')
 const PACKAGED_AGENTS_PATH = 'dist/pi-subagents/agents'
 const PERSONA_FIXTURE_DIR = path.join(
   ROOT_DIR,
@@ -78,6 +80,34 @@ const RUNTIME_IMPORT_PATTERNS = [
   new RegExp(`\\brequire\\(\\s*['"](${OPENCODE_SPECIFIER})['"]`, 'g'),
 ]
 
+/**
+ * Problems with a loaded TUI entry module: it must export only `default`, a
+ * plain object with a string `id`, the v1 `tui` function and the v2 `setup`
+ * function, and no `server`, which the v1 loader refuses beside `tui`.
+ */
+function tuiEntryShapeProblems(mod: Record<string, unknown>): string[] {
+  const exported = Object.keys(mod).sort().join(',')
+  if (exported !== 'default') {
+    return [`exports must be exactly [default], got [${exported}]`]
+  }
+  const plugin = mod.default as Record<string, unknown>
+  const problems: string[] = []
+  if (typeof plugin.id !== 'string') problems.push('default.id')
+  if (typeof plugin.tui !== 'function') problems.push('default.tui')
+  if (typeof plugin.setup !== 'function') problems.push('default.setup')
+  if ('server' in plugin) problems.push('default.server must be absent')
+  return problems
+}
+
+/** Specifiers of the other built files a built file imports. */
+function relativeImports(source: string): string[] {
+  return [
+    ...source.matchAll(
+      /(?:\bfrom|\bimport\(|\bimport)\s*['"](\.{1,2}\/[^'"]+)['"]/g,
+    ),
+  ].map((match) => match[1] as string)
+}
+
 /** Runtime import specifiers of either OpenCode package scope found in emitted JavaScript. */
 function runtimeOpenCodeImports(source: string): string[] {
   return RUNTIME_IMPORT_PATTERNS.flatMap((pattern) =>
@@ -137,9 +167,17 @@ describe('package.json Pi manifest', () => {
   test('main and root export stay pointed at dist/index.js (no ./pi export)', () => {
     const pkg = readPackageJson()
     expect(pkg.main).toBe('./dist/index.js')
-    expect(Object.keys(pkg.exports ?? {})).toEqual(['.'])
+    expect(Object.keys(pkg.exports ?? {})).toEqual(['.', './tui'])
     const dotExport = (pkg.exports as Record<string, { import?: string }>)['.']
     expect(dotExport?.import).toBe('./dist/index.js')
+  })
+
+  test('exports ./tui as the built TUI entry with its types', () => {
+    const pkg = readPackageJson()
+    expect(pkg.exports?.['./tui']).toEqual({
+      import: './dist/tui.js',
+      types: './dist/tui.d.ts',
+    })
   })
 
   test('keeps skills and agents in files for packaging', () => {
@@ -307,6 +345,35 @@ describe('build output and packaging', () => {
     expect(entryShapeProblems(mod)).toEqual([])
   })
 
+  test('dist/tui.js exports exactly [default], with an id, a tui and a setup', async () => {
+    const mod = (await import(pathToFileURL(DIST_TUI).href)) as Record<
+      string,
+      unknown
+    >
+    expect(tuiEntryShapeProblems(mod)).toEqual([])
+  })
+
+  test('dist/tui.js imports no other built file, so it shares no chunk with the server', () => {
+    expect(relativeImports(fs.readFileSync(DIST_TUI, 'utf8'))).toEqual([])
+    // The check sees the chunks the server entry does import.
+    expect(
+      relativeImports(fs.readFileSync(DIST_INDEX, 'utf8')).length,
+    ).toBeGreaterThan(0)
+  })
+
+  test('the tarball ships the built TUI entry and its types, naming neither plugin package', () => {
+    const listing = Bun.spawnSync(['tar', 'tzf', packedTarballPath], {
+      timeout: 30_000,
+    })
+    const entries = listing.stdout.toString().split('\n')
+
+    expect(entries).toContain('package/dist/tui.js')
+    expect(entries).toContain('package/dist/tui.d.ts')
+    expect(
+      fs.readFileSync(path.join(DIST_DIR, 'tui.d.ts'), 'utf8'),
+    ).not.toContain('@opencode')
+  })
+
   test('dist/index.d.ts names neither OpenCode plugin package', () => {
     const declaration = fs.readFileSync(
       path.join(DIST_DIR, 'index.d.ts'),
@@ -357,6 +424,9 @@ describe('build output and packaging', () => {
         path.join(project, 'consumer.ts'),
         [
           "import plugin from '@fro.bot/systematic'",
+          "import tui from '@fro.bot/systematic/tui'",
+          'export const tuiId: string = tui.id',
+          'export const tuiSetup: (ctx: unknown) => unknown = tui.setup',
           'export const id: string = plugin.id',
           'export const setup: (ctx: unknown) => Promise<void> = plugin.setup',
           'export const server: (input: unknown) => Promise<unknown> = plugin.server',
@@ -451,6 +521,34 @@ describe('build output and packaging', () => {
         load.status,
         `bare node import failed (exit ${load.status})\n--- stdout ---\n${load.stdout}\n--- stderr ---\n${load.stderr}`,
       ).toBe(0)
+
+      const loadTui = spawnSync(
+        'node',
+        [
+          '--input-type=module',
+          '-e',
+          "const m = await import('@fro.bot/systematic/tui'); if (Object.keys(m).join(',') !== 'default') process.exit(2); const p = m.default; if (typeof p.id !== 'string' || typeof p.tui !== 'function' || typeof p.setup !== 'function') process.exit(1)",
+        ],
+        { cwd: projectDir, encoding: 'utf8', timeout: 30_000 },
+      )
+      expect(
+        loadTui.status,
+        `bare node import of ./tui failed (exit ${loadTui.status})\n--- stderr ---\n${loadTui.stderr}`,
+      ).toBe(0)
+
+      // The host's own resolver, as a v2 TUI uses it for an installed package.
+      const installed = path.join(
+        projectDir,
+        'node_modules/@fro.bot/systematic',
+      )
+      const entrypoints = Host.resolve({ directory: installed })
+      expect(entrypoints.tui).toBeDefined()
+      expect(fs.realpathSync(fileUrlOrPath(entrypoints.tui))).toBe(
+        fs.realpathSync(path.join(installed, 'dist/tui.js')),
+      )
+      expect(fs.realpathSync(fileUrlOrPath(entrypoints.server))).toBe(
+        fs.realpathSync(path.join(installed, 'dist/index.js')),
+      )
 
       for (const filePath of listJavaScriptFiles(
         path.join(projectDir, 'node_modules/@fro.bot/systematic/dist'),
@@ -590,6 +688,12 @@ describe('build output and packaging', () => {
     }
   })
 })
+
+/** The host's resolver may answer with a path or a `file:` URL. */
+function fileUrlOrPath(entrypoint: string | undefined): string {
+  if (entrypoint === undefined) throw new Error('no entrypoint')
+  return entrypoint.startsWith('file:') ? fileURLToPath(entrypoint) : entrypoint
+}
 
 interface ProcessResult {
   stdout: string
