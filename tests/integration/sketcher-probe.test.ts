@@ -2389,11 +2389,13 @@ if (HOST === 'v2') {
             async () => {
               const reports: Record<string, unknown> = {}
               const steps: Record<string, PrefixStep[]> = {}
+              const lastLines: Record<string, number> = {}
               for (const [label, overlay, delay] of [
                 ['context', { source: 'context' }, 0],
                 ['event', { source: 'event' }, 0],
                 ['eventSlowTools', { source: 'event' }, 300],
-                ['eventHeld', { source: 'event', eventDelayMs: 150 }, 0],
+                // The tool must outlast the hold: held events queue, so on a shorter step each line is later than the last.
+                ['eventHeld', { source: 'event', eventDelayMs: 150 }, 300],
                 ['eventHeldSlow', { source: 'event', eventDelayMs: 250 }, 100],
               ] as const) {
                 host.setControl(overlayControl(overlay))
@@ -2405,6 +2407,7 @@ if (HOST === 'v2') {
                 )
                 expect(run.requests).toHaveLength(6)
                 steps[label] = prefixReport(run.requests)
+                lastLines[label] = linesIn(run.requests.at(-1) ?? {}).length
                 reports[label] = {
                   steps: prefixReport(run.requests),
                   lines: run.requests.map((request) =>
@@ -2420,6 +2423,8 @@ if (HOST === 'v2') {
                 'eventSlowTools',
                 'eventHeld',
               ]) {
+                // With no line in the turn, the append-only check would pass without testing anything.
+                expect(lastLines[label]).toBeGreaterThan(0)
                 expect(steps[label]?.every((step) => step.appendOnly)).toBe(
                   true,
                 )
