@@ -479,12 +479,12 @@ const SHARED_REQUIRED_INPUTS = [
   'opencode-config',
   'prompt',
 ]
-// An empty optional input must act as an omitted one. The action reads every
-// input below through `getInput(...).trim()` and treats an empty value as unset
-// (fro-bot/agent src/harness/config/inputs.ts at the pinned SHA). The inputs
-// that have a non-empty default in the action's own action.yaml are given the
-// same default here, so the runner never hands the action an empty string where
-// its default would have applied.
+// An empty optional input must act as an omitted one. The action reads the
+// forwarded inputs below and treats an empty value as unset (fro-bot/agent
+// src/harness/config/inputs.ts at the pinned SHA). `response-mode`,
+// `dedup-window` and `s3-backup` get the same default here as in the action's
+// own action.yaml. `repo-skills` is "true" here where the action's default is
+// "false", and `s3-prefix` stays empty, so the action uses its own prefix.
 const SHARED_OPTIONAL_DEFAULTS: Readonly<Record<string, string>> = {
   'brokered-push-extra-paths': '',
   'dedup-window': '600000',
