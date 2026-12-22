@@ -69,7 +69,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
   "schema_version": 2,
   "verdict": "extend",
   "scope": "systematic repo at origin/main: skills/, skill delivery in src/lib/, scripts/content-integrity.ts, skills/writing-skills/, docs/solutions/",
-  "freshness": { "vcs_reference": "e4f57394dceb12400a802ccbef60b1224bc5ae36" },
+  "freshness": { "vcs_reference": "9dc2499a92404c0e35d8b0c40bbeea933a0492e8" },
   "budget": { "max_search_passes": 3, "max_candidate_inspections": 10, "exhausted": true },
   "candidates": [
     { "path_or_symbol": "skills/ce-ideate/SKILL.md -> references/post-ideation-workflow.md", "description": "Later phases live in one file: 'After merging and synthesis, read ...', 'Do not load this file before Phase 2 agent dispatch completes'; the file repeats the condition at its top.", "disposition": "extend" },
