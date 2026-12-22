@@ -224,7 +224,7 @@ Backticked paths such as `references/resolve-base.sh` are skill-root paths, not 
 - A reader in an inferred report-only run reaches the report-only file by the same pointer as an explicit one.
 - The `SKILL_DIR` definition is read before the first pointer to a reference file, including the mode pointers.
 
-- [ ] **Unit 3: Move scope-form text**
+- [x] **Unit 3: Move scope-form text**
 
 **Goal:** The PR or URL path and the branch path of Stage 1 load only for that argument form.
 
