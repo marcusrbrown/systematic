@@ -290,7 +290,7 @@ What this phase produces or decides (a branch name, a PR link, a failure, whethe
 
 ### Stopped runs
 
-A run is **stopped** when a file in the Reference Files list cannot be read, when the user aborts it in the middle of the work, or when a failure occurs that no rule in this skill handles. Stopped blocks this phase and nothing else: in either mode the run stages nothing, creates no branch, commits nothing and opens no PR. It keeps what it already wrote and reports it with the list under Reference Files. After a failed read it may still finish work that the missing file does not govern.
+A run is **stopped** when a file in the Reference Files list cannot be read, when the user aborts it in the middle of the work, or when a failure occurs that no rule in this skill handles. Stopped by itself blocks this phase and nothing else: in either mode the run stages nothing, creates no branch, commits nothing and opens no PR. It keeps what it already wrote and reports it with the list under Reference Files. After an abort it also makes no further change. After a failed read it may still finish work that the missing file does not govern.
 
 These do not stop a run, which goes on to this phase with its completed changes: an action recorded as recommended, including one the lifecycle rules leave unfinished; a deferred Delete; a delete failure that ends one cascade. Declining the next batch of a broad run is not an abort: the run finishes after the current batch, which is a normal end, and goes on the same way.
 

@@ -105,12 +105,12 @@ Then for EVERY file processed, list:
 - For Delete: any superseded docs deleted with it
 - For a superseded doc skipped by the stale guard: its path, listed as superseded and left unchanged
 
-For **Keep** outcomes, list them under a reviewed-without-edits section so the result is visible without creating git churn.
+For **Keep** outcomes that edited no file, list them under a reviewed-without-edits section so the result is visible without creating git churn. A Keep that removed a stale marker is listed as a change.
 
 In both modes, list every action that was not carried out under **Recommended**: a failed write, a deferred Delete, or an action that the `path:` scope rule did not let start.
 
 The report also carries what the Discoverability Check produced:
-- A recommendation that was not applied because the check only recommends: a `Discoverability recommendation` line under **Recommended**, with the proposed text and where it would go
+- A recommendation that was not applied because the check only recommends: a `Discoverability recommendation` line of its own, not an entry under **Recommended**, with the proposed text and where it would go
 - A consented instruction-file edit: the path and what was added, stated as made and not yet committed, and as left unstaged when Phase 5 of `SKILL.md` will not run
 
 ### Autofix mode report
