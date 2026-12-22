@@ -4,6 +4,36 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.45.0](https://github.com/marcusrbrown/systematic/compare/v3.44.2...v3.45.0) (2026-12-22)
+
+### Features
+
+* **sketcher:** keep named extra tools and report unreachable MCP servers ([#1813](https://github.com/marcusrbrown/systematic/issues/1813)) ([1044056](https://github.com/marcusrbrown/systematic/commit/1044056c842d7a4f9f5f84ed92b36ce70136b844))
+
+### Bug Fixes
+
+* **skills:** let a plan exempt from the prior-art survey start in ce:work ([#1810](https://github.com/marcusrbrown/systematic/issues/1810)) ([4e206af](https://github.com/marcusrbrown/systematic/commit/4e206af7cebd4f5c5dd18bf660c766d72bd5d7b1))
+
+### Build System
+
+* **dev:** update OpenCode v2 to v2.6.2 ([#1792](https://github.com/marcusrbrown/systematic/issues/1792)) ([c25dda2](https://github.com/marcusrbrown/systematic/commit/c25dda2508791e724596f36cf17144413280b368))
+
+### Documentation
+
+* **harnesses:** record the OpenCode 2.6.4 pin in the evidence rows ([#1811](https://github.com/marcusrbrown/systematic/issues/1811)) ([9dc2499](https://github.com/marcusrbrown/systematic/commit/9dc2499a92404c0e35d8b0c40bbeea933a0492e8))
+
+### Tests
+
+* **sketcher:** make the held-event check in S17 deterministic ([#1806](https://github.com/marcusrbrown/systematic/issues/1806)) ([7747487](https://github.com/marcusrbrown/systematic/commit/77474874a4adc44aaa311701ed7d3c487e161bfb))
+
+### Code Refactoring
+
+* **skills:** move ce:review's branch-only text into reference files ([#1809](https://github.com/marcusrbrown/systematic/issues/1809)) ([60a2ca8](https://github.com/marcusrbrown/systematic/commit/60a2ca82c7cefdce57748758b13f0d57729593fb))
+
+### Miscellaneous Chores
+
+* **dev:** update dependency playwright to v1.66.1 ([#1793](https://github.com/marcusrbrown/systematic/issues/1793)) ([e4f5739](https://github.com/marcusrbrown/systematic/commit/e4f57394dceb12400a802ccbef60b1224bc5ae36))
+
 ## [3.44.2](https://github.com/marcusrbrown/systematic/compare/v3.44.1...v3.44.2) (2026-12-22)
 
 ### Bug Fixes
