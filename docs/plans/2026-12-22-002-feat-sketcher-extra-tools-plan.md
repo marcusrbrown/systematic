@@ -42,7 +42,7 @@ This deliberately extends the December requirements for `sketcher`, which said "
 
 ### Deferred to Separate Tasks
 
-- Showing these reports to a person in the TUI: the visible-diagnostics work, whose requirements are in `docs/brainstorms/2026-12-22-visible-diagnostics-requirements.md` on an unmerged branch. This plan raises its reports through the existing reporter, and they become toasts when that channel lands.
+- Showing these reports to a person in the TUI: the visible-diagnostics work, whose requirements document is local and untracked (`docs/brainstorms/` is ignored). This plan raises its reports through the existing reporter, and they become toasts when that channel lands.
 
 ## Context & Research
 
@@ -118,7 +118,7 @@ This deliberately extends the December requirements for `sketcher`, which said "
 
 ## Implementation Units
 
-- [ ] **Unit 1: The config field**
+- [x] **Unit 1: The config field**
 
 **Goal:** `sketcher.extra_tools` is accepted, user-only, merged, and in the generated schema and reference.
 

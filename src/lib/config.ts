@@ -70,6 +70,7 @@ export interface BootstrapConfig {
 export interface SketcherConfig {
   enabled: boolean
   tools: SketcherTools
+  extra_tools: string[]
   project_skills: boolean
 }
 
@@ -337,7 +338,12 @@ export const DEFAULT_CONFIG: SystematicConfig = {
   pi_subagents: { categories: {}, agents: {} },
   skills_as_commands: true,
   allow_project_profiles: false,
-  sketcher: { enabled: false, tools: 'shell', project_skills: false },
+  sketcher: {
+    enabled: false,
+    tools: 'shell',
+    extra_tools: [],
+    project_skills: false,
+  },
 }
 
 /**
@@ -2367,6 +2373,9 @@ function mergeSketcher(sources: readonly FileConfigSource[]): {
     const block = source.config.sketcher
     if (block?.enabled !== undefined) merged.enabled = block.enabled
     if (block?.tools !== undefined) merged.tools = block.tools
+    if (block?.extra_tools !== undefined) {
+      merged.extra_tools = block.extra_tools
+    }
     if (block?.project_skills !== undefined) {
       merged.project_skills = block.project_skills
     }

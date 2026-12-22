@@ -9230,9 +9230,10 @@ describe('sketcher config field', () => {
     const { config } = t.load()
     const defaults = {
       enabled: false,
-      tools: 'shell',
+      tools: 'shell' as const,
+      extra_tools: [],
       project_skills: false,
-    } as const
+    }
     expect(config.sketcher).toEqual(defaults)
     expect(DEFAULT_CONFIG.sketcher).toEqual(defaults)
     expect(t.warnings).toEqual([])
@@ -9244,6 +9245,7 @@ describe('sketcher config field', () => {
     expect(t.load().config.sketcher).toEqual({
       enabled: true,
       tools: 'both',
+      extra_tools: [],
       project_skills: false,
     })
     expect(t.warnings).toEqual([])
@@ -9255,8 +9257,16 @@ describe('sketcher config field', () => {
     expect(t.load().config.sketcher).toEqual({
       enabled: false,
       tools: 'execute',
+      extra_tools: [],
       project_skills: false,
     })
+  })
+
+  test('extra_tools resolves to the list user config sets', () => {
+    const t = setup()
+    t.user({ sketcher: { extra_tools: ['question'] } })
+    expect(t.load().config.sketcher.extra_tools).toEqual(['question'])
+    expect(t.warnings).toEqual([])
   })
 
   test('project_skills resolves to on when user config sets it', () => {
@@ -9268,13 +9278,39 @@ describe('sketcher config field', () => {
 
   test('a user layer that sets only project_skills keeps the other fields from earlier layers', () => {
     const t = setup()
-    t.user({ sketcher: { enabled: true, tools: 'both' } })
+    t.user({
+      sketcher: { enabled: true, tools: 'both', extra_tools: ['question'] },
+    })
     t.userLocal({ sketcher: { project_skills: true } })
     expect(t.load().config.sketcher).toEqual({
       enabled: true,
       tools: 'both',
+      extra_tools: ['question'],
       project_skills: true,
     })
+  })
+
+  test('a user layer that sets only extra_tools keeps the other fields from earlier layers', () => {
+    const t = setup()
+    t.user({
+      sketcher: { enabled: true, tools: 'both', project_skills: true },
+    })
+    t.userLocal({ sketcher: { extra_tools: ['question'] } })
+    expect(t.load().config.sketcher).toEqual({
+      enabled: true,
+      tools: 'both',
+      extra_tools: ['question'],
+      project_skills: true,
+    })
+  })
+
+  test('a later extra_tools list replaces an earlier one rather than adding to it', () => {
+    const t = setup()
+    t.user({ sketcher: { extra_tools: ['question', 'systematic_search'] } })
+    t.userLocal({ sketcher: { extra_tools: ['webfetch'] } })
+    expect(t.load().config.sketcher.extra_tools).toEqual(['webfetch'])
+    t.custom({ sketcher: { extra_tools: [] } })
+    expect(t.load(true).config.sketcher.extra_tools).toEqual([])
   })
 
   test('fields merge across layers, each layer over the ones before it', () => {
@@ -9285,6 +9321,7 @@ describe('sketcher config field', () => {
     expect(t.load(true).config.sketcher).toEqual({
       enabled: false,
       tools: 'execute',
+      extra_tools: [],
       project_skills: false,
     })
   })
@@ -9301,6 +9338,7 @@ describe('sketcher config field', () => {
       expect(config.sketcher).toEqual({
         enabled: false,
         tools: 'shell',
+        extra_tools: [],
         project_skills: false,
       })
       expect(t.warnings).toHaveLength(1)
@@ -9321,6 +9359,7 @@ describe('sketcher config field', () => {
       expect(t.load().config.sketcher).toEqual({
         enabled: true,
         tools: 'execute',
+        extra_tools: [],
         project_skills: false,
       })
       expect(t.warnings).toHaveLength(1)
@@ -9332,6 +9371,7 @@ describe('sketcher config field', () => {
       expect(t.load().config.sketcher).toEqual({
         enabled: false,
         tools: 'shell',
+        extra_tools: [],
         project_skills: false,
       })
       expect(t.warnings).toHaveLength(1)
@@ -9343,6 +9383,16 @@ describe('sketcher config field', () => {
       t.project({ sketcher: { project_skills: true } })
       expect(t.load().config.sketcher.project_skills).toBe(false)
       expect(t.warnings).toHaveLength(1)
+    })
+
+    test('a project extra_tools is ignored with the warning, and the user list stands', () => {
+      const t = setup()
+      t.user({ sketcher: { extra_tools: ['question'] } })
+      t.project({ sketcher: { extra_tools: ['subagent'] } })
+      expect(t.load().config.sketcher.extra_tools).toEqual(['question'])
+      expect(t.warnings).toHaveLength(1)
+      expect(t.warnings[0]).toContain('`sketcher`')
+      expect(t.warnings[0]).toContain('has been ignored')
     })
   })
 
@@ -9364,6 +9414,17 @@ describe('sketcher config field', () => {
       const t = setup()
       t.user({ sketcher: { project_skills: 'yes' } })
       expect(() => t.load()).toThrow(/sketcher.*project_skills/s)
+    })
+
+    test.each([
+      ['a non-string entry', [1], 'sketcher.extra_tools.0 '],
+      ['an empty string entry', [''], 'sketcher.extra_tools.0 '],
+      ['a string in place of a list', 'question', 'sketcher.extra_tools '],
+    ])('%s in extra_tools names the field path', (_label, extra_tools, at) => {
+      const t = setup()
+      t.user({ sketcher: { extra_tools } })
+      // The path, not the bare name: an unknown key would name that too.
+      expect(() => t.load()).toThrow(at)
     })
   })
 })

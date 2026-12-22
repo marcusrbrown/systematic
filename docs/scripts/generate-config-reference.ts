@@ -110,7 +110,12 @@ const PROFILE_OVERLAY_FIELD_KEYS = [
 const BOOTSTRAP_SUB_FIELDS = ['enabled', 'file'] as const
 
 /** `sketcher` sub-fields. */
-const SKETCHER_SUB_FIELDS = ['enabled', 'tools', 'project_skills'] as const
+const SKETCHER_SUB_FIELDS = [
+  'enabled',
+  'tools',
+  'extra_tools',
+  'project_skills',
+] as const
 
 /** `pi_subagents` sub-keys (both are records of the same overlay shape). */
 const PI_SUBAGENTS_SUB_FIELDS = ['categories', 'agents'] as const
@@ -487,7 +492,7 @@ function renderTopLevelSection(
     subFields = renderCouncilSeatEntryFields(propSchema)
   }
 
-  // sketcher sub-fields (`enabled`, `tools`).
+  // sketcher sub-fields (`enabled`, `tools`, `extra_tools`, `project_skills`).
   if (key === 'sketcher' && propSchema.properties) {
     const sketcherProps = propSchema.properties as Record<string, unknown>
     subFields =

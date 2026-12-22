@@ -734,6 +734,14 @@ const SketcherSchema = trustProtected(
             'Selects what the `sketcher` agent can reach. `shell` offers the host shell tool, `execute` offers the Code Mode `execute` tool, and `both` offers both. `execute` reaches the shell only when the host has full Code Mode on.',
           examples: ['shell', 'execute', 'both'],
         }),
+      extra_tools: z
+        .array(z.string().min(1))
+        .default([])
+        .meta({
+          description:
+            'Exact tool ids, such as `question`, that the `sketcher` agent keeps in addition to what `tools` selects, only when the host offers them as direct tools. User-owned only, and a change applies on restart.',
+          examples: [['question'], ['question', 'systematic_search']],
+        }),
       project_skills: z
         .boolean()
         .default(false)
@@ -746,10 +754,11 @@ const SketcherSchema = trustProtected(
     .strict()
     .meta({
       description:
-        "`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on, `tools` selects what it can reach and `project_skills` adds the project's own skills to its skills list. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.",
+        "`sketcher` is an opt-in minimal primary agent for OpenCode v2. `enabled` turns it on, `tools` selects what it can reach, `extra_tools` names more direct tools it keeps and `project_skills` adds the project's own skills to its skills list. Changes apply on restart. User-owned only: valid in user config or OPENCODE_CONFIG_DIR config, and a project config setting it has the field ignored with a warning.",
       examples: [
         { enabled: true },
         { enabled: true, tools: 'both' },
+        { enabled: true, extra_tools: ['question'] },
         { enabled: true, project_skills: true },
         { enabled: false },
       ],

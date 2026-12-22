@@ -124,6 +124,21 @@ describe('generateConfigReference', () => {
     expect(checkAllSectionsHaveDescriptions(content)).toBe(true)
   })
 
+  test('the sketcher section has a heading for every field of the block', () => {
+    const section = generateFn('2.11.0')
+      .split(/\n(?=## )/)
+      .find((part) => part.startsWith('## sketcher\n'))
+    const headings = [...(section ?? '').matchAll(/^### (.+)$/gm)].map(
+      (match) => match[1],
+    )
+    expect(headings).toEqual([
+      'enabled',
+      'tools',
+      'extra_tools',
+      'project_skills',
+    ])
+  })
+
   test('version 3.0.0 produces v3 $schema URL', () => {
     const content = generateFn('3.0.0')
     expect(content).toContain(
