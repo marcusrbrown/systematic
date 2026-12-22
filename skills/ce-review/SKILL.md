@@ -749,11 +749,18 @@ If the platform doesn't support parallel sub-agents, run reviewers sequentially.
 
 The skill tool returns this file as text. It does not load any file named below, so read each one from this skill's directory at the stage shown. Only the parent reads them: a reviewer prompt or re-ask message carries a file's contents and never tells the reviewer to read one by name or `references/…` path.
 
+- `references/report-only-mode.md` — read in report-only mode, passed or inferred, before Stage 1.
+- `references/headless-mode.md` — read in headless mode, before Stage 1.
+- `references/scope-pr.md` — read in Stage 1 for a PR number or GitHub URL, before any checkout or scope command.
+- `references/scope-branch.md` — read in Stage 1 for a branch name, before any checkout or scope command.
 - `references/persona-catalog.md` — read in Stage 3 before selecting reviewers.
+- `references/ce-agent-dispatch.md` — read in Stage 4 if Stage 3 selected any CE conditional agent, before launching the parallel team.
 - `references/subagent-template.md` — read in Stage 4; build every persona prompt from it.
 - `references/diff-scope.md` — read in Stage 4; paste it verbatim into the template's `<scope-rules>` slot.
 - `references/reviewer-return-schema.json` — read in Stage 4; it fills the template's schema slot.
+- `references/re-ask.md` — read in Stage 4 on the first `screen` exit 1 with the rejection envelope, before deciding whether or how to resume that reviewer.
 - `references/synthesis-artifact-contract.md` — read in Stage 5 for the artifact and reconciliation rules.
+- `references/headless-output.md` — read in Stage 6 in headless mode, before assembling the final report.
 - `references/review-output-template.md` — read in Stage 6 before assembling the final report.
 
 If a read of any file in this skill's directory fails or the harness refuses it (permission, missing file, truncation), the review cannot run. Do not rebuild the file from memory, write reviewer or validator prompts, schemas, or scope rules by hand, or give a verdict. Stop and report each unreadable file with its error text, that no review was performed, and that the user can allow reads of this skill's directory (the `Base directory for this skill:` path) or run in an interactive session. Output from reviewers that already ran is not a review result.
