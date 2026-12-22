@@ -270,7 +270,32 @@ function usesWorktreeRule(config: BootstrapContentConfig): boolean {
   return !config.disabled_skills.includes('git-worktree')
 }
 
+/** The configured bootstrap file that replaces the packaged block, if it exists. */
+function findCustomBootstrapFile(
+  config: BootstrapContentConfig,
+): string | null {
+  const { file } = config.bootstrap
+  if (!file) return null
+  const customPath = file.startsWith('~/')
+    ? path.join(os.homedir(), file.slice(2))
+    : file
+  return fs.existsSync(customPath) ? customPath : null
+}
+
 export function getBootstrapContent(
+  config: BootstrapContentConfig,
+  deps: BootstrapDeps,
+): string | null {
+  if (!config.bootstrap.enabled) return null
+
+  const customFile = findCustomBootstrapFile(config)
+  if (customFile !== null) return fs.readFileSync(customFile, 'utf8')
+
+  return getPackagedBootstrapContent(config, deps)
+}
+
+/** The block built from the packaged files, with no custom file in play. */
+function getPackagedBootstrapContent(
   config: BootstrapContentConfig,
   deps: BootstrapDeps,
 ): string | null {
@@ -280,17 +305,6 @@ export function getBootstrapContent(
     worktreePlacementRule,
     profileBlock,
   } = deps
-
-  if (!config.bootstrap.enabled) return null
-
-  if (config.bootstrap.file) {
-    const customPath = config.bootstrap.file.startsWith('~/')
-      ? path.join(os.homedir(), config.bootstrap.file.slice(2))
-      : config.bootstrap.file
-    if (fs.existsSync(customPath)) {
-      return fs.readFileSync(customPath, 'utf8')
-    }
-  }
 
   const usingSystematicPath = path.join(
     bundledSkillsDir,
@@ -330,8 +344,9 @@ export interface BootstrapCompositionOptions {
 }
 
 /**
- * Host-neutral bootstrap composition: reads the placement rule and the named
- * harness profile from the packaged references, then composes the block.
+ * Host-neutral bootstrap composition: returns the custom bootstrap file when
+ * there is one, else reads the placement rule and the named harness profile
+ * from the packaged references and composes the block.
  *
  * A host selects its profile and skill usage template here without touching
  * another host's wiring. Read failures are logged by the readers and leave the
@@ -345,7 +360,11 @@ export function composeBootstrapContent(
 ): string | null {
   const { bundledSkillsDir, profile, usageTemplate, report } = options
   if (!config.bootstrap.enabled) return null
-  return getBootstrapContent(config, {
+
+  const customFile = findCustomBootstrapFile(config)
+  if (customFile !== null) return fs.readFileSync(customFile, 'utf8')
+
+  return getPackagedBootstrapContent(config, {
     bundledSkillsDir,
     usageTemplate,
     worktreePlacementRule: usesWorktreeRule(config)

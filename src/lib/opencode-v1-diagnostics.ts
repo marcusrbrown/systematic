@@ -32,6 +32,11 @@ const TOAST_MS = 8_000
  */
 const SEE_URL_SENTENCE =
   /(?<=^\s*|[.!?]\s+)See\s+https?:\/\/\S*[^\s.,;:!?)\]](?:\s+(?:[^.!?]|[.!?](?!\s|$))*)?[.!?]?(?=\s|$)/g
+/**
+ * Where a path can start: at the start of the text, or after whitespace, a
+ * quote, a backtick, an opening bracket, `=`, `:`, `,` or `;`.
+ */
+const PATH_START = `(?<=^|[\\s'"\`([{<=:,;])`
 
 interface ToastBody {
   readonly title: string
@@ -113,8 +118,9 @@ function abbreviate(text: string, roots: ToastRoots): string {
   for (const [root, short] of replacements) {
     // Never the filesystem root, which every absolute path starts with.
     if (path.dirname(root) === root) continue
-    // Only a whole path segment: `/work/app` is not part of `/work/app-old`.
-    const whole = `${escapePattern(root)}(?=$|[\\\\/\\s)'",:;\`]|\\.(?:\\s|$))`
+    // Only at the start of a path, and only whole segments: `/work/app` is not
+    // part of `/mnt/work/app` or of `/work/app-old`.
+    const whole = `${PATH_START}${escapePattern(root)}(?=$|[\\\\/\\s)'",:;\`]|\\.(?:\\s|$))`
     result = result.replace(new RegExp(whole, 'g'), short)
   }
   return result
