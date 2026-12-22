@@ -4,6 +4,36 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.44.2](https://github.com/marcusrbrown/systematic/compare/v3.44.1...v3.44.2) (2026-12-22)
+
+### Bug Fixes
+
+* **v2:** restore long skills after a restart on OpenCode 2.6.4 and later ([#1803](https://github.com/marcusrbrown/systematic/issues/1803)) ([c553aaf](https://github.com/marcusrbrown/systematic/commit/c553aaf60c4c04840e7a6d63bca2502516441dae))
+
+### Build System
+
+* **dev:** bump @tintinweb/pi-subagents to 0.27.0 ([#1788](https://github.com/marcusrbrown/systematic/issues/1788)) ([8e43fab](https://github.com/marcusrbrown/systematic/commit/8e43fab424f61b00537514a5bfe96b9d40c27df8))
+* **dev:** refresh glob copies to 13.0.7 ([#1782](https://github.com/marcusrbrown/systematic/issues/1782)) ([1224028](https://github.com/marcusrbrown/systematic/commit/1224028738b88f7f0b2cdbfda60accf73c488351))
+* **dev:** update dependency @semantic-release/exec to v8.0.1 ([#1800](https://github.com/marcusrbrown/systematic/issues/1800)) ([a406278](https://github.com/marcusrbrown/systematic/commit/a406278be50c40095c5e3e755e51887e48cc53ae))
+* **dev:** update dependency semantic-release to v26.0.3 ([#1801](https://github.com/marcusrbrown/systematic/issues/1801)) ([d29ef2b](https://github.com/marcusrbrown/systematic/commit/d29ef2b431c697794b1a45e190cb1d4edcc98cca))
+* **dev:** update Starlight to 0.43 and satteri to 0.11 ([#1789](https://github.com/marcusrbrown/systematic/issues/1789)) ([d829b45](https://github.com/marcusrbrown/systematic/commit/d829b451ce7479998317ffb98b3497f375d6ef84))
+
+### Documentation
+
+* **solutions:** record five learnings and correct the docs they make stale ([#1785](https://github.com/marcusrbrown/systematic/issues/1785)) ([3eecf94](https://github.com/marcusrbrown/systematic/commit/3eecf9426d8bbcffe728b266bcfbe3a443323f08))
+* **solutions:** record the bare-opencode and process.emit guards in the real-host CI learning ([#1783](https://github.com/marcusrbrown/systematic/issues/1783)) ([63bc7d3](https://github.com/marcusrbrown/systematic/commit/63bc7d340beb1c195ad1731922b74a96781f303c))
+* **solutions:** refresh eight learnings that cite moved code ([#1805](https://github.com/marcusrbrown/systematic/issues/1805)) ([ff36afb](https://github.com/marcusrbrown/systematic/commit/ff36afbddf49535021e21baa4ea7693c28e90d89))
+
+### Continuous Integration
+
+* **fro-bot:** drop the resolved js-yaml accepted risk ([#1802](https://github.com/marcusrbrown/systematic/issues/1802)) ([4fca315](https://github.com/marcusrbrown/systematic/commit/4fca315bc611ce47c0d908061a8dd4e677464ccd))
+
+### Miscellaneous Chores
+
+* **deps:** update actions/create-github-app-token action to v3.5.0 ([#1784](https://github.com/marcusrbrown/systematic/issues/1784)) ([57c7858](https://github.com/marcusrbrown/systematic/commit/57c78584672497f77708acd83bfc313c49f2aacc))
+* **dev:** update dependency agent-browser to v0.45.1 ([#1798](https://github.com/marcusrbrown/systematic/issues/1798)) ([19e27b4](https://github.com/marcusrbrown/systematic/commit/19e27b49d40cb2057034f378394ca1929e3c1525))
+* **dev:** update dependency markdownlint-cli to v0.50.1 ([#1799](https://github.com/marcusrbrown/systematic/issues/1799)) ([24192d7](https://github.com/marcusrbrown/systematic/commit/24192d7c2cf417afbc1d6cf04d98958046064bde))
+
 ## [3.44.1](https://github.com/marcusrbrown/systematic/compare/v3.44.0...v3.44.1) (2026-12-17)
 
 ### Bug Fixes

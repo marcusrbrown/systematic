@@ -1,7 +1,7 @@
 ---
 title: OpenCode plugin config key is `plugin` on v1 and `plugins` on v2
 date: 2026-07-18
-last_updated: 2026-10-29
+last_updated: 2026-12-22
 category: documentation-gaps
 module: opencode-plugin-config
 problem_type: documentation_gap
@@ -23,7 +23,7 @@ tags:
 
 # OpenCode plugin config key is `plugin` on v1 and `plugins` on v2
 
-> **OpenCode v2 uses a different key.** The incident below is OpenCode v1, which reads only the singular `plugin`. A v2 host (2.2.5 and later) reads a plural `plugins` array, and also folds a legacy singular `plugin` list into it. Systematic supports both hosts from one package. Write `plugin` for v1 and `plugins` for v2, so check which line a doc or config targets before choosing the key. See [OpenCode v2](#opencode-v2).
+> **OpenCode v2 uses a different key.** The incident below is OpenCode v1, which reads only the singular `plugin`. A v2 host (Systematic supports `v2Floor` in `scripts/opencode-host-pins.json` and later) reads a plural `plugins` array, and also folds a legacy singular `plugin` list into it. Systematic supports both hosts from one package. Write `plugin` for v1 and `plugins` for v2, so check which line a doc or config targets before choosing the key. See [OpenCode v2](#opencode-v2).
 
 ## Context
 
@@ -50,7 +50,7 @@ The repo's own `opencode.json` and the integration tests already used the singul
 
 ### OpenCode v2
 
-On OpenCode v2 (2.2.5 and later), the recommended key is the plural `plugins`:
+On OpenCode v2 (`v2Floor` in `scripts/opencode-host-pins.json` and later), the recommended key is the plural `plugins`:
 
 ```json
 { "plugins": ["@fro.bot/systematic@latest"] }
@@ -78,7 +78,7 @@ Ground truth confirming the singular key on v1:
 
 Ground truth for the plural key on v2: the install page (`docs/src/content/docs/getting-started/installation.mdx`) says v2 reads `plugins`, and the v2 test fixture writes `plugins` and moves a `plugin` list there (`withScriptedProvider` in `tests/integration/fixtures/opencode-host.ts`), as `startAgentHost` in `tests/integration/opencode-v2.test.ts` does.
 
-What a v2 host does with a singular `plugin` key comes from reading upstream `anomalyco/opencode` source at the tags `v2.0.0`, `v2.2.5` (`v2Floor` in `scripts/opencode-host-pins.json`), `v2.2.6`, `v2.3.0` and `v2.5.1` (`v2` in that file). It was not observed on a live host. In `packages/core/src/config/normalize.ts`, `normalize` builds `legacyPlugins` from `input.plugin` (a string, or a `[package, options]` pair) and `nativePlugins` from `input.plugins`, then sets `encoded.plugins = [...legacyPlugins, ...nativePlugins]` (lines 185-190 at v2.2.5, v2.2.6 and v2.3.0; lines 207-212 at v2.5.1). `parseInfo` in `packages/core/src/config.ts` runs `ConfigNormalize.normalize` on every config file (line 148 at v2.2.5), and the plugin loader in `packages/core/src/config/plugin/source.ts` reads only the normalised `info.plugins` (checked at v2.2.5 and v2.5.1). No deprecation or removal diagnostic names the singular key at v2.5.1. So the floor and the pin both load a plugin listed under `plugin`. At v2.0.0 only the `input.plugin` read in `normalize` was checked. Versions below 2.0.0 and tags not listed above were not read.
+What a v2 host does with a singular `plugin` key comes from reading upstream `anomalyco/opencode` source at the tags `v2.0.0`, `v2.2.5` (the v2 floor when first read), `v2.2.6`, `v2.3.0` and `v2.5.1` (the v2 pin when first read). It was not observed on a live host. In `packages/core/src/config/normalize.ts`, `normalize` builds `legacyPlugins` from `input.plugin` (a string, or a `[package, options]` pair) and `nativePlugins` from `input.plugins`, then sets `encoded.plugins = [...legacyPlugins, ...nativePlugins]` (lines 185-190 at v2.2.5, v2.2.6 and v2.3.0; lines 207-212 at v2.5.1). `parseInfo` in `packages/core/src/config.ts` runs `ConfigNormalize.normalize` on every config file (line 148 at v2.2.5), and the plugin loader in `packages/core/src/config/plugin/source.ts` reads only the normalised `info.plugins` (checked at v2.2.5 and v2.5.1). No deprecation or removal diagnostic names the singular key at v2.5.1. The same merge in `normalize`, the `ConfigNormalize.normalize` call in `config.ts` and the loader's read of `info.plugins` were also read at `v2.4.2` and `v2.6.1`, the floor and pin on 2026-12-22 (the merge is at lines 203-208 and 207-212). So the floor and the pin both load a plugin listed under `plugin`; `scripts/opencode-host-pins.json` holds their current values. At v2.0.0 only the `input.plugin` read in `normalize` was checked. Versions below 2.0.0 and tags not listed above were not read.
 
 The clinching signal: the project's own code enforced the singular key while its docs taught the plural. When your runtime already validates a shape, the docs must match the shape the code enforces. That still holds with two hosts: the code and the docs both have to name the key for the host line they describe.
 
