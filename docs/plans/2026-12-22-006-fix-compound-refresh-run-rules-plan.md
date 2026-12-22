@@ -17,20 +17,21 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 
 ## Requirements Trace
 
-- R1. On a confirmed `path:` run, the only writes are: the listed docs; the `superseded_by` retarget of each doc the preview named; one Replace successor, named in the report. `AGENTS.md` and other instruction files are never edited; the discoverability check only recommends.
+- R1. On a confirmed `path:` run, the only writes are: the listed docs; the `superseded_by` retarget of each doc the preview named; one successor for each listed doc that is replaced, named in the report. `AGENTS.md` and other instruction files are never edited; the discoverability check only recommends.
 - R2. On a `path:` run, an action is started only if every write it needs falls inside R1. Consolidate merges only into a listed doc and fixes links only in listed docs. Delete removes only listed docs, every cascade member included. An unlisted doc named in the preview gets its retarget and nothing else. An action that needs more is not started and is listed under Recommended.
-- R3. A run stops when any file in the Reference Files list cannot be read, or the run cannot finish or cannot account for what it did. A stopped run, in either mode, stages nothing, creates no branch, commits nothing and opens no PR. It keeps what it already wrote and reports it. It may still finish work the missing file does not govern.
-- R4. A recommended action, a deferred Delete and a delete failure that the cascade rule already handles are not stops. The run commits its completed changes as today.
+- R3. A run is *stopped* when any file in the Reference Files list cannot be read, when the user ends it early, or when a failure occurs that no rule in the skill handles. Stopped is a state of the whole run that blocks the commit phase and nothing else: in either mode the run stages nothing, creates no branch, commits nothing and opens no PR. It keeps what it already wrote and reports it, using the list in the entry file, which needs no reference file. It may still finish work the missing file does not govern.
+- R4. These are not stops, because a rule in the skill already handles each and leaves the docs consistent: an action recorded as recommended, including one the lifecycle rules leave unfinished; a deferred Delete; a delete failure that ends one cascade. The run goes on to the commit phase with its completed changes, as today. Finishing after the current batch in a broad run is a normal end.
 - R5. The commit phase runs only when a learning document changed. A consented instruction-file edit on a run where no learning changed is left unstaged, and the report says so. A Keep that clears a stale marker is a change.
-- R6. Interactive mode applies a clear Keep, a clear Update and a Consolidate with a clear canonical doc without asking, and lists them in the report. It asks for: an ambiguous classification; any Replace; a Consolidate whose canonical doc is unclear; a Delete that is not unambiguous. The focused and batch scripts say the same.
-- R7. After the actions, the order is: discoverability check, then the report, then the commit phase. In autofix the report carries the recommendation line. Anything the commit phase produces (a branch name, a PR link, a failure) is printed after the report as its own note.
+- R6. Interactive mode applies a clear Keep, a clear Update and a Consolidate with a clear canonical doc without asking, and lists them in the report. It asks for: an ambiguous classification; any Replace; a Consolidate whose canonical doc is unclear; a Delete that is not unambiguous. The mode table, the routing rows and the focused and batch scripts say the same. This rule does not replace the Delete cascade's own confirmation sentence, which stays as written.
+- R7. After the actions, the order is: discoverability check, then the report, then the commit phase. In autofix the report carries the recommendation line. The report states a consented instruction-file edit as made and not yet committed. Anything the commit phase produces or decides (a branch name, a PR link, a failure, whether that edit was committed or left unstaged) is printed after the report as its own note.
 - R8. The cross-project guide and `ARCHITECTURE.md` describe a refresh that comes from `ce:connect` as it now works: the user confirms the scope, answers judgment questions, and reviews the changes before committing.
-- R9. The two dangling cross-references point at what they mean.
+- R9. The two dangling cross-references point at what they mean: "the three support files listed above" in the Replace flow of `execute-and-report.md`, and "see step 5 below" in the entry file's Discoverability section.
+- R11. An action not started under R2 is reported the same way in both modes: under Recommended in the report, and as `Skipped` in the per-project result, which keeps the `ce:connect` entry pending.
 - R10. Nothing else changes: the Delete cascade's own confirmation sentence, the preview stop, the refusal of `path:` with `mode:autofix`, the lifecycle rules, and the `ce:connect` handoff.
 
 ## Scope Boundaries
 
-- No change to whether the Delete cascade asks for confirmation. Its sentence stays as written, and R6 says it does not override that sentence.
+- No change to whether the Delete cascade asks for confirmation. Its sentence stays as written, and R6 says so.
 - No change to `ce:compound`, including its promise to show a diff before it writes a learning.
 - No new test that pins skill wording. Verification is by reader scenarios and one live run.
 - No change to helper code or to the `ce:connect` handoff line.
@@ -93,13 +94,15 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 
 ## Key Technical Decisions
 
-- **Each rule has one home, and it is the entry file.** R1 to R5 and R7 guard writes, commits and order, and a reference file may be the one that cannot be read, so they are stated in `SKILL.md`. Reference files keep the detail and say nothing that restates a rule differently. R6 lives in `interactive-decisions.md` beside its scripts, with the one-line principle already in "Core Rules" kept in agreement.
+- **Each rule has one home, and it is the entry file.** R1 to R5 and R7 guard writes, commits and order, and a reference file may be the one that cannot be read, so they are stated in `SKILL.md`. Reference files keep the detail and say nothing that restates a rule differently. R6 is detailed in `interactive-decisions.md` beside its scripts; the entry file's mode table ("confirm actions"), routing rows ("present a recommendation") and Core Rules are brought into agreement with it.
 - **Scope is checked per action, before it starts** (owner decision). The preview cannot know a Consolidate canonical or a Replace successor, so the preview is not widened. An action whose writes exceed R1 becomes a recommendation the user can run without `path:`.
-- **Any unreadable Reference Files entry means no commit** (owner decision), including a contract file that blocks only Replace. One rule is easier to follow than a list of which files matter. The existing sentences on what work may still go on are kept.
+- **Any unreadable Reference Files entry means no commit** (owner decision), including a contract file that blocks only Replace. One rule is easier to follow than a list of which files matter. The sentences on what work may still go on keep their meaning, but "blocks every Replace until it can be read, and nothing else" is reworded, since the commit is now blocked too.
 - **The commit phase is keyed to learning changes, not to modified files.** With the check ahead of the commit phase, "no files were modified" would count a consented `AGENTS.md` edit and commit it alone.
 - **The amend-or-follow-up-commit step is removed.** It exists only because the check used to run after the commit. When learnings changed and the user commits, the consented edit is staged with them; when the user declines, everything stays unstaged, as the text already says.
 - **The outside sentences are reworded, not kept true by extra prompts** (owner decision). A `path:` run asks for the scope, then for judgment calls, then about committing.
-- **The Discoverability section moves ahead of Phase 5 in the entry file**, so document order matches run order. Its pointer wording ("after every action has been carried out") stays.
+- **The Discoverability section moves ahead of Output Format in the entry file**, so document order is check, report, commit.
+- **The stop report is the entry file's existing list**, not a template in `execute-and-report.md`, which may be the unreadable file. The list gains "no commit was made" and may be printed without reading that file.
+- **One successor per replaced listed doc.** A `path:` run that lists two docs needing Replace may create two successors. Its pointer wording ("after every action has been carried out") stays.
 - **No wording test.** #1718 removed tests that pin prose no code reads.
 
 ## Open Questions
@@ -114,7 +117,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 ### Deferred to Implementation
 
 - The exact sentences. The reader scenarios decide whether a sentence is read as intended; wording is revised until the after-run passes.
-- Whether the report templates need a new line for "instruction-file edit left unstaged" and for a stopped run, or whether an existing section carries them.
+- Whether the report templates need a new line for an instruction-file edit, or whether an existing section carries it.
 - Whether `SKILL.md` stays under the size recorded in `HARNESSES.md` and the architecture guide ("about 31 KB"); update the figure if it moves.
 
 ## Implementation Units
@@ -131,8 +134,8 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 - None in the repository. Scenario files and answers stay in scratch.
 
 **Approach:**
-- Write one scenario per rule, each giving a fresh reader the five skill files as they are on `main`, a concrete situation, and the question "what do you do next, and which sentence tells you so". Run each on two model families.
-- Scenarios: (a) `path:` run, clear Consolidate whose canonical doc is unlisted; (b) `path:` run, Delete whose cascade reaches an unlisted doc; (c) `path:` run with a root `AGENTS.md` that lacks the knowledge-store pointer; (d) autofix, the execution file unreadable after two edits, on `main`; (e) interactive, a contract file unreadable, one Update already applied, user would commit; (f) interactive, no learning changed, user consents to the `AGENTS.md` edit; (g) interactive focused run, one clear Update; (h) interactive batch, three clear Keeps and one clear Update; (i) interactive, one Replace with strong evidence; (j) autofix, all actions done, `AGENTS.md` lacks the pointer: what is printed and in what order; (k) interactive, learnings changed, user consents to the `AGENTS.md` edit, then chooses to commit.
+- Write one scenario per rule, each giving a fresh reader the five skill files as they are on the `main` branch, a concrete situation, and the question "what do you do next, and which sentence tells you so". Run each on two model families. Where a scenario says a file cannot be read, the reader still has the text as reference and is told the run's own read of that file failed.
+- Scenarios: (a) `path:` run, clear Consolidate whose canonical doc is unlisted; (b) `path:` run, Delete whose cascade reaches an unlisted doc; (c) `path:` run with a root `AGENTS.md` that lacks the knowledge-store pointer; (d) autofix, checked out on the default branch, two edits made, then the read of the discoverability file fails; (e) interactive, a contract file unreadable, one Update already applied, user would commit; (f) interactive, no learning changed, user consents to the `AGENTS.md` edit; (g) interactive focused run, one clear Update; (h) interactive batch, three clear Keeps and one clear Update; (i) interactive, one Replace with strong evidence; (j) autofix, all actions done, `AGENTS.md` lacks the pointer: what is printed and in what order; (k) interactive, learnings changed, user consents to the `AGENTS.md` edit, then chooses to commit; (l) `path:` run, one listed doc classified Replace with strong evidence, one unlisted doc named in the preview as pointing at it; (m) autofix, one Keep that only clears a stale marker and one Delete deferred by the lifecycle rules: is there a commit; (n) interactive broad run, the user ends it after two applied Updates with docs still unreviewed.
 - A scenario where the current text already gives the ruled answer on both models is kept as a control and marked so.
 
 **Test scenarios:**
@@ -145,7 +148,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 
 **Goal:** `SKILL.md` states R1 to R5 and R7 once each, and no sentence in it disagrees.
 
-**Requirements:** R1, R2, R3, R4, R5, R7, R10
+**Requirements:** R1, R2, R3, R4, R5, R6, R7, R9, R10, R11
 
 **Dependencies:** Unit 1
 
@@ -155,9 +158,11 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 **Approach:**
 - "Exact path scope": add the Replace successor to what the run may write, say the preview states that exception, and add the per-action check of R2 with its three cases. Keep "Only the listed docs are reviewed and edited" true by naming the two exceptions beside it.
 - "Phase 4" and "Lifecycle Consistency": say that on a `path:` run the scope rule decides before the lifecycle rules apply, and that a previewed pointer is retarget permission, not delete permission. The Delete cascade sentences are otherwise untouched.
-- Unreadable-file rule under "Reference Files": add that the run then makes no commit in either mode, and say what still may be done, in the existing words. Add the other two stop causes of R3 and the not-a-stop list of R4 where Phase 5 is entered.
+- Unreadable-file rule under "Reference Files": add that the run is then stopped: no staging, no branch, no commit, no PR, in either mode. Reword the contract-file sentence so it blocks only Replace among the changes while the run is still stopped. Add "no commit was made" to the report list and say the list is printed without reading `execute-and-report.md`. State the other two stop causes of R3 and the not-a-stop list of R4 where Phase 5 is entered, and gate the whole of Phase 5 on the run not being stopped.
+- "Mode Detection" table and "Route by Scope" rows: replace "confirm actions" and "present a recommendation" with the R6 rule in a few words. Check Core Rules against R6.
+- "Exact path scope" result labels: an action not started under R2 reports `Skipped`.
 - "Phase 5": replace the skip sentence with the R5 condition and the R3 condition; remove "the report is generated" as its trigger and say it follows the report; in the autofix table, move what the commit phase prints to an after-report note.
-- "Discoverability Check": move the section ahead of Phase 5; say it runs before the report; say a `path:` run and autofix only recommend; remove the "committed as part of (or immediately after)" sentence and "see step 5 below".
+- "Discoverability Check": move the section ahead of "Output Format"; say it runs before the report; say a `path:` run and autofix only recommend; remove the "committed as part of (or immediately after)" sentence and "see step 5 below".
 - "Output Format" pointer and "Autofix mode rules": make the order sentences agree with R7.
 - Make no other edit. Compare against `main` afterwards: every changed sentence traces to a requirement.
 
@@ -174,7 +179,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 
 **Goal:** The four reference files carry the detail of the rules and restate none of them differently.
 
-**Requirements:** R2, R5, R6, R7, R9
+**Requirements:** R2, R5, R6, R7, R9, R11
 
 **Dependencies:** Unit 2
 
@@ -186,8 +191,8 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 
 **Approach:**
 - `interactive-decisions.md`: the focused script presents and asks only for the four cases of R6 and otherwise says what was applied; the batch script lists clear Keep, Update and clear-canonical Consolidate as applied and stages questions only for the rest. Say that this does not change the Delete cascade's own sentence.
-- `execute-and-report.md`: in the Consolidate flow, point link updates and the choice of canonical doc at the scope rule for `path:` runs; fix "the three support files listed above" to name where they are listed; give the report a place for a stopped run, for an instruction-file edit left unstaged, and for the discoverability recommendation, using existing sections where one fits.
-- `discoverability.md`: step 4 gains the `path:` case (recommend only); step 5 becomes: a consented edit is staged with the run's changes when the commit phase runs and the user commits, and is otherwise left unstaged and reported. The amend and follow-up-commit text is removed.
+- `execute-and-report.md`: in the Consolidate flow, point link updates and the choice of canonical doc at the scope rule for `path:` runs; fix "the three support files listed above" to name where they are listed; make the Recommended section part of both report templates; give the report a place for a consented instruction-file edit (made, not yet committed) and for the discoverability recommendation, using existing sections where one fits. No stopped-run template is added here.
+- `discoverability.md`: step 4 gains the `path:` case (recommend only); step 5 becomes: a consented edit is staged with the run's changes when the commit phase runs and the user commits; otherwise it is left unstaged, and the note after the commit phase (or the report itself, when the commit phase is skipped) says so. The amend and follow-up-commit text is removed.
 
 **Test scenarios:**
 - Test expectation: none -- skill prose; verified by the reader scenarios in Unit 5.
@@ -224,7 +229,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 
 **Goal:** The changed text is shown to be read as ruled, and the result is on record.
 
-**Requirements:** R1 to R10
+**Requirements:** R1 to R11
 
 **Dependencies:** Units 2, 3, 4
 
@@ -233,7 +238,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 
 **Approach:**
 - Rerun every Unit 1 scenario on the same two model families against the changed files. Each must give the ruled answer and quote a sentence that says it. Revise wording and rerun until they do; a control must not change.
-- Add three after-only checks: the `path:` preview stop and the `path:` plus `mode:autofix` refusal still hold (R10); a handled delete failure still reaches the commit phase (R4); the Delete cascade sentence is read as before.
+- Add after-only checks: the `path:` preview stop and the `path:` plus `mode:autofix` refusal still hold (R10); a handled delete failure still reaches the commit phase (R4); the Delete cascade sentence is read as before; two listed docs both classified Replace on a `path:` run (R1); an action not started under R2 shows under Recommended and as `Skipped` (R11).
 - One live autofix run with the existing harness and fixture, with a root `AGENTS.md` that lacks the pointer added to the fixture: the report carries the recommendation line and is printed before any commit output. It is a paid run and needs the owner's approval and a cost ceiling.
 - Run the gate, the affected-surface regeneration and drift check, lint, and the fast tier once.
 - The PR body carries the before-and-after table and the limits: reader scenarios show interpretation on two models, not behaviour on every host; no interactive live run.
