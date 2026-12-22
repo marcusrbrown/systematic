@@ -227,7 +227,7 @@ Follow the subagent instructions in `references/investigate-and-classify.md`, al
 
 Classify with the Phase 2 instructions in `references/investigate-and-classify.md`, already read at Phase 1.
 
-Before the first write of any kind to a document under review, a stale mark included, read `references/execute-and-report.md`. Classification records the action; no write is made until that file has been read. Also read it before reporting a completed review that changed nothing. Read it once per run.
+Before the first write to or deletion of a document under review, a stale mark included, read `references/execute-and-report.md`. Classification records the action; nothing is written or deleted until that file has been read. Also read it before reporting a completed review that changed nothing. Read it once per run.
 
 ## Pattern Guidance
 
@@ -249,7 +249,7 @@ In interactive mode, when reaching this phase, read `references/interactive-deci
 
 ## Phase 4: Execute the Chosen Action
 
-Before the first write of any kind to a document under review, a stale mark included, read `references/execute-and-report.md`. Classification records the action; no write is made until that file has been read. Also read it before reporting a completed review that changed nothing. Read it once per run. The scope set at the start of the run and the Lifecycle Consistency rules below govern every change this phase makes, including one a subagent makes.
+Before the first write to or deletion of a document under review, a stale mark included, read `references/execute-and-report.md`. Classification records the action; nothing is written or deleted until that file has been read. Also read it before reporting a completed review that changed nothing. Read it once per run. The scope set at the start of the run and the Lifecycle Consistency rules below govern every change this phase makes, including one a subagent makes.
 
 Read the contract files before the first replacement is written: before creating any directory or dispatching a replacement writer.
 When a replacement is needed, read the documentation contract files and pass their contents into the replacement subagent's task prompt:
@@ -340,7 +340,7 @@ The skill tool returns this file as text. It does not load any file named below.
 
 - `references/investigate-and-classify.md` — read after scope is settled, before the first investigation or subagent dispatch.
 - `references/interactive-decisions.md` — read in interactive mode only, on entering Phase 3, before the first decision prompt; never in autofix mode.
-- `references/execute-and-report.md` — read before the first write of any kind to a document under review, a stale mark included, or before reporting a completed review that changed nothing.
+- `references/execute-and-report.md` — read before the first write to or deletion of a document under review, a stale mark included, or before reporting a completed review that changed nothing.
 - `references/discoverability.md` — read after every action has been carried out, only when a root `AGENTS.md` exists.
 - `references/schema.yaml`, `references/yaml-schema.md`, `assets/resolution-template.md` — read before the first replacement is written.
 
@@ -348,5 +348,5 @@ Paths are relative to this skill's base directory, which the skill tool states a
 
 - Do not rebuild the file from memory.
 - Do not treat the failed read as a failed write, as consent, or as evidence about any document.
-- Take no new change that needs the missing text. If `references/execute-and-report.md` is the missing file, make no write at all. A missing contract file blocks every Replace until it can be read, and nothing else.
+- Take no new change that needs the missing text. If `references/execute-and-report.md` is the missing file, write and delete nothing. If `references/interactive-decisions.md` is the missing file in interactive mode, make no change that interactive mode would ask the user about first. A missing contract file blocks every Replace until it can be read, and nothing else.
 - Report the file and the phase, which documents were reviewed and which were not, each change already made by path, and what remains. For a partial Consolidate, Replace or cascade, name what was completed.

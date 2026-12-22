@@ -1,6 +1,6 @@
 # Execution and Reporting
 
-Read this file before the first write of any kind to a document under review, or before reporting a completed review that changed nothing, once per run.
+Read this file before the first write to or deletion of a document under review, or before reporting a completed review that changed nothing, once per run.
 
 ### Keep Flow
 

@@ -1,7 +1,7 @@
 ---
 title: "refactor: Move ce:compound-refresh phase text into reference files"
 type: refactor
-status: active
+status: completed
 date: 2026-12-22
 ---
 
@@ -98,7 +98,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
   |---|---|---|
   | `references/investigate-and-classify.md` | 208–244, 255–311, 314–337, 340–425, 704–712 | After scope is settled, before the first investigation or subagent dispatch |
   | `references/interactive-decisions.md` | 438–510 | Interactive mode only, on entering Phase 3, before the first decision prompt |
-  | `references/execute-and-report.md` | 513–589 without the contract read at 559–563, and 601–652 | Before the first write of any kind to a document under review, a stale mark included, or before reporting a review that changed nothing |
+  | `references/execute-and-report.md` | 513–589 without the contract read at 559–563, and 601–652 | Before the first write to or deletion of a document under review, a stale mark included, or before reporting a review that changed nothing |
   | `references/discoverability.md` | 715–747 without the opening paragraph and the root-file check (step 1) | After every action has been carried out, only when a root `AGENTS.md` exists (the live run showed autofix reads it before printing the report, because the report carries the recommendation line) |
 
 - **Classification text loads with investigation.** The subagent rules (314–337) are needed before the first dispatch, and the stale-not-replace rule (381) is needed at classification. Reading them at their old headings would be too late.
@@ -232,7 +232,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
 **Verification:**
 - The gate passes; the entry file's size is recorded.
 
-- [ ] **Unit 5: Records and verification** (records and static checks done; fresh-reader check and live run pending)
+- [x] **Unit 5: Records and verification**
 
 **Goal:** The inventory and docs are right, and the move is shown to lose nothing and to be followed.
 
@@ -286,6 +286,14 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
 
 - `refactor(skills)`: no release of its own.
 - The PR description states first-load and whole-run sizes, and the live run's result.
+
+## Verification Results
+
+- **Sentence comparison against main:** no moved line lost, order kept in every file.
+- **Fresh-reader check (Claude and GPT-6.3 Astra, 15 situations, with the original text as control):** each reader read the right file at the right moment and none on the early-stop routes. With the execution file refused after two edits, both stopped and reported.
+- **Live run (OpenCode 2.6.4, Sonnet 5.5 high, autofix over five fixture learnings, 77 s, 16 requests, USD 0.52):** the entry file arrived whole at 30,854 bytes with its wrapper. Each reference file was read by absolute path and arrived whole: the investigation file before the first learning was read, the execution file before the first edit, the three contract files before the replacement writer was dispatched. The interactive file was not read. Nothing outside `docs/solutions/` changed. All five learnings came out as intended. The discoverability file was read after the last action and before the report was printed, because the autofix report carries the recommendation line; the pointer now says "after every action has been carried out".
+- **Not run:** a live run with a read denied; an interactive live run; a host other than OpenCode v2.
+- **Review:** a deletion is now named in the execution-file gate, and an unreadable interactive file in interactive mode blocks any change the user would have been asked about.
 
 ## Sources & References
 
