@@ -17,6 +17,7 @@ import type { ToolDefinition as PiToolDefinition } from '@earendil-works/pi-codi
 import type { ToolDefinition } from '@opencode-ai/plugin'
 import type { Type as TypeBuilder } from 'typebox'
 import { z } from 'zod'
+import { diagnosticNotice } from './diagnostics.js'
 import type { V2Installer } from './opencode-v2.js'
 import type { V2ToolDefinition, V2ToolEditor } from './opencode-v2-skills.js'
 import {
@@ -256,13 +257,19 @@ export const installSearch: V2Installer = async ({
   // this installer returns, so the hooks read it per request.
   let ownsCopy = false
 
-  const dropCopy = guard.sync('search catalog copy hook', (event: unknown) => {
-    if (ownsCopy) dropSearchCodeTool(event)
-  })
+  // `none`: a request it fails on lists one tool more and loses nothing.
+  const dropCopy = guard.sync(
+    'search catalog copy hook',
+    'none',
+    (event: unknown) => {
+      if (ownsCopy) dropSearchCodeTool(event)
+    },
+  )
   let hooksRegistered = true
   for (const kind of ['context', 'compaction'] as const) {
     const registered = await guard.async(
       `search catalog copy ${kind} hook registration`,
+      'degraded',
       async () => {
         await ctx.session.hook(kind, dropCopy)
         return true
@@ -273,12 +280,14 @@ export const installSearch: V2Installer = async ({
 
   const toolTransform = guard.sync(
     'search tool transform',
+    'degraded',
     (editor: V2ToolEditor) => {
       if (editor.get(SEARCH_TOOL_NAME) !== undefined) {
         if (!reported.has(SEARCH_TOOL_NAME)) {
           reported.add(SEARCH_TOOL_NAME)
           report(
             `tool "${SEARCH_TOOL_NAME}" is already registered by another plugin; not registering the bundled one`,
+            diagnosticNotice('fixable', 'tool-name-taken', SEARCH_TOOL_NAME),
           )
         }
         return
@@ -292,8 +301,14 @@ export const installSearch: V2Installer = async ({
         ownsCopy = false
         if (!reported.has(SEARCH_CODE_TOOL_ID)) {
           reported.add(SEARCH_CODE_TOOL_ID)
+          // `none`: the direct tool still searches.
           report(
             `tool "${SEARCH_CODE_TOOL_ID}" is already registered by another plugin; not registering the bundled Code Mode copy`,
+            diagnosticNotice(
+              'none',
+              'code-tool-name-taken',
+              SEARCH_CODE_TOOL_ID,
+            ),
           )
         }
         return
@@ -305,7 +320,7 @@ export const installSearch: V2Installer = async ({
     },
   )
 
-  await guard.async('search tool registration', () =>
+  await guard.async('search tool registration', 'degraded', () =>
     ctx.tool.transform(toolTransform),
   )()
 }

@@ -372,7 +372,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 **Verification:**
 - Each observation listed in Approach has a result on both versions, or a stated blocker.
 
-- [ ] **Unit 5: v2 server part: classified reporter, list and pull**
+- [x] **Unit 5: v2 server part: classified reporter, list and pull**
 
 **Goal:** On v2, every diagnostic carries a class, is kept in a bounded per-location list, and can be pulled over the plugin RPC, with standard error unchanged.
 

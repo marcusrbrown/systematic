@@ -8,14 +8,25 @@ import {
   type PlannedAgent,
 } from './asset-plan.js'
 import { composeBootstrapContent } from './bootstrap.js'
-import { installChildControl } from './child-control.js'
+import { bounded, installChildControl } from './child-control.js'
 import { loadConfigWithSources, type SystematicConfig } from './config.js'
+import {
+  type DiagnosticClass,
+  type DiagnosticReporter,
+  diagnosticNotice,
+} from './diagnostics.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
 import {
   installBootstrap,
   OPENCODE_V2_USAGE_TEMPLATE,
 } from './opencode-v2-bootstrap.js'
 import { installCommands } from './opencode-v2-commands.js'
+import {
+  createV2Diagnostics,
+  DIAGNOSTIC_PREFIX,
+  DIAGNOSTICS_RPC,
+  type V2Diagnostics,
+} from './opencode-v2-diagnostics.js'
 import {
   dropRepeatedRules,
   permissionMapToTriples,
@@ -55,21 +66,34 @@ import { isRecord } from './validation.js'
  *
  * No state lives at module scope. The host gives each location a fresh module
  * instance, and a transform replay must start from nothing but the snapshot.
+ *
+ * The host discards a plugin's console output, so each `setup` also keeps its
+ * location's diagnostics and offers them over the plugin RPC.
  */
 
-/** Prefix on every diagnostic: the only channel a v2 plugin has is server stderr. */
-const DIAGNOSTIC_PREFIX = 'systematic:'
+/** How long setup waits for the host to register the diagnostics RPC. */
+const RPC_DEADLINE_MS = 2000
 
+/**
+ * A failure is classified by the caller, which knows what was lost: a failed
+ * registration is `degraded`, a callback around a request is `degraded` only
+ * when the request went out without something Systematic promised. `toast` is
+ * the "not applied" text of such a callback.
+ */
 export interface SafeGuard {
   /** Wraps a synchronous callback. A throw is reported and the call returns `undefined`. */
   sync<Args extends unknown[], Result>(
     label: string,
+    noticeClass: DiagnosticClass,
     callback: (...args: Args) => Result,
+    toast?: string,
   ): (...args: Args) => Result | undefined
   /** Wraps an async callback. A throw or rejection is reported and the call resolves to `undefined`. */
   async<Args extends unknown[], Result>(
     label: string,
+    noticeClass: DiagnosticClass,
     callback: (...args: Args) => Promise<Result> | Result,
+    toast?: string,
   ): (...args: Args) => Promise<Result | undefined>
 }
 
@@ -79,31 +103,56 @@ function describeFailure(error: unknown): string {
   return error instanceof Error ? error.message : 'unknown error'
 }
 
-function reportFailure(label: string, error: unknown): void {
-  console.error(
-    `${DIAGNOSTIC_PREFIX} ${label} failed: ${describeFailure(error)}`,
-  )
+/** Standard error only: for a caller outside `setup`, which keeps no list. */
+const printDiagnostic: DiagnosticReporter = (message) => {
+  console.error(`${DIAGNOSTIC_PREFIX} ${message}`)
 }
 
-/** Builds the never-throw wrapper that every installer and registered callback runs through. */
-export function createSafeGuard(): SafeGuard {
+/**
+ * Builds the never-throw wrapper that every installer and registered callback
+ * runs through. A failure goes to `report`, one problem per label.
+ */
+export function createSafeGuard(
+  report: DiagnosticReporter = printDiagnostic,
+): SafeGuard {
+  const failed = (
+    label: string,
+    noticeClass: DiagnosticClass,
+    error: unknown,
+    toast: string | undefined,
+  ): void => {
+    try {
+      report(
+        `${label} failed: ${describeFailure(error)}`,
+        diagnosticNotice(
+          noticeClass,
+          'callback-failed',
+          label,
+          undefined,
+          toast,
+        ),
+      )
+    } catch {
+      // A reporter that throws is dropped: the guard never throws.
+    }
+  }
   return {
-    sync(label, callback) {
+    sync(label, noticeClass, callback, toast) {
       return (...args) => {
         try {
           return callback(...args)
         } catch (error) {
-          reportFailure(label, error)
+          failed(label, noticeClass, error, toast)
           return undefined
         }
       }
     },
-    async(label, callback) {
+    async(label, noticeClass, callback, toast) {
       return async (...args) => {
         try {
           return await callback(...args)
         } catch (error) {
-          reportFailure(label, error)
+          failed(label, noticeClass, error, toast)
           return undefined
         }
       }
@@ -137,8 +186,8 @@ export interface V2InstallInput {
   readonly snapshot: V2Snapshot
   /** Wrap every callback registered with the host in this guard. */
   readonly guard: SafeGuard
-  /** Writes one `systematic:`-prefixed diagnostic line. */
-  readonly report: (message: string) => void
+  /** Writes one `systematic:`-prefixed diagnostic line, classified. */
+  readonly report: DiagnosticReporter
 }
 
 export type V2Installer = (input: V2InstallInput) => Promise<void> | void
@@ -197,6 +246,7 @@ function writeAgentModel(
   agent: V2AgentRecord,
   planned: PlannedAgent,
   reported: Set<string>,
+  report: DiagnosticReporter,
 ): void {
   const { model, variant } = planned.config
   if (model === undefined) return
@@ -211,8 +261,9 @@ function writeAgentModel(
   const key = `model:${planned.name}`
   if (reported.has(key)) return
   reported.add(key)
-  console.error(
-    `${DIAGNOSTIC_PREFIX} agent "${planned.name}" has model "${model}", which is not provider/model; leaving its model unset`,
+  report(
+    `agent "${planned.name}" has model "${model}", which is not provider/model; leaving its model unset`,
+    diagnosticNotice('fixable', 'agent-model-invalid', planned.name),
   )
 }
 
@@ -236,6 +287,7 @@ function writeAgentFields(
   agent: V2AgentRecord,
   planned: PlannedAgent,
   reported: Set<string>,
+  report: DiagnosticReporter,
 ): void {
   const { config } = planned
   if (config.prompt !== undefined) agent.system = config.prompt
@@ -252,7 +304,7 @@ function writeAgentFields(
     agent.request.body.temperature = config.temperature
   }
   if (config.top_p !== undefined) agent.request.body.top_p = config.top_p
-  writeAgentModel(agent, planned, reported)
+  writeAgentModel(agent, planned, reported, report)
   // Appended after the host's default rules, so the last match still wins and
   // a tool the plan says nothing about keeps the host default.
   agent.permissions.push(...agentPermissionRules(planned))
@@ -284,18 +336,20 @@ function replaceReadOnlyAgent(
   planned: PlannedAgent,
   existing: unknown,
   reported: Set<string>,
+  report: DiagnosticReporter,
 ): void {
   const foreignModel = readForeignModel(existing)
   const key = `replaced:${planned.name}`
   if (!reported.has(key)) {
     reported.add(key)
-    console.error(
-      `${DIAGNOSTIC_PREFIX} agent "${planned.name}" is also defined by the host or another plugin; applied Systematic's read-only definition and kept only that entry's model`,
+    report(
+      `agent "${planned.name}" is also defined by the host or another plugin; applied Systematic's read-only definition and kept only that entry's model`,
+      diagnosticNotice('fixable', 'agent-definition-replaced', planned.name),
     )
   }
   editor.remove(planned.name)
   editor.update(planned.name, (agent) => {
-    writeAgentFields(agent, planned, reported)
+    writeAgentFields(agent, planned, reported, report)
     if (foreignModel !== undefined) agent.model = foreignModel
   })
 }
@@ -313,24 +367,26 @@ export function applyPlannedAgent(
   planned: PlannedAgent,
   reported: Set<string> = new Set(),
   readOnlyNames: readonly string[] = READ_ONLY_AGENT_NAMES,
+  report: DiagnosticReporter = printDiagnostic,
 ): void {
   if (planned.config.disable === true) return
   const existing = editor.get(planned.name)
   if (existing !== undefined) {
     if (readOnlyNames.includes(planned.name)) {
-      replaceReadOnlyAgent(editor, planned, existing, reported)
+      replaceReadOnlyAgent(editor, planned, existing, reported, report)
       return
     }
     const key = `clash:${planned.name}`
     if (reported.has(key)) return
     reported.add(key)
-    console.error(
-      `${DIAGNOSTIC_PREFIX} agent "${planned.name}" is already defined by the host or another plugin; skipping the bundled agent`,
+    report(
+      `agent "${planned.name}" is already defined by the host or another plugin; skipping the bundled agent`,
+      diagnosticNotice('fixable', 'agent-name-taken', planned.name),
     )
     return
   }
   editor.update(planned.name, (agent) => {
-    writeAgentFields(agent, planned, reported)
+    writeAgentFields(agent, planned, reported, report)
   })
 }
 
@@ -344,6 +400,7 @@ function findCollidingSeats(
   editor: V2AgentEditor,
   snapshot: V2Snapshot,
   reported: Set<string>,
+  report: DiagnosticReporter,
 ): Set<string> {
   const colliding = new Set<string>()
   const { config, plan } = snapshot
@@ -356,8 +413,9 @@ function findCollidingSeats(
     const key = `seat-clash:${planned.name}`
     if (reported.has(key)) continue
     reported.add(key)
-    console.error(
-      `${DIAGNOSTIC_PREFIX} agent "${planned.name}" is also defined by the host or another plugin; skipping the council seat of that name and leaving that agent untouched`,
+    report(
+      `agent "${planned.name}" is also defined by the host or another plugin; skipping the council seat of that name and leaving that agent untouched`,
+      diagnosticNotice('fixable', 'council-seat-name-taken', planned.name),
     )
   }
   return colliding
@@ -413,16 +471,26 @@ function withoutUncreatedAgents(
  * diagnostic set belongs to this `setup`; it only keeps a replay from
  * repeating a message and never changes what a replay produces.
  */
-export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
+export const installAgents: V2Installer = async ({
+  ctx,
+  snapshot,
+  guard,
+  report,
+}) => {
   const reported = new Set<string>()
   const { defaultAgent } = snapshot.plan
   await ctx.agent.transform(
-    guard.sync('agent transform', (editor) => {
+    guard.sync('agent transform', 'degraded', (editor) => {
       // An id another definition already holds is skipped below, and the
       // default must not name an agent this plugin did not create.
       const ownsDefault =
         defaultAgent !== undefined && editor.get(defaultAgent) === undefined
-      const skippedSeats = findCollidingSeats(editor, snapshot, reported)
+      const skippedSeats = findCollidingSeats(
+        editor,
+        snapshot,
+        reported,
+        report,
+      )
       // Another plugin's agent that holds the name of a bundled one stays as it
       // is, and the tool guard must not treat it as ours. The set is rebuilt on
       // every load: a collision that is gone on a reload hands the name back to
@@ -443,11 +511,17 @@ export const installAgents: V2Installer = async ({ ctx, snapshot, guard }) => {
       const uncreated = new Set([...held, ...skippedSeats])
       for (const planned of Object.values(snapshot.plan.agents)) {
         if (skippedSeats.has(planned.name)) continue
-        const apply = guard.sync(`agent "${planned.name}"`, applyPlannedAgent)
+        const apply = guard.sync(
+          `agent "${planned.name}"`,
+          'degraded',
+          applyPlannedAgent,
+        )
         apply(
           editor,
           withoutUncreatedAgents(planned, snapshot, uncreated),
           reported,
+          READ_ONLY_AGENT_NAMES,
+          report,
         )
       }
       // The host applies a `default_agent` from the user's own config after
@@ -510,6 +584,8 @@ export interface OpenCodeV2Deps {
   opencodeConfigDir?: string
   /** Replaces individual installer slots. Slots left out use the domain's own installer. */
   installers?: Partial<V2Installers>
+  /** How long to wait for the diagnostics RPC to register. Tests shorten it. */
+  rpcDeadlineMs?: number
 }
 
 /** The host promises a project directory; an empty or missing one means no project. */
@@ -518,10 +594,6 @@ function resolveProjectDirectory(ctx: Plugin.Context): string | undefined {
   return typeof directory === 'string' && directory.length > 0
     ? directory
     : undefined
-}
-
-function reportDiagnostic(message: string): void {
-  console.error(`${DIAGNOSTIC_PREFIX} ${message}`)
 }
 
 function messageOf(error: unknown): string {
@@ -536,15 +608,20 @@ function messageOf(error: unknown): string {
 function composeBootstrapOrNull(
   config: SystematicConfig,
   bundledSkillsDir: string,
+  diagnostics: V2Diagnostics,
 ): string | null {
   try {
     return composeBootstrapContent(config, {
       bundledSkillsDir,
       profile: 'opencode-v2',
       usageTemplate: OPENCODE_V2_USAGE_TEMPLATE,
+      report: diagnostics.error,
     })
   } catch (error) {
-    reportDiagnostic(`bootstrap could not be read: ${messageOf(error)}`)
+    diagnostics.report(
+      `bootstrap could not be read: ${messageOf(error)}`,
+      diagnosticNotice('fixable', 'bootstrap-unreadable', 'bootstrap'),
+    )
     return null
   }
 }
@@ -559,6 +636,7 @@ function composeBootstrapOrNull(
 function buildSnapshot(
   ctx: Plugin.Context,
   deps: OpenCodeV2Deps,
+  diagnostics: V2Diagnostics,
 ): V2Snapshot | undefined {
   const { packageRoot } = deps
   const homeDir = deps.homeDir ?? os.homedir()
@@ -570,8 +648,13 @@ function buildSnapshot(
 
   const projectDirectory = resolveProjectDirectory(ctx)
   if (projectDirectory === undefined) {
-    reportDiagnostic(
+    diagnostics.report(
       'the host gave no project directory; loading user-level config only',
+      diagnosticNotice(
+        'degraded',
+        'project-directory-missing',
+        'project directory',
+      ),
     )
   }
   // Without a project directory, discovery is rooted at the home directory so
@@ -585,6 +668,12 @@ function buildSnapshot(
     homeDir,
     userConfigDir: opencodeConfigDir,
     includeProject: projectDirectory !== undefined,
+    // Every loader warning carries a notice. The loader reads a sink that
+    // throws as a failed load, and these reporters never do.
+    warningSink: (line, notice) => {
+      if (notice === undefined) console.warn(line)
+      else diagnostics.warn(line, notice)
+    },
   })
 
   let plan: AssetPlan
@@ -605,11 +694,18 @@ function buildSnapshot(
       host: 'opencode-v2',
     })
   } catch (error) {
-    reportDiagnostic(`asset plan could not be built: ${messageOf(error)}`)
+    diagnostics.report(
+      `asset plan could not be built: ${messageOf(error)}`,
+      diagnosticNotice('degraded', 'asset-plan-failed', 'asset plan'),
+    )
     return undefined
   }
 
-  const bootstrapContent = composeBootstrapOrNull(config, bundledSkillsDir)
+  const bootstrapContent = composeBootstrapOrNull(
+    config,
+    bundledSkillsDir,
+    diagnostics,
+  )
 
   return Object.freeze({
     config,
@@ -622,6 +718,45 @@ function buildSnapshot(
 }
 
 /**
+ * Offers the location's diagnostics to a TUI-side part: one method that returns
+ * everything, and an event that says it changed. Setup goes on without it when
+ * the host has no RPC, refuses the registration or does not answer in time,
+ * and a registration that lands later still works.
+ */
+async function registerDiagnosticsRpc(
+  ctx: Plugin.Context,
+  diagnostics: V2Diagnostics,
+  deadlineMs: number,
+): Promise<void> {
+  const rpc: Plugin.Context['rpc'] | undefined = ctx.rpc
+  if (typeof rpc?.register !== 'function') return
+  // `bounded` resolves on a throw or a rejection too: there is nothing to add.
+  await bounded(deadlineMs, async () => {
+    const registration = await rpc.register(DIAGNOSTICS_RPC, {
+      diagnostics: async () => diagnostics.snapshot(),
+    })
+    diagnostics.onChange(() => registration.events.emit('changed', {}))
+  })
+}
+
+/** The list and reporters of the location `setup` is running for, offered. */
+async function openDiagnostics(
+  ctx: Plugin.Context,
+  deps: OpenCodeV2Deps,
+): Promise<V2Diagnostics> {
+  const diagnostics = createV2Diagnostics({
+    directory: resolveProjectDirectory(ctx) ?? deps.homeDir ?? os.homedir(),
+    workspaceID: ctx.location?.workspaceID,
+  })
+  await registerDiagnosticsRpc(
+    ctx,
+    diagnostics,
+    deps.rpcDeadlineMs ?? RPC_DEADLINE_MS,
+  )
+  return diagnostics
+}
+
+/**
  * Runs the v2 `setup` for one location: one config load, one snapshot, then
  * each installer in turn. Rejects on invalid config. An installer failure is
  * reported and never stops the next installer. A tool guard that does not
@@ -631,10 +766,12 @@ export async function setupOpenCodeV2(
   ctx: Plugin.Context,
   deps: OpenCodeV2Deps,
 ): Promise<void> {
-  const built = buildSnapshot(ctx, deps)
+  // First, so that even "nothing installs" can be pulled.
+  const diagnostics = await openDiagnostics(ctx, deps)
+  const { report } = diagnostics
+  const built = buildSnapshot(ctx, deps, diagnostics)
   if (built === undefined) return
-  const guard = createSafeGuard()
-  const report = reportDiagnostic
+  const guard = createSafeGuard(report)
   const installers: V2Installers = { ...DEFAULT_INSTALLERS, ...deps.installers }
 
   let snapshot = built
@@ -642,7 +779,8 @@ export async function setupOpenCodeV2(
     if (slot === 'toolGuard') {
       // Not run through the never-throw guard: whether it registered decides
       // what the rest of setup may expose.
-      if (!(await installGuardOrReport(installers.toolGuard, ctx, snapshot))) {
+      const input = { ctx, snapshot, guard, report }
+      if (!(await installGuardOrReport(installers.toolGuard, input))) {
         snapshot = withoutGuardedAgents(snapshot)
       }
       continue
@@ -655,6 +793,13 @@ export async function setupOpenCodeV2(
       } catch (error) {
         report(
           `child control tool registration failed: ${messageOf(error)}; the orchestrator is not installed`,
+          diagnosticNotice(
+            'degraded',
+            'child-control-registration-failed',
+            ORCHESTRATOR_AGENT,
+            undefined,
+            'Child control tools did not register, so the orchestrator is not installed.',
+          ),
         )
         snapshot = withoutOrchestrator(snapshot)
       }
@@ -669,7 +814,11 @@ export async function setupOpenCodeV2(
       })
       continue
     }
-    const install = guard.async(`${slot} installer`, installers[slot])
+    const install = guard.async(
+      `${slot} installer`,
+      'degraded',
+      installers[slot],
+    )
     await install({ ctx, snapshot, guard, report })
   }
 }
@@ -677,21 +826,22 @@ export async function setupOpenCodeV2(
 /** True when the tool guard registered. A failure is reported once and is not rethrown. */
 async function installGuardOrReport(
   install: V2Installer,
-  ctx: Plugin.Context,
-  snapshot: V2Snapshot,
+  input: V2InstallInput,
 ): Promise<boolean> {
   try {
-    await install({
-      ctx,
-      snapshot,
-      guard: createSafeGuard(),
-      report: reportDiagnostic,
-    })
+    await install(input)
     return true
   } catch (error) {
-    const withheld = withheldAgentNames(snapshot)
-    reportDiagnostic(
+    const withheld = withheldAgentNames(input.snapshot)
+    input.report(
       `tool guard registration failed: ${messageOf(error)}; the guarded agents (${withheld.join(', ')}) are not installed`,
+      diagnosticNotice(
+        'degraded',
+        'tool-guard-registration-failed',
+        'tool guard',
+        undefined,
+        'The tool guard did not register, so the guarded agents and the orchestrator are not installed.',
+      ),
     )
     return false
   }
@@ -732,6 +882,13 @@ async function installSketcherOrWithhold(
   } catch (error) {
     input.report(
       `sketcher setup failed: ${messageOf(error)}; the sketcher agent is not installed`,
+      diagnosticNotice(
+        'degraded',
+        'sketcher-setup-failed',
+        SKETCHER_AGENT,
+        undefined,
+        'sketcher setup failed, so the sketcher agent is not installed.',
+      ),
     )
     return withoutSketcher(input.snapshot)
   }
