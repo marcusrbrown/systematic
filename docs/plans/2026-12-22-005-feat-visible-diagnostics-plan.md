@@ -1,7 +1,7 @@
 ---
 title: "feat: Show Systematic diagnostics as TUI toasts on OpenCode v1 and v2"
 type: feat
-status: active
+status: completed
 date: 2026-12-22
 origin: docs/brainstorms/2026-12-22-visible-diagnostics-requirements.md
 ---
@@ -494,7 +494,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 **Verification:**
 - The module's tests pass with fakes; `src/tui.ts` contains only the adaptation.
 
-- [ ] **Unit 8: v2 guides, evidence and a live TUI check**
+- [x] **Unit 8: v2 guides, evidence and a live TUI check**
 
 **Goal:** The docs say where v2 diagnostics go, and a live run on the pin and the floor is recorded.
 

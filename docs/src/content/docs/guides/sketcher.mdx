@@ -79,7 +79,7 @@ Naming a tool only stops `sketcher` from removing it. It adds no tool and change
 
 An MCP server configured with `codemode: false` stays out of Code Mode, so its tools are direct tools only and `sketcher` removes them. With `execute` or `both`, a report names each such server once per session and says whether all or some of its offered tools were removed. To reach them, list their tool ids in `extra_tools`, or, if the request keeps `execute`, let the server into Code Mode in the host config. The report names Code Mode only in that case. With `shell` there is no such report. There is also none if the host does not give `sketcher` its list of tools and servers.
 
-`sketcher` writes its reports to the standard error of the OpenCode server. A default OpenCode v2 setup discards that output. To see the reports, run the server with `opencode serve` in a terminal. A named tool that the request does not offer is reported once per session:
+`sketcher` reports problems with these settings as [diagnostics](/systematic/guides/architecture/#diagnostics). An OpenCode v2 TUI shows them as a toast and lists them in `/systematic-diagnostics`. The OpenCode server also writes them to its standard error, which a default setup discards. Without a TUI, run the server with `opencode serve` in a terminal to read them. A named tool that the request does not offer is reported once per session:
 
 ```text
 sketcher.extra_tools names "no_such_tool", not offered as a direct tool on this request; nothing is substituted

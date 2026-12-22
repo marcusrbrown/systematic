@@ -76,6 +76,14 @@ subdirectory of core modules.
   `opencode-v2-bootstrap.ts`, `opencode-v2-tool-guard.ts`, `opencode-v2-skill-access.ts` — the v2
   permission translation and the skills, commands, bootstrap, read-only tool guard and skill-access
   installers
+- `src/lib/diagnostics.ts` — a diagnostic's class and identity, shared by both OpenCode versions
+- `src/lib/opencode-v1-diagnostics.ts` — where v1 diagnostics go: the host log, standard error
+  outside an interactive screen, and toasts
+- `src/lib/opencode-v2-diagnostics.ts` — where v2 diagnostics go: standard error, and a bounded
+  per-project list the TUI part pulls over the plugin RPC
+- `src/lib/tui-diagnostics.ts` — what the v2 TUI part does with that list: toasts and
+  `/systematic-diagnostics`
+- `src/lib/diagnostic-toast.ts` — the words of a toast, shared by both versions
 - `src/lib/skill-tool.ts` — `createSkillTool`: `systematic_skill` tool factory (and
   `createSkillToolDescriptor`, its zod-free form for v2)
 - `src/lib/skill-loader.ts` — `loadSkill`: content loading + XML wrapping
