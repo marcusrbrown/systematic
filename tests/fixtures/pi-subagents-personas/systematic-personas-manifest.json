@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-17T18:08:26.442Z",
+  "generatedAt": "2026-12-22T05:38:33.646Z",
   "entries": [
     {
       "filename": "systematic-best-practices-researcher.md",
@@ -167,7 +167,7 @@
       "filename": "systematic-feasibility-reviewer.md",
       "status": "exported",
       "sourceRelPath": "agents/document-review/feasibility-reviewer.md",
-      "hash": "15f0d7933f32edc64e1ff3b4081f3bddc63a33a825bc807695283c8595da3200"
+      "hash": "4102a1b07ef579e9646d830eeb60820b50c9de21c74b84937effb2c8bdc2ab31"
     },
     {
       "filename": "systematic-product-lens-reviewer.md",
