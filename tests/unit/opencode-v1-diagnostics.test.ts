@@ -743,6 +743,8 @@ interface LongPaths {
   readonly directory: string
   /** Where an installed plugin's skills are. */
   readonly skillsDir: string
+  /** An install outside both, so its path is never abbreviated. */
+  readonly farSkillsDir: string
 }
 
 interface Raised {
@@ -771,6 +773,10 @@ function longPaths(base: string): LongPaths {
     skillsDir: path.join(
       home,
       '.cache/opencode/packages/@fro.bot/systematic@latest/node_modules/@fro.bot/systematic/skills',
+    ),
+    farSkillsDir: path.join(
+      base,
+      'opt/tools/language-runtimes/node/24.11.0/installation/lib/node_modules/@fro.bot/systematic/skills',
     ),
   }
 }
@@ -1033,28 +1039,42 @@ const TEMPLATE_CASES: readonly TemplateCase[] = [
     raise: userSearch({ allow_project_sources: ['relative'] }),
     keeps: ['search.allow_project_sources', 'absolute or ~-prefixed'],
   },
-  {
-    kind: 'harness-profile-unreadable',
-    raise: (paths) => {
-      const raised: Raised[] = []
-      readHarnessProfile(paths.skillsDir, 'opencode', (line, notice) =>
-        raised.push({ line, notice }),
-      )
-      return raised
-    },
-    keeps: ['opencode-profile.md'],
-  },
-  {
-    kind: 'worktree-rule-unreadable',
-    raise: (paths) => {
-      const raised: Raised[] = []
-      readWorktreePlacementRule(paths.skillsDir, (line, notice) =>
-        raised.push({ line, notice }),
-      )
-      return raised
-    },
-    keeps: ['worktree-placement.md'],
-  },
+  ...(['skillsDir', 'farSkillsDir'] as const).flatMap(
+    (install): TemplateCase[] => [
+      {
+        kind: 'harness-profile-unreadable',
+        raise: (paths) => {
+          const raised: Raised[] = []
+          readHarnessProfile(paths[install], 'opencode', (line, notice) =>
+            raised.push({ line, notice }),
+          )
+          return raised
+        },
+        keeps: [
+          'opencode harness profile',
+          'opencode-profile.md',
+          'ENOENT',
+          'Reinstall Systematic',
+        ],
+      },
+      {
+        kind: 'worktree-rule-unreadable',
+        raise: (paths) => {
+          const raised: Raised[] = []
+          readWorktreePlacementRule(paths[install], (line, notice) =>
+            raised.push({ line, notice }),
+          )
+          return raised
+        },
+        keeps: [
+          'worktree placement rule',
+          'worktree-placement.md',
+          'ENOENT',
+          'Reinstall Systematic',
+        ],
+      },
+    ],
+  ),
   {
     kind: 'agent-definition-replaced',
     raise: (paths) =>

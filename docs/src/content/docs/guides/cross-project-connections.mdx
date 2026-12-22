@@ -43,7 +43,7 @@ Each entry is the root of a repository checkout, absolute or starting with `~`. 
 
 Rules for the block:
 
-- **User-owned only.** A repository cannot grant itself access to other projects. If a project's own config sets `connect`, Systematic ignores the whole block and prints a warning.
+- **User-owned only.** A repository cannot grant itself access to other projects. If a project's own config sets `connect`, Systematic ignores the whole block and warns.
 - **A missing list is an empty list.** With no list, a run stops with `no-allowed-projects` and reads nothing.
 - **A bad block is an empty list.** An unknown key or a bad value, in `groups` as well as in `allow_projects`, makes the block unreadable, and an unreadable block allows nothing and defines no group. It never widens access.
 - **Layers merge as a union.** `systematic.jsonc`, `systematic.local.jsonc` and the same two files in `OPENCODE_CONFIG_DIR` can each hold entries. Put machine-specific paths in the `.local` file. The layers and their order are the ones in [Configure search](/systematic/guides/search/#configure-search). Groups merge by name instead: a later file replaces a same-named group whole.

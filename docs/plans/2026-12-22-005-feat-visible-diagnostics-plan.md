@@ -313,7 +313,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 - The v1 real-host file passes on the pin and on the floor.
 - No hook registered on v1 changes its return value or its key list.
 
-- [ ] **Unit 3: v1 guides, evidence and a live TUI check**
+- [x] **Unit 3: v1 guides, evidence and a live TUI check**
 
 **Goal:** The docs say where v1 diagnostics go, and a live TUI run on the pin and the floor is recorded.
 

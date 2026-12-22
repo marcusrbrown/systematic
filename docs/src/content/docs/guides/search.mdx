@@ -396,7 +396,7 @@ If `OPENCODE_CONFIG_DIR` is the same directory as `~/.config/opencode` (spelled 
 
 Each file gets its own warning that names it, so a broken `systematic.local.jsonc` is named and its sibling is not. The valid files still apply, and search results carry the `config unreadable` note.
 
-A project config may set `search.sources` and nothing else. `search.enabled` and `search.allow_project_sources` belong to you. If the project file (`.systematic.jsonc` or `.json` at the repository root, or `.opencode/systematic.jsonc` or `.json`) sets either one, Systematic ignores that field and prints a warning that names it. This is on purpose. Otherwise a repository you clone could switch search off, or allow its own sources. There is no project-level `.local` file.
+A project config may set `search.sources` and nothing else. `search.enabled` and `search.allow_project_sources` belong to you. If the project file (`.systematic.jsonc` or `.json` at the repository root, or `.opencode/systematic.jsonc` or `.json`) sets either one, Systematic ignores that field and warns, naming it. This is on purpose. Otherwise a repository you clone could switch search off, or allow its own sources. There is no project-level `.local` file.
 
 The `systematic-search` command in Claude Code reads the user-level files. From project config it reads one thing, and only for `--kind external`: the `sources` the project proposes. It does not read project config for anything else, so it cannot print the warning about ignored user-only fields that `systematic search` prints. If it cannot read the project file, including a project file over 1 MB, it prints one warning on stderr and treats the project as proposing no sources.
 
@@ -434,7 +434,7 @@ An unknown field makes the `search` block invalid.
 | `search.sources[].projects` | array of paths | none | Required in user config, where it needs at least one entry. Not allowed in a project. |
 | `search.sources[].exclude` | array of patterns | none | Files and folders to skip under each root. See [Exclude files and folders](#exclude-files-and-folders). A project may set this field. |
 
-A field or an entry that fails its check is dropped alone. `enabled: false` survives a typo in `sources`, and one bad source leaves its valid siblings in place. Systematic prints one warning that names the field or the source and never its value, and loads the rest of the file. If a dropped setting changes what search does (a bad `enabled`, a bad allow entry, a `sources` that is not an array, an unknown field), results carry the note `config unreadable`. A bad allow entry allows nothing. A source entry that is dropped on its own sets no note. The `systematic-search` command does the same. It also treats a user-level file it cannot parse as unreadable. Search never stops the plugin from loading.
+A field or an entry that fails its check is dropped alone. `enabled: false` survives a typo in `sources`, and one bad source leaves its valid siblings in place. Systematic warns once, naming the field or the source and never its value, and loads the rest of the file. If a dropped setting changes what search does (a bad `enabled`, a bad allow entry, a `sources` that is not an array, an unknown field), results carry the note `config unreadable`. A bad allow entry allows nothing. A source entry that is dropped on its own sets no note. The `systematic-search` command does the same. It also treats a user-level file it cannot parse as unreadable. Search never stops the plugin from loading.
 
 ### Turn search off
 
@@ -456,7 +456,7 @@ Notes appear on the `Notes:` line of a result, separated by semicolons. They use
 
 | Note | What it means |
 |---|---|
-| `config unreadable` | A `search` block or a user-level config file could not be read. The warning on stderr, or in the host log, names the field. |
+| `config unreadable` | A `search` block or a user-level config file could not be read. A warning names the field. It is on standard error or in the host log; see [Diagnostics on OpenCode v1](/systematic/guides/architecture/#diagnostics-on-opencode-v1). |
 | `query cut to its first 64 distinct terms` | The query had more than 64 distinct terms. The extra terms were ignored. |
 
 Both notes apply to `external` replies too. `config unreadable` there also covers a bad allow entry and an unreadable user-level file, and in a host plugin an external reply takes it from that call's own read of the config, so it disappears once the config is repaired.

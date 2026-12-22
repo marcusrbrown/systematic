@@ -916,6 +916,8 @@ describe('bootstrap reader diagnostics', () => {
             kind: 'worktree-rule-unreadable',
             subject: 'worktree-placement.md',
           },
+          toast:
+            'The worktree placement rule could not be read, so it is missing from the system prompt: worktree-placement.md (ENOENT). Reinstall Systematic.',
         },
       ],
       [
@@ -926,6 +928,8 @@ describe('bootstrap reader diagnostics', () => {
             kind: 'harness-profile-unreadable',
             subject: 'opencode-profile.md',
           },
+          toast:
+            'The opencode harness profile could not be read, so its guidance is missing from the system prompt: opencode-profile.md (ENOENT). Reinstall Systematic.',
         },
       ],
     ])

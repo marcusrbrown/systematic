@@ -126,6 +126,15 @@ export interface BootstrapDeps {
   profileBlock?: string
 }
 
+/** A read failure's system code, such as `ENOENT`: never its message. */
+function readErrorCode(error: unknown): string {
+  return error instanceof Error &&
+    'code' in error &&
+    typeof error.code === 'string'
+    ? error.code
+    : 'read failed'
+}
+
 /** Reads a harness capability profile from the packaged using-systematic references. */
 export function readHarnessProfile(
   bundledSkillsDir: string,
@@ -148,6 +157,9 @@ export function readHarnessProfile(
         'degraded',
         'harness-profile-unreadable',
         path.basename(profilePath),
+        undefined,
+        // A long install path would cut the file name off a toast.
+        `The ${name} harness profile could not be read, so its guidance is missing from the system prompt: ${path.basename(profilePath)} (${readErrorCode(error)}). Reinstall Systematic.`,
       ),
     )
     return null
@@ -174,6 +186,8 @@ export function readWorktreePlacementRule(
         'degraded',
         'worktree-rule-unreadable',
         path.basename(rulePath),
+        undefined,
+        `The worktree placement rule could not be read, so it is missing from the system prompt: ${path.basename(rulePath)} (${readErrorCode(error)}). Reinstall Systematic.`,
       ),
     )
     return null
