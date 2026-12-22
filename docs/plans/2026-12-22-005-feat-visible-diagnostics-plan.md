@@ -218,7 +218,7 @@ A TUI that attaches late, or reconnects, starts at the pull. It filters out what
 
 ### Phase 1: OpenCode v1
 
-- [ ] **Unit 1: Classification seam and the shared and v1 emit sites**
+- [x] **Unit 1: Classification seam and the shared and v1 emit sites**
 
 **Goal:** Every diagnostic raised on a v1 path carries a class and an identity, with no change to what any host or tool prints.
 

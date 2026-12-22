@@ -16,6 +16,10 @@ import {
   resetSecuritySensitiveAgentNotices,
   toTitleCase,
 } from '../../src/lib/config-handler.js'
+import type {
+  DiagnosticNotice,
+  DiagnosticReporter,
+} from '../../src/lib/diagnostics.js'
 import { formatFrontmatter } from '../../src/lib/frontmatter.js'
 import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
 import {
@@ -4997,5 +5001,162 @@ describe('config-handler: the shipped orchestrator and roles on OpenCode v1', ()
         expect(config.agent?.[name]).toEqual(mine)
       },
     )
+  })
+})
+
+describe('config-handler diagnostics', () => {
+  const RESEARCHER = 'connections-researcher'
+  const REVIEWER = 'correctness-reviewer'
+  const SKILL = 'routed-skill'
+  const FOREIGN_LINE = `[systematic] agent "${RESEARCHER}" is also defined by another config entry; applied Systematic's read-only definition and kept only that entry's model and variant.`
+  const ORDER_LINE = `[systematic] agent "${REVIEWER}" has permission rules whose written order OpenCode v1 cannot hold, so a later rule may lose to an earlier one; the rules are applied grouped by permission name. Causes: two permission names that can match one tool with rules written in between each other or before a rule named *, an integer-like pattern that would be reordered, or a deny of the tool-output directory that would be added or replaced. Writing exact tool names in place of wildcard names avoids the first.`
+  const AGENT_LINE = `[systematic] skill "${SKILL}" sets agent "nope", which is not an OpenCode agent; it is ignored. Write an OpenCode command to route it.`
+  const MODEL_LINE = `[systematic] skill "${SKILL}" sets model "bad", which is not in provider/model form; it is ignored. Write an OpenCode command to route it.`
+
+  let root: string
+  let savedConfigDir: string | undefined
+
+  function write(file: string, content: string): void {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, content)
+  }
+
+  function writeAgent(
+    category: string,
+    name: string,
+    frontmatter: Record<string, unknown>,
+  ): void {
+    write(
+      path.join(root, 'bundled/agents', category, `${name}.md`),
+      `${formatFrontmatter({ name, description: name, ...frontmatter })}\n# ${name}\n`,
+    )
+  }
+
+  /** A project directory whose skill declares routing OpenCode cannot run. */
+  function makeProject(name: string): string {
+    const directory = path.join(root, name)
+    write(
+      path.join(directory, '.opencode/skills', SKILL, 'SKILL.md'),
+      `---\nname: ${SKILL}\ndescription: Routed\ncontext: fork\nagent: nope\nmodel: bad\n---\nBody\n`,
+    )
+    return directory
+  }
+
+  beforeEach(() => {
+    root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-handler-diag-')),
+    )
+    savedConfigDir = process.env.OPENCODE_CONFIG_DIR
+    delete process.env.OPENCODE_CONFIG_DIR
+    resetSecuritySensitiveAgentNotices()
+    writeAgent('research', RESEARCHER, { mode: 'subagent' })
+    // The file's own `edit` rule, then `ed*`, then `edit` again: no v1 map
+    // holds that order.
+    writeAgent('review', REVIEWER, {
+      mode: 'subagent',
+      permission: { edit: 'deny' },
+    })
+    write(
+      path.join(root, 'home/.config/opencode/systematic.json'),
+      JSON.stringify({
+        categories: { review: { permission: { 'ed*': 'allow' } } },
+        agents: { [REVIEWER]: { permission: { edit: { 'src/**': 'deny' } } } },
+      }),
+    )
+  })
+
+  afterEach(() => {
+    if (savedConfigDir !== undefined) {
+      process.env.OPENCODE_CONFIG_DIR = savedConfigDir
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  function makeHandler(directory: string, report?: DiagnosticReporter) {
+    return createConfigHandler({
+      directory,
+      report,
+      bundledSkillsDir: path.join(root, 'bundled/skills'),
+      bundledAgentsDir: path.join(root, 'bundled/agents'),
+      bundledCommandsDir: path.join(root, 'bundled/commands'),
+      homeDir: path.join(root, 'home'),
+      opencodeConfigDir: path.join(root, 'home/.config/opencode'),
+    })
+  }
+
+  function foreignConfig(): Config {
+    return { agent: { [RESEARCHER]: { model: 'openai/gpt-5' } } }
+  }
+
+  test('prints each line once, alone, across repeat runs', async () => {
+    const handler = makeHandler(makeProject('one'))
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const config = foreignConfig()
+      await handler(config)
+      await handler(config)
+      expect(warnSpy.mock.calls as unknown[][]).toEqual([
+        [ORDER_LINE],
+        [FOREIGN_LINE],
+        [AGENT_LINE],
+        [MODEL_LINE],
+      ])
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  const fixable = (kind: string, subject: string) => ({
+    noticeClass: 'fixable' as const,
+    identity: { kind, subject },
+  })
+
+  test('hands each diagnostic to the reporter with its class and identity', async () => {
+    const reported: [string, DiagnosticNotice][] = []
+    const handler = makeHandler(makeProject('one'), (line, notice) =>
+      reported.push([line, notice]),
+    )
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await handler(foreignConfig())
+      expect(warnSpy.mock.calls).toEqual([])
+    } finally {
+      warnSpy.mockRestore()
+    }
+
+    expect(reported).toEqual([
+      [ORDER_LINE, fixable('permission-order-not-kept', REVIEWER)],
+      [FOREIGN_LINE, fixable('agent-definition-replaced', RESEARCHER)],
+      [AGENT_LINE, fixable('skill-routing-ignored', `${SKILL}.agent`)],
+      [MODEL_LINE, fixable('skill-routing-ignored', `${SKILL}.model`)],
+    ])
+  })
+
+  test('reports a replaced read-only agent once for each project directory', async () => {
+    const seen: string[] = []
+    const run = async (name: string) => {
+      seen.length = 0
+      await makeHandler(path.join(root, name), (_line, notice) =>
+        seen.push(notice.identity.kind),
+      )(foreignConfig())
+      return seen.filter((kind) => kind === 'agent-definition-replaced').length
+    }
+
+    expect(await run('one')).toBe(1)
+    expect(await run('one')).toBe(0)
+    expect(await run('two')).toBe(1)
+  })
+
+  test('builds the same config when the reporter throws', async () => {
+    const directory = makeProject('one')
+    const quiet = foreignConfig()
+    await makeHandler(directory, () => {})(quiet)
+    resetSecuritySensitiveAgentNotices()
+    const broken = foreignConfig()
+    await makeHandler(directory, () => {
+      throw new Error('sink broke')
+    })(broken)
+
+    expect(broken).toEqual(quiet)
   })
 })

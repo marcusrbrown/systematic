@@ -555,3 +555,52 @@ describe('OpenCode v1 config hook', () => {
     expect(slimWarnings()[0]).toContain(dir)
   })
 })
+
+describe('the Slim warning diagnostic', () => {
+  test('is printed once, as one argument', () => {
+    const run = createSlimPreflight({ directory: projectDir, homeDir })
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      run({ plugin: [`${SLIM_PACKAGE_NAME}@1.0.0`] }, true)
+      run({ plugin: [`${SLIM_PACKAGE_NAME}@1.0.0`] }, true)
+      expect(warnSpy.mock.calls as unknown[][]).toEqual([
+        [formatSlimWarning(`${SLIM_PACKAGE_NAME}@1.0.0`)],
+      ])
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  test('goes to a reporter as something the person can fix', () => {
+    const reported: unknown[][] = []
+    const run = createSlimPreflight(
+      { directory: projectDir, homeDir },
+      (...args) => reported.push(args),
+    )
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      run({ plugin: [SLIM_PACKAGE_NAME] }, true)
+      expect(warnSpy.mock.calls).toEqual([])
+    } finally {
+      warnSpy.mockRestore()
+    }
+
+    expect(reported).toEqual([
+      [
+        formatSlimWarning(SLIM_PACKAGE_NAME),
+        {
+          noticeClass: 'fixable',
+          identity: { kind: 'slim-declared', subject: SLIM_PACKAGE_NAME },
+        },
+      ],
+    ])
+  })
+
+  test('does not reach the host when the reporter throws', () => {
+    const run = createSlimPreflight({ directory: projectDir, homeDir }, () => {
+      throw new Error('sink broke')
+    })
+
+    expect(() => run({ plugin: [SLIM_PACKAGE_NAME] }, true)).not.toThrow()
+  })
+})

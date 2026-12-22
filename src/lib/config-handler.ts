@@ -1,4 +1,5 @@
 import os from 'node:os'
+import { resolve as resolvePath } from 'node:path'
 import type { Config } from '@opencode-ai/plugin'
 import type { AgentConfig } from '@opencode-ai/sdk'
 import {
@@ -9,6 +10,11 @@ import {
   type PlannedAgent,
 } from './asset-plan.js'
 import { loadConfigWithSources } from './config.js'
+import {
+  type DiagnosticReporter,
+  diagnosticNotice,
+  emitDiagnostic,
+} from './diagnostics.js'
 import { opencodeUserConfigDir } from './opencode-config-dir.js'
 import { RESEARCHER_AGENT } from './read-only-policy.js'
 import { formatSkillCommandName } from './skill-loader.js'
@@ -27,6 +33,8 @@ export interface ConfigHandlerDeps {
   homeDir?: string
   /** OpenCode global config directory override for discovered-skill lookups. Defaults to `$XDG_CONFIG_HOME/opencode` when set, else `<homeDir>/.config/opencode`. */
   opencodeConfigDir?: string
+  /** Receives this hook's own diagnostics. Omit to write them with `console.warn`. */
+  report?: DiagnosticReporter
 }
 
 type CommandConfig = NonNullable<Config['command']>[string]
@@ -40,7 +48,8 @@ function isSystematicAgentConfig(agent: AgentConfig | undefined): boolean {
 
 /**
  * Security-sensitive bundled agents already written about, one notice per agent
- * per process: the hook runs on every config load, and one warning is enough.
+ * and project directory per process: the hook runs on every config load, and
+ * one warning is enough.
  */
 const reportedSecuritySensitiveAgents = new Set<string>()
 
@@ -129,12 +138,20 @@ function readForeignRouting(entry: AgentConfig | undefined): ForeignRouting {
   }
 }
 
-/** One warning per process and agent. It never prints the other entry. */
-function reportForeignDefinition(name: string): void {
-  if (reportedSecuritySensitiveAgents.has(name)) return
-  reportedSecuritySensitiveAgents.add(name)
-  console.warn(
+/** One warning per project directory and agent. It never prints the other entry. */
+function reportForeignDefinition(
+  name: string,
+  directory: string,
+  report: DiagnosticReporter | undefined,
+): void {
+  const key = `${resolvePath(directory)}\0${name}`
+  if (reportedSecuritySensitiveAgents.has(key)) return
+  reportedSecuritySensitiveAgents.add(key)
+  emitDiagnostic(
+    report,
+    console.warn,
     `[systematic] agent "${name}" is also defined by another config entry; applied Systematic's read-only definition and kept only that entry's model and variant.`,
+    diagnosticNotice('fixable', 'agent-definition-replaced', name),
   )
 }
 
@@ -157,6 +174,8 @@ function enforceSecuritySensitiveAgent(
   present: AgentConfig | undefined,
   emitted: AgentConfig,
   protectedNames: readonly string[],
+  directory: string,
+  report: DiagnosticReporter | undefined,
 ): AgentConfig {
   if (!isSecuritySensitiveAgent(name, protectedNames)) return present ?? emitted
 
@@ -169,7 +188,7 @@ function enforceSecuritySensitiveAgent(
   } else {
     foreign = readForeignRouting(present)
     captured.set(name, foreign)
-    reportForeignDefinition(name)
+    reportForeignDefinition(name, directory, report)
   }
 
   const result: AgentConfig = { ...emitted }
@@ -580,6 +599,7 @@ function withTrailingDenies(
 export function toV1AgentConfig(
   planned: PlannedAgent,
   reported: Set<string> = new Set(),
+  report?: DiagnosticReporter,
 ): AgentConfig {
   const result: AgentConfig = { ...planned.config }
   if (planned.permission.kind === 'unmanaged') return result
@@ -594,8 +614,11 @@ export function toV1AgentConfig(
   const folded = foldPermissionRulesToV1Map(written, () => {
     if (reported.has(planned.name)) return
     reported.add(planned.name)
-    console.warn(
+    emitDiagnostic(
+      report,
+      console.warn,
       `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold, so a later rule may lose to an earlier one; the rules are applied grouped by permission name. Causes: two permission names that can match one tool with rules written in between each other or before a rule named *, an integer-like pattern that would be reordered, or a deny of the tool-output directory that would be added or replaced. Writing exact tool names in place of wildcard names avoids the first.`,
+      diagnosticNotice('fixable', 'permission-order-not-kept', planned.name),
     )
   })
   const permission = withTrailingDenies(folded, trailing)
@@ -723,6 +746,7 @@ function applyDiscoveredRouting(
   config: Config,
   plan: AssetPlan,
   reported: Set<string>,
+  report: DiagnosticReporter | undefined,
 ): void {
   const known = knownAgentNames(
     config.agent as Record<string, AgentConfig | undefined> | undefined,
@@ -731,8 +755,11 @@ function applyDiscoveredRouting(
     const key = `${name}\0${field}`
     if (reported.has(key)) return
     reported.add(key)
-    console.warn(
+    emitDiagnostic(
+      report,
+      console.warn,
       `[systematic] skill "${name}" ${reason}; ${IGNORED_ROUTING_HINT}`,
+      diagnosticNotice('fixable', 'skill-routing-ignored', `${name}.${field}`),
     )
   }
 
@@ -781,8 +808,13 @@ export interface ConfigHandlerResult {
  * variant.
  */
 export function createConfigHandler(deps: ConfigHandlerDeps) {
-  const { directory, bundledSkillsDir, bundledAgentsDir, bundledCommandsDir } =
-    deps
+  const {
+    directory,
+    bundledSkillsDir,
+    bundledAgentsDir,
+    bundledCommandsDir,
+    report,
+  } = deps
   const homeDir = deps.homeDir ?? os.homedir()
   const opencodeConfigDir =
     deps.opencodeConfigDir ?? opencodeUserConfigDir(homeDir)
@@ -832,7 +864,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     const bundledAgents: Record<string, AgentConfig> = Object.fromEntries(
       Object.entries(plan.agents).map(([name, planned]) => [
         name,
-        toV1AgentConfig(planned, reportedPermissionFallback),
+        toV1AgentConfig(planned, reportedPermissionFallback, report),
       ]),
     )
 
@@ -861,6 +893,8 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
           present,
           emitted,
           protectedNames,
+          directory,
+          report,
         ),
     )
 
@@ -881,7 +915,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
       plan.commands,
       (_key, command) => isSystematicCommandConfig(command),
     )
-    applyDiscoveredRouting(config, plan, reportedRouting)
+    applyDiscoveredRouting(config, plan, reportedRouting, report)
 
     // skills.paths exists at runtime (v2 SDK types) but not in our v1 import
     registerSkillsPaths(config, plan.skillsDir)

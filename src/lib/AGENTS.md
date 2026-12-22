@@ -58,6 +58,7 @@ All discovery follows same pattern: `dir → walkDir() → find files → parseF
 | Module | Key Exports | Role |
 |--------|-------------|------|
 | `config.ts` | `loadConfig`, `getConfigPaths`, `SystematicConfig`, `DEFAULT_CONFIG` | JSONC config loading + merging over five file layers (user, user.local, project, custom, custom.local). `getConfigPaths(projectDir)` resolves the repository root with `lookupSearchRoot` (the project file is read from the root, `.systematic.*` before `.opencode/systematic.*`; no `.git` keeps the start directory as given), selects the local files beside the user and custom files, and reports `ignoredProjectConfig` and `startDirProjectConfig` (never read; the loader warns once for each). `FileConfigSource.layer` drives the merge; metadata reads a view that folds each local file into its sibling's kind. The project pass reads through the 1 MB bounded read. A project file that fails is skipped with one warning per process, and the load is retried without it when the failure comes only after the merge; `projectFailure: 'throw'` makes it fatal (the project-scope pi-subagents export). `resetSkippedProjectConfigNotices` clears the once-per-process record for tests |
+| `diagnostics.ts` | `Diagnostic`, `DiagnosticClass`, `DiagnosticIdentity`, `DiagnosticNotice`, `DiagnosticReporter`, `diagnosticNotice`, `emitDiagnostic`, `diagnosticKey`, `claimDiagnostic`, `resetDiagnosticClaims`, `MAX_CLAIMED_DIAGNOSTICS` | Host-neutral record of a diagnostic (line, class `fixable`/`degraded`/`none`, identity) and the once-per-problem claim, keyed by kind, subject, file and project directory, held on `globalThis` under a registered symbol and bounded to 500 problems (past it nothing new is claimed). `emitDiagnostic` prints a line when no reporter is given and drops a reporter that throws. Imports only `node:path`. See [Diagnostics](#diagnostics) |
 | `config-schema.ts` | `SystematicConfigSchema`, `SystematicConfigParsed`, `validateConfig`, `SECURITY_OVERLAY_FIELDS`, `AgentOverlaySchema`, `CategoryOverlaySchema`, `BootstrapSchema` | Canonical Zod schema for user config; security field list |
 | `config-protected-fields.ts` | `CONFIG_PROTECTED_FIELD_PATHS`, `ConfigProtectedFieldPath` | Dependency-free (imports nothing) shared list of field paths a project-trust config source can never set; re-exported by `config.ts` and imported directly by `capability-snapshot.ts` so the two never hand-duplicate and drift out of sync |
 | `connect-config.ts` | `loadConnectAllowList`, `validateConnectBlock`, `resolveAllowEntry`, `resolveAllowList`, `containerRefusal`, `selectConnectConfigFiles`, `resolveConnectConfigDirs`, `checkHostSupport`, `HOST_SUPPORT_TABLE`, `KNOWN_BAD_HOST_VERSIONS`, `normalizeVersion`, `MAX_ALLOW_PROJECTS`, `MAX_ALLOW_PROJECT_LENGTH`, `MAX_CONNECT_CONFIG_BYTES`, `MAX_CONNECT_GROUPS`, `CONNECT_GROUP_NAME_PATTERN`, `MAX_CONNECT_PINS`, `MAX_PIN_FILE_LENGTH`, `MAX_PIN_KEY_LENGTH`, `PIN_FILE_PATTERN`, `isPinKey`, `isGithubOwnerRepo`, `unionPins`, `ConnectSettings`, `ConnectPin`, `ConnectGroups`, `ConnectAllowListLoad`, `AllowEntryResolution`, `AllowEntryMissReason`, `HostSupportRow`, `KnownBadHostVersion` | The `connect` config block for `ce:connect`: the allow list of projects the helper may read, named `groups` that narrow a run to part of it, and declared dependency `pins`. `loadConnectAllowList(options?)` reads user, user.local, custom and custom.local (the same selection as `selectUserLevelConfigFiles`, repeated here because that module imports zod; a parity test pins them) with `jsonc-parser` and plain guards, merges the allow lists by union, the groups by name (a later layer replaces a same-named group whole) and the pins by `unionPins` (a plain union in layer order, deduplicated when all four values are equal, with no grouping and no conflict logic), and never reads project config and never throws. A group name matches `CONNECT_GROUP_NAME_PATTERN`; a layer holds at most `MAX_CONNECT_GROUPS` groups, each with one to `MAX_ALLOW_PROJECTS` members in the allow-list entry form, and the loader checks shape only, never that a member is on the allow list. A pin is `{ project, upstream, file, key }`, all required and no other key: `project` has the allow-list entry form, `upstream` passes `isGithubOwnerRepo`, `file` matches `PIN_FILE_PATTERN` (a narrow path charset, no leading slash, no `..` segment, at most `MAX_PIN_FILE_LENGTH` characters) and `key` passes `isPinKey` (non-empty dotted segments, no control character, at most `MAX_PIN_KEY_LENGTH`); a layer holds at most `MAX_CONNECT_PINS`; shape only, so a pin neither widens the allow list nor needs its project on it. It fails closed: an unknown key, a wrong type, a bad group or pin or a list over its limit makes that layer's whole block unreadable (its allow list, groups and pins all), and a missing, unparseable, oversize (1 MB) or non-regular file contributes nothing, so no failure adds an entry. A custom config directory inside a checkout or an allowed root is refused and none of its files are opened. Warnings name config files and reasons, never an allow-list entry or a pin. `isGithubOwnerRepo` is defined here and re-exported by `connect-repo-identity.ts`, so the pin guard can use it with no import cycle. `resolveAllowEntry(entry, {homeDir?})` expands `~`, realpaths, derives the identity with `resolveProjectIdentity` and requires the main root to equal the entry, returning `stale`, `not-a-repository`, `not-main-root` (a subdirectory or a linked worktree), `not-absolute` or `unreadable` instead of a boolean; `resolveAllowList` collapses duplicates. `containerRefusal(dir, allowedRoots)` says whether a directory sits in a checkout or an allowed root; a directory sits in a checkout when it or an ancestor holds a `.git` file, a `.git` symlink or a `.git` directory with a `HEAD` (an empty or HEAD-less `.git` directory does not count). `HOST_SUPPORT_TABLE` holds one row per host: the lowest version with evidence that the shipped agent's tool limits hold, and the one place those floors live. A row does not follow the host pins. It has a row for OpenCode v1, OpenCode v2, Pi and Claude Code. Each row names its proof in `observedBy`: for OpenCode and Pi a test as `<file> > <test title>` (a real-host deny for OpenCode, the allowlist reaching the delegate session for Pi), for Claude Code a manual observation recorded as `HARNESSES.md > <entry id>`. `checkHostSupport` supports a row's version and any newer release of the same host and major version, compared as numbers with build metadata dropped. It refuses a version below the floor (`below-floor`), a prerelease unless a row names it exactly, a higher major version and an unknown host (`unlisted`), an unreadable version (`unobserved`) and an exact host and version on `KNOWN_BAD_HOST_VERSIONS` (`known-bad`, empty today, and refused in interactive mode too, where consent cannot run it). `normalizeVersion` is exported so the helper can tell a run on the row's own version from a newer one for the digest's host line. May import only `jsonc-parser`, node builtins, `opencode-config-dir.ts`, `search-bounded-read.ts` and `search-project-identity.ts`; never zod, `config.ts`, `config-schema.ts` or `search-user-config.ts` (the helper bundle inlines it). `config-schema.ts` imports its limits |
@@ -146,6 +147,70 @@ No `src/lib` modules are intentionally excluded from these tables.
 - **Null returns**: Non-critical failures return `null`/`undefined` (not throws)
 - **Type guards**: `validation.ts` provides safe extraction from `unknown` frontmatter data
 - **Const enums**: `AgentMode`, `PermissionSetting` for compile-time safety
+
+## Diagnostics
+
+Every diagnostic raised on an OpenCode v1 path carries a **class** and an **identity** (`diagnostics.ts`). The line a host prints is unchanged by either.
+
+**Every new diagnostic passes a class.** The config loader's internal sinks are typed `DiagnosticReporter`, so a warning without one does not compile; a new `console` call outside the loader goes through `emitDiagnostic`. Add its row below.
+
+| Class | Meaning |
+|-------|---------|
+| `fixable` | The person can change something to stop it |
+| `degraded` | A feature stopped working for a reason the person did not choose |
+| `none` | Any other diagnostic |
+
+How to choose:
+
+- A partial loss, where the feature still works with less detail, is `none`.
+- A failure the person already saw, because they just ran the command, is `none`.
+- A setting that was ignored or had no effect, or a named agent, skill or tool that does not exist, is `fixable`, even if the person does not own the file.
+- A case that is silent on purpose stays silent.
+- A line that counts omitted warnings is `none`.
+- A deprecated key that is still honoured is `none`.
+- A read-only agent definition that replaces another entry's settings is `fixable`.
+- A packaged bootstrap file that cannot be read is `degraded`.
+
+The identity is a stable `kind`, a `subject` (the setting or name involved) and, when a config file declared it, that `file` by real path. It never holds rendered text, error text, a config value or anything from an auth file. `claimDiagnostic` adds the project directory, so one problem is claimed once per project and process.
+
+`LoadConfigOptions.warningSink` receives the notice as a second argument, and the default sink passes `console.warn` the line alone. A sink that throws still propagates out of the load, so a sink guards itself. The `report` options of the bootstrap readers, `createConfigHandler` and `createSlimPreflight` are guarded by `emitDiagnostic`.
+
+### Shared diagnostics (OpenCode v1 and v2, Pi, CLI)
+
+| Diagnostic | Raised in | Class | Kind | Subject (and file) |
+|------------|-----------|-------|------|--------------------|
+| Removed bundled name in a disabled list or `categories` | `config.ts` | `fixable` | `removed-name` | `<field>.<name>` (declaring file) |
+| User-only top-level or `search.*` field in project config | `config.ts` | `fixable` | `project-protected-field` | field path (project file) |
+| User-only overlay field in project config | `config.ts` | `fixable` | `project-protected-field` | `<map>.<key>.<field>` (project file) |
+| Count of protected-field warnings past the cap | `config.ts` | `none` | `project-protected-fields-suppressed` | `project config` (project file) |
+| Project file is also a user-level file | `config.ts` | `none` | `project-config-alias` | the user-level layer (project file) |
+| Removed config key | `config.ts` | `fixable` | `removed-key` | the key (declaring file) |
+| Invalid user-level file left out (`invalidSource: 'report'`, CLI only) | `config.ts` | `none` | `config-file-invalid` | `config file` (that file) |
+| Project file skipped | `config.ts` | `fixable` | `project-config-skipped` | `project config` (project file) |
+| `.opencode/` project file shadowed by the repository-root file | `config.ts` | `fixable` | `project-config-shadowed` | `project config` (ignored file) |
+| Project file below the repository root | `config.ts` | `fixable` | `project-config-below-root` | `project config` (unread file) |
+| Missing profile, default used instead | `config.ts` | `fixable` | `profile-fallback` | requested name (selecting file; none for `SYSTEMATIC_PROFILE`) |
+| Missing profile, base configuration used | `config.ts` | `fixable` | `profile-missing` | requested name (selecting file; none for `SYSTEMATIC_PROFILE`) |
+| Deprecated `pi_subagents.*.thinking`, still honoured | `config.ts` | `none` | `legacy-pi-thinking` | written path (writing file) |
+| Invalid `search` field | `search-user-config.ts` | `fixable` | `search-invalid-field` | field path (declaring file) |
+| Unknown `search` field | `search-user-config.ts` | `fixable` | `search-unknown-field` | `search` (declaring file) |
+| Search source dropped | `search-user-config.ts` | `fixable` | `search-source-dropped` | `search source <label>` (declaring file) |
+| Search exclude pattern dropped | `search-user-config.ts` | `fixable` | `search-exclude-dropped` | `search source <label> exclude[<i>]` (declaring file) |
+| `allow_project_sources` entries ignored | `search-user-config.ts` | `fixable` | `search-allow-entry-ignored` | `search.allow_project_sources` (declaring file) |
+| Count of `search` problems not listed | `search-user-config.ts` | `none` | `search-problems-unlisted` | `search` (declaring file) |
+| Harness profile cannot be read | `bootstrap.ts` | `degraded` | `harness-profile-unreadable` | `<profile>-profile.md` |
+| Worktree placement rule cannot be read | `bootstrap.ts` | `degraded` | `worktree-rule-unreadable` | `worktree-placement.md` |
+
+### OpenCode v1 diagnostics
+
+| Diagnostic | Raised in | Class | Kind | Subject |
+|------------|-----------|-------|------|---------|
+| Read-only agent also defined by another entry | `config-handler.ts` | `fixable` | `agent-definition-replaced` | agent name |
+| Permission order v1 cannot hold | `config-handler.ts` | `fixable` | `permission-order-not-kept` | agent name |
+| Skill routing OpenCode cannot run | `config-handler.ts` | `fixable` | `skill-routing-ignored` | `<skill>.<field>` |
+| Slim declared next to the orchestrator | `slim-preflight.ts` | `fixable` | `slim-declared` | `oh-my-opencode-slim` |
+
+Two notices are also suppressed before any sink sees them, keyed by project directory: a skipped project file (`noticeSkippedProjectConfig`, with its file and reason) and a replaced read-only agent (with its name).
 
 ## Notes
 

@@ -27,6 +27,7 @@ import {
   serializeCapabilitySnapshot,
 } from '../../src/lib/capability-snapshot.ts'
 import { loadConfig } from '../../src/lib/config.ts'
+import type { DiagnosticNotice } from '../../src/lib/diagnostics.ts'
 import { OPENCODE_V2_USAGE_TEMPLATE } from '../../src/lib/opencode-v2-bootstrap.ts'
 import { resolveSkill } from '../../src/lib/skill-resolver.ts'
 
@@ -842,5 +843,100 @@ describe('worktree placement rule', () => {
       ]) as string
       expect(other).toBe(withRule)
     })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Reader diagnostics
+// ---------------------------------------------------------------------------
+
+describe('bootstrap reader diagnostics', () => {
+  let testDir: string
+  let skillsDir: string
+
+  beforeEach(() => {
+    testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-bootstrap-'))
+    // No packaged references at all, so both reads fail.
+    skillsDir = path.join(testDir, 'skills')
+  })
+
+  afterEach(() => {
+    fs.rmSync(testDir, { recursive: true, force: true })
+  })
+
+  const profilePath = (name: string) =>
+    path.join(skillsDir, 'using-systematic/references', `${name}-profile.md`)
+  const rulePath = () =>
+    path.join(skillsDir, 'using-systematic/references/worktree-placement.md')
+  const missing = (file: string) =>
+    `ENOENT: no such file or directory, open '${file}'`
+
+  const profileLine = () =>
+    `Failed to read harness profile ${profilePath('opencode')}: ${missing(profilePath('opencode'))}`
+  const ruleLine = () =>
+    `Failed to read worktree placement rule ${rulePath()}: ${missing(rulePath())}`
+
+  test('prints each failed read once to stderr, as one argument', () => {
+    const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(readWorktreePlacementRule(skillsDir)).toBeNull()
+      expect(readHarnessProfile(skillsDir, 'opencode')).toBeNull()
+      expect(errorSpy.mock.calls as unknown[][]).toEqual([
+        [ruleLine()],
+        [profileLine()],
+      ])
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  test('hands each failed read to a reporter, as a stopped feature, and prints nothing', () => {
+    const reported: [string, DiagnosticNotice][] = []
+    const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      composeBootstrapContent(
+        { bootstrap: { enabled: true }, disabled_skills: [] },
+        {
+          bundledSkillsDir: skillsDir,
+          profile: 'opencode',
+          report: (line, notice) => reported.push([line, notice]),
+        },
+      )
+      expect(errorSpy.mock.calls).toEqual([])
+    } finally {
+      errorSpy.mockRestore()
+    }
+
+    expect(reported).toEqual([
+      [
+        ruleLine(),
+        {
+          noticeClass: 'degraded',
+          identity: {
+            kind: 'worktree-rule-unreadable',
+            subject: 'worktree-placement.md',
+          },
+        },
+      ],
+      [
+        profileLine(),
+        {
+          noticeClass: 'degraded',
+          identity: {
+            kind: 'harness-profile-unreadable',
+            subject: 'opencode-profile.md',
+          },
+        },
+      ],
+    ])
+  })
+
+  test('returns the same value when the reporter throws', () => {
+    const report = () => {
+      throw new Error('sink broke')
+    }
+
+    expect(readWorktreePlacementRule(skillsDir, report)).toBeNull()
+    expect(readHarnessProfile(skillsDir, 'opencode', report)).toBeNull()
   })
 })

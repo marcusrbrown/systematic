@@ -2,6 +2,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { SystematicConfig } from './config.js'
+import {
+  type DiagnosticReporter,
+  diagnosticNotice,
+  emitDiagnostic,
+} from './diagnostics.js'
 import { parseFrontmatter } from './frontmatter.js'
 
 // Signatures used to identify OpenCode internal agents (title generator,
@@ -125,6 +130,7 @@ export interface BootstrapDeps {
 export function readHarnessProfile(
   bundledSkillsDir: string,
   name: string,
+  report?: DiagnosticReporter,
 ): string | null {
   const profilePath = path.join(
     bundledSkillsDir,
@@ -134,8 +140,15 @@ export function readHarnessProfile(
   try {
     return fs.readFileSync(profilePath, 'utf8')
   } catch (error) {
-    console.error(
+    emitDiagnostic(
+      report,
+      console.error,
       `Failed to read harness profile ${profilePath}: ${error instanceof Error ? error.message : String(error)}`,
+      diagnosticNotice(
+        'degraded',
+        'harness-profile-unreadable',
+        path.basename(profilePath),
+      ),
     )
     return null
   }
@@ -144,6 +157,7 @@ export function readHarnessProfile(
 /** Reads the shared worktree placement rule from the packaged using-systematic references. */
 export function readWorktreePlacementRule(
   bundledSkillsDir: string,
+  report?: DiagnosticReporter,
 ): string | null {
   const rulePath = path.join(
     bundledSkillsDir,
@@ -152,8 +166,15 @@ export function readWorktreePlacementRule(
   try {
     return fs.readFileSync(rulePath, 'utf8').trim()
   } catch (error) {
-    console.error(
+    emitDiagnostic(
+      report,
+      console.error,
       `Failed to read worktree placement rule ${rulePath}: ${error instanceof Error ? error.message : String(error)}`,
+      diagnosticNotice(
+        'degraded',
+        'worktree-rule-unreadable',
+        path.basename(rulePath),
+      ),
     )
     return null
   }
@@ -286,6 +307,8 @@ export interface BootstrapCompositionOptions {
   profile: string
   /** Skill usage block. Omit to use the OpenCode v1 default. */
   usageTemplate?: string
+  /** Receives the readers' diagnostics. Omit to write them to standard error. */
+  report?: DiagnosticReporter
 }
 
 /**
@@ -301,14 +324,15 @@ export function composeBootstrapContent(
   config: BootstrapContentConfig,
   options: BootstrapCompositionOptions,
 ): string | null {
-  const { bundledSkillsDir, profile, usageTemplate } = options
+  const { bundledSkillsDir, profile, usageTemplate, report } = options
   return getBootstrapContent(config, {
     bundledSkillsDir,
     usageTemplate,
     // Always supplied; getBootstrapContent omits it when git-worktree is disabled.
     worktreePlacementRule:
-      readWorktreePlacementRule(bundledSkillsDir) ?? undefined,
+      readWorktreePlacementRule(bundledSkillsDir, report) ?? undefined,
     // Profile files owned by skills/using-systematic/references/.
-    profileBlock: readHarnessProfile(bundledSkillsDir, profile) ?? undefined,
+    profileBlock:
+      readHarnessProfile(bundledSkillsDir, profile, report) ?? undefined,
   })
 }
