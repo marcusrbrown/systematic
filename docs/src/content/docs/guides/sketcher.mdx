@@ -18,6 +18,7 @@ The setting is user-owned. Put it in `~/.config/opencode/systematic.json` or in 
   "sketcher": {
     "enabled": true,
     "tools": "shell",
+    "extra_tools": [],
     "project_skills": false
   }
 }
@@ -27,13 +28,14 @@ The setting is user-owned. Put it in `~/.config/opencode/systematic.json` or in 
 |---|---|---|
 | `enabled` | `false` | Registers the agent. While it is off, the agent does not exist in the host. |
 | `tools` | `shell` | Selects the tools in each request. One of `shell`, `execute` or `both`. |
+| `extra_tools` | `[]` | Names more tools for each request to keep, by exact id. See [Extra tools](#extra-tools). |
 | `project_skills` | `false` | Adds the project's own skills to the skills list. |
 
 The fields are in the configuration reference: [`sketcher`](/systematic/reference/configuration/#sketcher).
 
 ## Tools
 
-A `sketcher` request offers only the tools the `tools` setting selects. Every other tool the host would offer is removed from the request.
+A `sketcher` request offers only the tools the `tools` setting selects and the tools you name in [`extra_tools`](#extra-tools). Every other tool the host would offer is removed from the request.
 
 | Setting | Tools in the request | What the model can reach |
 |---|---|---|
@@ -41,14 +43,53 @@ A `sketcher` request offers only the tools the `tools` setting selects. Every ot
 | `execute` | The Code Mode `execute` tool | The host's Code Mode catalog, under your permissions. |
 | `both` | The shell tool and `execute` | Both of the above. |
 
-`execute` reaches the shell only when the host's full Code Mode is on (`experimental.full_codemode` in the host config). With the flag off, `execute` reaches no shell. With the flag on, the shell and the file tools move inside `execute`, and a shell call made there still asks under your `ask` rules and is refused under your `deny` rules. 
-Through `execute` the model reaches the host's own catalog, and, with `execute` or `both`, Systematic's durable-output search as `tools.systematic.code.search` (turned off by `search.enabled: false`). It does not reach `systematic_skill` or the child-control tools: those are not available to a `sketcher` session by any path.
+`execute` reaches the shell only when the host's full Code Mode is on (`experimental.full_codemode` in the host config). With the flag off, and `shell` not named in `extra_tools`, `execute` reaches no shell. With the flag on, the shell and the file tools move inside `execute`, and a shell call made there still asks under your `ask` rules and is refused under your `deny` rules. 
+Through `execute` the model reaches the host's own catalog, and, with `execute` or `both`, Systematic's durable-output search as `tools.systematic.code.search` (turned off by `search.enabled: false`). By default it does not reach `systematic_skill` or the child-control tools. Naming `systematic_skill` in `extra_tools` offers it, but its calls are still refused. Naming a child-control tool does not make it available.
 
-If the host cannot offer the setting as written, one diagnostic per session says so and nothing takes its place. For example, `shell` on a host that offers no direct shell tool leaves the request with no tool. The one exception is `both` on a host that has moved the shell inside `execute`: the request offers `execute` alone and no diagnostic is reported. The prompt still names both tools, because it is composed before the host builds the request.
+If the host cannot offer the setting as written, one diagnostic per session says so and nothing takes its place. [Extra tools](#extra-tools) explains where to see it. For example, `shell` on a host that offers no direct shell tool leaves the request with no tool, apart from any you named. The one exception is `both` on a host that has moved the shell inside `execute`: the request offers `execute`, with no shell tool beside it, and no diagnostic is reported. The prompt still names both tools, because it is composed before the host builds the request.
+
+## Extra tools
+
+`sketcher.extra_tools` is a list of tool ids that a `sketcher` request also keeps. The list is empty by default. This example keeps the host's `question` tool beside the shell:
+
+```jsonc title="~/.config/opencode/systematic.json"
+{
+  "sketcher": {
+    "enabled": true,
+    "extra_tools": ["question"]
+  }
+}
+```
+
+The model can then ask you a question. The host shows it as a form and gives your answer to the model, so you need a client that can answer it.
+
+Each entry is one exact tool id. Case and spaces count, and there are no patterns. Use the id the host shows for the tool. An MCP tool's id is `<server>_<tool>`. In the server name, each character that is not a letter, a digit, `_` or `-` becomes `_`. For example, the tool `search` of a server named `my.server` has the id `my_server_search`.
+
+Naming a tool only stops `sketcher` from removing it. It adds no tool and changes no permission. These limits apply:
+
+- The host must offer the tool as a direct tool. A tool in the Code Mode catalog is not in the request, so naming it keeps nothing and the tool is reported as not offered. It may already be reachable through `execute`, if the request keeps `execute`.
+- A tool that the agent's permissions deny is not offered, so the host's effective permissions must offer it first. A session rule that allows a denied tool makes the host offer it again.
+- On host 2.6.0 and later, a script in a kept `execute` can also call a kept direct tool by its name.
+- Name `systematic_search`, not `systematic_code_search`. Systematic removes `systematic_code_search` from the request before `sketcher` limits it.
+- The child-control tools (`systematic_task_*`) stay denied. An `agents.sketcher.permission` overlay cannot bring them back.
+- A kept `systematic_skill` is offered, but its calls are refused because `sketcher` denies skills.
+- A kept `subagent` starts real subagents. The usage line counts only `sketcher`'s own steps, not theirs.
+- The text that is cut from a request depends on `tools` alone. With `shell`, a kept `execute` comes without the Code Mode catalog text, a kept MCP tool comes without the MCP server instructions, and the host's skill guidance stays cut.
+- The agent's prompt does not change. Its tool line still follows `tools`.
+
+An MCP server configured with `codemode: false` stays out of Code Mode, so its tools are direct tools only and `sketcher` removes them. With `execute` or `both`, a report names each such server once per session and says whether all or some of its offered tools were removed. To reach them, let the server into Code Mode in the host config, or list their tool ids in `extra_tools`. With `shell` there is no such report. There is also none if the host does not give `sketcher` its list of tools and servers.
+
+`sketcher` writes its reports to the standard error of the OpenCode server. A default OpenCode v2 setup discards that output. To see the reports, run the server with `opencode serve` in a terminal. A named tool that the request does not offer is reported once per session:
+
+```text
+sketcher.extra_tools names "no_such_tool", not offered as a direct tool on this request; nothing is substituted
+```
+
+When the request keeps `execute`, the report adds that the tool may be reachable through it.
 
 ## Starting subagents from a script
 
-`sketcher` has no `subagent` tool, but a script run through `execute` can start subagents with the host's `agent()` global. This is a host feature you opt into: it needs the host flag `experimental.codemode_agents` (host 2.4.3 or later) and `sketcher.tools` set to `execute` or `both`. `experimental.codemode_agents` is a host setting, so every agent that has `execute` gets the host's guide for these functions, not only `sketcher`.
+By default `sketcher` has no `subagent` tool, but a script run through `execute` can start subagents with the host's `agent()` global. This is a host feature you opt into: it needs the host flag `experimental.codemode_agents` (host 2.4.3 or later) and `sketcher.tools` set to `execute` or `both`. You can also [name `subagent`](#extra-tools) to keep the host's own tool. `experimental.codemode_agents` is a host setting, so every agent that has `execute` gets the host's guide for these functions, not only `sketcher`.
 
 ```jsonc title="OpenCode config"
 {
@@ -66,7 +107,7 @@ The system text ends with a `<skills>` block. Each entry holds a skill's name, d
 - A bundled skill is left out when you list it in `disabled_skills`. A skill of any source is left out when it opts out of model invocation, or when a `skill` rule in your `agents.sketcher.permission` overlay denies it. `using-systematic` is always left out, and so are the bundled skills that need subagents (`ce:connect`, `ce:ideate`, `ce:plan`, `ce:review`, `deepen-plan`, `document-review`, `orchestrating-subagents`, `resolve-pr-feedback` and `writing-skills`), which a single shell cannot carry out; a user or project skill of one of those names is left out too, and other agents still have them. A `skill` rule in the host's own config is not read for this list.
 - With no skills left, the block is omitted.
 
-The `skill` tool is denied for this agent, so there is no skill tool to call. The model reads a skill file with the shell. That needs `shell` or `both`, or `execute` with full Code Mode on.
+The `skill` tool is denied for this agent, so by default there is no skill tool to call. Naming `skill` in `extra_tools` does not lift the deny. The model reads a skill file with the shell. That needs `shell` or `both`, or `execute` with full Code Mode on or `shell` named in `extra_tools`.
 
 ## Usage line
 
@@ -93,10 +134,10 @@ The line is built from the step data the host already stores and is inserted int
 ## What a `sketcher` session does not get
 
 - The Systematic bootstrap. Its `<SYSTEMATIC_WORKFLOWS>` text is removed from the request.
-- Systematic's tools: `systematic_skill`, `systematic_search` and the child-control tools.
+- Systematic's tools: `systematic_skill`, `systematic_search` and the child-control tools. Naming `systematic_search` in `extra_tools` keeps it. A named `systematic_skill` is offered but refuses its calls. The child-control tools stay denied.
 - The host's skills block: its `<available_skills>` list and the instruction to use the skill tool. The composed `<skills>` list is the only skills guidance, even when a session adds a `skill` allow rule or the session ran in another agent first. The host's later skills updates are cut from the messages too.
 - With the `shell` setting, the host's Code Mode catalog text. A later update to that catalog is not cut.
-- With the `shell` setting, the host's MCP server instructions and its guide to `agent()` and `llm()` in Code Mode scripts, because that agent can call no MCP tool and run no script; `execute` and `both` keep them. Later updates to either are not cut.
+- With the `shell` setting, the host's MCP server instructions and its guide to `agent()` and `llm()` in Code Mode scripts, because by default that agent can call no MCP tool and run no script; `execute` and `both` keep them. Naming a tool in `extra_tools` does not bring them back. Later updates to either are not cut.
 
 Only those entries are cut, each by its exact text. The host's environment block and any other plugin's system text stay.
 

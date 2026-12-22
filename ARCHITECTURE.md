@@ -93,8 +93,11 @@ installer lives in its own module and registers through a native v2 domain, not 
   external directory. A path the file system will not resolve (other than a missing one) is never inside, a location with a workspace id registers nothing, and a host without the hook registries is reported and the directory asks as before.
 - **sketcher** (`opencode-v2-sketcher.ts`) — one `context` hook that acts only on a request whose agent is
   `sketcher` and whose system text holds the bundled agent's composed prompt. It keeps the tool keys the
-  `sketcher.tools` setting selects, cuts the bootstrap entry (and, for `shell`, the Code Mode catalog entry)
-  from the system text by exact text, and reports a setting the host cannot offer once per session. For the
+  `sketcher.tools` setting selects and the offered ids `sketcher.extra_tools` lists, cuts the bootstrap entry
+  (and, for `shell`, the Code Mode catalog entry) from the system text by exact text, and reports a setting
+  the host cannot offer once per session. It also reports a listed id the request does not offer, once per
+  session per id, and, under `execute` or `both`, an MCP server that stays out of Code Mode and lost tools,
+  once per session per server. For the
   same requests it inserts one meter line per finished `sketcher` step after that step's tool results, built
   from `ctx.session.context` and never stored; a failure there leaves the messages as they were and is
   reported once per session. A `sketcher` with another prompt, and every other agent, is left alone. It
@@ -193,7 +196,7 @@ OpenCode v2 adapter
   src/lib/opencode-v2-skill-access.ts — installSkillAccess: the `evaluate` permission hook and the tool tracker behind it; `allowsSkillAccess` is the pure decision (action `external_directory`, effect `ask`, every resource a wildcard-free directory glob whose real path is inside the skills root, source call a `READ_CLASS_TOOLS` tool, and for `read` an absolute input path whose real path is inside it), `skillsRootOf` resolves the skills root and refuses one that leaves the package, `isInsideSkillsRoot` compares real paths, `createToolTracker` maps session, message and call id to the tool name and, for `read`, its path
   src/lib/opencode-v2-commands.ts — installCommands: registers the planned commands through ctx.command.transform; expands arguments and submits one prompt on the invoking session; refuses a command that declares agent, model or subtask, which v2 plugin commands cannot route; never runs !-backtick blocks
   src/lib/opencode-v2-bootstrap.ts — installBootstrap: puts the composed bootstrap as one keyed instruction entry per session from the prompt hook; OPENCODE_V2_USAGE_TEMPLATE names only tools registered on v2; an entry over 256 KiB is skipped with a diagnostic
-  src/lib/opencode-v2-sketcher.ts — installSketcher: the `context` hook for a bundled `sketcher` request (agent `sketcher` and its composed system text); decideSketcherRequest is the pure choice of tool keys kept and instruction entries cut, cutInstructionEntries removes an entry by its exact text, and the same hook inserts the meter lines; fails closed, so a hook that does not register withholds the agent
+  src/lib/opencode-v2-sketcher.ts — installSketcher: the `context` hook for a bundled `sketcher` request (agent `sketcher` and its composed system text); decideSketcherRequest is the pure choice of tool keys kept (the `sketcher.tools` selection plus the offered `sketcher.extra_tools` ids) and instruction entries cut, the hook reports missing ids and removed direct-only MCP servers, cutInstructionEntries removes an entry by its exact text, and the same hook inserts the meter lines; fails closed, so a hook that does not register withholds the agent
   src/lib/sketcher-meter.ts — the `sketcher` meter line in FreeHand's format: readMeterSteps reads the stored assistant steps, buildMeterLines renders one line per finished step of one agent from step data alone, placeMeterLines puts each line after the tool messages that answer its step; pure, so a line has the same bytes on every later request and after a restart; imports nothing at runtime
   src/lib/opencode-v2-permissions.ts — translatePermissionRules: ordered permission triples to v2 {action, resource, effect} rules (bash to shell, task to subagent, doom_loop and lsp dropped)
 
@@ -276,7 +279,7 @@ Key symbols:
 | `installSkillAccess` | `src/lib/opencode-v2-skill-access.ts` | OpenCode v2 skill access: `external_directory` asks for the packaged skills directory are allowed for `read`, `grep`, `glob` and four read-only code tools only (a `read` also by its file), by an `evaluate` permission hook backed by a call-to-tool tracker |
 | `installCommands` | `src/lib/opencode-v2-commands.ts` | OpenCode v2 commands: argument expansion, one prompt per invocation, refusal of routing fields |
 | `installBootstrap` | `src/lib/opencode-v2-bootstrap.ts` | OpenCode v2 bootstrap: one instruction entry per session, put from the prompt hook |
-| `installSketcher` | `src/lib/opencode-v2-sketcher.ts` | OpenCode v2 `sketcher` request limits: only the selected tools, no bootstrap text and one meter line per finished step, for a bundled `sketcher` request only; fails closed |
+| `installSketcher` | `src/lib/opencode-v2-sketcher.ts` | OpenCode v2 `sketcher` request limits: only the selected tools and the `sketcher.extra_tools` ids, no bootstrap text and one meter line per finished step, for a bundled `sketcher` request only; fails closed |
 | `translatePermissionRules` | `src/lib/opencode-v2-permissions.ts` | Ordered permission triples to the v2 rule list, one rule per triple in the same order |
 | `buildAssetPlan` | `src/lib/asset-plan.ts` | Host-neutral agents, commands, enabled skills and ordered permission triples |
 | `createConfigHandler` | `src/lib/config-handler.ts` | Config hook implementation |

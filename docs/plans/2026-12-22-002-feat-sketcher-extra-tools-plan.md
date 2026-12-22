@@ -1,7 +1,7 @@
 ---
 title: "feat: Let the user name extra tools for sketcher"
 type: feat
-status: active
+status: completed
 date: 2026-12-22
 ---
 
@@ -236,7 +236,7 @@ This deliberately extends the December requirements for `sketcher`, which said "
 **Verification:**
 - The real-host scenarios pass on the pinned host, and the host check's result is recorded in `HARNESSES.md`.
 
-- [ ] **Unit 4: Documentation**
+- [x] **Unit 4: Documentation**
 
 **Goal:** The docs describe the setting and no longer say that nothing else can be reached.
 
