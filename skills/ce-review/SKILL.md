@@ -69,6 +69,12 @@ An inferred report-only run follows every report-only rule, including each rule 
 
 Before any dispatch, announce one line: the canonical mode and, when the mode was inferred, the reason (the signal that selected it). For example `Mode: report-only (inferred: nobody can answer in this run).` or `Mode: headless.`
 
+When this skill loads, its own directory is stated in the surrounding instructions; set `SKILL_DIR` to that directory because the scripts live beside this file.
+
+In report-only mode, whether the token was passed or the mode was inferred, read `references/report-only-mode.md` now, before Stage 1, and follow it throughout the review.
+
+In headless mode, read `references/headless-mode.md` now, before Stage 1, and follow it throughout the review.
+
 ### Autofix mode rules
 
 - **Skip all user questions.** Never pause for approval or clarification once scope has been established.
@@ -79,29 +85,14 @@ Before any dispatch, announce one line: the canonical mode and, when the mode wa
 
 ### Report-only mode rules
 
-- **Skip all user questions.** Infer intent conservatively if the diff metadata is thin.
-- **Never edit files or externalize work.** Do not write `.context/systematic/ce-review/<run-id>/`, do not create todo files, and do not commit, push, or create a PR.
-- **Require a determinable diff scope.** If report-only mode cannot determine a diff scope (no branch, PR, or `base:` ref determinable without user interaction), emit `Review failed. Reason: no diff scope detected. Re-invoke with a branch name, PR number, or base:<ref>.` and stop without dispatching agents, asking a question, or inventing a scope. An explicit PR or branch target that needs a checkout switch keeps its existing stop, described below.
-- **Report-only runs in memory.** Run raw-return structural validation, synthesis, and reporting without writing a run directory, artifact, or ignore file. The pinned scope is read from git, so report-only writes no diff file.
-- **Run no CI gate.** Run no build, typecheck, or lint at any scope, and no broad test through any alias or wrapper. CI owns those gates. See [Verification gates](#verification-gates) for the full rule, the allowed probe, and what each role may run.
+The rest of the report-only mode rules are in `references/report-only-mode.md`.
+
 - **Safe for parallel read-only verification.** `mode:report-only` is the only mode that is safe to run concurrently with browser testing on the same checkout.
-- **Do not switch the shared checkout.** If the caller passes an explicit PR or branch target, `mode:report-only` must run in an isolated checkout/worktree or stop instead of running `gh pr checkout` / `git checkout`. Create that worktree with the `git-worktree` skill, which places it at `.worktrees/<branch>` under the main repository root.
 - **Do not overlap mutating review with browser testing on the same checkout.** If a future orchestrator wants fixes, run the mutating review phase after browser testing or in an isolated checkout/worktree.
 
 ### Headless mode rules
 
-- **Skip all user questions.** Never use the platform question tool (`question` in OpenCode, `request_user_input` in Codex, `ask_user` in Gemini; in Pi, use the blocking-question extension if available, otherwise present numbered options in chat and wait) or other interactive prompts. Infer intent conservatively if the diff metadata is thin.
-- **Require a determinable diff scope.** If headless mode cannot determine a diff scope (no branch, PR, or `base:` ref determinable without user interaction), emit `Review failed (headless mode). Reason: no diff scope detected. Re-invoke with a branch name, PR number, or base:<ref>.` and stop without dispatching agents.
-- **Apply only `safe_auto -> review-fixer` findings in a single pass.** No bounded re-review rounds. Leave `gated_auto`, `manual`, `human`, and `release` work unresolved and return them in the structured output.
-- **Run no CI gate in the parent.** Run no build, typecheck, or lint at any scope, and no broad test through any alias or wrapper. CI owns those gates. See [Verification gates](#verification-gates).
-- **Limit the fixer's verification.** The fixer runs targeted tests of the files it changed and no build, typecheck, lint, or broad suite. When those tests cannot verify a fix, report that fix as unverified in the structured output; "Review complete" does not imply it was verified.
-- **Return all non-auto findings as structured text output.** Use the headless output envelope format (see Stage 6 below) preserving severity, autofix_class, owner, requires_verification, confidence, pre_existing, and suggested_fix per finding. Enrich with detail-tier fields (why_it_matters, evidence[]) from the validated inline persona returns (see Detail enrichment in Stage 6).
-- **Write a run artifact** under `.context/systematic/ce-review/<run-id>/` summarizing findings, applied fixes, and advisory outputs. Include the artifact path in the structured output. A stale run (see Stage 6) writes none and its envelope has no `Artifact:` line.
-- **Do not create todo files.** The caller receives structured findings and routes downstream work itself.
-- **Do not switch the shared checkout.** If the caller passes an explicit PR or branch target, `mode:headless` must run in an isolated checkout/worktree or stop instead of running `gh pr checkout` / `git checkout`. Create that worktree with the `git-worktree` skill, which places it at `.worktrees/<branch>` under the main repository root. When stopping, emit `Review failed (headless mode). Reason: cannot switch shared checkout. Re-invoke with base:<ref> to review the current checkout, or run from an isolated worktree.`
-- **Not safe for concurrent use on a shared checkout.** Unlike `mode:report-only`, headless mutates files (applies `safe_auto` fixes). Callers must not run headless concurrently with other mutating operations on the same checkout.
-- **Never commit, push, or create a PR** from headless mode. The caller owns those decisions.
-- **End with "Review complete" as the terminal signal** so callers can detect completion. If all reviewers fail or time out, emit `Code review degraded (headless mode). Reason: 0 of N reviewers returned results.` followed by "Review complete".
+The headless mode rules are in `references/headless-mode.md`.
 
 ### Verification gates
 
@@ -291,8 +282,6 @@ git checkout <branch>
 ```
 
 Then detect the review base branch and compute the merge-base. Run the `references/resolve-base.sh` script, which handles fork-safe remote resolution with multi-fallback detection (PR metadata -> `origin/HEAD` -> `gh repo view` -> common branch names):
-
-When this skill loads, its own directory is stated in the surrounding instructions; set `SKILL_DIR` to that directory because the scripts live beside this file.
 
 ```
 # Resolve helper scripts relative to this skill's directory.
@@ -677,6 +666,8 @@ When the head has not moved, call `finalize` with `applied_fixes: []` to synthes
 
 Neither kind becomes a finding -- `finalize` routes `results` directly into `residual_actionable_work` or `advisory_outputs` strings, never into the severity tables. Omit plan assessment entirely when no plan was found in Stage 2b -- do not mention the absence of a plan, and pass an empty `results` array so `finalize` neither fabricates a gap nor silently relaxes the verdict gate.
 
+In headless mode, read `references/headless-output.md` now, before assembling the final report, and follow it for the report format.
+
 When the head has not moved, assemble the final report using **pipe-delimited markdown tables for findings** from `references/review-output-template.md` (read it now), rendering `finalize`'s report projection directly -- do not recompute any of the fields it already derived. The table format is mandatory for finding rows in interactive mode — do not render findings as freeform text blocks or horizontal-rule-separated prose. Other report sections (Applied Fixes, Learnings, Coverage, etc.) use bullet lists and the `---` separator before the verdict, as shown in the template.
 
 1. **Header.** Scope, intent, mode, harness, reviewer team with per-conditional justifications.
@@ -698,86 +689,7 @@ Do not include time estimates.
 
 ### Headless output format
 
-In `mode:headless`, replace the interactive pipe-delimited table report with a structured text envelope. The envelope follows the same structural pattern as document-review's headless output (completion header, metadata block, findings grouped by autofix_class, trailing sections) while using ce:review's own section headings and per-finding fields.
-
-```
-Code review complete (headless mode).
-
-Scope: <scope-line>
-Intent: <intent-summary>
-Reviewers: <reviewer-list with conditional justifications>
-Verdict: <Ready to merge | Ready with fixes | Not ready>
-Artifact: .context/systematic/ce-review/<run-id>/review-summary.json
-
-Applied N safe_auto fixes.
-
-Gated-auto findings (concrete fix, changes behavior/contracts):
-
-[P1][gated_auto -> downstream-resolver][needs-verification] File: <file:line> -- <title> (<reviewer>, confidence <N>)
-  Why: <why_it_matters>
-  Suggested fix: <suggested_fix or "none">
-  Evidence: <evidence[0]>
-  Evidence: <evidence[1]>
-
-Manual findings (actionable, needs handoff):
-
-[P1][manual -> downstream-resolver] File: <file:line> -- <title> (<reviewer>, confidence <N>)
-  Why: <why_it_matters>
-  Evidence: <evidence[0]>
-
-Advisory findings (report-only):
-
-[P2][advisory -> human] File: <file:line> -- <title> (<reviewer>, confidence <N>)
-  Why: <why_it_matters>
-
-Pre-existing issues:
-[P2][gated_auto -> downstream-resolver] File: <file:line> -- <title> (<reviewer>, confidence <N>)
-  Why: <why_it_matters>
-
-Filtered (not validated):
-[P1][gated_auto -> downstream-resolver] File: <file:line> -- <title> (<reviewer>, confidence <N>)
-  Validator reason: <one-sentence reason from the validator>
-
-Residual risks:
-- <risk>
-
-Learnings & Past Solutions:
-- <learning>
-
-Agent-Native Gaps:
-- <gap description>
-
-Schema Drift Check:
-- <drift status>
-
-Deployment Notes:
-- <deployment note>
-
-Testing gaps:
-- <gap>
-
-Coverage:
-- Suppressed: <N> findings below 0.60 confidence (P0 at 0.50+ retained)
-- Filtered (not validated): <N> findings surfaced for human review
-- Untracked files excluded: <file1>, <file2>
-- Failed reviewers: <reviewer>
-- Re-review: re-review since `<sha>`; not triggered by the delta: <specialists> | full selection: <fallback reason> (report-only and headless PR runs only; omit otherwise)
-
-Review complete
-```
-
-**Detail enrichment (headless only):** The headless envelope includes `Why:`, `Evidence:`, and `Suggested fix:` lines. `finalize`'s report projection already carries `why_it_matters`, `evidence`, and `suggested_fix` inline on every finding in `report.findings` -- render them directly. No in-memory matching against persona returns is needed or performed; that matching step is obsolete now that `merge` derives every detail-tier field as part of the merged finding itself.
-
-**Formatting rules:**
-- The `[needs-verification]` marker appears only on findings where `requires_verification: true`.
-- The `Artifact:` line gives callers the path to the parent-written `review-summary.json` for machine-readable access to the complete findings schema, provenance, dispatch outcomes, and disposition ledger. The text envelope is the primary handoff; the artifact is for debugging and full-fidelity access.
-- Findings with `owner: release` appear in the Advisory section (they are operational/rollout items, not code fixes).
-- Findings with `pre_existing: true` appear in the Pre-existing section regardless of autofix_class.
-- Findings with `validated: false` from Stage 5b appear in the "Filtered (not validated)" section. They are surfaced for human review — not removed. Include the validator reason on the indented `Validator reason:` line.
-- The Verdict appears in the metadata header (deliberately reordered from the interactive format where it appears at the bottom) so programmatic callers get the verdict first.
-- Omit any section with zero items.
-- If all reviewers fail or time out, emit `Code review degraded (headless mode). Reason: 0 of N reviewers returned results.` followed by "Review complete".
-- End with "Review complete" as the terminal signal so callers can detect completion.
+The headless output envelope, its Detail enrichment, and its formatting rules are in `references/headless-output.md`.
 
 ## Quality Gates
 

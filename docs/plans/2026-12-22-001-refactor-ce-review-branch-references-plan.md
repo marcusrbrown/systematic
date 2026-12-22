@@ -160,7 +160,7 @@ These are the only edits allowed to moved text or to text beside it:
 | Line 84 "described below" | Name the section and the file that now holds it. |
 | Line 98 "see Stage 6 below" and "see Detail enrichment in Stage 6" | Point at the `### Headless output format` heading in `SKILL.md`, which stays and names the output file. A reference file does not point at another reference file. |
 | Links to `#verification-gates` and `#pin-the-scope` inside moved text (lines 86, 96, 271, 307, 579, 648) | Retarget to `../SKILL.md#…`. |
-| `references/review-output-template.md`, "the `### Headless output format` section of SKILL.md" | Name the new file. |
+| `references/review-output-template.md`, "the `### Headless output format` section of SKILL.md" | Unchanged. The heading stays in `SKILL.md` and names the new file, and a reference file does not point at another reference file. |
 | The bold label that opens lines 416–423 | Dropped with the duplicate. The catalog text has no label. |
 | Lines 590, 595 and 616 ("below", "in this section", "decision above") | Unchanged if the re-ask heading and the exit decision stay. Retarget only if the move breaks one. |
 
@@ -168,7 +168,7 @@ Backticked paths such as `references/resolve-base.sh` are skill-root paths, not 
 
 ## Implementation Units
 
-- [ ] **Unit 1: Remove the two passages the persona catalog already holds**
+- [x] **Unit 1: Remove the two passages the persona catalog already holds**
 
 **Goal:** Drop the `SKILL.md` copies of the re-review selection rule and the deletion-only and docs-only classification rules.
 
@@ -194,7 +194,7 @@ Backticked paths such as `references/resolve-base.sh` are skill-root paths, not 
 - No line in the catalog exceeds 2,000 characters.
 - The fallback reasons are still named in `SKILL.md`.
 
-- [ ] **Unit 2: Move report-only and headless text**
+- [x] **Unit 2: Move report-only and headless text**
 
 **Goal:** The report-only rules, the headless rules and the headless output format load only in that mode.
 
@@ -207,7 +207,6 @@ Backticked paths such as `references/resolve-base.sh` are skill-root paths, not 
 - Create: `skills/ce-review/references/headless-mode.md`
 - Create: `skills/ce-review/references/headless-output.md` (lines 706–786)
 - Modify: `skills/ce-review/SKILL.md`
-- Modify: `skills/ce-review/references/review-output-template.md` (one cross-reference)
 
 **Approach:**
 - Lines 43–70 (mode detection, the unattended default) and the autofix rules (74–78) are unchanged.
