@@ -68,7 +68,7 @@ This deliberately extends the December requirements for `sketcher`, which said "
   "schema_version": 2,
   "verdict": "extend",
   "scope": "systematic repo: src/, agents/, scripts/, HARNESSES.md",
-  "freshness": { "vcs_reference": "e4f57394dceb12400a802ccbef60b1224bc5ae36" },
+  "freshness": { "vcs_reference": "9dc2499a92404c0e35d8b0c40bbeea933a0492e8" },
   "budget": { "max_search_passes": 4, "max_candidate_inspections": 12, "exhausted": true },
   "candidates": [
     { "path_or_symbol": "src/lib/config-schema.ts#SketcherSchema", "description": "User-only sketcher block (enabled, tools, project_skills), trustProtected, strict; merged by mergeSketcher in config.ts.", "disposition": "extend" },
