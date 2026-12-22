@@ -935,6 +935,38 @@ describe('bootstrap reader diagnostics', () => {
     ])
   })
 
+  function compose(bootstrap: boolean, disabledSkills: string[] = []) {
+    const subjects: string[] = []
+    const content = composeBootstrapContent(
+      { bootstrap: { enabled: bootstrap }, disabled_skills: disabledSkills },
+      {
+        bundledSkillsDir: skillsDir,
+        profile: 'opencode',
+        report: (_line, notice) => subjects.push(notice.identity.subject),
+      },
+    )
+    return { content, subjects }
+  }
+
+  test('reads and reports nothing when the bootstrap is disabled', () => {
+    const errorSpy = spyOn(console, 'error').mockImplementation(() => {})
+    const readSpy = spyOn(fs, 'readFileSync')
+    try {
+      expect(compose(false)).toEqual({ content: null, subjects: [] })
+      expect(readSpy).not.toHaveBeenCalled()
+      expect(errorSpy).not.toHaveBeenCalled()
+    } finally {
+      readSpy.mockRestore()
+      errorSpy.mockRestore()
+    }
+  })
+
+  test('does not read the placement rule when git-worktree is disabled', () => {
+    expect(compose(true, ['git-worktree']).subjects).toEqual([
+      'opencode-profile.md',
+    ])
+  })
+
   test('returns the same value when the reporter throws', () => {
     const report = () => {
       throw new Error('sink broke')

@@ -265,6 +265,11 @@ function getSkillUsageTemplate(): string {
 Bundled skills ship with the Systematic plugin and are discoverable via \`systematic_skill\`.`
 }
 
+/** The placement rule belongs to the `git-worktree` skill. */
+function usesWorktreeRule(config: BootstrapContentConfig): boolean {
+  return !config.disabled_skills.includes('git-worktree')
+}
+
 export function getBootstrapContent(
   config: BootstrapContentConfig,
   deps: BootstrapDeps,
@@ -298,8 +303,7 @@ export function getBootstrapContent(
   const content = body.trim()
   const skillUsage = usageTemplate ?? getSkillUsageTemplate()
   const ruleSection =
-    worktreePlacementRule === undefined ||
-    config.disabled_skills.includes('git-worktree')
+    worktreePlacementRule === undefined || !usesWorktreeRule(config)
       ? ''
       : `\n\n${worktreePlacementRule}`
   const profileSection = profileBlock === undefined ? '' : `\n\n${profileBlock}`
@@ -331,20 +335,22 @@ export interface BootstrapCompositionOptions {
  *
  * A host selects its profile and skill usage template here without touching
  * another host's wiring. Read failures are logged by the readers and leave the
- * section out, as before. Reading order (rule, then profile) is kept because
- * it decides the order of any logged errors.
+ * section out, as before. A file the block would not use is not read, so it
+ * raises nothing. Reading order (rule, then profile) is kept because it decides
+ * the order of any logged errors.
  */
 export function composeBootstrapContent(
   config: BootstrapContentConfig,
   options: BootstrapCompositionOptions,
 ): string | null {
   const { bundledSkillsDir, profile, usageTemplate, report } = options
+  if (!config.bootstrap.enabled) return null
   return getBootstrapContent(config, {
     bundledSkillsDir,
     usageTemplate,
-    // Always supplied; getBootstrapContent omits it when git-worktree is disabled.
-    worktreePlacementRule:
-      readWorktreePlacementRule(bundledSkillsDir, report) ?? undefined,
+    worktreePlacementRule: usesWorktreeRule(config)
+      ? (readWorktreePlacementRule(bundledSkillsDir, report) ?? undefined)
+      : undefined,
     // Profile files owned by skills/using-systematic/references/.
     profileBlock:
       readHarnessProfile(bundledSkillsDir, profile, report) ?? undefined,

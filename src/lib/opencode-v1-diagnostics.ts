@@ -9,7 +9,12 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { claimDiagnostic, type DiagnosticNotice } from './diagnostics.js'
+import {
+  claimDiagnostic,
+  type DiagnosticIdentity,
+  type DiagnosticNotice,
+  releaseDiagnostic,
+} from './diagnostics.js'
 
 /** The longest diagnostic text a toast shows, before the pointer. */
 export const TOAST_TEXT_LIMIT = 200
@@ -65,6 +70,7 @@ const processScheduler: ToastScheduler = {
 /**
  * Whether anything written to standard error lands on top of the screen. The
  * local TUI runs the server in a worker; `--mini` draws from the main thread.
+ * After a bare `--`, a `--mini` is text for the command and not the flag.
  */
 export function isInteractiveScreen({
   isMainThread = Bun.isMainThread,
@@ -73,7 +79,9 @@ export function isInteractiveScreen({
   readonly isMainThread?: boolean
   readonly argv?: readonly string[]
 } = {}): boolean {
-  return !isMainThread || argv.includes('--mini')
+  const separator = argv.indexOf('--')
+  const flags = separator === -1 ? argv : argv.slice(0, separator)
+  return !isMainThread || flags.includes('--mini')
 }
 
 interface ToastRoots {
@@ -130,20 +138,26 @@ export function toastText(
 interface QueuedToast {
   readonly stopped: boolean
   readonly text: string
+  readonly identity: DiagnosticIdentity
+  /** The sink that queued it, which alone may take it back. */
+  readonly owner: symbol
 }
 
 interface ToastQueue {
   readonly items: QueuedToast[]
   /** A timer is set and will send whatever is queued when it fires. */
   pending: boolean
-  /** No toast before this: the last one is still on screen. */
-  quietUntil: number
 }
 
 interface ToastState {
   /** When the first v1 plugin in this process started. */
   readonly startedAt: number
   readonly queues: Map<string, ToastQueue>
+  /**
+   * No toast before this: the last one is still on screen. One time for the
+   * process, because the TUI has one toast slot whatever project sent it.
+   */
+  quietUntil: number
 }
 
 /**
@@ -155,7 +169,11 @@ const STATE_KEY = Symbol.for('systematic.diagnostics.v1Toasts')
 function toastState(scheduler: ToastScheduler): ToastState {
   const existing: unknown = Reflect.get(globalThis, STATE_KEY)
   if (existing !== undefined) return existing as ToastState
-  const created: ToastState = { startedAt: scheduler.now(), queues: new Map() }
+  const created: ToastState = {
+    startedAt: scheduler.now(),
+    queues: new Map(),
+    quietUntil: 0,
+  }
   Reflect.set(globalThis, STATE_KEY, created)
   return created
 }
@@ -204,6 +222,11 @@ export interface V1DiagnosticsOptions {
 export interface V1Diagnostics {
   readonly warn: (line: string, notice?: DiagnosticNotice) => void
   readonly error: (line: string, notice?: DiagnosticNotice) => void
+  /**
+   * Drop the toasts this sink still has waiting, so a later load can raise
+   * them again. Log entries and standard error are already written.
+   */
+  readonly discard: () => void
 }
 
 export function createV1Diagnostics(
@@ -217,34 +240,54 @@ export function createV1Diagnostics(
     scheduler = processScheduler,
   } = options
   const state = toastState(scheduler)
+  const owner = Symbol('systematic.diagnostics.sink')
+  const queueKey = path.resolve(directory)
+
+  const schedule = (queue: ToastQueue, ms: number): void => {
+    // Unrefed, so a queued toast never keeps `opencode run` alive.
+    scheduler.setTimeout(() => detach(() => flush(queue)), ms).unref()
+    queue.pending = true
+  }
 
   const flush = (queue: ToastQueue): void => {
     queue.pending = false
+    if (queue.items.length === 0) return
+    // Another project's toast may have been sent since this timer was set.
+    const wait = state.quietUntil - scheduler.now()
+    if (wait > 0) {
+      schedule(queue, wait)
+      return
+    }
     const body = toastBody(queue.items.splice(0))
     if (body === undefined) return
-    queue.quietUntil = scheduler.now() + body.duration
+    state.quietUntil = scheduler.now() + body.duration
     detach(() => client.tui?.showToast?.({ body, query: { directory } }))
   }
 
   const enqueue = (item: QueuedToast): void => {
-    const key = path.resolve(directory)
-    const queue = state.queues.get(key) ?? {
-      items: [],
-      pending: false,
-      quietUntil: 0,
-    }
-    state.queues.set(key, queue)
+    const queue = state.queues.get(queueKey) ?? { items: [], pending: false }
+    state.queues.set(queueKey, queue)
     queue.items.push(item)
     if (queue.pending) return
     const now = scheduler.now()
     const due = Math.max(
       now + COALESCE_MS,
       state.startedAt + START_DELAY_MS,
-      queue.quietUntil,
+      state.quietUntil,
     )
-    // Unrefed, so a queued toast never keeps `opencode run` alive.
-    scheduler.setTimeout(() => detach(() => flush(queue)), due - now).unref()
-    queue.pending = true
+    schedule(queue, due - now)
+  }
+
+  const discard = (): void => {
+    const queue = state.queues.get(queueKey)
+    if (queue === undefined) return
+    for (const item of queue.items) {
+      if (item.owner === owner) releaseDiagnostic(item.identity, directory)
+    }
+    const others = queue.items.filter((item) => item.owner !== owner)
+    queue.items.splice(0, queue.items.length, ...others)
+    // Its timer sends through this sink's client, so a later load starts anew.
+    if (others.length === 0) state.queues.delete(queueKey)
   }
 
   const toast = (line: string, notice: DiagnosticNotice): void => {
@@ -253,6 +296,8 @@ export function createV1Diagnostics(
     enqueue({
       stopped: notice.noticeClass === 'degraded',
       text: toastText(line, notice.toast, { homeDir, directory }),
+      identity: notice.identity,
+      owner,
     })
   }
 
@@ -280,5 +325,6 @@ export function createV1Diagnostics(
   return {
     warn: sink((line) => console.warn(line)),
     error: sink((line) => console.error(line)),
+    discard: () => detach(discard),
   }
 }

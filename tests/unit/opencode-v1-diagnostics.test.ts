@@ -227,6 +227,24 @@ describe('isInteractiveScreen', () => {
     ).toBe(true)
   })
 
+  test('is not a --mini that follows the -- separator', () => {
+    expect(
+      isInteractiveScreen({
+        isMainThread: true,
+        argv: ['opencode', 'run', '--', '--mini'],
+      }),
+    ).toBe(false)
+  })
+
+  test('is a --mini that comes before the -- separator', () => {
+    for (const argv of [
+      ['opencode', '--mini'],
+      ['opencode', '--mini', '--', 'x'],
+    ]) {
+      expect(isInteractiveScreen({ isMainThread: true, argv })).toBe(true)
+    }
+  })
+
   test('is neither run nor serve', () => {
     for (const command of ['run', 'serve']) {
       expect(
@@ -431,7 +449,7 @@ describe('v1 diagnostics outside an interactive screen', () => {
 })
 
 describe('v1 toast pacing', () => {
-  test('keeps queues and pacing per project directory, sent with that directory', () => {
+  test('queues per project directory and sends each with its own directory', () => {
     const scheduler = fakeScheduler()
     const host = fakeClient()
     const other = path.join(root, 'other')
@@ -440,11 +458,81 @@ describe('v1 toast pacing', () => {
 
     first.warn('[systematic] `a` is ignored.', fixable('a'))
     second.warn('[systematic] `a` is ignored.', fixable('a'))
-    scheduler.advance(5_000)
+    scheduler.advance(13_000)
 
     expect(host.toasts.map((toast) => toast.query.directory)).toEqual([
       projectDir,
       other,
+    ])
+  })
+
+  test('sends the toasts of two projects at least eight seconds apart', () => {
+    const scheduler = fakeScheduler()
+    const host = fakeClient()
+    const other = path.join(root, 'other')
+    sink({ client: host.client, scheduler }).warn('a', fixable('a'))
+    sink({ client: host.client, scheduler, directory: other }).warn(
+      'b',
+      fixable('b'),
+    )
+
+    scheduler.advance(5_000)
+    expect(host.toasts.map((toast) => toast.body.message)).toEqual([
+      `a. ${POINTER}`,
+    ])
+    scheduler.advance(7_999)
+    expect(host.toasts).toHaveLength(1)
+    scheduler.advance(1)
+    expect(host.toasts.map((toast) => toast.body.message)).toEqual([
+      `a. ${POINTER}`,
+      `b. ${POINTER}`,
+    ])
+    expect(scheduler.pending()).toEqual([])
+  })
+
+  test('paces a second copy of the module by the same clock', async () => {
+    const specifier = '../../src/lib/opencode-v1-diagnostics.ts?second-copy'
+    const copy = (await import(specifier)) as {
+      createV1Diagnostics: typeof createV1Diagnostics
+    }
+    expect(copy.createV1Diagnostics).not.toBe(createV1Diagnostics)
+    const scheduler = fakeScheduler()
+    const host = fakeClient()
+    sink({ client: host.client, scheduler }).warn('a', fixable('a'))
+    scheduler.advance(5_000)
+
+    copy
+      .createV1Diagnostics({
+        client: host.client,
+        directory: path.join(root, 'other'),
+        scheduler,
+        interactive: () => true,
+      })
+      .warn('b', fixable('b'))
+    scheduler.advance(7_999)
+    expect(host.toasts).toHaveLength(1)
+    scheduler.advance(1)
+    expect(host.toasts).toHaveLength(2)
+  })
+
+  test('gathers what arrives while another project holds the screen', () => {
+    const scheduler = fakeScheduler()
+    const host = fakeClient()
+    const other = sink({
+      client: host.client,
+      scheduler,
+      directory: path.join(root, 'other'),
+    })
+    sink({ client: host.client, scheduler }).warn('a', fixable('a'))
+    other.warn('b', fixable('b'))
+    scheduler.advance(9_000)
+
+    other.warn('c', fixable('c'))
+    scheduler.advance(60_000)
+
+    expect(host.toasts.map((toast) => toast.body.message)).toEqual([
+      `a. ${POINTER}`,
+      `2 problems, most serious: b. ${POINTER}`,
     ])
   })
 
@@ -656,6 +744,92 @@ describe('v1 diagnostics when the host misbehaves', () => {
     scheduler.advance(5_000)
 
     expect(seen).toEqual(['app', 'tui'])
+  })
+})
+
+describe('v1 toasts of a startup that throws', () => {
+  /** A custom bootstrap file that is a directory: reading it throws. */
+  function writeFailingSetup(): string {
+    const notAFile = path.join(root, 'not-a-file')
+    fs.mkdirSync(notAFile, { recursive: true })
+    writeUserConfig({
+      workflow_guard: true,
+      bootstrap: { enabled: true, file: notAFile },
+    })
+    return notAFile
+  }
+
+  const failureOf = (run: () => unknown): Promise<NodeJS.ErrnoException> =>
+    Promise.resolve()
+      .then(run)
+      .then(
+        () => {
+          throw new Error('expected a failure')
+        },
+        (error: NodeJS.ErrnoException) => error,
+      )
+
+  test('sends none, keeps the log entry and rethrows the same error', async () => {
+    const notAFile = writeFailingSetup()
+    const expected = await failureOf(() => fs.readFileSync(notAFile, 'utf8'))
+    const scheduler = fakeScheduler()
+    const host = fakeClient()
+
+    const failure = await failureOf(() => startPlugin(host.client, scheduler))
+    scheduler.advance(60_000)
+
+    expect(failure.code).toBe('EISDIR')
+    expect(failure.message).toBe(expected.message)
+    expect(host.toasts).toEqual([])
+    expect(host.logs.map((entry) => entry.message)).toEqual([
+      expect.stringContaining('`workflow_guard`'),
+    ])
+  })
+
+  test('leaves the problem for a later startup that succeeds', async () => {
+    writeFailingSetup()
+    const scheduler = fakeScheduler()
+    const host = fakeClient()
+    await failureOf(() => startPlugin(host.client, scheduler))
+
+    writeUserConfig({ workflow_guard: true })
+    await startPlugin(host.client, scheduler)
+    scheduler.advance(60_000)
+
+    expect(host.toasts).toHaveLength(1)
+    expect(host.toasts[0]?.body.message).toStartWith('`workflow_guard` ')
+  })
+
+  test('does not take the toasts of an earlier startup with it', async () => {
+    writeUserConfig({ workflow_guard: true })
+    const scheduler = fakeScheduler()
+    const host = fakeClient()
+    await startPlugin(host.client, scheduler)
+
+    writeFailingSetup()
+    await failureOf(() => startPlugin(host.client, scheduler))
+    scheduler.advance(60_000)
+
+    expect(host.toasts).toHaveLength(1)
+  })
+
+  test('drops only what the discarding sink queued, and frees those claims', () => {
+    const scheduler = fakeScheduler()
+    const host = fakeClient()
+    const kept = sink({ client: host.client, scheduler })
+    const dropped = sink({ client: host.client, scheduler })
+    kept.warn('a', fixable('a'))
+    dropped.warn('b', fixable('b'))
+
+    dropped.discard()
+    scheduler.advance(5_000)
+    kept.warn('b', fixable('b'))
+    scheduler.advance(60_000)
+
+    expect(host.toasts.map((toast) => toast.body.message)).toEqual([
+      `a. ${POINTER}`,
+      `b. ${POINTER}`,
+    ])
   })
 })
 

@@ -6,6 +6,7 @@ import {
   diagnosticNotice,
   emitDiagnostic,
   MAX_CLAIMED_DIAGNOSTICS,
+  releaseDiagnostic,
   resetDiagnosticClaims,
 } from '../../src/lib/diagnostics.js'
 
@@ -67,6 +68,17 @@ describe('claimDiagnostic', () => {
     expect(claimDiagnostic(problem, PROJECT)).toBe(true)
     expect(claimDiagnostic(problem, PROJECT)).toBe(false)
     expect(claimDiagnostic(problem, '/work/other')).toBe(true)
+    expect(claimDiagnostic(problem, '/work/other')).toBe(false)
+  })
+
+  test('can be claimed again once released, for that project alone', () => {
+    const problem = identity('workflow_guard')
+    claimDiagnostic(problem, PROJECT)
+    claimDiagnostic(problem, '/work/other')
+
+    releaseDiagnostic(problem, PROJECT)
+
+    expect(claimDiagnostic(problem, PROJECT)).toBe(true)
     expect(claimDiagnostic(problem, '/work/other')).toBe(false)
   })
 

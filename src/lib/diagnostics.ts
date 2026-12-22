@@ -124,6 +124,14 @@ export function claimDiagnostic(
   return true
 }
 
+/** Let a problem be claimed again: what it was claimed for never happened. */
+export function releaseDiagnostic(
+  identity: DiagnosticIdentity,
+  projectDirectory: string,
+): void {
+  claimedKeys().delete(diagnosticKey(identity, projectDirectory))
+}
+
 /** Forget every claim. For tests. */
 export function resetDiagnosticClaims(): void {
   Reflect.deleteProperty(globalThis, CLAIMS_KEY)

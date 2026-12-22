@@ -18,6 +18,7 @@ import { createConfigHandler } from './config-handler.js'
 import {
   createV1Diagnostics,
   type V1DiagnosticClient,
+  type V1Diagnostics,
   type V1DiagnosticsOptions,
 } from './opencode-v1-diagnostics.js'
 import { createSearchTool, isSearchEnabled } from './search-tool.js'
@@ -95,18 +96,15 @@ const getPackageVersion = (packageJsonPath: string): string => {
   }
 }
 
-/**
- * OpenCode v1 adapter: wires the shared core into the five v1 hooks. Its output is
- * pinned byte for byte by the v1 golden tests.
- */
-export const createOpenCodeV1Hooks = async (
+/** Builds the hooks. Nothing here waits, so a failure is thrown from the call. */
+const buildV1Hooks = (
   { client, directory }: PluginInput,
   {
     packageRoot,
     lookupDeadlineMs = DEFAULT_LOOKUP_DEADLINE_MS,
-    diagnostics: diagnosticSeams,
   }: OpenCodeV1Deps,
-): Promise<Hooks> => {
+  diagnostics: V1Diagnostics,
+): Hooks => {
   const bundledSkillsDir = path.join(packageRoot, 'skills')
   const bundledAgentsDir = path.join(packageRoot, 'agents')
   const bundledCommandsDir = path.join(packageRoot, 'commands')
@@ -115,11 +113,6 @@ export const createOpenCodeV1Hooks = async (
   let hasLoggedInit = false
   let userOutputLimitSet = false
   const skillOutputStore = createSkillOutputStore()
-  const diagnostics = createV1Diagnostics({
-    ...diagnosticSeams,
-    client: client as unknown as V1DiagnosticClient,
-    directory,
-  })
   const { config } = loadConfigWithSources(directory, {
     warningSink: diagnostics.warn,
   })
@@ -345,4 +338,26 @@ export const createOpenCodeV1Hooks = async (
   }
 
   return hooks
+}
+
+/**
+ * OpenCode v1 adapter: wires the shared core into the five v1 hooks. Its output is
+ * pinned byte for byte by the v1 golden tests.
+ */
+export const createOpenCodeV1Hooks = async (
+  input: PluginInput,
+  deps: OpenCodeV1Deps,
+): Promise<Hooks> => {
+  const diagnostics = createV1Diagnostics({
+    ...deps.diagnostics,
+    client: input.client as unknown as V1DiagnosticClient,
+    directory: input.directory,
+  })
+  try {
+    return buildV1Hooks(input, deps, diagnostics)
+  } catch (error) {
+    // A plugin that did not start toasts nothing from the attempt.
+    diagnostics.discard()
+    throw error
+  }
 }
