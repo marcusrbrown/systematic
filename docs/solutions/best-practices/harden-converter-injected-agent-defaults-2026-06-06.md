@@ -21,7 +21,7 @@ tags:
 
 ## Context
 
-Current state: there is no runtime temperature inference. Every bundled agent declares an explicit frontmatter `temperature`, and `applyAgentOverlays` (`src/lib/asset-plan.ts`) applies only an effective overlay `temperature` (user and project config). The content-integrity temperature check (`checkAgentTemperature` in `scripts/content-integrity.ts`) requires a finite-number `temperature` in every bundled agent's frontmatter.
+Current state: there is no runtime temperature inference. Every bundled agent except `sketcher` declares an explicit frontmatter `temperature` (`sketcher` sets none, so the host and provider default applies), and `applyAgentOverlays` (`src/lib/asset-plan.ts`) applies only an effective overlay `temperature` (user and project config). The content-integrity temperature check (`checkAgentTemperature` in `scripts/content-integrity.ts`) requires a finite-number `temperature` in every bundled agent's frontmatter except `sketcher`'s (it skips `SKETCHER_AGENT`).
 
 History: before v2.29.0, `temperature` was computed for every agent from a name/description regex (`inferBuiltInTemperature`, since removed) and the config hook unconditionally overwrote any explicit `temperature:` in agent frontmatter with that inferred value. The v3.0.0 plan removed a CLI converter the runtime depended on, so the resolved value was first made explicit and source-visible. The same shape applied earlier to agent `mode` (v2.27.0); `temperature` was the second instance (v2.29.0).
 
