@@ -72,7 +72,7 @@ Decided during planning (owner rulings, 2026-12-22):
 
 ### Deferred to Separate Tasks
 
-- The `sketcher.extra_tools` reports (#1813) are classified in Phase 2 with the other v2 diagnostics. If #1813 has not merged when Unit 5 starts, they are classified in whichever PR lands second.
+- None for the `sketcher.extra_tools` reports: #1813 merged before this work started, so its two reports (a named tool that is not offered, and a removed direct-only MCP server) are classified in Unit 5 with the other v2 diagnostics. Both are `fixable`.
 - A v2 floor CI job: not planned (#1737 is closed). Floor runs here are local.
 
 ## Context & Research
@@ -119,7 +119,7 @@ Research files, outside the repository: `~/.cache/systematic-scratch/freehand/vi
   "schema_version": 2,
   "verdict": "extend",
   "scope": "src/, scripts/, skills/, .opencode/, .agents/ of the systematic repository",
-  "freshness": { "vcs_reference": "9dc2499a92404c0e35d8b0c40bbeea933a0492e8" },
+  "freshness": { "vcs_reference": "1044056c842d7a4f9f5f84ed92b36ce70136b844" },
   "budget": { "max_search_passes": 5, "max_candidate_inspections": 14, "exhausted": false },
   "candidates": [
     { "path_or_symbol": "src/lib/opencode-v2.ts:reportDiagnostic / V2InstallInput.report", "description": "Writes one `systematic:`-prefixed diagnostic line to server stderr; installers receive it as `report`.", "disposition": "extend" },
