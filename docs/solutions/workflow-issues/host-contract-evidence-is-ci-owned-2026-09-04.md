@@ -2,7 +2,7 @@
 title: "Host-contract evidence is CI-owned: nobody re-runs the suite by hand"
 module: ".github/workflows/main.yaml host-contract jobs + scripts/host-contract-guard.ts + scripts/lib/opencode-pin.ts"
 date: 2026-09-04
-last_updated: 2026-11-16
+last_updated: 2026-12-18
 problem_type: workflow_issue
 component: testing_framework
 severity: medium
@@ -101,11 +101,16 @@ the suite.
 
 ## Guidance
 
-**A Renovate OpenCode bump is complete when the required `host-contract` job
-is green on that PR. Nothing else re-proves the claim, and nothing else needs
-to.** There is no follow-up command to run, no pass count to transcribe into a
-doc, and no background process to babysit — the job already did that, against
-the exact pin the PR proposes, on a clean checkout.
+**A Renovate OpenCode bump is proven at the pin it proposes when the required
+`host-contract` job is green on that PR. Nothing else re-proves that, and
+nothing else needs to.** There is no follow-up command to run, no pass count to
+transcribe into a doc, and no background process to babysit — the job already
+did that, against the exact pin the PR proposes, on a clean checkout.
+
+CI proves the current pin only. The host jobs run the v1 floor, the current v1
+pin and the current v2 pin; no job runs the v2 floor. The v2 floor, and the
+older side of an assertion gated on a host version, are checked by a local run
+(see [`assert-per-host-version-on-a-pin-bump-2026-12-18.md`](../best-practices/assert-per-host-version-on-a-pin-bump-2026-12-18.md)).
 
 **Green is evidence only when the suite actually ran.** A skipped required
 check reads as passing, so the aggregator always runs, and it states its own
@@ -272,7 +277,8 @@ required job already does on every relevant PR.
 ### Right: let the required job be the evidence
 
 Open the Renovate PR, wait for `Host Contract` to report a conclusion. Green
-means the bump is proven at the new pin; red means the guard, the
+means the bump is proven at the new pin, not at the v2 floor or on the older side
+of a version-gated assertion (a local run checks those); red means the guard, the
 module-scope throw, or a real test assertion caught something, and the PR is
 not ready to merge until it is fixed.
 

@@ -6,6 +6,7 @@ module: content-integrity
 problem_type: best_practice
 component: tooling
 severity: medium
+last_updated: 2026-12-18
 applies_when:
   - "A new or tightened fail-closed gate rejects pre-existing content"
   - "The proposed remedy is an allowlist, exemption, or suppression entry"
@@ -27,11 +28,11 @@ A new fail-closed gate, `checkDispatchIdentifiers` in `scripts/content-integrity
 
 It immediately failed on `skills/using-systematic/references/opencode-profile.md`, which demonstrated dispatch with `explorer` and `fixer`. The first response was to add an allowlist constant so those values would pass.
 
-That was the wrong branch. Neither agent ships in this package:
+That was the wrong branch. Neither agent shipped in this package when the gate landed. `agents/research/explorer.md` and `agents/workflow/fixer.md` exist in the package today; the check below is what decides, not the answer it gave then:
 
 ```bash
 ls agents/*/explorer.md agents/*/fixer.md
-# No such file or directory
+# No such file or directory (at the commit where the gate landed)
 ```
 
 They came from the maintainer's own OpenCode configuration. The examples worked when *he* read them and failed for everyone else — a reader without those agents would copy the snippet and get an unresolvable dispatch. The gate was right; the content was wrong.

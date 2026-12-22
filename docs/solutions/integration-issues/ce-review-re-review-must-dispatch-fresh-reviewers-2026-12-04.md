@@ -12,6 +12,7 @@ root_cause: wrong_api
 resolution_type: documentation_update
 severity: high
 tags: [ce-review, subagent-dispatch, session-reuse, continuation, re-review, async-dispatch, fro-bot-agent]
+last_updated: 2026-12-18
 ---
 
 # A ce:review re-review must dispatch fresh reviewers; the re-ask is keyed to the pass, not the turn
@@ -41,6 +42,8 @@ On a re-review, ce:review continued the previous pass's reviewer sessions by the
 `skills/ce-review/SKILL.md` ("Re-ask a rejected return") and `skills/ce-review/references/pipeline-invocation.md`:
 
 > Only a persona this pass dispatched is re-asked; an id from an earlier review pass is never a continuation target. The id recorded at this pass's dispatch stays valid when the return arrives in a later turn.
+
+That holds for a child whose dispatch returns an id. A child started with Code Mode `agent()` returns no session id, so there is no task id or `sessionID` to record and the re-ask is not available for it ([a host-wide flag enabled for one agent changes every agent's request](../best-practices/enabling-a-host-flag-for-one-agent-changes-every-agent-2026-12-18.md)).
 
 No test pins these sentences; review checks them. `tests/process/ce-review-reask-contract.test.ts` covers the helper behind them: a rejected return, a corrected return and a return with no continuation each run through the real `screen`, `prepare` and `finalize` phases.
 
