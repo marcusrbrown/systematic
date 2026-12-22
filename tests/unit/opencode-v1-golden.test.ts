@@ -975,6 +975,7 @@ const KNOWN_INTERNAL_AGENT_SIGNATURES = [
   'You are a title generator',
   'You are a helpful AI assistant tasked with summarizing conversations',
   'Summarize what was done in this conversation',
+  'You are a context summarization agent',
 ]
 
 async function runSystemTransform(
@@ -995,7 +996,7 @@ async function runSystemTransform(
 }
 
 describe('opencode v1 system transform: internal-agent skip (real hook)', () => {
-  test('the signature constant still contains the three known internal-agent prompts', () => {
+  test('the signature constant still contains the four known internal-agent prompts', () => {
     expect(INTERNAL_AGENT_SIGNATURES).toEqual(
       expect.arrayContaining(KNOWN_INTERNAL_AGENT_SIGNATURES),
     )
@@ -1029,6 +1030,15 @@ describe('opencode v1 system transform: internal-agent skip (real hook)', () => 
       }
     })
   }
+
+  test("skips the bootstrap for the host's compaction agent prompt", async () => {
+    // The opening of OpenCode v1's `agent/prompt/compaction.txt`.
+    const result = await runSystemTransform('compaction-agent', [
+      'You are a context summarization agent. You are given a conversation between a user and an agent. Your goal is to produce a structured summary matching the format specified so another coding agent can continue the work.',
+    ])
+    expect(result.injected).toBe(false)
+    expect(result.after).toEqual(result.before)
+  })
 
   test('a signature in a later system entry still skips (parts are joined before matching)', async () => {
     const result = await runSystemTransform('later-entry', [

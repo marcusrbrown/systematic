@@ -236,6 +236,46 @@ function startDelegatedSearchModel(
 }
 
 /**
+ * A scripted model that records every request and answers each with plain
+ * text. A compaction request offers no tools, so the programmable server, which
+ * counts a tool-less request as a title and drops it, cannot see one.
+ */
+function startRecordingModel(): ScriptedModelServer & {
+  readonly requests: ProbeChatRequest[]
+} {
+  const requests: ProbeChatRequest[] = []
+  const server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      if (
+        request.method !== 'POST' ||
+        !request.url.endsWith('/chat/completions')
+      ) {
+        return new Response('not found', { status: 404 })
+      }
+      requests.push((await request.json()) as ProbeChatRequest)
+      const chunks = scriptedResponseChunks(
+        { text: 'done' },
+        'v1-recording-response',
+        Math.floor(Date.now() / 1000),
+      )
+      const sse = [
+        ...chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`),
+        'data: [DONE]\n\n',
+      ].join('')
+      return new Response(new TextEncoder().encode(sse), {
+        headers: { 'Content-Type': 'text/event-stream' },
+      })
+    },
+  })
+  return {
+    url: `http://localhost:${server.port}/v1`,
+    stop: () => server.stop(true),
+    requests,
+  }
+}
+
+/**
  * Runs the parent through `opencode run`, with the scripted parent dispatching
  * the learnings researcher by `task`. Returns what the run printed and what
  * the model saw. The researcher child is told apart from the parent by the
@@ -843,6 +883,74 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
         TIMEOUT_MS * 2,
       )
     })
+
+    // The compaction agent is a host-internal agent: its request gets no
+    // bootstrap, while the same session's ordinary turn does.
+    test(
+      'a compaction request carries no bootstrap, and the ordinary request in the same session does',
+      async () => {
+        const { pluginUrl } = extractPackagedPlugin(fixture)
+        const project = fs.realpathSync(fixture.projectDir)
+        const model = startRecordingModel()
+        const server = await startOpencodeServer(
+          fixture,
+          withScriptedProvider(
+            JSON.stringify({
+              plugin: [pluginUrl],
+              snapshot: false,
+              model: `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}`,
+            }),
+            model.url,
+          ),
+        )
+        try {
+          const client = createOpencodeClient({
+            baseUrl: server.url,
+            directory: project,
+          })
+          // A titled session makes the host send no title request.
+          const created = await client.session.create({
+            directory: project,
+            title: 'compaction',
+          })
+          const sessionID = created.data?.id
+          if (sessionID === undefined) throw new Error('no session id')
+          const scripted = {
+            providerID: SCRIPTED_PROVIDER_ID,
+            modelID: SCRIPTED_MODEL_ID,
+          }
+          const prompted = await client.session.prompt({
+            sessionID,
+            directory: project,
+            model: scripted,
+            parts: [{ type: 'text', text: 'Say done.' }],
+          })
+          expect(prompted.error).toBeUndefined()
+          const summarized = await client.session.summarize({
+            sessionID,
+            directory: project,
+            ...scripted,
+          })
+          expect(summarized.error).toBeUndefined()
+
+          const systems = model.requests.map((body) =>
+            chatMessagesWithRole(body, 'system').join('\n'),
+          )
+          const isCompaction = (system: string): boolean =>
+            system.includes('You are a context summarization agent')
+          const compaction = systems.filter(isCompaction)
+          const ordinary = systems.filter((system) => !isCompaction(system))
+          expect(compaction).toHaveLength(1)
+          expect(ordinary).toHaveLength(1)
+          expect(ordinary[0]).toContain('<SYSTEMATIC_WORKFLOWS>')
+          expect(compaction[0]).not.toContain('<SYSTEMATIC_WORKFLOWS>')
+        } finally {
+          await server.stop()
+          model.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
 
     // AE8: the orchestrator is the default agent and its
     // system prefix is the same bytes on every request of a multi-turn
