@@ -1815,27 +1815,34 @@ describe('durable skill output: restore on a store miss', () => {
   })
 
   test('in one process, the loads that memory dropped are looked for once, not on every request', async () => {
-    const storage = createFakeStorage()
-    const host = await setup(undefined, { storage })
-    const tool = await registeredTool(host)
-    const full = new Map<string, string>()
-    for (const callID of LOADS) {
-      const loaded = await tool.execute(
-        { name: UNDER_LIMIT_SKILL },
-        toolContext({ sessionID: 's', id: callID }),
-      )
-      full.set(callID, loaded.content ?? '')
-    }
-    const hook = contextHook(host)
-    const reads: number[] = []
+    // Loads in one millisecond would let storage and memory drop different calls.
+    let clock = Date.now()
+    const now = spyOn(Date, 'now').mockImplementation(() => clock++)
+    try {
+      const storage = createFakeStorage()
+      const host = await setup(undefined, { storage })
+      const tool = await registeredTool(host)
+      const full = new Map<string, string>()
+      for (const callID of LOADS) {
+        const loaded = await tool.execute(
+          { name: UNDER_LIMIT_SKILL },
+          toolContext({ sessionID: 's', id: callID }),
+        )
+        full.set(callID, loaded.content ?? '')
+      }
+      const hook = contextHook(host)
+      const reads: number[] = []
 
-    for (let request = 0; request < 3; request++) {
-      storage.calls.length = 0
-      await hook(historyOf(LOADS, (callID) => full.get(callID) ?? ''))
-      reads.push(storageReads(storage))
-    }
+      for (let request = 0; request < 3; request++) {
+        storage.calls.length = 0
+        await hook(historyOf(LOADS, (callID) => full.get(callID) ?? ''))
+        reads.push(storageReads(storage))
+      }
 
-    expect(reads).toEqual([8, 0, 0])
+      expect(reads).toEqual([8, 0, 0])
+    } finally {
+      now.mockRestore()
+    }
   })
 
   test('a new process with the same storage restores a cut skill in full, as the same kind', async () => {
