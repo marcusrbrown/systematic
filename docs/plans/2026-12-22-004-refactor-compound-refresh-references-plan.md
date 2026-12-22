@@ -135,7 +135,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
 
 ## Implementation Units
 
-- [ ] **Unit 1: Investigation and classification**
+- [x] **Unit 1: Investigation and classification**
 
 **Goal:** The investigation, document-set, subagent and classification text lives in one file, read before the first investigation.
 
