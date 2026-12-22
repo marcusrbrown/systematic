@@ -19,7 +19,8 @@ import { isRecord } from './validation.js'
  * text holds the bundled agent's composed prompt. A request whose agent has
  * another name, or a `sketcher` with a prompt of the user's own, is left
  * completely alone. For a bundled `sketcher` request the hook keeps only the
- * tool keys the configured setting selects, cuts Systematic's bootstrap entry
+ * tool keys that `sketcher.tools` selects and the ids `sketcher.extra_tools`
+ * lists, cuts Systematic's bootstrap entry
  * and the host's skills entry from the system text, and, for `shell`, cuts the
  * Code Mode catalog, the Code Mode agents guide and the MCP server instructions
  * too, which that agent cannot use; their update messages are not cut. Entries
@@ -38,6 +39,11 @@ import { isRecord } from './validation.js'
  * A setting the host cannot offer is reported once per session and nothing
  * stands in for it. The one exception is `both` where the shell lives inside
  * `execute`: that is `execute` alone, with no report.
+ *
+ * A listed id is kept only when the request already offers it as a direct
+ * tool; the hook adds none. Ids match literally. A listed id the request does
+ * not offer is reported once per session per id, apart from the report of the
+ * setting above. The instruction cuts follow `sketcher.tools` alone.
  *
  * On a `context` request the hook also inserts one meter line per finished
  * `sketcher` step into the request's messages, built from the stored steps and never written to the
@@ -81,6 +87,8 @@ export interface SketcherDecision {
   cutKeys: readonly string[]
   /** Why the setting cannot be offered as written, when it cannot. */
   diagnostic?: string
+  /** The `extra_tools` ids the request does not offer, each once; absent when there are none. */
+  missing?: readonly string[]
 }
 
 export interface SketcherRequestFacts {
@@ -90,6 +98,8 @@ export interface SketcherRequestFacts {
   /** The tool keys the host built for the request. */
   toolKeys: readonly string[]
   tools: SketcherTools
+  /** The user's `sketcher.extra_tools` ids. Read only: it can be the default config's own array. */
+  extraTools: readonly string[]
   /** The bundled agent's composed system text. */
   composed: string
 }
@@ -136,6 +146,22 @@ function selectTools(
   }
 }
 
+/** The selection with each listed id the request offers added, and the listed ids it does not offer. */
+function withExtraTools(
+  selected: ReturnType<typeof selectTools>,
+  extraTools: readonly string[],
+  toolKeys: readonly string[],
+): Pick<SketcherDecision, 'keep' | 'diagnostic' | 'missing'> {
+  const named = [...new Set(extraTools)]
+  const offered = named.filter((id) => toolKeys.includes(id))
+  const missing = named.filter((id) => !toolKeys.includes(id))
+  return {
+    ...selected,
+    keep: [...new Set([...selected.keep, ...offered])],
+    ...(missing.length > 0 ? { missing } : {}),
+  }
+}
+
 /**
  * What to do to one request, or `undefined` when the request is not a bundled
  * `sketcher` request and must be left alone. Pure.
@@ -145,7 +171,11 @@ export function decideSketcherRequest(
 ): SketcherDecision | undefined {
   if (facts.agent !== SKETCHER_AGENT) return undefined
   if (!carriesComposedText(facts.systemTexts, facts.composed)) return undefined
-  const selected = selectTools(facts.tools, facts.toolKeys)
+  const selected = withExtraTools(
+    selectTools(facts.tools, facts.toolKeys),
+    facts.extraTools,
+    facts.toolKeys,
+  )
   const always = [
     SKETCHER_BOOTSTRAP_INSTRUCTION_KEY,
     SKILL_GUIDANCE_INSTRUCTION_KEY,
@@ -340,6 +370,35 @@ function meterTarget(
   return { sessionID, messages }
 }
 
+function notOffered(ids: readonly string[], executeKept: boolean): string {
+  // Quoted, so an id with stray whitespace shows as it was written.
+  const named = ids.map((id) => JSON.stringify(id)).join(', ')
+  const message = `sketcher.extra_tools names ${named}, not offered as a direct tool on this request; nothing is substituted`
+  if (!executeKept) return message
+  return `${message}; ${ids.length === 1 ? 'it' : 'they'} may be reachable through execute`
+}
+
+/** Like `oncePerSession`, but once per session for each name: one message covers the names not yet reported. */
+function oncePerSessionAndName(report: (message: string) => void) {
+  const reported = new Map<string, Set<string>>()
+  return (
+    sessionID: string,
+    names: readonly string[],
+    message: (fresh: readonly string[]) => string,
+  ): void => {
+    const seen = reported.get(sessionID) ?? new Set<string>()
+    const fresh = names.filter((name) => !seen.has(name))
+    if (fresh.length === 0) return
+    for (const name of fresh) seen.add(name)
+    reported.set(sessionID, seen)
+    if (reported.size > REMEMBERED_SESSIONS) {
+      const oldest = reported.keys().next().value
+      if (oldest !== undefined) reported.delete(oldest)
+    }
+    report(message(fresh))
+  }
+}
+
 function oncePerSession(report: (message: string) => void) {
   const reported = new Set<string>()
   return (sessionID: string, message: string): void => {
@@ -367,8 +426,9 @@ export const installSketcher: V2Installer = async ({
   if (composed === undefined) {
     throw new Error('the sketcher agent has no composed prompt')
   }
-  const { tools } = snapshot.config.sketcher
+  const { tools, extra_tools: extraTools } = snapshot.config.sketcher
   const reportOnce = oncePerSession(report)
+  const reportMissingOnce = oncePerSessionAndName(report)
   const reportMeterOnce = oncePerSession(report)
   // A model's window is kept once a model list has answered; a failed list is not kept, so the next request asks again.
   const windowCache = new Map<string, number | undefined>()
@@ -475,16 +535,22 @@ export const installSketcher: V2Installer = async ({
       systemTexts: systemTextsOf(event.system),
       toolKeys: Object.keys(toolMap),
       tools,
+      extraTools,
       composed,
     })
     if (decision === undefined) return false
     keepOnly(toolMap, decision.keep)
     cutInstructionEntries(event.system, decision.cutKeys)
     cutHostUpdateMessages(event.messages)
+    const sessionID = typeof event.sessionID === 'string' ? event.sessionID : ''
     if (decision.diagnostic !== undefined) {
-      const sessionID =
-        typeof event.sessionID === 'string' ? event.sessionID : ''
       reportOnce(sessionID, decision.diagnostic)
+    }
+    if (decision.missing !== undefined) {
+      const executeKept = decision.keep.includes(EXECUTE_TOOL)
+      reportMissingOnce(sessionID, decision.missing, (ids) =>
+        notOffered(ids, executeKept),
+      )
     }
     return true
   }

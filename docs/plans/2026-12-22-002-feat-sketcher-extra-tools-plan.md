@@ -155,7 +155,7 @@ This deliberately extends the December requirements for `sketcher`, which said "
 **Verification:**
 - `bun run surfaces:affected --run` then `bun run surfaces:drift` pass with the regenerated schema and reference.
 
-- [ ] **Unit 2: Keep the named tools and report the missing ones**
+- [x] **Unit 2: Keep the named tools and report the missing ones**
 
 **Goal:** A bundled `sketcher` request keeps each listed id it is offered and reports each one it is not.
 

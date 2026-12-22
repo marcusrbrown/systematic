@@ -116,13 +116,18 @@ const systemTexts = (system: readonly Part[]): string[] =>
 function decide(
   tools: SketcherTools,
   toolKeys: readonly string[],
-  overrides: { agent?: string; system?: readonly Part[] } = {},
+  overrides: {
+    agent?: string
+    system?: readonly Part[]
+    extraTools?: readonly string[]
+  } = {},
 ) {
   return decideSketcherRequest({
     agent: overrides.agent ?? 'sketcher',
     systemTexts: systemTexts(overrides.system ?? standardSystem()),
     toolKeys,
     tools,
+    extraTools: overrides.extraTools ?? [],
     composed: COMPOSED,
   })
 }
@@ -212,6 +217,101 @@ describe('decideSketcherRequest: the tools a setting keeps', () => {
     const decision = decide('both', ['read'])
     expect(decision?.keep).toEqual([])
     expect(decision?.diagnostic).toBeDefined()
+  })
+})
+
+describe('decideSketcherRequest: the extra tools a user names', () => {
+  const OFFERED = ['shell', 'question', 'read']
+  const kept = (decision: ReturnType<typeof decide>) =>
+    [...(decision?.keep ?? [])].sort()
+
+  test('keeps a listed id the request offers beside the selected tool', () => {
+    const decision = decide('shell', OFFERED, { extraTools: ['question'] })
+    expect(kept(decision)).toEqual(['question', 'shell'])
+    expect(decision?.missing).toBeUndefined()
+    expect(decision?.diagnostic).toBeUndefined()
+  })
+
+  test.each([
+    ['shell', ['shell', 'execute', 'read'], ['shell']],
+    ['execute', ['shell', 'execute', 'read'], ['execute']],
+    ['both', ['shell', 'execute', 'read'], ['shell', 'execute']],
+    ['both', ['execute', 'read'], ['execute']],
+  ] as const)(
+    'with an empty list the decision for %s over %j is the base selection alone',
+    (tools, toolKeys, keep) => {
+      const always = [
+        SKETCHER_BOOTSTRAP_INSTRUCTION_KEY,
+        SKILL_GUIDANCE_INSTRUCTION_KEY,
+      ]
+      expect(decide(tools, toolKeys, { extraTools: [] })).toStrictEqual({
+        keep: [...keep],
+        cutKeys:
+          tools === 'shell'
+            ? [
+                ...always,
+                CODEMODE_INSTRUCTION_KEY,
+                CODEMODE_AGENTS_INSTRUCTION_KEY,
+                MCP_GUIDANCE_INSTRUCTION_KEY,
+              ]
+            : always,
+      })
+    },
+  )
+
+  test('duplicates and an id the selection already keeps add nothing', () => {
+    const decision = decide('shell', OFFERED, {
+      extraTools: ['question', 'question', 'shell'],
+    })
+    expect(kept(decision)).toEqual(['question', 'shell'])
+    expect(decision?.missing).toBeUndefined()
+  })
+
+  test('an id listed twice and not offered is missing once', () => {
+    const decision = decide('shell', OFFERED, {
+      extraTools: ['gone', 'gone'],
+    })
+    expect(decision?.missing).toEqual(['gone'])
+  })
+
+  test.each(['Question', ' question', 'question '])(
+    'matching is literal: %j is not question',
+    (id) => {
+      const decision = decide('shell', OFFERED, { extraTools: [id] })
+      expect(kept(decision)).toEqual(['shell'])
+      expect(decision?.missing).toEqual([id])
+    },
+  )
+
+  test('keeps the offered ids and names the others, in list order', () => {
+    const decision = decide('shell', OFFERED, {
+      extraTools: ['b_gone', 'read', 'a_gone'],
+    })
+    expect(kept(decision)).toEqual(['read', 'shell'])
+    expect(decision?.missing).toEqual(['b_gone', 'a_gone'])
+  })
+
+  test('keeping execute under shell cuts what shell cuts', () => {
+    const toolKeys = ['shell', 'execute']
+    const decision = decide('shell', toolKeys, { extraTools: ['execute'] })
+    expect(kept(decision)).toEqual(['execute', 'shell'])
+    expect(decision?.cutKeys).toEqual(decide('shell', toolKeys)?.cutKeys)
+  })
+
+  test('both still falls back to execute when the shell is not offered, whatever is named', () => {
+    const decision = decide('both', ['execute', 'question'], {
+      extraTools: ['question'],
+    })
+    expect(kept(decision)).toEqual(['execute', 'question'])
+    expect(decision?.diagnostic).toBeUndefined()
+  })
+
+  test('a named tool does not stand in for a selected tool the host does not offer', () => {
+    const decision = decide('shell', ['question', 'read'], {
+      extraTools: ['question'],
+    })
+    expect(kept(decision)).toEqual(['question'])
+    expect(decision?.diagnostic).toContain('shell')
   })
 })
 
@@ -566,9 +666,20 @@ describe('cutHostUpdateMessages', () => {
 
 type ContextHook = (event: unknown) => unknown
 
-function snapshotWith(tools: SketcherTools, withAgent = true): V2Snapshot {
+function snapshotWith(
+  tools: SketcherTools,
+  withAgent = true,
+  extraTools: readonly string[] = [],
+): V2Snapshot {
   return {
-    config: { sketcher: { enabled: true, tools, project_skills: false } },
+    config: {
+      sketcher: {
+        enabled: true,
+        tools,
+        extra_tools: [...extraTools],
+        project_skills: false,
+      },
+    },
     plan: {
       agents: withAgent
         ? { sketcher: { name: 'sketcher', config: { prompt: COMPOSED } } }
@@ -644,11 +755,12 @@ async function install(
   tools: SketcherTools,
   withAgent = true,
   fakes: HostFakes = {},
+  extraTools: readonly string[] = [],
 ) {
   const host = createHost(false, fakes)
   await installSketcher({
     ctx: host.ctx,
-    snapshot: snapshotWith(tools, withAgent),
+    snapshot: snapshotWith(tools, withAgent, extraTools),
     guard: createSafeGuard(),
     report: (message) => messages.push(message),
   })
@@ -935,6 +1047,180 @@ describe('installSketcher', () => {
     for (const event of [undefined, null, 'x', {}, { agent: 'sketcher' }]) {
       expect(() => host.hooks[0]?.callback(event)).not.toThrow()
     }
+  })
+})
+
+// --- The extra tools --------------------------------------------------------------
+
+describe('installSketcher: extra_tools', () => {
+  const withExtras = (
+    extraTools: readonly string[],
+    tools: SketcherTools = 'shell',
+  ) => install(tools, true, {}, extraTools)
+
+  test('the hook keeps the named tool in place, beside the selected one', async () => {
+    const host = await withExtras(['question'])
+    const event = request({ tools: ['question', 'read', 'shell'] })
+    const tools = event.tools
+    const kept = tools.question
+    await host.hooks[0]?.callback(event)
+    expect(event.tools).toBe(tools)
+    expect(Object.keys(tools)).toEqual(['question', 'shell'])
+    expect(tools.question).toBe(kept)
+    expect(messages).toEqual([])
+  })
+
+  test('an id that is not offered is reported once per session, naming it', async () => {
+    const host = await withExtras(['no_such_tool'])
+    const event = request({ tools: ['shell', 'read'] })
+    await host.hooks[0]?.callback(event)
+    await host.hooks[0]?.callback(request({ tools: ['shell', 'read'] }))
+    expect(Object.keys(event.tools)).toEqual(['shell'])
+    expect(messages).toEqual([
+      'sketcher.extra_tools names "no_such_tool", not offered as a direct tool on this request; nothing is substituted',
+    ])
+
+    await host.hooks[0]?.callback(
+      request({ sessionID: 'ses_2', tools: ['shell'] }),
+    )
+    expect(messages).toHaveLength(2)
+  })
+
+  test('one request reports every newly missing id in one message, and a later one only the new ids', async () => {
+    const host = await withExtras(['a_gone', 'b_gone', 'question'])
+    await host.hooks[0]?.callback(request({ tools: ['shell', 'question'] }))
+    expect(messages).toEqual([
+      'sketcher.extra_tools names "a_gone", "b_gone", not offered as a direct tool on this request; nothing is substituted',
+    ])
+    await host.hooks[0]?.callback(request({ tools: ['shell'] }))
+    await host.hooks[0]?.callback(request({ tools: ['shell'] }))
+    expect(messages.slice(1)).toEqual([
+      'sketcher.extra_tools names "question", not offered as a direct tool on this request; nothing is substituted',
+    ])
+  })
+
+  test('an id is reported as written', async () => {
+    const host = await withExtras([' question'])
+    const event = request({ tools: ['shell', 'question'] })
+    await host.hooks[0]?.callback(event)
+    expect(Object.keys(event.tools)).toEqual(['shell'])
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain('" question"')
+  })
+
+  test('an id offered later is kept, with no second report', async () => {
+    const host = await withExtras(['question'])
+    await host.hooks[0]?.callback(request({ tools: ['shell'] }))
+    const later = request({ tools: ['shell', 'question'] })
+    await host.hooks[0]?.callback(later)
+    expect(Object.keys(later.tools)).toEqual(['shell', 'question'])
+    expect(messages).toHaveLength(1)
+  })
+
+  test.each(['execute', 'both'] as const)(
+    'with %s the report adds that the tool may be reachable through execute',
+    async (tools) => {
+      const host = await withExtras(['question'], tools)
+      await host.hooks[0]?.callback(request())
+      expect(messages).toEqual([
+        'sketcher.extra_tools names "question", not offered as a direct tool on this request; nothing is substituted; it may be reachable through execute',
+      ])
+    },
+  )
+
+  test('with several missing ids and execute kept the wording is plural', async () => {
+    const host = await withExtras(['a_gone', 'b_gone'], 'execute')
+    await host.hooks[0]?.callback(request())
+    expect(messages[0]).toEndWith('; they may be reachable through execute')
+  })
+
+  test('execute named and missing under shell is not said to be reachable through itself', async () => {
+    const host = await withExtras(['execute'])
+    await host.hooks[0]?.callback(request({ tools: ['shell'] }))
+    expect(messages).toEqual([
+      'sketcher.extra_tools names "execute", not offered as a direct tool on this request; nothing is substituted',
+    ])
+  })
+
+  test('the tools setting report and a missing id report in one session are both made', async () => {
+    const host = await withExtras(['no_such_tool'])
+    await host.hooks[0]?.callback(request({ tools: ['read'] }))
+    await host.hooks[0]?.callback(request({ tools: ['read'] }))
+    expect(messages).toHaveLength(2)
+    expect(messages.some((m) => m.startsWith('sketcher.tools is'))).toBe(true)
+    expect(messages.some((m) => m.includes('"no_such_tool"'))).toBe(true)
+  })
+
+  test('keeping execute under shell still cuts the Code Mode catalog', async () => {
+    const host = await withExtras(['execute'])
+    const event = request()
+    await host.hooks[0]?.callback(event)
+    expect(Object.keys(event.tools)).toEqual(['shell', 'execute'])
+    expect(event.system[1]?.text).not.toContain('Code Mode')
+    expect(messages).toEqual([])
+  })
+
+  test('the compaction hook keeps the same tools and does not repeat a report made on context', async () => {
+    const host = await withExtras(['question', 'no_such_tool'])
+    const step = request({ tools: ['shell', 'question', 'read'] })
+    const summary = request({ tools: ['shell', 'question', 'read'] })
+    await host.hooks[0]?.callback(step)
+    await host.hooks[1]?.callback(summary)
+    expect(Object.keys(summary.tools)).toEqual(Object.keys(step.tools))
+    expect(Object.keys(summary.tools)).toEqual(['shell', 'question'])
+    expect(messages).toHaveLength(1)
+  })
+
+  test('a report first made on compaction is not repeated on context', async () => {
+    const host = await withExtras(['no_such_tool'])
+    await host.hooks[1]?.callback(request())
+    await host.hooks[0]?.callback(request())
+    expect(messages).toHaveLength(1)
+  })
+
+  test.each([
+    ['another agent', request({ agent: 'orchestrator' })],
+    [
+      'a user sketcher',
+      request({ system: [{ type: 'text', text: 'My own sketcher prompt.' }] }),
+    ],
+  ])('leaves %s alone and reports nothing', async (_name, event) => {
+    const host = await withExtras(['no_such_tool', 'question'])
+    await host.hooks[0]?.callback(event)
+    await host.hooks[1]?.callback(event)
+    expect(Object.keys(event.tools)).toEqual(['shell', 'execute', 'read'])
+    expect(messages).toEqual([])
+  })
+
+  test('does not change the configured list', async () => {
+    const extraTools = Object.freeze(['question', 'question', 'no_such_tool'])
+    const snapshot = snapshotWith('shell')
+    snapshot.config.sketcher.extra_tools = extraTools as string[]
+    const host = createHost()
+    await installSketcher({
+      ctx: host.ctx,
+      snapshot,
+      guard: createSafeGuard(),
+      report: (message) => messages.push(message),
+    })
+    expect(() => host.hooks[0]?.callback(request())).not.toThrow()
+    expect(snapshot.config.sketcher.extra_tools).toEqual([
+      'question',
+      'question',
+      'no_such_tool',
+    ])
+  })
+
+  test('forgets the oldest session past the remembered limit', async () => {
+    const host = await withExtras(['no_such_tool'])
+    const send = (sessionID: string) =>
+      host.hooks[0]?.callback(request({ sessionID, tools: ['shell'] }))
+    for (let index = 0; index <= 512; index += 1) await send(`ses_${index}`)
+    expect(messages).toHaveLength(513)
+    await send('ses_512')
+    expect(messages).toHaveLength(513)
+    await send('ses_0')
+    expect(messages).toHaveLength(514)
   })
 })
 

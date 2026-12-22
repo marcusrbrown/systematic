@@ -184,6 +184,8 @@ interface SketcherHost {
   /** Prompts and waits for the session to settle. */
   runTurn(sessionID: string, text: string): Promise<void>
   agentIds(): Promise<string[]>
+  /** The running host process's stdout and stderr so far. */
+  output(): string
   /** Stops the host process and starts a new one on the same data directories. Sessions carry over. */
   restart(): Promise<void>
   stop(): Promise<void>
@@ -280,6 +282,7 @@ async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
       const listed = await host.client.agent.list({ location })
       return listed.data.map((agent) => String(agent.id))
     },
+    output: () => server.output(),
     async restart() {
       await server.stop()
       const next = await launch()
@@ -471,6 +474,34 @@ async function twoTextTurns(host: SketcherHost, agent: string, tag: string) {
   return {
     first: host.requestsFor(`${tag}a`),
     second: host.requestsFor(`${tag}b`),
+  }
+}
+
+/** The server output lines that report a `sketcher.extra_tools` id. */
+function extraToolReports(host: SketcherHost): string[] {
+  return host
+    .output()
+    .split('\n')
+    .filter((line) => line.includes('sketcher.extra_tools'))
+}
+
+/** The forms waiting on a session once one appears, or none once the turn has gone on without one. */
+async function pendingForms(
+  host: SketcherHost,
+  sessionID: string,
+  directive: string,
+) {
+  const limit = Date.now() + 15_000
+  for (;;) {
+    const forms = await host.client.session.form.list({ sessionID })
+    if (
+      forms.length > 0 ||
+      host.requestsFor(directive).length > 1 ||
+      Date.now() >= limit
+    ) {
+      return forms
+    }
+    await Bun.sleep(100)
   }
 }
 
@@ -990,6 +1021,215 @@ if (HOST === 'v2') {
                 : JSON.stringify(reached.found)
             expect(found).toContain('docs/solutions/zebra-flake.md')
             expect(found).toContain('Zebra crossing flake')
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher on with the shell setting and question named in extra_tools', () => {
+        let host: SketcherHost
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: {
+              sketcher: {
+                enabled: true,
+                tools: 'shell',
+                extra_tools: ['question'],
+              },
+            },
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        const offered = (request: ProbeChatRequest | undefined) =>
+          [...chatToolNames(request ?? {})].sort()
+
+        test(
+          'the sketcher request offers the shell and question only, and the orchestrator request is not limited',
+          async () => {
+            const sketcher = await firstRequest(host, SKETCHER, 'EX1')
+            expect(offered(sketcher)).toEqual(['question', 'shell'])
+            expect(systemText(sketcher)).not.toContain(BOOTSTRAP_MARKER)
+
+            const orchestrator = await firstRequest(host, ORCHESTRATOR, 'EX1o')
+            expect(offered(orchestrator).length).toBeGreaterThan(10)
+            expect(offered(orchestrator)).toContain('question')
+            expect(offered(orchestrator)).toContain('read')
+            expect(systemText(orchestrator)).toContain(BOOTSTRAP_MARKER)
+            expect(extraToolReports(host)).toEqual([])
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'the host accepts a question call from sketcher: it raises a form, and the answer comes back as the result',
+          async () => {
+            host.script.on('EX2', [
+              toolCallTurn('q1', 'question', {
+                questions: [
+                  {
+                    question: 'Which colour?',
+                    header: 'Colour',
+                    options: [
+                      { label: 'Vermilion', description: 'A red' },
+                      { label: 'Cerulean', description: 'A blue' },
+                    ],
+                  },
+                ],
+              }),
+              { text: 'EX2-DONE' },
+            ])
+            const id = await host.newSession(SKETCHER)
+            await host.client.session.prompt({
+              sessionID: id,
+              text: '@@EX2 ask me',
+            })
+            const forms = await pendingForms(host, id, 'EX2')
+            const [form] = forms
+            const [field] = form?.fields ?? []
+            if (form !== undefined && field !== undefined) {
+              const chosen =
+                field.type === 'multiselect' ? ['Cerulean'] : 'Cerulean'
+              await host.client.session.form.reply({
+                sessionID: id,
+                formID: form.id,
+                answer: { [field.key]: chosen },
+              })
+            }
+            await host.client.session.wait({ sessionID: id })
+            expect(forms).toHaveLength(1)
+            const [, after] = host.requestsFor('EX2')
+            expect(offered(after)).toEqual(['question', 'shell'])
+            const [result] = toolResults(after)
+            expect(result).toContain('Which colour?')
+            expect(result).toContain('Cerulean')
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'the summary request offers the same tools as the turn before it',
+          async () => {
+            const [step, summary] = await compactedRequests(
+              host,
+              SKETCHER,
+              'EX3',
+            )
+            expect(offered(step)).toEqual(['question', 'shell'])
+            expect(offered(summary)).toEqual(['question', 'shell'])
+            expect(JSON.stringify(summary?.tools)).toBe(
+              JSON.stringify(step?.tools),
+            )
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'a session switched to the orchestrator and back keeps the same selection and reports nothing',
+          async () => {
+            for (const name of ['EX4a', 'EX4b', 'EX4c']) {
+              host.script.on(name, [{ text: `${name}-DONE` }])
+            }
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@EX4a first')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: ORCHESTRATOR,
+            })
+            await host.runTurn(id, '@@EX4b second, orchestrator')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: SKETCHER,
+            })
+            await host.runTurn(id, '@@EX4c third, sketcher again')
+            const [first] = host.requestsFor('EX4a')
+            const [orchestrated] = host.requestsFor('EX4b')
+            const [back] = host.requestsFor('EX4c')
+            expect(offered(first)).toEqual(['question', 'shell'])
+            expect(offered(orchestrated).length).toBeGreaterThan(10)
+            expect(offered(back)).toEqual(['question', 'shell'])
+            expect(extraToolReports(host)).toEqual([])
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher on with the shell setting and an unknown id in extra_tools', () => {
+        let host: SketcherHost
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: {
+              sketcher: {
+                enabled: true,
+                tools: 'shell',
+                extra_tools: ['no_such_tool'],
+              },
+            },
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        test(
+          'two requests of one session offer the shell alone, both turns finish and the id is reported once',
+          async () => {
+            const before = extraToolReports(host).length
+            const { first, second } = await twoTextTurns(host, SKETCHER, 'NT1')
+            expect(chatToolNames(first[0] ?? {})).toEqual(['shell'])
+            expect(chatToolNames(second[0] ?? {})).toEqual(['shell'])
+            // The second request carries the first turn's answer: that turn finished.
+            expect(
+              messagesOf(second[0]).map(chatMessageText).join('\n'),
+            ).toContain('NT1a-DONE')
+            const added = extraToolReports(host).slice(before)
+            expect(added).toHaveLength(1)
+            expect(added[0]).toContain(
+              'sketcher.extra_tools names "no_such_tool", not offered as a direct tool on this request; nothing is substituted',
+            )
+            expect(added[0]).not.toContain('execute')
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'switching to the orchestrator and back, and compacting, add no report for the session',
+          async () => {
+            const before = extraToolReports(host).length
+            for (const name of ['NT2a', 'NT2b']) {
+              host.script.on(name, [{ text: `${name}-DONE` }])
+            }
+            host.script.on('NT2c', [
+              { text: 'NT2c-DONE' },
+              {
+                text: '## Objective\n- scripted summary\n\n## Next Move\n1. (none)',
+              },
+            ])
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@NT2a first')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: ORCHESTRATOR,
+            })
+            await host.runTurn(id, '@@NT2b second, orchestrator')
+            await host.client.session.switchAgent({
+              sessionID: id,
+              agent: SKETCHER,
+            })
+            await host.runTurn(id, '@@NT2c third, sketcher again')
+            await host.client.session.compact({ sessionID: id })
+            await host.client.session.wait({ sessionID: id })
+            await Bun.sleep(500)
+            const [step, summary] = host.requestsFor('NT2c')
+            expect(chatToolNames(step ?? {})).toEqual(['shell'])
+            expect(chatToolNames(summary ?? {})).toEqual(['shell'])
+            expect(extraToolReports(host).slice(before)).toHaveLength(1)
           },
           TIMEOUT_MS,
         )
