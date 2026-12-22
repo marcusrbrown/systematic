@@ -332,7 +332,7 @@ After the refresh report is generated, check whether the project's instruction f
 
 1. Identify whether a root-level `AGENTS.md` exists. Read it to determine whether it holds substantive content or is just a shim that `@`-includes another file; treat the substantive file as the assessment and edit target and ignore shims. If no `AGENTS.md` exists, skip this check entirely.
 
-After the report, when a root `AGENTS.md` exists, read `references/discoverability.md` and follow it. Do not load this file earlier. It holds steps 2 to 5 of this check.
+After every action has been carried out, when a root `AGENTS.md` exists, read `references/discoverability.md` and follow it. Do not load this file earlier. It holds steps 2 to 5 of this check.
 
 ## Reference Files
 
@@ -341,7 +341,7 @@ The skill tool returns this file as text. It does not load any file named below.
 - `references/investigate-and-classify.md` — read after scope is settled, before the first investigation or subagent dispatch.
 - `references/interactive-decisions.md` — read in interactive mode only, on entering Phase 3, before the first decision prompt; never in autofix mode.
 - `references/execute-and-report.md` — read before the first write of any kind to a document under review, a stale mark included, or before reporting a completed review that changed nothing.
-- `references/discoverability.md` — read after the report, only when a root `AGENTS.md` exists.
+- `references/discoverability.md` — read after every action has been carried out, only when a root `AGENTS.md` exists.
 - `references/schema.yaml`, `references/yaml-schema.md`, `assets/resolution-template.md` — read before the first replacement is written.
 
 Paths are relative to this skill's base directory, which the skill tool states at the top of its output. If a read of a file named here fails or the harness refuses it:

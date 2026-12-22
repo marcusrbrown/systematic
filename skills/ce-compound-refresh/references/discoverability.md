@@ -1,6 +1,6 @@
 # Discoverability
 
-Read this file after the refresh report is generated, only when a root `AGENTS.md` exists, once per run.
+Read this file after every action has been carried out, only when a root `AGENTS.md` exists, once per run.
 
 ## Discoverability Check
 
