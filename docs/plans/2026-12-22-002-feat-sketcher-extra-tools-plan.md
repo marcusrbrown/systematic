@@ -199,7 +199,7 @@ This deliberately extends the December requirements for `sketcher`, which said "
 **Verification:**
 - The real-host file passes on the pinned host and on the floor, and the `question` scenario fails without the change.
 
-- [ ] **Unit 3: Report MCP tools that are out of reach**
+- [x] **Unit 3: Report MCP tools that are out of reach**
 
 **Goal:** When `sketcher` removes the tools of an MCP server that stays out of Code Mode, a report names the server and the remedies.
 

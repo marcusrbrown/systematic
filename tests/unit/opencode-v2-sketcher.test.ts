@@ -693,11 +693,15 @@ interface HostFakes {
   stored?: (call: { signal?: AbortSignal; sessionID?: string }) => unknown
   /** What `ctx.model.list` answers with, or throws. */
   models?: (call: { signal?: AbortSignal }) => unknown
+  /** What `ctx.tool.list` answers with, or throws. */
+  registered?: () => unknown
+  /** What `ctx.mcp.list` answers with, or throws. */
+  servers?: (call: { signal?: AbortSignal }) => unknown
 }
 
 function createHost(refuse: boolean | string = false, fakes: HostFakes = {}) {
   const hooks: { name: string; callback: ContextHook }[] = []
-  const calls = { context: 0, list: 0 }
+  const calls = { context: 0, list: 0, tools: 0, servers: 0 }
   /** The signal each host call received, by call. */
   const signals: { context: AbortSignal[]; list: AbortSignal[] } = {
     context: [],
@@ -729,6 +733,21 @@ function createHost(refuse: boolean | string = false, fakes: HostFakes = {}) {
         calls.list += 1
         if (options?.signal) signals.list.push(options.signal)
         return fakes.models?.({ signal: options?.signal }) ?? { data: [] }
+      },
+    },
+    // The two reads answer synchronously here when a fake throws, unlike `ctx.model.list` above.
+    tool: {
+      list() {
+        calls.tools += 1
+        return fakes.registered ? fakes.registered() : Promise.resolve([])
+      },
+    },
+    mcp: {
+      list(_input?: unknown, options?: { signal?: AbortSignal }) {
+        calls.servers += 1
+        return fakes.servers
+          ? fakes.servers({ signal: options?.signal })
+          : Promise.resolve({ data: [] })
       },
     },
   } as unknown as Plugin.Context
@@ -1221,6 +1240,312 @@ describe('installSketcher: extra_tools', () => {
     expect(messages).toHaveLength(513)
     await send('ses_0')
     expect(messages).toHaveLength(514)
+  })
+})
+
+// --- MCP servers that stay out of Code Mode --------------------------------------
+
+// The shapes a real host answers with: a registered tool is `<namespace>_<tool>`, the namespace is the server's name with other characters replaced by `_`.
+const registeredTool = (namespace: string, name: string, codemode = false) => ({
+  id: `${namespace}_${name}`,
+  name,
+  options: { namespace, codemode },
+})
+
+/** A plugin tool that is not an MCP tool: out of Code Mode, with no namespace. */
+const PLUGIN_TOOL = {
+  id: 'some_plugin_tool',
+  name: 'some_plugin_tool',
+  options: { codemode: false },
+}
+
+const REGISTRY = [
+  registeredTool('team_docs', 'search'),
+  registeredTool('team_docs', 'fetch'),
+  registeredTool('tracker', 'create'),
+  registeredTool('catalog', 'lookup', true),
+  registeredTool('idle', 'ping'),
+  PLUGIN_TOOL,
+  { id: 'shell', name: 'shell', options: { codemode: false } },
+]
+
+const SERVERS = ['team.docs', 'tracker', 'catalog', 'idle']
+
+const serverList = (names: readonly string[]) =>
+  Promise.resolve({
+    data: names.map((name) => ({ name, status: { status: 'connected' } })),
+  })
+
+const DOCS_TOOLS = ['team_docs_search', 'team_docs_fetch']
+
+const oneServer = (name: string, amount: 'all' | 'some') =>
+  `sketcher removed tools of an MCP server that stays out of Code Mode: "${name}" (${amount} of its offered tools); to reach them, let the server into Code Mode in the host config, or list their tool ids in sketcher.extra_tools`
+
+/** Lets a report that waits on answered reads go out. */
+const settled = () => Bun.sleep(0)
+
+describe('installSketcher: MCP servers that stay out of Code Mode', () => {
+  const mcpHost = (
+    tools: SketcherTools = 'both',
+    extraTools: readonly string[] = [],
+    fakes: HostFakes = {},
+  ) =>
+    install(
+      tools,
+      true,
+      {
+        registered: () => Promise.resolve(REGISTRY),
+        servers: () => serverList(SERVERS),
+        ...fakes,
+      },
+      extraTools,
+    )
+
+  const offering = (ids: readonly string[], sessionID = 'ses_1') =>
+    request({ sessionID, tools: ['shell', 'execute', ...ids] })
+
+  const send = async (
+    host: ReturnType<typeof createHost>,
+    event: unknown,
+    hook = 0,
+  ) => {
+    await host.hooks[hook]?.callback(event)
+    await settled()
+  }
+
+  test.each(['both', 'execute'] as const)(
+    'with %s, removing every direct tool of a server is reported, naming the server',
+    async (tools) => {
+      const host = await mcpHost(tools)
+      const event = offering(DOCS_TOOLS)
+      await send(host, event)
+      expect(Object.keys(event.tools)).not.toContain('team_docs_search')
+      expect(messages).toEqual([oneServer('team.docs', 'all')])
+      expect(host.calls.tools).toBe(1)
+      expect(host.calls.servers).toBe(1)
+    },
+  )
+
+  test('with one of the two tools named, that tool is kept and the report says some', async () => {
+    const host = await mcpHost('both', ['team_docs_search'])
+    const event = offering(DOCS_TOOLS)
+    await send(host, event)
+    expect(Object.keys(event.tools)).toEqual([
+      'shell',
+      'execute',
+      'team_docs_search',
+    ])
+    expect(messages).toEqual([oneServer('team.docs', 'some')])
+  })
+
+  test('with both tools named, both are kept and nothing is reported', async () => {
+    const host = await mcpHost('both', DOCS_TOOLS)
+    // The removed plugin tool makes the hook read the host; without it there is nothing to look up.
+    const event = offering([...DOCS_TOOLS, 'some_plugin_tool'])
+    await send(host, event)
+    expect(Object.keys(event.tools)).toEqual([
+      'shell',
+      'execute',
+      ...DOCS_TOOLS,
+    ])
+    expect(host.calls.tools).toBe(1)
+    expect(messages).toEqual([])
+  })
+
+  test('two servers affected by one request are named in one message', async () => {
+    const host = await mcpHost('both', ['team_docs_fetch'])
+    await send(host, offering([...DOCS_TOOLS, 'tracker_create']))
+    expect(messages).toEqual([
+      'sketcher removed tools of MCP servers that stay out of Code Mode: "team.docs" (some of its offered tools), "tracker" (all of its offered tools); to reach them, let each server into Code Mode in the host config, or list their tool ids in sketcher.extra_tools',
+    ])
+  })
+
+  test('with shell nothing is reported and the host is not read', async () => {
+    const host = await mcpHost('shell')
+    const event = offering(DOCS_TOOLS)
+    await send(host, event)
+    await send(host, offering(DOCS_TOOLS), 1)
+    expect(Object.keys(event.tools)).toEqual(['shell'])
+    expect(messages).toEqual([])
+    expect(host.calls.tools).toBe(0)
+    expect(host.calls.servers).toBe(0)
+  })
+
+  test('with nothing removed that could be an MCP tool the host is not read', async () => {
+    const host = await mcpHost('both')
+    await send(host, request({ tools: ['shell', 'execute', 'read'] }))
+    expect(host.calls.tools).toBe(0)
+    expect(host.calls.servers).toBe(0)
+  })
+
+  test.each([
+    // A host leaves a catalogued tool out of the request; were it there, its server still does not stay out.
+    ['a server whose tools are in the catalog', ['catalog_lookup']],
+    // `idle_ping` is registered and stays out of Code Mode, but this request does not offer it.
+    ['a direct tool of a server the host did not offer', ['some_other_tool']],
+    ['a plugin tool that is not an MCP tool', ['some_plugin_tool']],
+  ])('reports nothing for %s', async (_name, ids) => {
+    const host = await mcpHost('both')
+    await send(host, offering(ids))
+    expect(host.calls.tools).toBe(1)
+    expect(messages).toEqual([])
+  })
+
+  test('a removed tool whose namespace no listed MCP server has is not reported', async () => {
+    const host = await mcpHost('both', [], {
+      servers: () => serverList([]),
+    })
+    await send(host, offering(DOCS_TOOLS))
+    expect(host.calls.servers).toBe(1)
+    expect(messages).toEqual([])
+  })
+
+  test('a server affected later in the session is reported, and the first is not repeated', async () => {
+    const host = await mcpHost('both')
+    await send(host, offering(DOCS_TOOLS))
+    await send(host, offering([...DOCS_TOOLS, 'tracker_create']))
+    await send(host, offering([...DOCS_TOOLS, 'tracker_create']))
+    expect(messages).toEqual([
+      oneServer('team.docs', 'all'),
+      oneServer('tracker', 'all'),
+    ])
+  })
+
+  test('a server that connects after the first request is reported then', async () => {
+    let connected: readonly string[] = []
+    let registry: unknown[] = []
+    const host = await mcpHost('both', [], {
+      registered: () => Promise.resolve(registry),
+      servers: () => serverList(connected),
+    })
+    await send(host, offering(['some_plugin_tool']))
+    expect(messages).toEqual([])
+    connected = ['team.docs']
+    registry = REGISTRY
+    await send(host, offering(DOCS_TOOLS))
+    expect(messages).toEqual([oneServer('team.docs', 'all')])
+  })
+
+  test('another session gets its own report', async () => {
+    const host = await mcpHost('both')
+    await send(host, offering(DOCS_TOOLS))
+    await send(host, offering(DOCS_TOOLS, 'ses_2'))
+    expect(messages).toHaveLength(2)
+  })
+
+  test.each([
+    ['context', 0, 1],
+    ['compaction', 1, 0],
+  ])(
+    'a report made on %s is not repeated by the other hook',
+    async (_kind, first, second) => {
+      const host = await mcpHost('both')
+      await send(host, offering(DOCS_TOOLS), first)
+      expect(messages).toEqual([oneServer('team.docs', 'all')])
+      const event = offering(DOCS_TOOLS)
+      await send(host, event, second)
+      expect(Object.keys(event.tools)).toEqual(['shell', 'execute'])
+      expect(messages).toHaveLength(1)
+    },
+  )
+
+  const MISSING_ONLY = [
+    'sketcher.extra_tools names "no_such_tool", not offered as a direct tool on this request; nothing is substituted; it may be reachable through execute',
+  ]
+
+  const boom = () => {
+    throw new Error('registry is down')
+  }
+  const rejects = () => Promise.reject(new Error('registry is down'))
+
+  test.each<[string, HostFakes]>([
+    ['the tool list throws', { registered: boom }],
+    ['the tool list rejects', { registered: rejects }],
+    ['the tool list is not a list', { registered: () => Promise.resolve({}) }],
+    ['the server list throws', { servers: boom }],
+    ['the server list rejects', { servers: rejects }],
+    ['the server list has no data', { servers: () => Promise.resolve({}) }],
+  ])(
+    'when %s the request is pruned, the missing id is reported and nothing else is',
+    async (_name, fakes) => {
+      const host = await mcpHost('both', ['no_such_tool'], fakes)
+      const event = offering(DOCS_TOOLS)
+      expect(() => host.hooks[0]?.callback(event)).not.toThrow()
+      await settled()
+      expect(Object.keys(event.tools)).toEqual(['shell', 'execute'])
+      expect(messages).toEqual(MISSING_ONLY)
+      expect(host.calls.tools + host.calls.servers).toBeGreaterThan(0)
+      expect(errorSpy).not.toHaveBeenCalled()
+    },
+  )
+
+  test('a read that failed once is made again, and the server is then reported', async () => {
+    let down = true
+    const host = await mcpHost('both', [], {
+      registered: () => (down ? rejects() : Promise.resolve(REGISTRY)),
+    })
+    await send(host, offering(DOCS_TOOLS))
+    expect(messages).toEqual([])
+    down = false
+    await send(host, offering(DOCS_TOOLS))
+    expect(messages).toEqual([oneServer('team.docs', 'all')])
+  })
+
+  describe('a read the host never answers', () => {
+    const never = () => new Promise<never>(() => {})
+    const flush = async (): Promise<void> => {
+      for (let tick = 0; tick < 50; tick++) await Promise.resolve()
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+    })
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    test.each<[string, HostFakes]>([
+      ['tool list', { registered: never }],
+      ['server list', { servers: never }],
+    ])(
+      'a %s that never answers does not hold the request, reports nothing and is started once',
+      async (_name, fakes) => {
+        const host = await mcpHost('both', ['no_such_tool'], fakes)
+        const event = offering(DOCS_TOOLS)
+        // Nothing to wait on: the hook is done when it returns.
+        expect(host.hooks[0]?.callback(event)).toBeUndefined()
+        expect(Object.keys(event.tools)).toEqual(['shell', 'execute'])
+        expect(messages).toEqual(MISSING_ONLY)
+        await flush()
+        jest.advanceTimersByTime(2000)
+        await flush()
+        host.hooks[0]?.callback(offering(DOCS_TOOLS))
+        await flush()
+        expect(messages).toEqual(MISSING_ONLY)
+        const [hung, other] =
+          'registered' in fakes
+            ? [host.calls.tools, host.calls.servers]
+            : [host.calls.servers, host.calls.tools]
+        expect(hung).toBe(1)
+        expect(other).toBe(2)
+      },
+    )
+
+    test('the server list is aborted at its deadline', async () => {
+      let signal: AbortSignal | undefined
+      const host = await mcpHost('both', [], {
+        servers: (call) => {
+          signal = call.signal
+          return never()
+        },
+      })
+      host.hooks[0]?.callback(offering(DOCS_TOOLS))
+      await flush()
+      expect(signal?.aborted).toBe(false)
+      jest.advanceTimersByTime(2000)
+      await flush()
+      expect(signal?.aborted).toBe(true)
+    })
   })
 })
 

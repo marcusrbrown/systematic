@@ -482,7 +482,40 @@ function extraToolReports(host: SketcherHost): string[] {
   return host
     .output()
     .split('\n')
-    .filter((line) => line.includes('sketcher.extra_tools'))
+    .filter((line) => line.includes('sketcher.extra_tools names'))
+}
+
+/** The server output lines that report an MCP server `sketcher` cannot reach. */
+function unreachableReports(host: SketcherHost): string[] {
+  return host
+    .output()
+    .split('\n')
+    .filter((line) => line.includes('out of Code Mode'))
+}
+
+/** The fixture server's one tool, as the host ids it. */
+const MCP_FIXTURE_TOOL = `${MCP_FIXTURE_SERVER}_probe`
+
+/** The fixture server, configured to stay out of Code Mode. */
+const DIRECT_MCP_CONFIG = {
+  mcp: {
+    [MCP_FIXTURE_SERVER]: {
+      type: 'local',
+      command: [process.execPath, MCP_FIXTURE_PATH],
+      codemode: false,
+    },
+  },
+}
+
+/** The orchestrator's first request once the host offers it the fixture server's tool: the server has connected. */
+async function requestWithMcpTool(host: SketcherHost, tag: string) {
+  let request: ProbeChatRequest | undefined
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    request = await firstRequest(host, ORCHESTRATOR, `${tag}${attempt}`)
+    if (chatToolNames(request ?? {}).includes(MCP_FIXTURE_TOOL)) break
+    await Bun.sleep(500)
+  }
+  return request
 }
 
 /** The forms waiting on a session once one appears, or none once the turn has gone on without one. */
@@ -1021,6 +1054,90 @@ if (HOST === 'v2') {
                 : JSON.stringify(reached.found)
             expect(found).toContain('docs/solutions/zebra-flake.md')
             expect(found).toContain('Zebra crossing flake')
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher on with the both setting and an MCP server that stays out of Code Mode', () => {
+        let host: SketcherHost
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: { sketcher: { enabled: true, tools: 'both' } },
+            config: DIRECT_MCP_CONFIG,
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        test(
+          'two requests of one session offer the shell and execute only, and the server is reported once',
+          async () => {
+            const orchestrator = await requestWithMcpTool(host, 'UM0o')
+            expect(chatToolNames(orchestrator ?? {})).toContain(
+              MCP_FIXTURE_TOOL,
+            )
+            expect(unreachableReports(host)).toEqual([])
+
+            const { first, second } = await twoTextTurns(host, SKETCHER, 'UM1')
+            for (const request of [first[0], second[0]]) {
+              expect([...chatToolNames(request ?? {})].sort()).toEqual([
+                'execute',
+                'shell',
+              ])
+            }
+            const reports = unreachableReports(host)
+            expect(reports).toHaveLength(1)
+            expect(reports[0]).toContain(
+              `sketcher removed tools of an MCP server that stays out of Code Mode: "${MCP_FIXTURE_SERVER}" (all of its offered tools); to reach them, let the server into Code Mode in the host config, or list their tool ids in sketcher.extra_tools`,
+            )
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe("sketcher on with the both setting and the out-of-Code-Mode server's tool named in extra_tools", () => {
+        let host: SketcherHost
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: {
+              sketcher: {
+                enabled: true,
+                tools: 'both',
+                extra_tools: [MCP_FIXTURE_TOOL],
+              },
+            },
+            config: DIRECT_MCP_CONFIG,
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        test(
+          "the request offers the tool, a call returns the server's answer and nothing is reported",
+          async () => {
+            await requestWithMcpTool(host, 'UM2o')
+            host.script.on('UM2', [
+              toolCallTurn('m1', MCP_FIXTURE_TOOL, {}),
+              { text: 'UM2-DONE' },
+            ])
+            const id = await host.newSession(SKETCHER)
+            await host.runTurn(id, '@@UM2 probe the server')
+            const [before, after] = host.requestsFor('UM2')
+            expect([...chatToolNames(before ?? {})].sort()).toEqual([
+              'execute',
+              'shell',
+              MCP_FIXTURE_TOOL,
+            ])
+            expect(toolResults(after)).toEqual(['ok'])
+            expect(unreachableReports(host)).toEqual([])
+            expect(extraToolReports(host)).toEqual([])
           },
           TIMEOUT_MS,
         )
