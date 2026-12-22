@@ -2176,6 +2176,8 @@ function noticeSkippedProjectConfig(
       'project-config-skipped',
       'project config',
       file,
+      // The line ends on the remedy, which a long path and reason push out.
+      `Project config was skipped. Fix ${sanitizeDiagnosticText(filePath)} to apply its settings: ${reason}.`,
     ),
   )
 }
@@ -2275,12 +2277,13 @@ function emitProjectLocationWarnings(
   paths: ReturnType<typeof getConfigPaths>,
   warningSink: DiagnosticReporter,
 ): void {
-  const unread = (kind: string, file: string) =>
+  const unread = (kind: string, file: string, toast?: string) =>
     diagnosticNotice(
       'fixable',
       kind,
       'project config',
       resolveConfigSourcePath(file),
+      toast,
     )
   if (paths.ignoredProjectConfig !== undefined) {
     warningSink(
@@ -2296,7 +2299,12 @@ function emitProjectLocationWarnings(
         paths.projectConfig,
         sanitizeDiagnosticText,
       ),
-      unread('project-config-below-root', paths.startDirProjectConfig),
+      // Three paths do not fit a toast; the repository root is left out.
+      unread(
+        'project-config-below-root',
+        paths.startDirProjectConfig,
+        `${sanitizeDiagnosticText(paths.startDirProjectConfig)} is not read. Project config is read from ${sanitizeDiagnosticText(paths.projectConfig)}.`,
+      ),
     )
   }
 }

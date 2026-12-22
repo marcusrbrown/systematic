@@ -837,6 +837,13 @@ const STALE_BLOCK =
 
 const SYSTEM_CASES: readonly SystemCase[] = [
   { name: 'default', setup: {}, systems: [['Base system prompt']] },
+  {
+    // A diagnostic at plugin start: its host log entry, and the line that
+    // stays on standard error outside an interactive screen.
+    name: 'ignored-setting-is-logged',
+    setup: { config: { workflow_guard: true } },
+    systems: [['Base system prompt']],
+  },
   { name: 'empty-system', setup: {}, systems: [[]] },
   {
     name: 'repeat-is-idempotent',

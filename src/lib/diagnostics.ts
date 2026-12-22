@@ -26,6 +26,11 @@ export interface DiagnosticIdentity {
 export interface DiagnosticNotice {
   readonly noticeClass: DiagnosticClass
   readonly identity: DiagnosticIdentity
+  /**
+   * Short text for a toast, given only when the line cut to a toast's length
+   * would lose the name involved or the remedy. The printed line is unaffected.
+   */
+  readonly toast?: string
 }
 
 /** A diagnostic as a sink holds it: the full line and its notice. */
@@ -43,10 +48,12 @@ export function diagnosticNotice(
   kind: string,
   subject: string,
   file?: string,
+  toast?: string,
 ): DiagnosticNotice {
   return {
     noticeClass,
     identity: { kind, subject, ...(file !== undefined && { file }) },
+    ...(toast !== undefined && { toast }),
   }
 }
 

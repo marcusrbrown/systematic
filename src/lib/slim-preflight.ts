@@ -159,6 +159,9 @@ function printable(declaration: string): string {
     : clean
 }
 
+/** The warning's two fixes, which a toast would cut off the full line. */
+const SLIM_TOAST = `${SLIM_PACKAGE_NAME} registers the same agents as Systematic. Remove it from the \`plugin\` list, or set \`disabled_agents\` in systematic.json, then restart OpenCode.`
+
 /** The one warning: it names the declaration and both fixes. */
 export function formatSlimWarning(declaration: string): string {
   return `[systematic] "${printable(declaration)}" is declared in your OpenCode \`plugin\` list, and Systematic registers its own explorer, oracle, designer, fixer and orchestrator agents. Both plugins register those names, so a session carries two sets of agents and two bootstraps. Remove oh-my-opencode-slim from the \`plugin\` list, or disable Systematic's agents with \`disabled_agents\` in systematic.json (for example "orchestrator", "explorer", "oracle", "designer" and "fixer"), then restart OpenCode. Systematic continues to load.`
@@ -191,7 +194,13 @@ export function createSlimPreflight(
         console.warn,
         formatSlimWarning(declaration),
         // The subject is the package: a declaration can be a path or a URL.
-        diagnosticNotice('fixable', 'slim-declared', SLIM_PACKAGE_NAME),
+        diagnosticNotice(
+          'fixable',
+          'slim-declared',
+          SLIM_PACKAGE_NAME,
+          undefined,
+          SLIM_TOAST,
+        ),
       )
     } catch {
       // A preflight never blocks the host.

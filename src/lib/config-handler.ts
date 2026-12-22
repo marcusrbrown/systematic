@@ -9,7 +9,7 @@ import {
   type PermissionRuleTriple,
   type PlannedAgent,
 } from './asset-plan.js'
-import { loadConfigWithSources } from './config.js'
+import { type LoadConfigOptions, loadConfigWithSources } from './config.js'
 import {
   type DiagnosticReporter,
   diagnosticNotice,
@@ -33,7 +33,10 @@ export interface ConfigHandlerDeps {
   homeDir?: string
   /** OpenCode global config directory override for discovered-skill lookups. Defaults to `$XDG_CONFIG_HOME/opencode` when set, else `<homeDir>/.config/opencode`. */
   opencodeConfigDir?: string
-  /** Receives this hook's own diagnostics. Omit to write them with `console.warn`. */
+  /**
+   * Receives the hook's diagnostics, its own and those of its config load. Omit
+   * to write them with `console.warn`.
+   */
   report?: DiagnosticReporter
 }
 
@@ -618,7 +621,13 @@ export function toV1AgentConfig(
       report,
       console.warn,
       `[systematic] agent "${planned.name}" has permission rules whose written order OpenCode v1 cannot hold, so a later rule may lose to an earlier one; the rules are applied grouped by permission name. Causes: two permission names that can match one tool with rules written in between each other or before a rule named *, an integer-like pattern that would be reordered, or a deny of the tool-output directory that would be added or replaced. Writing exact tool names in place of wildcard names avoids the first.`,
-      diagnosticNotice('fixable', 'permission-order-not-kept', planned.name),
+      diagnosticNotice(
+        'fixable',
+        'permission-order-not-kept',
+        planned.name,
+        undefined,
+        `Agent "${planned.name}" has permission rules that OpenCode v1 cannot keep in order. Use exact tool names instead of wildcard names.`,
+      ),
     )
   })
   const permission = withTrailingDenies(folded, trailing)
@@ -759,7 +768,13 @@ function applyDiscoveredRouting(
       report,
       console.warn,
       `[systematic] skill "${name}" ${reason}; ${IGNORED_ROUTING_HINT}`,
-      diagnosticNotice('fixable', 'skill-routing-ignored', `${name}.${field}`),
+      diagnosticNotice(
+        'fixable',
+        'skill-routing-ignored',
+        `${name}.${field}`,
+        undefined,
+        `Skill "${name}": its ${field} setting is ignored. Write an OpenCode command to route it.`,
+      ),
     )
   }
 
@@ -823,6 +838,13 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
   // Routing warnings already written, so a repeat run of this hook stays quiet.
   const reportedRouting = new Set<string>()
   const reportedPermissionFallback = new Set<string>()
+  // Guarded, since a sink that throws fails the load. The loader passes a
+  // notice with every warning; its public sink type leaves it optional.
+  const loadSink: LoadConfigOptions['warningSink'] =
+    report &&
+    ((line, notice) => {
+      if (notice) emitDiagnostic(report, console.warn, line, notice)
+    })
 
   return async (config: Config): Promise<ConfigHandlerResult> => {
     // An invalid user-level config throws here, before any plan is built (not fail-open).
@@ -830,7 +852,7 @@ export function createConfigHandler(deps: ConfigHandlerDeps) {
     // plan resolve one user directory.
     const { config: systematicConfig, overlays } = loadConfigWithSources(
       directory,
-      { homeDir, userConfigDir: opencodeConfigDir },
+      { homeDir, userConfigDir: opencodeConfigDir, warningSink: loadSink },
     )
     const existingAgents = { ...(config.agent ?? {}) }
     const existingCommands = { ...(config.command ?? {}) }

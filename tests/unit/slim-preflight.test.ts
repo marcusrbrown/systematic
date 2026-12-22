@@ -591,6 +591,7 @@ describe('the Slim warning diagnostic', () => {
         {
           noticeClass: 'fixable',
           identity: { kind: 'slim-declared', subject: SLIM_PACKAGE_NAME },
+          toast: `${SLIM_PACKAGE_NAME} registers the same agents as Systematic. Remove it from the \`plugin\` list, or set \`disabled_agents\` in systematic.json, then restart OpenCode.`,
         },
       ],
     ])

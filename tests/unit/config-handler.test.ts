@@ -5106,10 +5106,13 @@ describe('config-handler diagnostics', () => {
     }
   })
 
-  const fixable = (kind: string, subject: string) => ({
+  const fixable = (kind: string, subject: string, toast?: string) => ({
     noticeClass: 'fixable' as const,
     identity: { kind, subject },
+    ...(toast && { toast }),
   })
+  const routingToast = (field: string) =>
+    `Skill "${SKILL}": its ${field} setting is ignored. Write an OpenCode command to route it.`
 
   test('hands each diagnostic to the reporter with its class and identity', async () => {
     const reported: [string, DiagnosticNotice][] = []
@@ -5125,10 +5128,31 @@ describe('config-handler diagnostics', () => {
     }
 
     expect(reported).toEqual([
-      [ORDER_LINE, fixable('permission-order-not-kept', REVIEWER)],
+      [
+        ORDER_LINE,
+        fixable(
+          'permission-order-not-kept',
+          REVIEWER,
+          `Agent "${REVIEWER}" has permission rules that OpenCode v1 cannot keep in order. Use exact tool names instead of wildcard names.`,
+        ),
+      ],
       [FOREIGN_LINE, fixable('agent-definition-replaced', RESEARCHER)],
-      [AGENT_LINE, fixable('skill-routing-ignored', `${SKILL}.agent`)],
-      [MODEL_LINE, fixable('skill-routing-ignored', `${SKILL}.model`)],
+      [
+        AGENT_LINE,
+        fixable(
+          'skill-routing-ignored',
+          `${SKILL}.agent`,
+          routingToast('agent'),
+        ),
+      ],
+      [
+        MODEL_LINE,
+        fixable(
+          'skill-routing-ignored',
+          `${SKILL}.model`,
+          routingToast('model'),
+        ),
+      ],
     ])
   })
 

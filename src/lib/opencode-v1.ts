@@ -15,6 +15,11 @@ import {
 } from './child-control.js'
 import { loadConfigWithSources } from './config.js'
 import { createConfigHandler } from './config-handler.js'
+import {
+  createV1Diagnostics,
+  type V1DiagnosticClient,
+  type V1DiagnosticsOptions,
+} from './opencode-v1-diagnostics.js'
 import { createSearchTool, isSearchEnabled } from './search-tool.js'
 import {
   createSkillOutputStore,
@@ -62,6 +67,11 @@ export interface OpenCodeV1Deps {
    * need not wait for the default; not a config field.
    */
   lookupDeadlineMs?: number
+  /**
+   * Internal seam so tests can set the screen mode and move the toast clock;
+   * not a config field.
+   */
+  diagnostics?: Pick<V1DiagnosticsOptions, 'interactive' | 'scheduler'>
 }
 
 /**
@@ -94,6 +104,7 @@ export const createOpenCodeV1Hooks = async (
   {
     packageRoot,
     lookupDeadlineMs = DEFAULT_LOOKUP_DEADLINE_MS,
+    diagnostics: diagnosticSeams,
   }: OpenCodeV1Deps,
 ): Promise<Hooks> => {
   const bundledSkillsDir = path.join(packageRoot, 'skills')
@@ -104,12 +115,20 @@ export const createOpenCodeV1Hooks = async (
   let hasLoggedInit = false
   let userOutputLimitSet = false
   const skillOutputStore = createSkillOutputStore()
-  const { config } = loadConfigWithSources(directory)
+  const diagnostics = createV1Diagnostics({
+    ...diagnosticSeams,
+    client: client as unknown as V1DiagnosticClient,
+    directory,
+  })
+  const { config } = loadConfigWithSources(directory, {
+    warningSink: diagnostics.warn,
+  })
   // Snapshot bootstrap once per plugin init so the cached system prefix stays
   // stable across requests. Custom bootstrap file edits take effect on restart.
   const bootstrapContent = composeBootstrapContent(config, {
     bundledSkillsDir,
     profile: 'opencode',
+    report: diagnostics.error,
   })
 
   // Session id -> whether the session has a parent.
@@ -180,6 +199,7 @@ export const createOpenCodeV1Hooks = async (
     bundledSkillsDir,
     bundledAgentsDir,
     bundledCommandsDir,
+    report: diagnostics.warn,
   })
 
   // Child control is built once and attached to the returned hooks object only
@@ -196,7 +216,7 @@ export const createOpenCodeV1Hooks = async (
   const resumeGuard = createResumeGuard(childControl)
 
   // Warns once per init when Slim is declared next to the orchestrator.
-  const slimPreflight = createSlimPreflight({ directory })
+  const slimPreflight = createSlimPreflight({ directory }, diagnostics.warn)
 
   const tools: NonNullable<Hooks['tool']> = {
     systematic_skill: createSkillTool({

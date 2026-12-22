@@ -9461,6 +9461,7 @@ interface ExpectedDiagnostic {
   readonly kind: string
   readonly subject: string
   readonly file?: string
+  readonly toast?: string
 }
 
 interface DiagnosticCase {
@@ -9734,6 +9735,7 @@ const DIAGNOSTIC_CASES: readonly DiagnosticCase[] = [
             kind: 'project-config-skipped',
             subject: 'project config',
             file: sandbox.projectFile,
+            toast: `Project config was skipped. Fix ${sandbox.projectFile} to apply its settings: schema validation failed at \`bootstrap\`.`,
           },
         ],
       }
@@ -9780,6 +9782,7 @@ const DIAGNOSTIC_CASES: readonly DiagnosticCase[] = [
             kind: 'project-config-below-root',
             subject: 'project config',
             file: below,
+            toast: `${below} is not read. Project config is read from ${sandbox.projectFile}.`,
           },
         ],
       }
@@ -9978,13 +9981,16 @@ describe('config diagnostics', () => {
       const received = load(arranged.from, arranged.options)
 
       expect(received).toEqual(
-        arranged.expected.map(({ line, noticeClass, kind, subject, file }) => [
-          line,
-          {
-            noticeClass,
-            identity: { kind, subject, ...(file && { file }) },
-          },
-        ]),
+        arranged.expected.map(
+          ({ line, noticeClass, kind, subject, file, toast }) => [
+            line,
+            {
+              noticeClass,
+              identity: { kind, subject, ...(file && { file }) },
+              ...(toast && { toast }),
+            },
+          ],
+        ),
       )
     })
 
@@ -10104,6 +10110,7 @@ describe('config diagnostics', () => {
           subject: 'project config',
           file: sandbox.projectFile,
         },
+        toast: `Project config was skipped. Fix ${sandbox.projectFile} to apply its settings: it could not be combined with the other config layers.`,
       },
     ])
   })
