@@ -416,6 +416,8 @@ Dispatch sub-agents without a permission-mode override so the user's configured 
 
 If Stage 3 selected any CE conditional agent, read `references/ce-agent-dispatch.md` now, before launching the parallel team, and use its context bundle.
 
+**CE agent gate boundary.** Every CE conditional agent dispatch carries this boundary in every mode: never run a build, typecheck, or lint at any scope, and never run a test or a probe, including `bun test`, `bun run typecheck`, `bunx tsc`, any alias or wrapper of them, or a named test file that launches a suite. Use non-mutating inspection only. When a claim needs execution to confirm, report the claim and the exact command you would use, and the parent decides. See [Verification gates](#verification-gates).
+
 Read `references/subagent-template.md` and build every persona prompt from it. Nothing loads that file for you, and a field list you write yourself does not replace the template. Spawn each selected persona reviewer as a parallel sub-agent from the filled template. Each persona sub-agent receives:
 
 1. Their persona file body (identity, failure modes, calibration, suppress conditions) in the `<persona>` block, only where the persona rule below says to paste it
@@ -481,8 +483,6 @@ Each persona sub-agent returns one full JSON payload (all schema fields) to the 
 `why_it_matters` and `evidence` are returned inline with the merge-tier fields. `suggested_fix` remains optional. The parent validates the complete payload before writing any per-agent record; a malformed or rejected return is never partially persisted.
 
 Returning the detail tier inline increases parent context per persona. The previous compact/detail split kept synthesis context lean, so this is an intentional cost of deleting the sub-agent write path. Verify it against a real multi-persona run. If it materially degrades synthesis, use a second targeted request per persona and keep the write parent-side; never restore sub-agent disk access.
-
-**CE agent gate boundary.** Every CE conditional agent dispatch carries this boundary in every mode: never run a build, typecheck, or lint at any scope, and never run a test or a probe, including `bun test`, `bun run typecheck`, `bunx tsc`, any alias or wrapper of them, or a named test file that launches a suite. Use non-mutating inspection only. When a claim needs execution to confirm, report the claim and the exact command you would use, and the parent decides. See [Verification gates](#verification-gates).
 
 #### Screen each return (all modes)
 
