@@ -9,7 +9,7 @@ date: 2026-12-22
 
 ## Overview
 
-`skills/ce-compound-refresh/SKILL.md` is 59,538 bytes. OpenCode cuts a tool result at 51,200 bytes, so on a host that does not restore the text, the end of Phase 5, the relationship note and the whole Discoverability Check are missing. This plan moves phase text into four reference files, sentence for sentence, each reached by a pointer at the moment it is needed. The entry file ends near 26 to 27 KB. Behavior does not change.
+`skills/ce-compound-refresh/SKILL.md` is 59,538 bytes. OpenCode cuts a tool result at 51,200 bytes, so on a host that does not restore the text, the end of Phase 5, the relationship note and the whole Discoverability Check are missing. This plan moves phase text into four reference files, sentence for sentence, each reached by a pointer at the moment it is needed. The entry file ends near 30 KB. Behavior does not change.
 
 ## Problem Frame
 
@@ -19,7 +19,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
 
 ## Requirements Trace
 
-- R1. The entry file is under the host's 51,200-byte cut with its wrapper, with room to spare: about 26 to 27 KB.
+- R1. The entry file is under the host's 51,200-byte cut with its wrapper, with room to spare: about 30 KB.
 - R2. Every moved sentence appears exactly once after the move, unchanged except for cross-references that must name their new location.
 - R3. Every write or delete guard and every stop, wait or skip rule that applies before its reference file could have been read stays in the entry file. A guard that applies only after its file is read may move with it.
 - R4. Each reference file is read at one stated moment, once in a normal run, and a run that stops early reads none it does not need. No file under review is written, a stale mark included, before the execution and report file has been read.
@@ -99,24 +99,24 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
   | `references/investigate-and-classify.md` | 208–244, 255–311, 314–337, 340–425, 704–712 | After scope is settled, before the first investigation or subagent dispatch |
   | `references/interactive-decisions.md` | 438–510 | Interactive mode only, on entering Phase 3, before the first decision prompt |
   | `references/execute-and-report.md` | 513–589 without the contract read at 559–563, and 601–652 | Before the first write of any kind to a document under review, a stale mark included, or before reporting a review that changed nothing |
-  | `references/discoverability.md` | 715–747 without the root-file check and the consent rule | After the report, only when a root `AGENTS.md` exists |
+  | `references/discoverability.md` | 715–747 without the opening paragraph and the root-file check (step 1) | After the report, only when a root `AGENTS.md` exists |
 
 - **Classification text loads with investigation.** The subagent rules (314–337) are needed before the first dispatch, and the stale-not-replace rule (381) is needed at classification. Reading them at their old headings would be too late.
 - **The report format loads with execution, before the first write.** A run that has deleted a file must never depend on a later read to say what it did. The classification text at line 381 says to mark a document stale in place, and the Replace flow at 579 carries the same step as execution. So the pointer sits at both the Phase 2 and Phase 4 headings: classification records the action, and no write, a stale mark included, is made until the file has been read.
-- **What stays inline, beyond the opening sections:** broad-scope triage (181–205), because it waits for confirmation before any reference would be read; Phase 5 (655–703), because its skip rule runs before any git call and its failure rule must be at hand after one; Lifecycle Consistency (590–598); the Replace contract read (559–563), placed at the first approved Replace before any directory is created or writer dispatched; the root `AGENTS.md` check from 717 and the consent and no-autofix-edit rule from 745; the whole Phase 1.5 body (247–251); every phase heading.
+- **What stays inline, beyond the opening sections:** broad-scope triage (181–205), because it waits for confirmation before any reference would be read; Phase 5 (655–703), because its skip rule runs before any git call and its failure rule must be at hand after one; Lifecycle Consistency (590–598); the Replace contract read (559–563), placed at the first approved Replace before any directory is created or writer dispatched; the Discoverability opening paragraph and root `AGENTS.md` check (715–717); the whole Phase 1.5 body (247–251); every phase heading.
 - **Phase headings stay with a pointer or a use sentence.** The Phase 1 heading carries the read. The Phase 1.75, Subagent Strategy, Phase 2 and Pattern Guidance headings say the text is in the file already read. Nothing asks for a second read.
 - **The Phase 4 pointer restates scope authority.** A confirmed `path:` run's scope and the lifecycle rules govern every change, including one a subagent makes. The sentence is new, and it states a rule already in the entry file; it adds none.
 - **Cross-references between moved passages name the section, not a read.** "See Phase 1.75" inside the classification file refers to a section of the same file. The execution file's references to earlier decisions say to use the recorded decision. The autofix note that points at the Output Format becomes a reference to the execution file's own section.
 - **An unreadable file blocks only what depends on it, and is reported with what already happened.** The entry file gains a short rule: do not rebuild the file from memory; do not treat the failed read as a failed write, as consent, or as evidence; take no new change that needs the missing text; report the file and phase, what was reviewed, each change already made by path, and what remains. A partial merge, Replace or cascade names what was completed.
 - **Reads use the skill's base directory**, which the skill tool states at the top of its output.
-- **About 26 to 27 KB is the target.** Keeping the guards inline costs about 5 KB over the smallest possible entry file, and the result is still half the host's cut.
+- **About 30 KB is the result.** Keeping the guards inline costs about 5 KB over the smallest possible entry file, and the result is still half the host's cut.
 - **Order after #1809.** Both edit the same `ATTRIBUTIONS.md` lines. This work starts from main after #1809 merges.
 
 ## Open Questions
 
 ### Resolved During Planning
 
-- Can the entry file reach 20 KB? Not with the write and delete guards inline. The owner chose about 26 to 27 KB.
+- Can the entry file reach 20 KB? Not with the write and delete guards inline. The owner chose about 30 KB.
 - Does moving Replace Flow break the no-reference-to-reference rule? Not if the contract read stays in the entry file; the moved flow names the inputs without asking for a read.
 - Do any `$ARGUMENTS` lines move? No.
 
@@ -162,7 +162,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
 **Verification:**
 - `bun scripts/content-integrity.ts` passes, and each moved sentence is found once across the skill directory.
 
-- [ ] **Unit 2: Interactive decisions**
+- [x] **Unit 2: Interactive decisions**
 
 **Goal:** The interactive question text lives in one file that autofix never reads.
 
@@ -185,7 +185,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
 **Verification:**
 - The gate passes; a by-reading walk of an autofix run meets no pointer to this file.
 
-- [ ] **Unit 3: Execution and reporting**
+- [x] **Unit 3: Execution and reporting**
 
 **Goal:** The per-action flows and the report formats live in one file, read before the first change.
 
@@ -209,7 +209,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
 **Verification:**
 - The gate passes; `tests/unit/compound-contract-parity.test.ts` passes; no reference file contains a backticked path to another reference file except the three contract inputs named as already read.
 
-- [ ] **Unit 4: Discoverability, the file list and the unreadable-file rule**
+- [x] **Unit 4: Discoverability, the file list and the unreadable-file rule**
 
 **Goal:** The discoverability text is in its own file, and the entry file lists all four files and says what to do when one cannot be read.
 
@@ -222,7 +222,7 @@ The `ce:review` move (PR #1809) moved only text needed on one branch. Here most 
 - Modify: `skills/ce-compound-refresh/SKILL.md`
 
 **Approach:**
-- Move lines 715–747 except the root-file check and the consent and no-autofix-edit rule, which stay under the Discoverability heading with the pointer. The heading's text says the check runs after the report on every completed review, whatever the commit phase did.
+- Move lines 715–747 except the opening paragraph and step 1 (the root-file check), which stay under the Discoverability heading with the pointer. The consent and no-autofix-edit rule (step 4c) moves with step 4: kept inline it would sit apart from the step it belongs to, and no edit can be made without the file that holds both. The heading's text says the check runs after the report on every completed review, whatever the commit phase did.
 - Add a Reference Files section: one bullet per file with its read moment, opening with the sentence that the skill tool does not load them, and saying the list is an index and not a list to preload.
 - Add the unreadable-file rule from Key Technical Decisions.
 
