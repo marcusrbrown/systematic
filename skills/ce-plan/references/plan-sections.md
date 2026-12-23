@@ -21,7 +21,7 @@ Sections earn their place by serving one of these audiences. Omit padding.
 
 ## Section ordering
 
-Render the `Prior-Art Survey` as a top-level section after `Context & Research` and before `Key Technical Decisions`. Keep it addressable and separate from general research so downstream review and execution checks can locate the result without interpreting surrounding prose. For every software plan, the section is part of the hard floor; under the mechanical-work exemption the section is exempt from the survey and holds the line the Core Plan Template in `SKILL.md` gives.
+Render the `Prior-Art Survey` as a top-level section after `Context & Research` and before `Key Technical Decisions`. Keep it addressable and separate from general research so downstream review and execution checks can locate the result without interpreting surrounding prose. For every software plan, the section is part of the hard floor; under the mechanical-work exemption the section is exempt from the survey and holds the line the Core Plan Template gives (heading in `SKILL.md`, body in `references/plan-authoring.md`).
 
 ## Prior-Art Survey rendering
 
@@ -77,7 +77,7 @@ When skipping the plan doc, the work proceeds directly to `ce:work` or to
 implementation, and any decisions made along the way land in the commit
 message or `docs/solutions/` if they're worth carrying forward.
 
-> **Section inventory and meaning are owned by the Core Plan Template in `ce-plan/SKILL.md`; this file covers only how sections render and order.**
+> **Section inventory and meaning are owned by the Core Plan Template (heading in `ce-plan/SKILL.md`, body in `references/plan-authoring.md`); this file covers only how sections render and order.**
 
 ## Plan metadata fields
 
@@ -132,4 +132,4 @@ The format-specific reference describes how to render plan sections:
 - **Markdown rendering:** `references/markdown-rendering.md`
 
 This reference (`plan-sections.md`) covers metadata format and rendering conventions;
-section inventory and content rules live in the Core Plan Template in `ce-plan/SKILL.md`.
+section inventory and content rules live in the Core Plan Template (heading in `ce-plan/SKILL.md`, body in `references/plan-authoring.md`).

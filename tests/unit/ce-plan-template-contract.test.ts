@@ -9,7 +9,7 @@ import { parseFrontmatter } from '../../src/lib/frontmatter.js'
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
-const SKILL = read('skills/ce-plan/SKILL.md')
+const AUTHORING = read('skills/ce-plan/references/plan-authoring.md')
 
 function section(text: string, heading: string): string {
   const start = text.indexOf(heading)
@@ -20,7 +20,7 @@ function section(text: string, heading: string): string {
 }
 
 function templateFrontmatter(): string {
-  const body = section(SKILL, '#### 4.2 Core Plan Template')
+  const body = section(AUTHORING, '#### 4.2 Core Plan Template')
   const match = body.match(/```markdown\n(---\n[\s\S]*?\n---)\n/)
   if (!match?.[1]) throw new Error('Core Plan Template frontmatter not found')
   return match[1]
