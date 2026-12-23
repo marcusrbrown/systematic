@@ -293,7 +293,7 @@ OpenCode cuts a tool result at 51,200 bytes. `systematic_skill` returns `ce:plan
 - The comparison script reports no lost and no repeated sentence for 3.1 to 3.7, 4.2, 4.3 and 5.1.
 - Content integrity passes. The exemption line appears once in the skill directory.
 
-- [ ] **Unit 3: Move the two scoping-synthesis bodies**
+- [x] **Unit 3: Move the two scoping-synthesis bodies**
 
 **Goal:** Each synthesis phase keeps its guards inline and reads its own file.
 
