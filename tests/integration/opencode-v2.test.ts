@@ -17,6 +17,10 @@ import {
 } from '../../scripts/lib/opencode-availability.js'
 import { findAgentsInDir } from '../../src/lib/agents.js'
 import { createConfigHandler } from '../../src/lib/config-handler.js'
+import {
+  DIAGNOSTICS_RPC,
+  type V2DiagnosticsSnapshot,
+} from '../../src/lib/opencode-v2-diagnostics.js'
 import { SEARCH_ERRORS } from '../../src/lib/search-core.js'
 import { createSkillToolDescriptor } from '../../src/lib/skill-tool.js'
 import {
@@ -3484,6 +3488,105 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           expect(notes[0]).toContain('"systematic:probe-refused"')
           expect(notes[0]).toContain('cannot route')
         } finally {
+          toolModel.stop()
+          await host.server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
+      'a client pulls the location diagnostics over the plugin RPC, is told when they change and pulls again, with standard error unchanged',
+      async () => {
+        const { pluginSpec, packageDir } = extractPackagedPlugin(fixture, HOST)
+        // One notice raised by `setup` itself, from the config loader.
+        writeProjectSystematicConfig(
+          JSON.stringify({ disabled_skills: ['orchestrating-swarms'] }),
+        )
+        // Each refused command raises one later line. The first event can be
+        // missed while the client's subscription is still connecting.
+        const probes = [1, 2, 3, 4, 5].map((index) => `probe-refused-${index}`)
+        for (const name of probes) {
+          writeBundledSkill(
+            packageDir,
+            name,
+            { agent: 'repo-research-analyst' },
+            'Never sent',
+          )
+        }
+        const toolModel = startToolModelServer()
+        const host = await startAgentHost(pluginSpec, toolModel)
+        const abort = new AbortController()
+        try {
+          const location = { directory: fixture.projectDir }
+          const rpc = host.client.rpc(DIAGNOSTICS_RPC)
+          const pull = async () =>
+            (await rpc.diagnostics(null, {
+              location,
+            })) as V2DiagnosticsSnapshot
+          const printed = () => host.server.output().split('\n')
+
+          const first = await pull()
+
+          const removedName = first.notices.filter((notice) =>
+            notice.line.includes('orchestrating-swarms'),
+          )
+          expect(removedName).toHaveLength(1)
+          expect(removedName[0]?.noticeClass).toBe('fixable')
+          expect(printed()).toContain(removedName[0]?.line as string)
+          expect(first.linesDropped).toBe(0)
+          expect(first.noticesNotKept).toBe(0)
+          expect(fs.realpathSync(first.location.directory)).toBe(
+            fs.realpathSync(fixture.projectDir),
+          )
+
+          const events: { directory: string; data: unknown }[] = []
+          rpc.events.on(
+            'changed',
+            (event) => {
+              events.push({
+                directory: event.location?.directory ?? '',
+                data: event.data,
+              })
+            },
+            { signal: abort.signal },
+          )
+          const session = await newSession(host)
+          for (const name of probes) {
+            await expect(
+              host.client.session.command({
+                sessionID: session.id,
+                name: `systematic:${name}`,
+                text: '',
+              }),
+            ).rejects.toThrow()
+            await waitFor(
+              () => events.length > 0,
+              'a changed event',
+              2_000,
+            ).catch(() => {})
+            if (events.length > 0) break
+          }
+
+          expect(events.length).toBeGreaterThan(0)
+          expect(events[0]?.data).toEqual({})
+          expect(fs.realpathSync(events[0]?.directory ?? '')).toBe(
+            fs.realpathSync(fixture.projectDir),
+          )
+
+          const second = await pull()
+
+          expect(second.epoch).toBe(first.epoch)
+          const added = second.lines.slice(first.lines.length)
+          expect(added.length).toBeGreaterThan(0)
+          for (const { line } of added) {
+            expect(line).toContain('cannot route')
+            expect(printed()).toContain(line)
+          }
+          // A refused command is seen by whoever ran it: a line, not a notice.
+          expect(second.notices).toEqual(first.notices)
+        } finally {
+          abort.abort()
           toolModel.stop()
           await host.server.stop()
         }

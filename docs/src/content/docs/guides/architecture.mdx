@@ -95,9 +95,34 @@ What differs from v1:
 
 Invalid configuration is the one failure that stops the plugin. Any other failure inside a v2 callback is logged to the OpenCode server's standard error with a `systematic:` prefix and does not stop the session.
 
-## Diagnostics on OpenCode v1
+## Diagnostics
 
-Systematic reports the problems it finds, such as a setting it ignored or a file it could not read. Where a report goes depends on how you run OpenCode.
+Systematic reports the problems it finds, such as a setting it ignored or a file it could not read. How you see a report depends on the OpenCode version.
+
+A toast appears for a problem you can fix, and for a feature that stopped working. Other reports, such as a deprecated setting that still works, get no toast. Several waiting problems show as one summary. It gives the count and describes the most serious one. A feature that stopped working is more serious than a setting you can fix. Toasts have the title `Systematic` and stay about 8 seconds.
+
+### On OpenCode v2
+
+The TUI part of Systematic loads with the plugin. It needs no TUI config.
+
+- Each problem shows as a toast once in each TUI, for each server start. After a server restart, an open TUI reconnects and shows the waiting problems again.
+- `/systematic-diagnostics` lists the problems and the most recent lines for the project you are viewing. It is also in the command palette as `Systematic: diagnostics`. Choose a row to see the full line.
+- A toast can shorten the report. The command has the full text.
+- The server keeps the last 200 lines and up to 100 distinct problems for each project in memory. A server restart empties them.
+- The server's standard error still gets every line, unchanged. A default setup discards that output. `systematic config show` prints the config problems it finds.
+
+Limits:
+
+- A project you switch to shows its waiting problems at its next diagnostic or when you run the command.
+- A TUI that starts in a project where Systematic is not loaded shows no toast and has no command. Restart it in a project that loads Systematic.
+- When a TUI that has the command switches to a project without Systematic, the command says `Systematic is not running for this project.`
+- List rows are cut at the width of the dialog. Choose a row to read all of it.
+- A toast from another plugin at the same moment can replace it.
+- `opencode run` and an `opencode serve` with no TUI show nothing. The server's standard error has the lines.
+
+### On OpenCode v1
+
+Where a report goes depends on how you run OpenCode.
 
 | How you run OpenCode | Host log | Standard error | Toast |
 |---|---|---|---|
@@ -106,11 +131,8 @@ Systematic reports the problems it finds, such as a setting it ignored or a file
 | `opencode run` | Yes | Yes | No screen shows one |
 | `opencode serve` | Yes | Yes | An attached TUI shows it |
 
-A toast appears for a problem you can fix, and for a feature that stopped working. Other reports, such as a deprecated setting that still works, get no toast.
-
 - Each problem shows once per project for each server start.
-- Several waiting problems show as one summary. It gives the count and describes the most serious one. A feature that stopped working is more serious than a setting you can fix.
-- Toasts have the title `Systematic`. They appear about five seconds after the plugin starts.
+- Toasts appear about five seconds after the plugin starts.
 - A toast can shorten the report. The host log has the full text.
 
 The host log is `~/.local/share/opencode/log/opencode.log`, or `$XDG_DATA_HOME/opencode/log/opencode.log` when `XDG_DATA_HOME` is set. Search it for `service=systematic`:
@@ -127,8 +149,6 @@ Toasts have limits:
 - When one `opencode serve` has several projects open, an attached TUI shows the toasts of all of them. A path inside the project that raised the problem is written from `.`.
 
 An invalid Systematic user config stops the plugin from loading. The TUI shows nothing about it, and `opencode run` prints nothing. The error is in the host log, on a `failed to load plugin` line. That line does not have `service=systematic`.
-
-On OpenCode v2, Systematic writes these reports to the server's standard error. A default setup discards that output, so you do not see them. `systematic config show` prints the config problems it finds.
 
 ## Code Map
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Plugin } from '@opencode/plugin'
+import { diagnosticNotice } from './diagnostics.js'
 import type { V2Installer } from './opencode-v2.js'
 import { bundledSkillsDirOf } from './opencode-v2-skills.js'
 
@@ -312,6 +313,11 @@ export const installSkillAccess: V2Installer = async ({
   if (root === undefined) {
     report(
       'the packaged skills directory is not inside the package or cannot be resolved; it is not allowed without asking',
+      diagnosticNotice(
+        'degraded',
+        'skill-access-root-unresolved',
+        'packaged skills directory',
+      ),
     )
     return
   }
@@ -325,19 +331,29 @@ export const installSkillAccess: V2Installer = async ({
   ) {
     report(
       'the host has no permission or tool hook; the packaged skills directory is not allowed without asking',
+      diagnosticNotice(
+        'degraded',
+        'skill-access-no-hook',
+        'packaged skills directory',
+      ),
     )
     return
   }
   const tracker = createToolTracker()
   const begin = guard.sync(
     'skill access tool tracker',
+    'none',
     (event: ToolCallEvent) => tracker.begin(event),
   )
-  const end = guard.sync('skill access tool tracker', (event: ToolCallEvent) =>
-    tracker.end(event),
+  const end = guard.sync(
+    'skill access tool tracker',
+    'none',
+    (event: ToolCallEvent) => tracker.end(event),
   )
+  // `none`: a call it fails on asks, as it would without the hook.
   const evaluate = guard.sync(
     'skill access permission hook',
+    'none',
     (request: SkillAccessRequest) => {
       if (allowsSkillAccess(request, root, tracker.toolOf)) {
         request.effect = 'allow'
@@ -355,6 +371,13 @@ export const installSkillAccess: V2Installer = async ({
       `skill access hook registration failed: ${
         error instanceof Error ? error.message : 'unknown error'
       }; the packaged skills directory is not allowed without asking`,
+      diagnosticNotice(
+        'degraded',
+        'skill-access-registration-failed',
+        'packaged skills directory',
+        undefined,
+        'skill access hooks did not register, so the packaged skills directory is not allowed without asking.',
+      ),
     )
   }
 }

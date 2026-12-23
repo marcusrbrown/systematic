@@ -210,6 +210,8 @@ interface HostOptions {
   }
   /** Ids of more models of the scripted provider, with the same settings as `model`. */
   extraModels?: string[]
+  /** Writes plugins under `rootDir` and returns their specs, listed before Systematic, so their hooks run first. */
+  pluginsBefore?: (rootDir: string) => string[]
 }
 
 /** The host config with the scripted model's price and window set, and any extra models added. */
@@ -236,6 +238,10 @@ async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
   packTarballOnce()
   const fixture = createIsolatedFixture()
   const { pluginSpec } = extractPackagedPlugin(fixture, 'v2')
+  const plugins = [
+    ...(options.pluginsBefore?.(fixture.tempRoot) ?? []),
+    pluginSpec,
+  ]
   fs.writeFileSync(
     path.join(fixture.configDir, 'systematic.json'),
     JSON.stringify(options.systematic),
@@ -248,7 +254,7 @@ async function startSketcherHost(options: HostOptions): Promise<SketcherHost> {
       fixture,
       withModelSettings(
         withScriptedProvider(
-          JSON.stringify({ plugins: [pluginSpec], ...options.config }),
+          JSON.stringify({ plugins, ...options.config }),
           model.url,
           'v2',
         ),
@@ -383,6 +389,38 @@ for (const name of ${JSON.stringify(NAMES_INSIDE_EXECUTE)}) {
   }
 }
 return { paths, found, attempts }`
+
+// ── Another plugin's system text ─────────────────────────────────────────────
+
+const APPENDED_MARKER = 'FIXTURE-PLUGIN-APPENDED-BLOCK'
+
+/** A plugin whose `context` hook adds a block to the end of the first system part, as a prompt-injecting plugin does. */
+function createAppendingPlugin(rootDir: string): string {
+  const dir = path.join(rootDir, 'append-system-plugin')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(
+    path.join(dir, 'package.json'),
+    JSON.stringify({
+      name: 'append-system-plugin',
+      type: 'module',
+      exports: { '.': './index.js' },
+    }),
+  )
+  fs.writeFileSync(
+    path.join(dir, 'index.js'),
+    `export default {
+  id: 'append-system-plugin',
+  async setup(ctx) {
+    await ctx.session.hook('context', (event) => {
+      const first = event.system[0]
+      if (first) first.text = first.text + ${JSON.stringify(`\n\n## ${APPENDED_MARKER}`)}
+    })
+  },
+}
+`,
+  )
+  return dir
+}
 
 // ── The meter lines ──────────────────────────────────────────────────────────
 
@@ -1493,6 +1531,40 @@ if (HOST === 'v2') {
             expect(meterLines(second[0])).toHaveLength(1)
             expect(only?.turn).toBe(1)
             expect(only?.text).toMatch(METER_LINE)
+          },
+          TIMEOUT_MS,
+        )
+      })
+
+      describe('sketcher on behind a plugin that appends to the first system part', () => {
+        let host: SketcherHost
+
+        beforeAll(async () => {
+          host = await startSketcherHost({
+            systematic: { sketcher: { enabled: true, tools: 'shell' } },
+            pluginsBefore: (rootDir) => [createAppendingPlugin(rootDir)],
+          })
+        }, 300_000)
+
+        afterAll(async () => {
+          await host.stop()
+        }, TIMEOUT_MS)
+
+        test(
+          'the request is still limited, gets the meter line of the first step and keeps the other plugin’s block',
+          async () => {
+            const { first, second } = await twoTextTurns(host, SKETCHER, 'SK60')
+            expect(first).toHaveLength(1)
+            expect(second).toHaveLength(1)
+            for (const request of [first[0], second[0]]) {
+              const system = systemText(request)
+              expect(system).toContain(SKETCHER_PROMPT_MARKER)
+              expect(system).toContain(APPENDED_MARKER)
+              expect(chatToolNames(request ?? {})).toEqual(['shell'])
+              expect(system).not.toContain(BOOTSTRAP_MARKER)
+            }
+            expect(meterLines(second[0]).map((line) => line.turn)).toEqual([1])
+            expect(meterLines(second[0])[0]?.text).toMatch(METER_LINE)
           },
           TIMEOUT_MS,
         )

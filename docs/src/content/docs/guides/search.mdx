@@ -456,7 +456,7 @@ Notes appear on the `Notes:` line of a result, separated by semicolons. They use
 
 | Note | What it means |
 |---|---|
-| `config unreadable` | A `search` block or a user-level config file could not be read. A warning names the field. It is on standard error or in the host log; see [Diagnostics on OpenCode v1](/systematic/guides/architecture/#diagnostics-on-opencode-v1). |
+| `config unreadable` | A `search` block or a user-level config file could not be read. A warning names the field. It is on standard error or in the host log. On OpenCode v2, `/systematic-diagnostics` also lists the warnings from plugin start. See [Diagnostics](/systematic/guides/architecture/#diagnostics). |
 | `query cut to its first 64 distinct terms` | The query had more than 64 distinct terms. The extra terms were ignored. |
 
 Both notes apply to `external` replies too. `config unreadable` there also covers a bad allow entry and an unreadable user-level file, and in a host plugin an external reply takes it from that call's own read of the config, so it disappears once the config is repaired.

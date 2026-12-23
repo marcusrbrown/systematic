@@ -48,6 +48,9 @@ subdirectory of core modules.
   hook, the messages transform, and the system transform) through `src/lib/opencode-v1.ts`.
   `setup` returns at once for the reduced context a v1 host passes, and otherwise runs
   `setupOpenCodeV2` (`src/lib/opencode-v2.ts`)
+- `src/tui.ts` — the package's `./tui` entry, loaded by a TUI and not by the server: a
+  default-export object with `id`, `tui` (v1, does nothing) and `setup` (v2). Built on its own, and
+  it uses only what the host passes in
 - `src/pi.ts` — Pi extension factory (`systematicPiExtension`), registers `before_agent_start` for
   bootstrap injection plus the `systematic_skill` and `systematic_delegate` tools.
 - `src/cli.ts` — CLI commands: `list`, `capabilities`, `validate-review-artifact <path>`,
@@ -73,6 +76,14 @@ subdirectory of core modules.
   `opencode-v2-bootstrap.ts`, `opencode-v2-tool-guard.ts`, `opencode-v2-skill-access.ts` — the v2
   permission translation and the skills, commands, bootstrap, read-only tool guard and skill-access
   installers
+- `src/lib/diagnostics.ts` — a diagnostic's class and identity, shared by both OpenCode versions
+- `src/lib/opencode-v1-diagnostics.ts` — where v1 diagnostics go: the host log, standard error
+  outside an interactive screen, and toasts
+- `src/lib/opencode-v2-diagnostics.ts` — where v2 diagnostics go: standard error, and a bounded
+  per-project list the TUI part pulls over the plugin RPC
+- `src/lib/tui-diagnostics.ts` — what the v2 TUI part does with that list: toasts and
+  `/systematic-diagnostics`
+- `src/lib/diagnostic-toast.ts` — the words of a toast, shared by both versions
 - `src/lib/skill-tool.ts` — `createSkillTool`: `systematic_skill` tool factory (and
   `createSkillToolDescriptor`, its zod-free form for v2)
 - `src/lib/skill-loader.ts` — `loadSkill`: content loading + XML wrapping
@@ -274,6 +285,7 @@ branch ref. Users install via `claude plugin marketplace add marcusrbrown/system
 | File | Role |
 |------|------|
 | `src/index.ts` | OpenCode plugin entry — default-export object with `id`, `setup` and `server` |
+| `src/tui.ts` | TUI entry (`./tui` export) — default-export object with `id`, `tui` and `setup` |
 | `src/pi.ts` | Pi extension entry — `systematicPiExtension` default export |
 | `src/cli.ts` | CLI entry — `list`, `capabilities`, `validate-review-artifact`, `validate-review-return`, `search`, `config`, `setup --harness`, `pi-subagents` commands |
 | `src/claude-code-validator.ts` | Claude Code bundled validator logic — review-artifact validation with isolated dependencies |

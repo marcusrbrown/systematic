@@ -28,6 +28,7 @@
 import type { ToolDefinition } from '@opencode-ai/plugin'
 import { z } from 'zod'
 import { ORCHESTRATOR_AGENT } from './asset-plan.js'
+import { diagnosticNotice } from './diagnostics.js'
 import type { V2Installer } from './opencode-v2.js'
 import type { V2ToolDefinition, V2ToolEditor } from './opencode-v2-skills.js'
 import {
@@ -956,6 +957,7 @@ export const installChildControl: V2Installer = async ({
 
   const toolTransform = guard.sync(
     'child control tool transform',
+    'degraded',
     (editor: V2ToolEditor) => {
       // The agent transform rebuilds this set on every load. With the
       // orchestrator held by another plugin this plugin did not create it, so it
@@ -968,6 +970,7 @@ export const installChildControl: V2Installer = async ({
           reported.add(tool.name)
           report(
             `tool "${tool.name}" is already registered by another plugin; not registering the bundled one`,
+            diagnosticNotice('fixable', 'tool-name-taken', tool.name),
           )
         }
       }

@@ -1,5 +1,10 @@
 import { bounded } from './child-control.js'
 import type { SketcherTools } from './config-schema.js'
+import {
+  type DiagnosticNotice,
+  type DiagnosticReporter,
+  diagnosticNotice,
+} from './diagnostics.js'
 import type { V2Installer } from './opencode-v2.js'
 import { BOOTSTRAP_ENTRY_KEY } from './opencode-v2-bootstrap.js'
 import { SKETCHER_AGENT } from './sketcher.js'
@@ -15,10 +20,13 @@ import { isRecord } from './validation.js'
  * The request limits for the `sketcher` agent on OpenCode v2.
  *
  * One request hook, registered for the host's `context` and `compaction` request
- * kinds, acts on a request only when its agent is `sketcher` and its system
- * text holds the bundled agent's composed prompt. A request whose agent has
- * another name, or a `sketcher` with a prompt of the user's own, is left
- * completely alone. For a bundled `sketcher` request the hook keeps only the
+ * kinds, acts on a request only when its agent is `sketcher` and one of its
+ * system parts holds the bundled agent's composed prompt whole. The agent name
+ * alone cannot tell the bundled agent from a user's own `sketcher`. Text around
+ * the prompt in that part does not matter and is left as it is: a plugin listed
+ * before this one can add its own there. A request whose agent has another
+ * name, or a `sketcher` with a prompt of the user's own, is left completely
+ * alone. For a bundled `sketcher` request the hook keeps only the
  * tool keys that `sketcher.tools` selects and the ids `sketcher.extra_tools`
  * lists, cuts Systematic's bootstrap entry
  * and the host's skills entry from the system text, and, for `shell`, cuts the
@@ -115,13 +123,13 @@ export interface SketcherRequestFacts {
   composed: string
 }
 
-/** The agent's own prompt is present as a system part. Surrounding whitespace is ignored. */
+/** One system part holds the agent's composed prompt whole, with or without other text around it. Surrounding whitespace is ignored. */
 function carriesComposedText(
   systemTexts: readonly string[],
   composed: string,
 ): boolean {
   const wanted = composed.trim()
-  return wanted !== '' && systemTexts.some((text) => text.trim() === wanted)
+  return wanted !== '' && systemTexts.some((text) => text.includes(wanted))
 }
 
 function unrealizable(setting: string, missing: string): string {
@@ -459,13 +467,25 @@ function unreachableServers(
   return `sketcher removed tools of ${subject} out of Code Mode: ${named}; to reach them, ${codeMode}list their tool ids in sketcher.extra_tools`
 }
 
+/** The line is too long for a toast, and its remedy comes last. */
+function unreachableServersNotice(names: readonly string[]): DiagnosticNotice {
+  const quoted = names.map((name) => JSON.stringify(name)).join(', ')
+  return diagnosticNotice(
+    'fixable',
+    'sketcher-mcp-removed',
+    `mcp ${JSON.stringify([...names].sort())}`,
+    undefined,
+    `sketcher removed MCP tools; list their ids in sketcher.extra_tools. Servers: ${quoted}`,
+  )
+}
+
 /** Like `oncePerSession`, but once per session for each name: one message covers the names not yet reported. */
-function oncePerSessionAndName(report: (message: string) => void) {
+function oncePerSessionAndName(report: DiagnosticReporter) {
   const reported = new Map<string, Set<string>>()
   return (
     sessionID: string,
     names: readonly string[],
-    message: (fresh: readonly string[]) => string,
+    message: (fresh: readonly string[]) => [string, DiagnosticNotice],
   ): void => {
     const seen = reported.get(sessionID) ?? new Set<string>()
     const fresh = names.filter((name) => !seen.has(name))
@@ -476,20 +496,24 @@ function oncePerSessionAndName(report: (message: string) => void) {
       const oldest = reported.keys().next().value
       if (oldest !== undefined) reported.delete(oldest)
     }
-    report(message(fresh))
+    report(...message(fresh))
   }
 }
 
-function oncePerSession(report: (message: string) => void) {
+function oncePerSession(report: DiagnosticReporter) {
   const reported = new Set<string>()
-  return (sessionID: string, message: string): void => {
+  return (
+    sessionID: string,
+    message: string,
+    notice: DiagnosticNotice,
+  ): void => {
     if (reported.has(sessionID)) return
     reported.add(sessionID)
     if (reported.size > REMEMBERED_SESSIONS) {
       const oldest = reported.values().next().value
       if (oldest !== undefined) reported.delete(oldest)
     }
-    report(message)
+    report(message, notice)
   }
 }
 
@@ -579,9 +603,11 @@ export const installSketcher: V2Installer = async ({
         )
         for (const key of missing) windowCache.set(key, listed.get(key))
       } catch (error) {
+        // `none`, as is the line below: a meter line is bookkeeping.
         reportMeterOnce(
           sessionID,
           `sketcher meter lines have no context window: the model list failed: ${reasonOf(error)}`,
+          diagnosticNotice('none', 'sketcher-meter-window', 'sketcher meter'),
         )
       }
     }
@@ -616,6 +642,7 @@ export const installSketcher: V2Installer = async ({
       reportMeterOnce(
         sessionID,
         `sketcher meter lines are not added: ${reasonOf(error)}`,
+        diagnosticNotice('none', 'sketcher-meter-failed', 'sketcher meter'),
       )
     }
   }
@@ -646,11 +673,13 @@ export const installSketcher: V2Installer = async ({
       reportServerOnce(
         sessionID,
         affected.map((server) => server.name),
-        (fresh) =>
+        (fresh) => [
           unreachableServers(
             affected.filter((server) => fresh.includes(server.name)),
             kept.includes(EXECUTE_TOOL),
           ),
+          unreachableServersNotice(fresh),
+        ],
       )
     } catch {
       // Only this report is lost: the request is already limited, and the next one reads again.
@@ -677,13 +706,26 @@ export const installSketcher: V2Installer = async ({
     cutHostUpdateMessages(event.messages)
     const sessionID = typeof event.sessionID === 'string' ? event.sessionID : ''
     if (decision.diagnostic !== undefined) {
-      reportOnce(sessionID, decision.diagnostic)
+      reportOnce(
+        sessionID,
+        decision.diagnostic,
+        diagnosticNotice(
+          'fixable',
+          'sketcher-tools-unavailable',
+          'sketcher.tools',
+        ),
+      )
     }
     if (decision.missing !== undefined) {
       const executeKept = decision.keep.includes(EXECUTE_TOOL)
-      reportMissingOnce(sessionID, decision.missing, (ids) =>
+      reportMissingOnce(sessionID, decision.missing, (ids) => [
         notOffered(ids, executeKept),
-      )
+        diagnosticNotice(
+          'fixable',
+          'sketcher-extra-tools-not-offered',
+          `sketcher.extra_tools ${JSON.stringify([...ids].sort())}`,
+        ),
+      ])
     }
     void reportRemovedServers(sessionID, toolKeys, decision.keep)
     return true
@@ -705,7 +747,15 @@ export const installSketcher: V2Installer = async ({
     handler: (event: unknown) => Promise<void> | undefined,
   ): Promise<void> => {
     try {
-      await ctx.session.hook(kind, guard.sync(`sketcher ${kind} hook`, handler))
+      await ctx.session.hook(
+        kind,
+        guard.sync(
+          `sketcher ${kind} hook`,
+          'degraded',
+          handler,
+          'The sketcher limits were not applied to a request.',
+        ),
+      )
     } catch (error) {
       throw new Error(`the ${kind} hook did not register: ${reasonOf(error)}`, {
         cause: error,
