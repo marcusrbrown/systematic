@@ -147,7 +147,7 @@ describe('the v2 setup of the ./tui entry', () => {
       'pull',
       'systematic',
       null,
-      { location: { directory: '/default' } },
+      { location: { directory: '/default' }, signal: expect.any(AbortSignal) },
     ])
     stop()
     expect(fake.listeners.size).toBe(0)
@@ -172,11 +172,15 @@ describe('the v2 setup of the ./tui entry', () => {
       await settle()
     }
 
-    expect(fake.pulls().slice(1)).toEqual([
-      { location: { directory: '/chosen' } },
-      { location: { directory: '/session', workspaceID: 'wrk_1' } },
-      { location: { directory: '/current' } },
-      { location: { directory: '/current' } },
+    const asked = fake
+      .pulls()
+      .slice(1)
+      .map((options) => (options as { location: unknown }).location)
+    expect(asked).toEqual([
+      { directory: '/chosen' },
+      { directory: '/session', workspaceID: 'wrk_1' },
+      { directory: '/current' },
+      { directory: '/current' },
     ])
     stop()
   })

@@ -64,8 +64,8 @@ function viewedLocation(ctx: Plugin.Context): TuiLocation | undefined {
 function adapt(ctx: Plugin.Context): TuiDiagnosticsHost {
   return {
     viewedLocation: () => viewedLocation(ctx),
-    pull: (location) =>
-      ctx.client.rpc(DIAGNOSTICS_RPC).diagnostics(null, { location }),
+    pull: (location, signal) =>
+      ctx.client.rpc(DIAGNOSTICS_RPC).diagnostics(null, { location, signal }),
     onChanged: (listener) =>
       ctx.data.on(CHANGED_EVENT, (event) =>
         listener(asLocation(event.location)),

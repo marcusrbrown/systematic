@@ -36,8 +36,17 @@ export const RETRY_DELAYS_MS = [
   500, 1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000, 30_000,
 ] as const
 
+/**
+ * The characters one row of the list shows whole. The dialog cut rows at 52
+ * columns, and the alert wraps at about the same width, on a live screen.
+ */
+export const ROW_CHARS = 48
+/** The most rows a line may take in the alert, which does not scroll. */
+export const ALERT_MAX_ROWS = 10
+
 const LIST_TITLE = 'Systematic diagnostics'
 const ENTRY_TITLE = 'Systematic'
+const FULL_LINE_TITLE = 'Systematic: full line'
 const NOTHING_RECORDED = 'No diagnostics are recorded for this project.'
 const NOT_RUNNING = 'Systematic is not running for this project.'
 const NOT_READABLE =
@@ -49,14 +58,17 @@ export type TuiLocation = V2DiagnosticLocation
 export interface TuiSelectOption {
   readonly title: string
   readonly value: number
-  readonly category: string
+  readonly category?: string
 }
 
 export interface TuiDiagnosticsHost {
   /** The project the person is viewing, read when asked. */
   viewedLocation(): TuiLocation | undefined
-  /** The server part's list for that project; the answer is checked here. */
-  pull(location: TuiLocation): Promise<unknown>
+  /**
+   * The server part's list for that project; the answer is checked here.
+   * `signal` aborts the call when it has taken too long.
+   */
+  pull(location: TuiLocation, signal: AbortSignal): Promise<unknown>
   /** The server part's "changed" event, of every project. */
   onChanged(listener: (location: TuiLocation | undefined) => void): () => void
   /** The data stream connected or reconnected. */
@@ -88,33 +100,101 @@ export interface TuiDiagnosticsOptions {
   readonly homeDir?: string
 }
 
-type PullResult =
+type PullAnswer =
   | { readonly state: 'ok'; readonly snapshot: V2DiagnosticsSnapshot }
   | { readonly state: 'not-running' | 'unreadable' }
 
+type PullResult = PullAnswer & {
+  /** The project that was asked for. */
+  readonly project: string | undefined
+}
+
 interface PendingToast {
-  /** The server epoch and project it was raised in. */
-  readonly seen: string
-  readonly project: string
   readonly key: string
   readonly stopped: boolean
   readonly text: string
+}
+
+/** The problems of one project that no toast has named yet. */
+interface Waiting {
+  /** The server epoch and project they were raised in. */
+  readonly seen: string
+  readonly items: readonly PendingToast[]
 }
 
 function locationKey({ directory, workspaceID }: TuiLocation): string {
   return JSON.stringify([directory, workspaceID ?? null])
 }
 
-/** A server of another version must not break the TUI. */
+function isCount(value: unknown): boolean {
+  return Number.isInteger(value) && (value as number) >= 0
+}
+
+function isLine(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && isCount(value.seq) && typeof value.line === 'string'
+}
+
+function isNotice(value: unknown): boolean {
+  return (
+    isLine(value) &&
+    typeof value.key === 'string' &&
+    (value.noticeClass === 'fixable' || value.noticeClass === 'degraded') &&
+    (value.toast === undefined || typeof value.toast === 'string')
+  )
+}
+
+function isLocation(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.directory === 'string' &&
+    (value.workspaceID === undefined || typeof value.workspaceID === 'string')
+  )
+}
+
+/** Every field read here: a server of another version must not break the TUI. */
 function isSnapshot(value: unknown): value is V2DiagnosticsSnapshot {
   return (
     isRecord(value) &&
     typeof value.epoch === 'string' &&
-    isRecord(value.location) &&
-    typeof value.location.directory === 'string' &&
+    isLocation(value.location) &&
     Array.isArray(value.notices) &&
-    Array.isArray(value.lines)
+    value.notices.every(isNotice) &&
+    isCount(value.noticesNotKept) &&
+    Array.isArray(value.lines) &&
+    value.lines.every(isLine) &&
+    isCount(value.linesDropped)
   )
+}
+
+/**
+ * A text cut into rows of at most `ROW_CHARS`, at a newline, else after the
+ * last space that fits, else inside the token. The rows join back to the text.
+ */
+export function chunkLine(text: string): string[] {
+  const points = [...text]
+  const chunks: string[] = []
+  let from = 0
+  while (from < points.length) {
+    const row = points.slice(from, from + ROW_CHARS)
+    const newline = row.indexOf('\n')
+    let length = row.length
+    if (newline !== -1) length = newline + 1
+    else if (from + ROW_CHARS < points.length) {
+      const space = row.findLastIndex((point) => /\s/.test(point))
+      if (space > 0) length = space + 1
+    }
+    chunks.push(row.slice(0, length).join(''))
+    from += length
+  }
+  return chunks
+}
+
+function fitsAlert(text: string): boolean {
+  let rows = 0
+  for (const part of text.split('\n')) {
+    rows += Math.max(1, Math.ceil(part.length / ROW_CHARS))
+  }
+  return rows <= ALERT_MAX_ROWS
 }
 
 /** Run a host call. A throw or a rejection is dropped. */
@@ -185,28 +265,45 @@ export function startTuiDiagnostics(
   const startedAt = scheduler.now()
   let stopped = false
 
-  // What was toasted, by server epoch and project.
+  // What a toast has named, by server epoch and project.
   const shown = new Map<string, Set<string>>()
-  const pending: PendingToast[] = []
+  // What none has named yet, by the project asked for.
+  const waiting = new Map<string, Waiting>()
   let cancelFlush: (() => void) | undefined
+  // One for all projects: the TUI has one toast slot.
   let quietUntil = 0
 
+  const viewed = (): TuiLocation | undefined =>
+    guarded(() => host.viewedLocation())
+
+  const viewedProject = (): string | undefined => {
+    const location = viewed()
+    return location === undefined ? undefined : locationKey(location)
+  }
+
+  /** Toast the problems of the project on screen, and of no other. */
   const flush = (): void => {
     cancelFlush = undefined
-    const items = pending.splice(0)
-    const body = toastBody(items, TOAST_POINTER)
+    const project = viewedProject()
+    const batch = project === undefined ? undefined : waiting.get(project)
+    if (project === undefined || batch === undefined) return
+    const body = toastBody(batch.items, TOAST_POINTER)
     if (body === undefined) return
+    waiting.delete(project)
     quietUntil = scheduler.now() + body.duration
     try {
       host.toast(body)
     } catch {
       // Not shown, so the next pull raises it again.
-      for (const item of items) shown.get(item.seen)?.delete(item.key)
+      return
     }
+    const keys = shown.get(batch.seen) ?? new Set<string>()
+    for (const item of batch.items) keys.add(item.key)
+    shown.set(batch.seen, keys)
   }
 
   const scheduleFlush = (): void => {
-    if (cancelFlush !== undefined || pending.length === 0) return
+    if (cancelFlush !== undefined) return
     const now = scheduler.now()
     const due = Math.max(
       now + COALESCE_MS,
@@ -216,77 +313,40 @@ export function startTuiDiagnostics(
     cancelFlush = scheduler.setTimeout(flush, due - now)
   }
 
-  const offer = (snapshot: V2DiagnosticsSnapshot): void => {
-    const project = locationKey(snapshot.location)
+  /** The newest answer for a project replaces what was waiting for it. */
+  const offer = (project: string, snapshot: V2DiagnosticsSnapshot): void => {
     const seen = JSON.stringify([snapshot.epoch, project])
-    // A restarted server raises its problems again; drop what the old one left.
-    for (let index = pending.length - 1; index >= 0; index--) {
-      const item = pending[index]
-      if (item?.project === project && item.seen !== seen) {
-        pending.splice(index, 1)
-      }
-    }
-    const keys = shown.get(seen) ?? new Set<string>()
-    shown.set(seen, keys)
     const roots = { homeDir, directory: snapshot.location.directory }
-    for (const notice of snapshot.notices) {
-      if (keys.has(notice.key)) continue
-      keys.add(notice.key)
-      pending.push({
-        seen,
-        project,
+    const items = snapshot.notices
+      .filter((notice) => shown.get(seen)?.has(notice.key) !== true)
+      .map((notice) => ({
         key: notice.key,
         stopped: notice.noticeClass === 'degraded',
         text: toastText(notice.line, notice.toast, roots),
-      })
+      }))
+    if (items.length === 0) {
+      waiting.delete(project)
+      return
     }
+    waiting.set(project, { seen, items })
     scheduleFlush()
   }
-
-  const viewed = (): TuiLocation | undefined =>
-    guarded(() => host.viewedLocation())
 
   // The server's spelling of each project asked for, which its events carry.
   const serverSpelling = new Map<string, string>()
 
-  /** The host's pull, failed after `PULL_DEADLINE_MS`. */
-  const pullWithDeadline = (location: TuiLocation): Promise<unknown> =>
-    new Promise((resolve, reject) => {
-      const cancel = scheduler.setTimeout(
-        () => reject(new Error('the server did not answer')),
-        PULL_DEADLINE_MS,
-      )
-      Promise.resolve()
-        .then(() => host.pull(location))
-        .then(resolve, reject)
-        .finally(cancel)
-    })
-
-  const pullOnce = async (): Promise<PullResult> => {
-    const location = viewed()
-    // A call with no location reaches another project's server part.
-    if (location === undefined || stopped) return { state: 'unreadable' }
-    try {
-      const snapshot = await pullWithDeadline(location)
-      if (!isSnapshot(snapshot)) return { state: 'unreadable' }
-      serverSpelling.set(locationKey(location), locationKey(snapshot.location))
-      return { state: 'ok', snapshot }
-    } catch (error) {
-      return {
-        state:
-          isRecord(error) && error.type === 'rpc.unavailable'
-            ? 'not-running'
-            : 'unreadable',
-      }
-    }
-  }
+  // Projects with a host call that has not settled, past its deadline or not.
+  const unsettled = new Set<string>()
+  // Projects something asked for while such a call was out.
+  const askedMeanwhile = new Set<string>()
+  const abandonAll = new Set<() => void>()
 
   let attempts = 0
   let cancelRetry: (() => void) | undefined
   let running: Promise<PullResult> | undefined
   let queued: Promise<PullResult> | undefined
 
-  const settleRetry = (result: PullResult): void => {
+  const settleRetry = (result: PullAnswer): void => {
     if (result.state === 'ok') {
       attempts = 0
       cancelRetry?.()
@@ -302,14 +362,101 @@ export function startTuiDiagnostics(
     }, delay)
   }
 
+  const read = (project: string, answer: unknown): PullAnswer => {
+    if (!isSnapshot(answer)) return { state: 'unreadable' }
+    serverSpelling.set(project, locationKey(answer.location))
+    return { state: 'ok', snapshot: answer }
+  }
+
+  /** Use an answer only if the project it was asked for is still on screen. */
+  const use = (project: string, result: PullAnswer): void => {
+    if (stopped || result.state !== 'ok') return
+    if (viewedProject() !== project) return
+    guarded(() => offer(project, result.snapshot))
+  }
+
+  /**
+   * One host call, rejected after `PULL_DEADLINE_MS`. An answer that arrives
+   * later is still used, and then whatever was asked for meanwhile is pulled.
+   */
+  const askHost = (location: TuiLocation, project: string): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      const controller = new AbortController()
+      let late = false
+      unsettled.add(project)
+      const cancelDeadline = scheduler.setTimeout(() => {
+        late = true
+        reject(new Error('the server did not answer'))
+        controller.abort()
+      }, PULL_DEADLINE_MS)
+      const abandon = () => {
+        cancelDeadline()
+        controller.abort()
+      }
+      abandonAll.add(abandon)
+      /** True when something asked for the project while the call was out. */
+      const release = (): boolean => {
+        cancelDeadline()
+        abandonAll.delete(abandon)
+        unsettled.delete(project)
+        return askedMeanwhile.delete(project)
+      }
+      const followUp = (asked: boolean): void => {
+        if (asked && !stopped && viewedProject() === project) void trigger()
+      }
+      Promise.resolve()
+        .then(() => host.pull(location, controller.signal))
+        .then(
+          (answer) => {
+            const asked = release()
+            if (!late) {
+              resolve(answer)
+              return
+            }
+            const result = read(project, answer)
+            if (result.state === 'ok') settleRetry(result)
+            use(project, result)
+            followUp(asked)
+          },
+          (error) => {
+            const asked = release()
+            reject(error)
+            if (late) followUp(asked)
+          },
+        )
+        // Nothing left to tell: a failure here must not reach the screen.
+        .catch(() => {})
+    })
+
+  const pullOnce = async (): Promise<PullResult> => {
+    const location = viewed()
+    // A call with no location reaches another project's server part.
+    if (location === undefined || stopped) {
+      return { state: 'unreadable', project: undefined }
+    }
+    const project = locationKey(location)
+    // Never a second call beside one that has not settled.
+    if (unsettled.has(project)) return { state: 'unreadable', project }
+    try {
+      const answer = await askHost(location, project)
+      return { ...read(project, answer), project }
+    } catch (error) {
+      return {
+        state:
+          isRecord(error) && error.type === 'rpc.unavailable'
+            ? 'not-running'
+            : 'unreadable',
+        project,
+      }
+    }
+  }
+
   /** One pull at a time, and at most one more waiting for it. */
   const refresh = (): Promise<PullResult> => {
     if (running === undefined) {
       running = pullOnce()
         .then((result) => {
-          if (!stopped && result.state === 'ok') {
-            guarded(() => offer(result.snapshot))
-          }
+          if (result.project !== undefined) use(result.project, result)
           settleRetry(result)
           return result
         })
@@ -325,16 +472,38 @@ export function startTuiDiagnostics(
     return queued
   }
 
+  /** A pull something asked for, which a call still out must not lose. */
+  const request = (): Promise<PullResult> => {
+    const project = viewedProject()
+    if (project !== undefined && unsettled.has(project)) {
+      askedMeanwhile.add(project)
+    }
+    return refresh()
+  }
+
   /** A trigger from outside: the retries start over. */
   const trigger = (): Promise<PullResult> => {
     attempts = 0
     cancelRetry?.()
     cancelRetry = undefined
-    return refresh()
+    return request()
+  }
+
+  /**
+   * A pull for the project on screen when it answers, not for one left while
+   * it was out. Nothing when the person keeps switching.
+   */
+  const pullViewed = async (): Promise<PullResult | undefined> => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const result = await trigger()
+      if (result.project === viewedProject()) return result
+    }
+    return undefined
   }
 
   const openList = async (): Promise<void> => {
-    const result = await trigger()
+    const result = await pullViewed()
+    if (result === undefined) return
     if (result.state !== 'ok') {
       await host.alert(
         LIST_TITLE,
@@ -352,7 +521,23 @@ export function startTuiDiagnostics(
       entries.map(({ title, category }, value) => ({ title, value, category })),
     )
     const entry = chosen === undefined ? undefined : entries[chosen]
-    if (entry !== undefined) await host.alert(ENTRY_TITLE, entry.full)
+    if (entry !== undefined) await showFull(entry.full)
+  }
+
+  /** The alert wraps and does not scroll; the list scrolls. */
+  const showFull = async (full: string): Promise<void> => {
+    if (fitsAlert(full)) {
+      await host.alert(ENTRY_TITLE, full)
+      return
+    }
+    // Choosing a row only closes the list.
+    await host.select(
+      FULL_LINE_TITLE,
+      chunkLine(full).map((chunk, value) => ({
+        title: chunk.replace(/\s/g, ' ').trimEnd(),
+        value,
+      })),
+    )
   }
 
   const onChanged = (location: TuiLocation | undefined): void => {
@@ -360,7 +545,16 @@ export function startTuiDiagnostics(
     if (location !== undefined && current !== undefined) {
       const theirs = locationKey(location)
       const ours = locationKey(current)
-      if (theirs !== ours && theirs !== serverSpelling.get(ours)) return
+      if (theirs !== ours) {
+        const spelling = serverSpelling.get(ours)
+        // Not named yet: this may be our project under the server's spelling.
+        // One pull finds out, without starting the retries over.
+        if (spelling === undefined) {
+          void request()
+          return
+        }
+        if (theirs !== spelling) return
+      }
     }
     void trigger()
   }
@@ -383,6 +577,7 @@ export function startTuiDiagnostics(
     stopped = true
     cancelFlush?.()
     cancelRetry?.()
+    for (const abandon of abandonAll) abandon()
     for (const stop of unsubscribe) if (stop !== undefined) guarded(stop)
   }
 }

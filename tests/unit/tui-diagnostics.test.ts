@@ -6,8 +6,11 @@ import type {
   V2DiagnosticsSnapshot,
 } from '../../src/lib/opencode-v2-diagnostics.js'
 import {
+  ALERT_MAX_ROWS,
+  chunkLine,
   PULL_DEADLINE_MS,
   RETRY_DELAYS_MS,
+  ROW_CHARS,
   startTuiDiagnostics,
   type TuiDiagnosticsHost,
   type TuiLocation,
@@ -510,19 +513,23 @@ describe('a server that does not answer', () => {
     expect(fake.toasts).toEqual([])
   })
 
-  test('a pull that never settles is abandoned and tried again', async () => {
+  test('a pull past its deadline is aborted, and one that stops is tried again', async () => {
     const fake = fakeHost()
-    let pulls = 0
+    const signals: AbortSignal[] = []
     fake.start({
-      pull: () => {
-        pulls += 1
-        return new Promise(() => {})
+      pull: (_location, signal) => {
+        signals.push(signal)
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')))
+        })
       },
     })
 
-    await fake.clock.advance(PULL_DEADLINE_MS + 1_000)
+    await fake.clock.advance(PULL_DEADLINE_MS - 1)
+    expect(signals.map((signal) => signal.aborted)).toEqual([false])
+    await fake.clock.advance(1_000)
 
-    expect(pulls).toBe(2)
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false])
   })
 
   test('is never called without a location', async () => {
@@ -763,5 +770,419 @@ describe('a host that fails', () => {
     expect(fake.connectedListeners.size).toBe(0)
     expect(fake.clock.waiting()).toBe(0)
     expect(fake.toasts).toEqual([])
+  })
+})
+
+/** A pull whose answers the test releases, one at a time. */
+function gatedPull(fake: ReturnType<typeof fakeHost>) {
+  const calls: { location: TuiLocation; release: () => void }[] = []
+  let outstanding = 0
+  let most = 0
+  const pull: TuiDiagnosticsHost['pull'] = (location) => {
+    outstanding += 1
+    most = Math.max(most, outstanding)
+    return new Promise((resolve) => {
+      calls.push({
+        location,
+        release: () => {
+          outstanding -= 1
+          resolve(fake.snapshotOf(location))
+        },
+      })
+    })
+  }
+  return { pull, calls, most: () => most }
+}
+
+const messages = (fake: ReturnType<typeof fakeHost>) =>
+  fake.toasts.map((toast) => toast.message)
+const said = (line: string) => `${line}. Full text: /systematic-diagnostics.`
+
+describe('a project switch', () => {
+  test('while a pull is in flight: the old answer is not toasted, and is not marked shown', async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'from app')
+    const gate = gatedPull(fake)
+    fake.start({ pull: gate.pull })
+    await fake.clock.advance(0)
+
+    fake.state.viewed = OTHER
+    gate.calls[0]?.release()
+    await fake.clock.advance(30_000)
+    expect(fake.toasts).toEqual([])
+
+    fake.state.viewed = APP
+    fake.emitChanged(APP)
+    await fake.clock.advance(0)
+    gate.calls[1]?.release()
+    await fake.clock.advance(30_000)
+
+    expect(messages(fake)).toEqual([said('from app')])
+  })
+
+  test('during the coalescing delay: the notice waits for its project to be refreshed', async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'from app')
+    fake.start()
+    await fake.clock.advance(100)
+
+    fake.state.viewed = OTHER
+    await fake.clock.advance(60_000)
+    expect(fake.toasts).toEqual([])
+
+    fake.state.viewed = APP
+    fake.emitConnected()
+    await fake.clock.advance(30_000)
+
+    expect(messages(fake)).toEqual([said('from app')])
+  })
+
+  test('during the quiet period: the next notice is not shown in another project', async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'first')
+    fake.start()
+    await fake.clock.advance(2_000)
+    fake.raise(APP, 'second')
+    fake.emitChanged(APP)
+    await fake.clock.advance(1_000)
+
+    fake.state.viewed = OTHER
+    await fake.clock.advance(60_000)
+    expect(messages(fake)).toEqual([said('first')])
+
+    fake.state.viewed = APP
+    await fake.runCommand()
+    await fake.clock.advance(30_000)
+
+    expect(messages(fake)).toEqual([said('first'), said('second')])
+  })
+
+  test('two projects with a waiting notice toast separately, each when viewed, never as one summary', async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'from app')
+    fake.raise(OTHER, 'from other')
+    fake.start()
+    await fake.clock.advance(100)
+
+    fake.state.viewed = OTHER
+    fake.emitChanged(OTHER)
+    await fake.clock.advance(30_000)
+    expect(messages(fake)).toEqual([said('from other')])
+
+    fake.state.viewed = APP
+    fake.emitChanged(APP)
+    await fake.clock.advance(30_000)
+
+    expect(messages(fake)).toEqual([said('from other'), said('from app')])
+  })
+
+  test('the pacing is one for all projects', async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'from app')
+    fake.raise(OTHER, 'from other')
+    fake.start()
+    await fake.clock.advance(1_500)
+
+    fake.state.viewed = OTHER
+    fake.emitChanged(OTHER)
+    await fake.clock.advance(30_000)
+
+    const [first, second] = fake.toasts
+    expect((second?.at ?? 0) - (first?.at ?? 0)).toBeGreaterThanOrEqual(8_000)
+  })
+
+  test('the command run during a switch shows the list of the project now viewed', async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'from app')
+    fake.raise(OTHER, 'from other')
+    const gate = gatedPull(fake)
+    fake.start({ pull: gate.pull })
+    await fake.clock.advance(0)
+    gate.calls[0]?.release()
+    await fake.clock.advance(30_000)
+
+    await fake.runCommand()
+    fake.state.viewed = OTHER
+    gate.calls[1]?.release()
+    await fake.clock.advance(0)
+    expect(fake.selects).toEqual([])
+    gate.calls[2]?.release()
+    await fake.clock.advance(0)
+
+    expect(gate.calls[2]?.location).toEqual(OTHER)
+    expect(fake.selects).toHaveLength(1)
+    expect(fake.selects[0]?.options[0]?.title).toBe('from other')
+  })
+})
+
+describe('a malformed answer', () => {
+  const notice = {
+    key: 'k',
+    seq: 1,
+    noticeClass: 'fixable',
+    line: 'systematic: x',
+  }
+  const good = {
+    epoch: 'e',
+    location: APP,
+    notices: [notice],
+    noticesNotKept: 0,
+    lines: [{ seq: 1, line: 'systematic: x' }],
+    linesDropped: 0,
+  }
+
+  test.each([
+    ['a notice with no line', { notices: [{ ...notice, line: undefined }] }],
+    ['a line entry that is a string', { lines: ['systematic: x'] }],
+    ['a wrong noticeClass', { notices: [{ ...notice, noticeClass: 'none' }] }],
+    ['a notice with no key', { notices: [{ ...notice, key: 7 }] }],
+    ['a toast that is not text', { notices: [{ ...notice, toast: 4 }] }],
+    ['a line with no seq', { lines: [{ line: 'systematic: x' }] }],
+    ['a count that is not a number', { linesDropped: '2' }],
+    ['a count that is missing', { noticesNotKept: undefined }],
+    ['a workspace that is not text', { location: { ...APP, workspaceID: 3 } }],
+  ])('%s is a failed pull', async (_name, broken) => {
+    const fake = fakeHost()
+    let pulls = 0
+    fake.start({
+      pull: async () => {
+        pulls += 1
+        return { ...good, ...broken }
+      },
+    })
+
+    await fake.clock.advance(600)
+    expect(pulls).toBe(2)
+    await fake.runCommand()
+    await fake.clock.advance(30_000)
+
+    expect(fake.toasts).toEqual([])
+    expect(fake.selects).toEqual([])
+    expect(fake.alerts).toEqual([
+      {
+        title: 'Systematic diagnostics',
+        message:
+          "Systematic's diagnostics could not be read from the OpenCode server.",
+      },
+    ])
+  })
+})
+
+describe('a host call that does not settle', () => {
+  const retryTotal = RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0)
+
+  test('is the only one for its project, and one follow-up runs when it settles', async () => {
+    const fake = fakeHost()
+    const gate = gatedPull(fake)
+    fake.start({ pull: gate.pull })
+    await fake.clock.advance(100)
+
+    for (let round = 0; round < 3; round++) {
+      fake.emitChanged()
+      fake.emitConnected()
+      await fake.runCommand()
+      await fake.clock.advance(PULL_DEADLINE_MS + retryTotal)
+    }
+    expect(gate.calls).toHaveLength(1)
+    expect(gate.most()).toBe(1)
+    expect(fake.alerts.at(-1)?.message).toBe(
+      "Systematic's diagnostics could not be read from the OpenCode server.",
+    )
+
+    gate.calls[0]?.release()
+    await fake.clock.advance(0)
+    expect(gate.calls).toHaveLength(2)
+    gate.calls[1]?.release()
+    await fake.clock.advance(retryTotal)
+
+    expect(gate.calls).toHaveLength(2)
+    expect(gate.most()).toBe(1)
+  })
+
+  test('its late answer is used, and with nothing asked meanwhile no further pull follows', async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'slow but real')
+    const gate = gatedPull(fake)
+    fake.start({ pull: gate.pull })
+    await fake.clock.advance(PULL_DEADLINE_MS + 5_000)
+
+    gate.calls[0]?.release()
+    await fake.clock.advance(retryTotal)
+
+    expect(messages(fake)).toEqual([said('slow but real')])
+    expect(gate.calls).toHaveLength(1)
+  })
+
+  test('its late answer for a project no longer viewed is not toasted', async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'from app')
+    const gate = gatedPull(fake)
+    fake.start({ pull: gate.pull })
+    await fake.clock.advance(PULL_DEADLINE_MS + 100)
+
+    fake.state.viewed = OTHER
+    gate.calls[0]?.release()
+    await fake.clock.advance(30_000)
+
+    expect(fake.toasts).toEqual([])
+  })
+
+  test('does not hold up the pull for another project', async () => {
+    const fake = fakeHost()
+    const gate = gatedPull(fake)
+    fake.start({ pull: gate.pull })
+    await fake.clock.advance(PULL_DEADLINE_MS + 100)
+
+    fake.state.viewed = OTHER
+    fake.emitConnected()
+    await fake.clock.advance(100)
+
+    expect(gate.calls.map((call) => call.location)).toEqual([APP, OTHER])
+  })
+})
+
+describe('an event before the server has named the project', () => {
+  const spelled: TuiLocation = { directory: '/private/home/dev/app' }
+
+  test('with another spelling, during the first pull, brings a follow-up pull', async () => {
+    const fake = fakeHost()
+    const gate = gatedPull(fake)
+    fake.start({
+      pull: async (location, signal) => ({
+        ...((await gate.pull(location, signal)) as object),
+        location: spelled,
+      }),
+    })
+    await fake.clock.advance(0)
+
+    fake.raise(APP, 'late')
+    fake.emitChanged(spelled)
+    gate.calls[0]?.release()
+    await fake.clock.advance(0)
+    expect(gate.calls).toHaveLength(2)
+    gate.calls[1]?.release()
+    await fake.clock.advance(30_000)
+
+    expect(messages(fake)).toEqual([said('late')])
+  })
+
+  test('once named, another directory or workspace is ignored', async () => {
+    const fake = fakeHost()
+    let pulls = 0
+    fake.start({
+      pull: async (location) => {
+        pulls += 1
+        return { ...fake.snapshotOf(location), location: spelled }
+      },
+    })
+    await fake.clock.advance(0)
+
+    fake.emitChanged(OTHER)
+    fake.emitChanged({ ...spelled, workspaceID: 'wrk_2' })
+    await fake.clock.advance(30_000)
+
+    expect(pulls).toBe(1)
+  })
+
+  test('does not restart the retries of a project that does not answer', async () => {
+    const fake = fakeHost()
+    fake.state.failure = UNAVAILABLE
+    fake.start()
+    await fake.clock.advance(600_000)
+    const attempts = fake.pulled.length
+
+    fake.emitChanged(OTHER)
+    await fake.clock.advance(600_000)
+
+    expect(fake.pulled).toHaveLength(attempts + 1)
+  })
+})
+
+describe('a full line too long for the alert', () => {
+  const budget = ALERT_MAX_ROWS * ROW_CHARS
+  const lineOf = (length: number) =>
+    'systematic: '
+      .concat('word '.repeat(length))
+      .slice(0, length - 3)
+      .concat('END')
+
+  async function open(full: string) {
+    const fake = fakeHost()
+    fake.server(APP).lines.push({ seq: 1, line: full })
+    fake.start()
+    fake.state.choose = () => (fake.selects.length === 1 ? 0 : undefined)
+    await fake.runCommand()
+    await fake.clock.advance(0)
+    return fake
+  }
+
+  test('a line at the budget keeps the alert', async () => {
+    const full = lineOf(budget)
+
+    const fake = await open(full)
+
+    expect([budget, ROW_CHARS]).toEqual([480, 48])
+    expect(full).toHaveLength(budget)
+    expect(fake.selects).toHaveLength(1)
+    expect(fake.alerts).toEqual([{ title: 'Systematic', message: full }])
+  })
+
+  test('a line over the budget opens as a scrolling list of its chunks', async () => {
+    const full = lineOf(budget + 1)
+
+    const fake = await open(full)
+
+    expect(fake.alerts).toEqual([])
+    expect(fake.selects).toHaveLength(2)
+    const shown = fake.selects[1]
+    expect(shown?.title).toBe('Systematic: full line')
+    const titles = shown?.options.map((option) => option.title) ?? []
+    expect(titles.join(' ')).toBe(full)
+    expect(titles.length).toBeGreaterThan(ALERT_MAX_ROWS)
+    expect(
+      Math.max(...titles.map((title) => title.length)),
+    ).toBeLessThanOrEqual(ROW_CHARS)
+    expect(titles.at(-1)).toEndWith('END')
+    expect(shown?.options.map((option) => option.value)).toEqual(
+      titles.map((_title, index) => index),
+    )
+  })
+
+  test('many short lines also count as rows', async () => {
+    const full = Array.from(
+      { length: ALERT_MAX_ROWS + 1 },
+      (_, i) => `row ${i}`,
+    ).join('\n')
+
+    const fake = await open(full)
+
+    expect(fake.selects[1]?.options.map((option) => option.title)).toEqual(
+      full.split('\n'),
+    )
+  })
+
+  test.each([
+    ['words', 'one two three '.repeat(40)],
+    ['a token longer than a row', `before ${'x'.repeat(130)} after`],
+    ['newlines and tabs', 'a\n\nb\tc\r\n'.concat('d '.repeat(60))],
+    ['characters of two code units', '🙂'.repeat(100)],
+    ['nothing', ''],
+  ])('chunks of %s rejoin to the text and fit a row', (_name, text) => {
+    const chunks = chunkLine(text)
+
+    expect(chunks.join('')).toBe(text)
+    for (const chunk of chunks) {
+      expect([...chunk].length).toBeLessThanOrEqual(ROW_CHARS)
+      expect([...chunk].length).toBeGreaterThan(0)
+      expect(chunk.isWellFormed()).toBe(true)
+    }
+  })
+
+  test('a token longer than a row is split hard, and words are not split', () => {
+    const chunks = chunkLine(`before ${'x'.repeat(130)} after the end`)
+
+    expect(chunks[0]).toBe('before ')
+    expect(chunks[1]).toBe('x'.repeat(ROW_CHARS))
+    expect(chunks.at(-1)).toEndWith('after the end')
   })
 })
