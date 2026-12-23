@@ -38,7 +38,7 @@ The docs site needs no plugin for GFM on its current stack, and `docs/astro.conf
 - `.mdx` inherits the site's `markdown` configuration, including the configured processor.
 - GFM is on by default. Only `gfm: false` turns it off, whether set on the processor, on `mdx()` or through the deprecated `markdown.gfm`.
 - Astro 7's default Markdown processor is Sätteri.
-- `markdown.remarkPlugins`, `markdown.rehypePlugins` and `markdown.remarkRehype` are deprecated in Astro 7. Setting any of them runs the build on the `unified` processor from `@astrojs/markdown-remark` instead of Sätteri. This site sets `markdown.rehypePlugins` for `rehype-mermaid`, so it builds on `unified` and the build log carries the deprecation warning.
+- `markdown.remarkPlugins`, `markdown.rehypePlugins` and `markdown.remarkRehype` are deprecated in Astro 7. Plugins go to the processor instead. This site passes `rehype-mermaid` to `markdown.processor: unified({ rehypePlugins })` from `@astrojs/markdown-remark`, so it builds on `unified` rather than Sätteri.
 
 ## Evidence
 
