@@ -1,7 +1,7 @@
+import { unified } from '@astrojs/markdown-remark'
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
 import rehypeMermaid from 'rehype-mermaid'
-import remarkGfm from 'remark-gfm'
 
 export default defineConfig({
   site: 'https://fro.bot',
@@ -18,26 +18,27 @@ export default defineConfig({
     '/guides/claude-code-harness/': '/systematic/getting-started/installation/',
   },
   markdown: {
-    remarkPlugins: [remarkGfm],
-    rehypePlugins: [
-      [
-        rehypeMermaid,
-        {
-          strategy: 'img-svg',
-          mermaidConfig: {
-            theme: 'dark',
-            themeVariables: {
-              primaryColor: '#182225',
-              primaryTextColor: '#f3f6f7',
-              primaryBorderColor: '#59d3c8',
-              lineColor: '#59d3c8',
-              secondaryColor: '#243033',
-              tertiaryColor: '#101719',
+    processor: unified({
+      rehypePlugins: [
+        [
+          rehypeMermaid,
+          {
+            strategy: 'img-svg',
+            mermaidConfig: {
+              theme: 'dark',
+              themeVariables: {
+                primaryColor: '#182225',
+                primaryTextColor: '#f3f6f7',
+                primaryBorderColor: '#59d3c8',
+                lineColor: '#59d3c8',
+                secondaryColor: '#243033',
+                tertiaryColor: '#101719',
+              },
             },
           },
-        },
+        ],
       ],
-    ],
+    }),
   },
   integrations: [
     starlight({
