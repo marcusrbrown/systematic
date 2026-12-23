@@ -1186,3 +1186,67 @@ describe('a full line too long for the alert', () => {
     expect(chunks.at(-1)).toEndWith('after the end')
   })
 })
+
+describe('retries belong to the project they were for', () => {
+  test("one project's late success leaves another's retry alone", async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'from app')
+    fake.raise(OTHER, 'from other')
+    let releaseApp: (() => void) | undefined
+    let otherFails = true
+    fake.start({
+      pull: async (location) => {
+        if (location.directory === APP.directory && !releaseApp) {
+          return new Promise((resolve) => {
+            releaseApp = () => resolve(fake.snapshotOf(location))
+          })
+        }
+        if (location.directory === OTHER.directory && otherFails) {
+          otherFails = false
+          throw UNAVAILABLE
+        }
+        return fake.snapshotOf(location)
+      },
+    })
+    await fake.clock.advance(PULL_DEADLINE_MS + 100)
+
+    fake.state.viewed = OTHER
+    fake.emitChanged(OTHER)
+    await fake.clock.advance(100)
+    releaseApp?.()
+    await fake.clock.advance(60_000)
+
+    expect(messages(fake)).toEqual([said('from other')])
+
+    fake.state.viewed = APP
+    fake.emitChanged(APP)
+    await fake.clock.advance(30_000)
+
+    expect(messages(fake)).toEqual([said('from other'), said('from app')])
+  })
+
+  test('switching back and forth, each project keeps its own, and none calls for a project off screen', async () => {
+    const fake = fakeHost()
+    fake.raise(APP, 'from app')
+    fake.raise(OTHER, 'from other')
+    fake.state.failure = UNAVAILABLE
+    fake.start()
+    await fake.clock.advance(0)
+    fake.state.viewed = OTHER
+    fake.emitChanged(OTHER)
+    await fake.clock.advance(0)
+    expect(fake.pulled).toEqual([APP, OTHER])
+
+    fake.state.failure = undefined
+    await fake.clock.advance(1_200)
+    expect(fake.pulled).toEqual([APP, OTHER, OTHER])
+    await fake.clock.advance(2_000)
+    expect(messages(fake)).toEqual([said('from other')])
+
+    fake.state.viewed = APP
+    await fake.clock.advance(60_000)
+
+    expect(fake.pulled).toEqual([APP, OTHER, OTHER, APP])
+    expect(messages(fake)).toEqual([said('from other'), said('from app')])
+  })
+})

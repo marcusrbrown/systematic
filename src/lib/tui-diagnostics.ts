@@ -109,6 +109,15 @@ type PullResult = PullAnswer & {
   readonly project: string | undefined
 }
 
+/** The retries of one project that does not answer. */
+interface Retry {
+  attempts: number
+  cancel?: () => void
+}
+
+/** The retry owner when the host names no project: it pulls whatever is next. */
+const NO_PROJECT = ''
+
 interface PendingToast {
   readonly key: string
   readonly stopped: boolean
@@ -341,25 +350,44 @@ export function startTuiDiagnostics(
   const askedMeanwhile = new Set<string>()
   const abandonAll = new Set<() => void>()
 
-  let attempts = 0
-  let cancelRetry: (() => void) | undefined
+  // By the project asked for, so no reply can settle another project's.
+  const retries = new Map<string, Retry>()
   let running: Promise<PullResult> | undefined
   let queued: Promise<PullResult> | undefined
 
-  const settleRetry = (result: PullAnswer): void => {
+  const dropRetry = (owner: string): void => {
+    retries.get(owner)?.cancel?.()
+    retries.delete(owner)
+  }
+
+  const settleRetry = (
+    project: string | undefined,
+    result: PullAnswer,
+  ): void => {
+    const owner = project ?? NO_PROJECT
     if (result.state === 'ok') {
-      attempts = 0
-      cancelRetry?.()
-      cancelRetry = undefined
+      dropRetry(owner)
+      dropRetry(NO_PROJECT)
       return
     }
-    const delay = RETRY_DELAYS_MS[attempts]
-    if (stopped || cancelRetry !== undefined || delay === undefined) return
-    attempts += 1
-    cancelRetry = scheduler.setTimeout(() => {
-      cancelRetry = undefined
-      void refresh()
+    const retry = retries.get(owner) ?? { attempts: 0 }
+    const delay = RETRY_DELAYS_MS[retry.attempts]
+    if (stopped || retry.cancel !== undefined || delay === undefined) return
+    retries.set(owner, retry)
+    retry.attempts += 1
+    retry.cancel = scheduler.setTimeout(() => {
+      retry.cancel = undefined
+      retryNow(owner)
     }, delay)
+  }
+
+  /** Off screen, a retry makes no call and waits its next turn. */
+  const retryNow = (owner: string): void => {
+    if (owner === NO_PROJECT || viewedProject() === owner) {
+      void refresh()
+      return
+    }
+    settleRetry(owner, { state: 'unreadable' })
   }
 
   const read = (project: string, answer: unknown): PullAnswer => {
@@ -414,7 +442,7 @@ export function startTuiDiagnostics(
               return
             }
             const result = read(project, answer)
-            if (result.state === 'ok') settleRetry(result)
+            if (result.state === 'ok') settleRetry(project, result)
             use(project, result)
             followUp(asked)
           },
@@ -457,7 +485,7 @@ export function startTuiDiagnostics(
       running = pullOnce()
         .then((result) => {
           if (result.project !== undefined) use(result.project, result)
-          settleRetry(result)
+          settleRetry(result.project, result)
           return result
         })
         .finally(() => {
@@ -481,11 +509,10 @@ export function startTuiDiagnostics(
     return refresh()
   }
 
-  /** A trigger from outside: the retries start over. */
+  /** A trigger from outside: the viewed project's retries start over. */
   const trigger = (): Promise<PullResult> => {
-    attempts = 0
-    cancelRetry?.()
-    cancelRetry = undefined
+    dropRetry(viewedProject() ?? NO_PROJECT)
+    dropRetry(NO_PROJECT)
     return request()
   }
 
@@ -576,7 +603,7 @@ export function startTuiDiagnostics(
   return () => {
     stopped = true
     cancelFlush?.()
-    cancelRetry?.()
+    for (const retry of retries.values()) retry.cancel?.()
     for (const abandon of abandonAll) abandon()
     for (const stop of unsubscribe) if (stop !== undefined) guarded(stop)
   }
