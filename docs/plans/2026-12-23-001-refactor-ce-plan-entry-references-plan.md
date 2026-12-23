@@ -70,7 +70,7 @@ OpenCode cuts a tool result at 51,200 bytes. `systematic_skill` returns `ce:plan
   "schema_version": 2,
   "verdict": "extend",
   "scope": "repository root: skills/, agents/, scripts/content-integrity.ts, src/lib/ (skill loading and access), tests/, docs/solutions/, docs/plans/",
-  "freshness": { "vcs_reference": "3f39a13877f8792fdeca708a828e19ac8876f4c0" },
+  "freshness": { "vcs_reference": "bda3a8742a1d62641830eed00635380c23209b0a" },
   "budget": { "max_search_passes": 8, "max_candidate_inspections": 30, "exhausted": false },
   "candidates": [
     {
