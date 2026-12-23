@@ -4,6 +4,40 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.46.0](https://github.com/marcusrbrown/systematic/compare/v3.45.0...v3.46.0) (2026-12-23)
+
+### Features
+
+* **diagnostics:** show Systematic's diagnostics as toasts on OpenCode v1 and keep them off the screen ([#1817](https://github.com/marcusrbrown/systematic/issues/1817)) ([f2210be](https://github.com/marcusrbrown/systematic/commit/f2210beababdaeec3838d48aef4bd330f503fc4d))
+* **diagnostics:** show Systematic's diagnostics as toasts on OpenCode v2 and add /systematic-diagnostics ([#1824](https://github.com/marcusrbrown/systematic/issues/1824)) ([8169e64](https://github.com/marcusrbrown/systematic/commit/8169e64ba4b69262b70c93f16a29be4487ab2a07))
+
+### Bug Fixes
+
+* **bootstrap:** leave the bootstrap out of OpenCode v1 compaction requests ([#1820](https://github.com/marcusrbrown/systematic/issues/1820)) ([a663d14](https://github.com/marcusrbrown/systematic/commit/a663d144ed8501635e9bf751c6a10421dda23c06))
+* **diagnostics:** shorten a path in a toast only where it starts, and skip unused bootstrap files ([#1818](https://github.com/marcusrbrown/systematic/issues/1818)) ([9244969](https://github.com/marcusrbrown/systematic/commit/9244969c025b38834f50b245c0c668381f9feb3a))
+* **sketcher:** apply Sketcher's limits when another plugin adds text around its prompt ([#1825](https://github.com/marcusrbrown/systematic/issues/1825)) ([2d45687](https://github.com/marcusrbrown/systematic/commit/2d45687145d2f9d8043ae957fd4aaf74375d9e98))
+* **sketcher:** report when another plugin stops Sketcher's limits from applying ([#1832](https://github.com/marcusrbrown/systematic/issues/1832)) ([bda3a87](https://github.com/marcusrbrown/systematic/commit/bda3a8742a1d62641830eed00635380c23209b0a))
+* **skills:** split ce:compound-refresh into an entry file and references so it loads whole ([#1814](https://github.com/marcusrbrown/systematic/issues/1814)) ([39f75be](https://github.com/marcusrbrown/systematic/commit/39f75be4384a4485d66acfd767bc72f5bf95169c))
+* **skills:** state ce:compound-refresh's write, stop, ask and commit rules once ([#1829](https://github.com/marcusrbrown/systematic/issues/1829)) ([3f39a13](https://github.com/marcusrbrown/systematic/commit/3f39a13877f8792fdeca708a828e19ac8876f4c0))
+
+### Build System
+
+* **dev:** update dependency conventional-changelog-conventionalcommits to v10.4.2 ([#1822](https://github.com/marcusrbrown/systematic/issues/1822)) ([2016844](https://github.com/marcusrbrown/systematic/commit/20168447a19a4f38f314c12628e21c5e61f1b861))
+
+### Documentation
+
+* drop the unused remark-gfm plugin, move rehype-mermaid to the processor and correct two learnings ([#1823](https://github.com/marcusrbrown/systematic/issues/1823)) ([c2dd7cf](https://github.com/marcusrbrown/systematic/commit/c2dd7cf925c04849a46169dc1f5d305d70d781c6))
+
+### Tests
+
+* **sketcher:** match the reworded Code Mode agents guide from OpenCode 2.6.5 ([#1827](https://github.com/marcusrbrown/systematic/issues/1827)) ([da31e5b](https://github.com/marcusrbrown/systematic/commit/da31e5bd50cd9fd965ed8ed478775021a771acab)), references [#1821](https://github.com/marcusrbrown/systematic/issues/1821)
+
+### Miscellaneous Chores
+
+* **deps:** update fro-bot/agent to v0.168.0 ([#1816](https://github.com/marcusrbrown/systematic/issues/1816)) ([8acc850](https://github.com/marcusrbrown/systematic/commit/8acc850a134b0d18fbb17ae024af1a5d86ac47e2))
+* **deps:** update fro-bot/agent to v0.169.0 ([#1826](https://github.com/marcusrbrown/systematic/issues/1826)) ([94eaa2f](https://github.com/marcusrbrown/systematic/commit/94eaa2f2096332803ba28d8137030b98b2b8b04c))
+* **security:** accept the promzard and domutils advisories behind the Scorecard alert ([#1819](https://github.com/marcusrbrown/systematic/issues/1819)) ([a9ebef8](https://github.com/marcusrbrown/systematic/commit/a9ebef81929f06627361d985de5a14286657fd2b))
+
 ## [3.45.0](https://github.com/marcusrbrown/systematic/compare/v3.44.2...v3.45.0) (2026-12-22)
 
 ### Features
