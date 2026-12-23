@@ -522,3 +522,31 @@ When reaching this phase, read `references/plan-handoff.md` for document review 
 Before invoking document review, and before applying a free-text revision to the plan, read `references/plan-authoring.md` unless its text is still in context.
 
 NEVER CODE! Research, decide, and write the plan.
+
+## Reference Files
+
+The skill tool loads none of these files. Read each only at the moment shown, as **Reading a reference file** under Workflow says.
+
+- `references/synthesis-summary.md` — when Phase 0.7 or 5.1.5 fires, before the internal draft.
+- `references/scoping-synthesis-solo.md` (0.7), `references/scoping-synthesis-brainstorm.md` (5.1.5) — at the same moment.
+- `references/universal-planning.md` — for non-software work (0.1b, or 0.1 for a plan without frontmatter), before planning it.
+- `references/plan-authoring.md` — at the start of Phase 3, or before any update to a software plan.
+- `references/plan-sections.md`, `references/markdown-rendering.md` — in Phase 4, before drafting.
+- `references/visual-communication.md` — when a 4.4 condition applies.
+- `references/deepening-workflow.md` — when 5.3.2 decides to deepen, before scoring.
+- `references/plan-handoff.md` — on reaching 5.3.8.
+
+Not a phase read: `references/prior-art-survey-schema.json`, the contract for the Prior-Art Survey `json` block, read when that block is validated.
+
+If a file cannot be read in full (refused, missing or cut short), do not rebuild it from memory or start the work that depends on it. Report the file, the error text, the phase, what was saved and what remains, and that the user can allow reads of the `Base directory for this skill:` path. End the report with `Planning stopped -- not ready for execution`. Only `references/visual-communication.md` does not stop the run.
+
+| Unreadable file | Must not happen | May still happen |
+|---|---|---|
+| `synthesis-summary.md`, or the phase's own synthesis file | passing that gate: research (0.7) or the write (5.1.5) | nothing after that gate |
+| `plan-authoring.md` | structuring, drafting, writing or editing a plan | reading a plan |
+| `universal-planning.md` | planning that request as software | nothing |
+| `plan-sections.md`, `markdown-rendering.md` | declaring the plan written | a saved draft stays, reported as unfinished |
+| `prior-art-survey-schema.json` | recording a survey block as valid | the exemption line, which needs no schema |
+| `visual-communication.md` | nothing: not a stop | the plan goes on without the optional visual, says so where it would have been, and finishes normally |
+| `deepening-workflow.md`, when deepening is warranted | scoring, a pass, or a finished hand-off | the saved plan stays |
+| `plan-handoff.md` | reporting the review as done | the saved plan stays, reported as not reviewed |

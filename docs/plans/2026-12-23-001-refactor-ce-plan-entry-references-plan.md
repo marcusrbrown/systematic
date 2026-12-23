@@ -317,7 +317,7 @@ OpenCode cuts a tool result at 51,200 bytes. `systematic_skill` returns `ce:plan
 - The comparison script accounts for every sentence of 0.7 and 5.1.5, with each line split listed.
 - A reader at each gate names both files and the gate sentence before composing anything.
 
-- [ ] **Unit 4: Reference Files section, the unreadable-file rule and the records**
+- [x] **Unit 4: Reference Files section, the unreadable-file rule and the records**
 
 **Goal:** The entry file lists its references and the rule; tests and records match the new layout.
 
