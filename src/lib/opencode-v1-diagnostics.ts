@@ -6,9 +6,9 @@
  * Nothing here is awaited, and nothing it does reaches the caller: the config
  * loader reads a sink that throws as a failed load of the project file.
  */
-import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { type ToastBody, toastBody, toastText } from './diagnostic-toast.js'
 import {
   claimDiagnostic,
   type DiagnosticIdentity,
@@ -16,34 +16,13 @@ import {
   releaseDiagnostic,
 } from './diagnostics.js'
 
-/** The longest diagnostic text a toast shows, before the pointer. */
-export const TOAST_TEXT_LIMIT = 200
-const TOAST_TITLE = 'Systematic'
+export { TOAST_TEXT_LIMIT, toastText } from './diagnostic-toast.js'
+
 const TOAST_POINTER = 'Full text: OpenCode log, service=systematic.'
 /** A toast sent during plugin start is lost, so the first ones wait. */
 const START_DELAY_MS = 5_000
 /** How long a queued diagnostic waits for others to share its toast. */
 const COALESCE_MS = 1_000
-/** How long every toast is asked to stay, and so how far apart they are sent. */
-const TOAST_MS = 8_000
-/**
- * A sentence that starts `See <http(s) URL>`, with any words after the URL. A
- * toast cannot be clicked and is short; the line and the log keep the URL.
- */
-const SEE_URL_SENTENCE =
-  /(?<=^\s*|[.!?]\s+)See\s+https?:\/\/\S*[^\s.,;:!?)\]](?:\s+(?:[^.!?]|[.!?](?!\s|$))*)?[.!?]?(?=\s|$)/g
-/**
- * Where a path can start: at the start of the text, or after whitespace, a
- * quote, a backtick, an opening bracket, `=`, `:`, `,` or `;`.
- */
-const PATH_START = `(?<=^|[\\s'"\`([{<=:,;])`
-
-interface ToastBody {
-  readonly title: string
-  readonly message: string
-  readonly variant: 'warning' | 'error'
-  readonly duration: number
-}
 
 /** The two host calls the sink makes. A client may have neither. */
 export interface V1DiagnosticClient {
@@ -87,58 +66,6 @@ export function isInteractiveScreen({
   const separator = argv.indexOf('--')
   const flags = separator === -1 ? argv : argv.slice(0, separator)
   return !isMainThread || flags.includes('--mini')
-}
-
-interface ToastRoots {
-  readonly homeDir: string
-  readonly directory: string
-}
-
-/** A directory as given and by real path, since a line may hold either. */
-function spellings(directory: string): string[] {
-  const resolved = path.resolve(directory)
-  try {
-    return [...new Set([resolved, fs.realpathSync(resolved)])]
-  } catch {
-    return [resolved]
-  }
-}
-
-function escapePattern(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-/** Write the project directory as `.` and the home directory as `~`. */
-function abbreviate(text: string, roots: ToastRoots): string {
-  const replacements = [
-    ...spellings(roots.homeDir).map((root) => [root, '~'] as const),
-    ...spellings(roots.directory).map((root) => [root, '.'] as const),
-  ].sort(([a], [b]) => b.length - a.length)
-  let result = text
-  for (const [root, short] of replacements) {
-    // Never the filesystem root, which every absolute path starts with.
-    if (path.dirname(root) === root) continue
-    // Only at the start of a path, and only whole segments: `/work/app` is not
-    // part of `/mnt/work/app` or of `/work/app-old`.
-    const whole = `${PATH_START}${escapePattern(root)}(?=$|[\\\\/\\s)'",:;\`]|\\.(?:\\s|$))`
-    result = result.replace(new RegExp(whole, 'g'), short)
-  }
-  return result
-}
-
-/** The one line of a diagnostic a toast shows, without its pointer. */
-export function toastText(
-  line: string,
-  toast: string | undefined,
-  roots: ToastRoots,
-): string {
-  const source = toast ?? line.replace(/^(?:\[systematic\] |systematic: )/, '')
-  const flat = abbreviate(source.replace(SEE_URL_SENTENCE, ''), roots)
-    .replace(/\s+/g, ' ')
-    .trim()
-  return flat.length > TOAST_TEXT_LIMIT
-    ? `${flat.slice(0, TOAST_TEXT_LIMIT - 1)}…`
-    : flat
 }
 
 interface QueuedToast {
@@ -198,22 +125,6 @@ function detach(run: () => unknown): void {
   }
 }
 
-/** One waiting problem as it is; several as a count and the most serious. */
-function toastBody(items: readonly QueuedToast[]): ToastBody | undefined {
-  const stopped = items.find((item) => item.stopped)
-  const shown = stopped ?? items[0]
-  if (shown === undefined) return undefined
-  const sentence = /[.!?…]$/.test(shown.text) ? shown.text : `${shown.text}.`
-  const lead =
-    items.length > 1 ? `${items.length} problems, most serious: ` : ''
-  return {
-    title: TOAST_TITLE,
-    message: `${lead}${sentence} ${TOAST_POINTER}`,
-    variant: stopped === undefined ? 'warning' : 'error',
-    duration: TOAST_MS,
-  }
-}
-
 export interface V1DiagnosticsOptions {
   readonly client: V1DiagnosticClient
   /** The project directory: the toast's scope and part of each claim. */
@@ -264,7 +175,7 @@ export function createV1Diagnostics(
       schedule(queue, wait)
       return
     }
-    const body = toastBody(queue.items.splice(0))
+    const body = toastBody(queue.items.splice(0), TOAST_POINTER)
     if (body === undefined) return
     state.quietUntil = scheduler.now() + body.duration
     detach(() => client.tui?.showToast?.({ body, query: { directory } }))

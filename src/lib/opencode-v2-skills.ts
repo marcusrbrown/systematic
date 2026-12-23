@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Plugin } from '@opencode/plugin'
+import { type DiagnosticReporter, diagnosticNotice } from './diagnostics.js'
 import { parseFrontmatter } from './frontmatter.js'
 import type { SafeGuard, V2Installer } from './opencode-v2.js'
 import {
@@ -138,7 +139,7 @@ interface DurableSkillOutputOptions {
   maxMisses?: number
   missTtlMs?: number
   now?: () => number
-  report?: (message: string) => void
+  report?: DiagnosticReporter
 }
 
 /** The storage key for a call, or `undefined` when an id cannot be encoded (an unpaired surrogate throws). */
@@ -210,11 +211,16 @@ export function createDurableSkillOutputs(
   const now = options.now ?? Date.now
   const report = options.report ?? (() => {})
   const reported = new Set<string>()
-  const reportOnce = (kind: string, error?: unknown) => {
-    if (reported.has(kind)) return
-    reported.add(kind)
+  // All `none`: the request still gets the whole output, and only keeping it
+  // across a restart is lost.
+  const reportOnce = (kind: string, message: string, error?: unknown) => {
+    if (reported.has(message)) return
+    reported.add(message)
     const reason = error instanceof Error ? `: ${error.message}` : ''
-    report(`${kind}${reason}`)
+    report(
+      `${message}${reason}`,
+      diagnosticNotice('none', kind, 'skill output'),
+    )
   }
   // Keys found to hold nothing usable, with when to look again, oldest first; a transient failure is never added.
   const misses = new Map<string, number>()
@@ -289,6 +295,7 @@ export function createDurableSkillOutputs(
       const key = durableKey(ids)
       if (key === undefined) {
         reportOnce(
+          'skill-output-unstorable-id',
           'skill output has an id that cannot be stored and is not kept across a restart',
         )
         return
@@ -296,6 +303,7 @@ export function createDurableSkillOutputs(
       if (Buffer.byteLength(output, 'utf8') > maxEntryBytes) {
         rememberMiss(key)
         reportOnce(
+          'skill-output-too-large',
           `skill output is over ${maxEntryBytes} bytes and is not kept across a restart`,
         )
         return
@@ -315,11 +323,16 @@ export function createDurableSkillOutputs(
           if (isStorageTimeout(error)) {
             writesStopped = true
             reportOnce(
+              'skill-output-write-timeout',
               'skill output write did not finish in time, so no more skill output is kept across a restart',
               error,
             )
           } else {
-            reportOnce('skill output could not be kept across a restart', error)
+            reportOnce(
+              'skill-output-write-failed',
+              'skill output could not be kept across a restart',
+              error,
+            )
           }
           return
         }
@@ -329,6 +342,7 @@ export function createDurableSkillOutputs(
         } catch (error) {
           writesStopped = true
           reportOnce(
+            'skill-output-cleanup-failed',
             'old skill outputs could not be removed, so no more skill output is kept across a restart',
             error,
           )
@@ -344,7 +358,11 @@ export function createDurableSkillOutputs(
       try {
         stored = await call(Date.now() + deadlineMs, () => storage.get(key))
       } catch (error) {
-        reportOnce('kept skill output could not be read', error)
+        reportOnce(
+          'skill-output-unreadable',
+          'kept skill output could not be read',
+          error,
+        )
         return undefined
       }
       if (
@@ -394,7 +412,7 @@ const DURABLE_RECORD_VERSION = 2
 export function readBundledSkills(
   bundledSkillsDir: string,
   enabledSkills: readonly string[],
-  report: (message: string) => void,
+  report: DiagnosticReporter,
 ): V2SkillRecord[] {
   const enabled = new Set(enabledSkills)
   const records: V2SkillRecord[] = []
@@ -416,6 +434,7 @@ export function readBundledSkills(
     } catch (error) {
       report(
         `skill "${info.name}" could not be read; leaving it out: ${error instanceof Error ? error.message : 'unknown error'}`,
+        diagnosticNotice('degraded', 'skill-unreadable', info.name),
       )
     }
   }
@@ -432,13 +451,14 @@ export function addBundledSkill(
   editor: V2SkillEditor,
   skill: V2SkillRecord,
   reported: Set<string>,
-  report: (message: string) => void,
+  report: DiagnosticReporter,
 ): void {
   if (editor.get(skill.id) !== undefined) {
     if (reported.has(skill.id)) return
     reported.add(skill.id)
     report(
       `skill "${skill.id}" is already defined by another plugin; skipping the bundled skill`,
+      diagnosticNotice('fixable', 'skill-name-taken', skill.id),
     )
     return
   }
@@ -610,7 +630,7 @@ function createToolDefinition(
           id: context.id,
         },
       })
-      const progress = guard.async('skill progress', () =>
+      const progress = guard.async('skill progress', 'none', () =>
         context.progress({
           title: loaded.title,
           name: loaded.prefixedName,
@@ -667,45 +687,57 @@ export const installSkills: V2Installer = async ({
 
   const skillTransform = guard.sync(
     'skill transform',
+    'degraded',
     (editor: V2SkillEditor) => {
       for (const skill of bundledSkills) {
-        const add = guard.sync(`skill "${skill.id}"`, addBundledSkill)
+        const add = guard.sync(
+          `skill "${skill.id}"`,
+          'degraded',
+          addBundledSkill,
+        )
         add(editor, skill, reported, report)
       }
     },
   )
 
-  const toolTransform = guard.sync('tool transform', (editor: V2ToolEditor) => {
-    if (editor.get(descriptor.name) !== undefined) {
-      if (!reported.has(descriptor.name)) {
-        reported.add(descriptor.name)
-        report(
-          `tool "${descriptor.name}" is already registered by another plugin; not registering the bundled one`,
-        )
+  const toolTransform = guard.sync(
+    'tool transform',
+    'degraded',
+    (editor: V2ToolEditor) => {
+      if (editor.get(descriptor.name) !== undefined) {
+        if (!reported.has(descriptor.name)) {
+          reported.add(descriptor.name)
+          report(
+            `tool "${descriptor.name}" is already registered by another plugin; not registering the bundled one`,
+            diagnosticNotice('fixable', 'tool-name-taken', descriptor.name),
+          )
+        }
+        return
       }
-      return
-    }
-    editor.add(createToolDefinition(ctx, descriptor, store, durable, guard))
-  })
+      editor.add(createToolDefinition(ctx, descriptor, store, durable, guard))
+    },
+  )
 
-  const restoreNow = guard.sync('skill output restore', (event: unknown) =>
-    restoreSkillResults(store, event, durable),
+  const restoreNow = guard.sync(
+    'skill output restore',
+    'none',
+    (event: unknown) => restoreSkillResults(store, event, durable),
   )
   // A request with nothing to read from storage returns synchronously, so the
   // host waits for this hook only when there is a read to wait for.
   const restore = (event: unknown): Promise<void> | undefined => {
     const pending = restoreNow(event)
     if (pending === undefined) return undefined
-    return guard.async('skill output restore', () => pending)()
+    return guard.async('skill output restore', 'none', () => pending)()
   }
 
-  await guard.async('skill registration', () =>
+  await guard.async('skill registration', 'degraded', () =>
     ctx.skill.transform(skillTransform),
   )()
-  await guard.async('tool registration', () =>
+  await guard.async('tool registration', 'degraded', () =>
     ctx.tool.transform(toolTransform),
   )()
-  await guard.async('skill output restore registration', () =>
+  await guard.async('skill output restore registration', 'degraded', () =>
     ctx.session.hook('context', restore),
   )()
 }

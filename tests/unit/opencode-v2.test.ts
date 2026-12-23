@@ -17,6 +17,7 @@ import SystematicPlugin from '../../src/index.js'
 import { extractAgentFrontmatter } from '../../src/lib/agents.js'
 import type { PlannedAgent } from '../../src/lib/asset-plan.js'
 import { createConfigHandler } from '../../src/lib/config-handler.js'
+import { diagnosticNotice } from '../../src/lib/diagnostics.js'
 import {
   applyPlannedAgent,
   createSafeGuard,
@@ -25,6 +26,8 @@ import {
   type V2Installer,
   type V2Snapshot,
 } from '../../src/lib/opencode-v2.js'
+import { installBootstrap } from '../../src/lib/opencode-v2-bootstrap.js'
+import type { V2DiagnosticsSnapshot } from '../../src/lib/opencode-v2-diagnostics.js'
 import { READ_ONLY_AGENT_NAMES } from '../../src/lib/opencode-v2-tool-guard.js'
 import {
   FIXTURE_WORKFLOW_AGENT,
@@ -149,14 +152,14 @@ function errorMessages(): string[] {
 describe('createSafeGuard', () => {
   test('passes arguments and return values through a sync callback', () => {
     const guard = createSafeGuard()
-    const wrapped = guard.sync('add', (a: number, b: number) => a + b)
+    const wrapped = guard.sync('add', 'none', (a: number, b: number) => a + b)
     expect(wrapped(2, 3)).toBe(5)
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
   test('a throwing sync callback returns undefined and reports with the systematic prefix', () => {
     const guard = createSafeGuard()
-    const wrapped = guard.sync('agent transform', () => {
+    const wrapped = guard.sync('agent transform', 'degraded', () => {
       throw new Error('boom')
     })
     expect(wrapped()).toBeUndefined()
@@ -167,7 +170,7 @@ describe('createSafeGuard', () => {
 
   test('a rejecting async callback resolves to undefined and reports', async () => {
     const guard = createSafeGuard()
-    const wrapped = guard.async('prompt hook', async () => {
+    const wrapped = guard.async('prompt hook', 'none', async () => {
       throw new Error('late boom')
     })
     await expect(wrapped()).resolves.toBeUndefined()
@@ -178,7 +181,7 @@ describe('createSafeGuard', () => {
 
   test('a synchronously throwing async-guarded callback is also caught', async () => {
     const guard = createSafeGuard()
-    const wrapped = guard.async('hook', (() => {
+    const wrapped = guard.async('hook', 'none', (() => {
       throw new Error('sync boom')
     }) as () => Promise<void>)
     await expect(wrapped()).resolves.toBeUndefined()
@@ -187,7 +190,7 @@ describe('createSafeGuard', () => {
 
   test('reports a non-Error throw without leaking object contents', () => {
     const guard = createSafeGuard()
-    const wrapped = guard.sync('weird', () => {
+    const wrapped = guard.sync('weird', 'none', () => {
       throw { token: 'secret-value' }
     })
     expect(wrapped()).toBeUndefined()
@@ -704,14 +707,18 @@ describe('setupOpenCodeV2', () => {
         installers: {
           agents: ({ ctx, guard }) => {
             ctx.agent.transform(
-              guard.sync('agent transform', () => {
+              guard.sync('agent transform', 'degraded', () => {
                 throw new Error('transform exploded')
               }) as never,
             )
             ctx.agent.transform(
-              guard.sync('agent transform', (editor: FakeEditor) => {
-                editor.update('survivor', 'ok')
-              }) as never,
+              guard.sync(
+                'agent transform',
+                'degraded',
+                (editor: FakeEditor) => {
+                  editor.update('survivor', 'ok')
+                },
+              ) as never,
             )
           },
         },
@@ -738,14 +745,18 @@ describe('setupOpenCodeV2', () => {
         installers: {
           agents: ({ ctx, snapshot, guard }) => {
             ctx.agent.transform(
-              guard.sync('agent transform', (editor: FakeEditor) => {
-                for (const name of Object.keys(snapshot.plan.agents)) {
-                  editor.update(
-                    name,
-                    snapshot.plan.agents[name]?.config.description ?? '',
-                  )
-                }
-              }) as never,
+              guard.sync(
+                'agent transform',
+                'degraded',
+                (editor: FakeEditor) => {
+                  for (const name of Object.keys(snapshot.plan.agents)) {
+                    editor.update(
+                      name,
+                      snapshot.plan.agents[name]?.config.description ?? '',
+                    )
+                  }
+                },
+              ) as never,
             )
           },
         },
@@ -2341,5 +2352,335 @@ describe('the orchestrator, its roles and council seats', () => {
       expect(messages).toHaveLength(1)
       expect(messages[0]).toContain('skipping the bundled agent')
     })
+  })
+})
+
+describe('diagnostics kept for the TUI and pulled over the plugin RPC', () => {
+  interface Registration {
+    definition: { id: string }
+    handlers: {
+      diagnostics: (input: null) => Promise<V2DiagnosticsSnapshot>
+    }
+    emitted: unknown[][]
+  }
+
+  /** A host context whose RPC registry keeps what was registered. */
+  function rpcContext(
+    directory: string | undefined,
+    options: {
+      register?: () => Promise<unknown>
+      emit?: () => Promise<void>
+    } = {},
+  ) {
+    const fake = createFakeContext(directory)
+    const registrations: Registration[] = []
+    const promptHooks: ((event: unknown) => unknown)[] = []
+    const host = fake.ctx as unknown as Record<string, unknown>
+    host.session = {
+      async hook(name: string, callback: (event: unknown) => unknown) {
+        if (name === 'prompt') promptHooks.push(callback)
+      },
+      async get() {
+        return {}
+      },
+      instructions: {
+        entry: {
+          async put() {
+            throw new Error('store is down')
+          },
+        },
+      },
+    }
+    host.rpc = {
+      register:
+        options.register ??
+        (async (
+          definition: Registration['definition'],
+          handlers: Registration['handlers'],
+        ) => {
+          const registration: Registration = {
+            definition,
+            handlers,
+            emitted: [],
+          }
+          registrations.push(registration)
+          return {
+            events: {
+              emit: (name: string, data: unknown) => {
+                registration.emitted.push([name, data])
+                return options.emit?.() ?? Promise.resolve()
+              },
+            },
+          }
+        }),
+    }
+    const pull = async (): Promise<V2DiagnosticsSnapshot> => {
+      const registration = registrations.at(-1)
+      if (registration === undefined) throw new Error('nothing registered')
+      return registration.handlers.diagnostics(null)
+    }
+    return { ...fake, registrations, promptHooks, pull }
+  }
+
+  const noInstallers = {
+    agents: () => {},
+    skills: () => {},
+    skillAccess: () => {},
+    search: () => {},
+    childControl: () => {},
+    sketcher: () => {},
+    commands: () => {},
+    bootstrap: () => {},
+    toolGuard: () => {},
+  } as const
+
+  test('a diagnostic raised during setup is on standard error and in the pull, as a line and a notice', async () => {
+    writeProjectConfig({ council_seats: { a: { model: 'a/b' } } })
+    const host = rpcContext(projectDir)
+
+    await setupOpenCodeV2(host.ctx, deps({ installers: noInstallers }))
+
+    const printed = warnSpy.mock.calls.map((call) => String(call[0]))
+    expect(printed).toHaveLength(1)
+    const pulled = await host.pull()
+    expect(pulled.lines.map((entry) => entry.line)).toEqual(printed)
+    expect(pulled.notices).toEqual([
+      {
+        key: expect.any(String),
+        seq: 1,
+        noticeClass: 'fixable',
+        line: printed[0] as string,
+      },
+    ])
+    expect(pulled.location).toEqual({ directory: projectDir })
+    expect(pulled.epoch).not.toBe('')
+  })
+
+  test('a changed event with no line is emitted as lines are added', async () => {
+    const host = rpcContext(projectDir)
+    await setupOpenCodeV2(
+      host.ctx,
+      deps({
+        installers: {
+          ...noInstallers,
+          skills: ({ report }) => {
+            report('later', diagnosticNotice('fixable', 'kind', 'subject'))
+          },
+        },
+      }),
+    )
+
+    expect(host.registrations[0]?.emitted).toEqual([['changed', {}]])
+  })
+
+  test('a failing installer is a degraded notice naming the feature, once for five errors', async () => {
+    const host = rpcContext(projectDir)
+    await setupOpenCodeV2(
+      host.ctx,
+      deps({
+        installers: {
+          ...noInstallers,
+          skills: () => {
+            throw new Error('boom 1')
+          },
+          commands: ({ guard }) => {
+            for (let attempt = 2; attempt <= 5; attempt++) {
+              guard.sync('skills installer', 'degraded', () => {
+                throw new Error(`boom ${attempt}`)
+              })()
+            }
+          },
+        },
+      }),
+    )
+
+    const pulled = await host.pull()
+    expect(pulled.lines).toHaveLength(5)
+    expect(pulled.notices).toEqual([
+      {
+        key: expect.any(String),
+        seq: 1,
+        noticeClass: 'degraded',
+        line: 'systematic: skills installer failed: boom 1',
+      },
+    ])
+  })
+
+  test('a none diagnostic is a line and not a notice', async () => {
+    const host = rpcContext(projectDir)
+    await setupOpenCodeV2(
+      host.ctx,
+      deps({
+        installers: {
+          ...noInstallers,
+          commands: ({ report }) => {
+            report('seen already', diagnosticNotice('none', 'kind', 'subject'))
+          },
+        },
+      }),
+    )
+
+    const pulled = await host.pull()
+    expect(pulled.lines).toHaveLength(1)
+    expect(pulled.notices).toEqual([])
+  })
+
+  test('each location pulls only its own diagnostics', async () => {
+    const other = path.join(tempRoot, 'other')
+    fs.mkdirSync(other)
+    const first = rpcContext(projectDir)
+    const second = rpcContext(other)
+    await setupOpenCodeV2(
+      first.ctx,
+      deps({
+        installers: {
+          ...noInstallers,
+          skills: ({ report }) => {
+            report('only here', diagnosticNotice('fixable', 'kind', 'subject'))
+          },
+        },
+      }),
+    )
+    await setupOpenCodeV2(second.ctx, deps({ installers: noInstallers }))
+
+    expect((await first.pull()).lines).toHaveLength(1)
+    expect((await second.pull()).lines).toEqual([])
+    expect((await second.pull()).location).toEqual({ directory: other })
+  })
+
+  test('the RPC is registered before the asset plan, so "nothing installs" can be pulled', async () => {
+    const brokenRoot = path.join(tempRoot, 'broken-package')
+    fs.mkdirSync(path.join(brokenRoot, 'skills'), { recursive: true })
+    fs.writeFileSync(path.join(brokenRoot, 'agents'), 'not a directory')
+    const host = rpcContext(projectDir)
+
+    await setupOpenCodeV2(host.ctx, deps({ packageRoot: brokenRoot }))
+
+    const pulled = await host.pull()
+    expect(pulled.notices).toHaveLength(1)
+    expect(pulled.notices[0]?.noticeClass).toBe('degraded')
+    expect(pulled.notices[0]?.line).toContain('asset plan could not be built')
+  })
+
+  test.each([
+    [
+      'throws',
+      () => {
+        throw new Error('no rpc')
+      },
+    ],
+    ['rejects', () => Promise.reject(new Error('no rpc'))],
+  ])(
+    'a register that %s leaves setup and standard error as they were',
+    async (_name, register) => {
+      const host = rpcContext(projectDir, {
+        register: register as () => Promise<unknown>,
+      })
+      const installed: string[] = []
+
+      await setupOpenCodeV2(
+        host.ctx,
+        deps({
+          installers: {
+            ...noInstallers,
+            skills: ({ report }) => {
+              installed.push('skills')
+              report('still printed', diagnosticNotice('fixable', 'k', 's'))
+            },
+          },
+        }),
+      )
+
+      expect(installed).toEqual(['skills'])
+      expect(errorMessages()).toEqual(['systematic: still printed'])
+    },
+  )
+
+  test('a host with no rpc domain sets up as before', async () => {
+    const fake = createFakeContext(undefined)
+
+    await setupOpenCodeV2(fake.ctx, deps({ installers: noInstallers }))
+
+    expect(errorMessages()).toHaveLength(1)
+    expect(errorMessages()[0]).toContain('project directory')
+  })
+
+  test('a register that never settles does not hold up setup', async () => {
+    const host = rpcContext(projectDir, {
+      register: () => new Promise(() => {}),
+    })
+    const installed: string[] = []
+
+    await setupOpenCodeV2(
+      host.ctx,
+      deps({
+        rpcDeadlineMs: 20,
+        installers: {
+          ...noInstallers,
+          skills: () => {
+            installed.push('skills')
+          },
+        },
+      }),
+    )
+
+    expect(installed).toEqual(['skills'])
+  })
+
+  test.each([
+    [
+      'throws',
+      () => {
+        throw new Error('emit broke')
+      },
+    ],
+    ['rejects', () => Promise.reject(new Error('emit broke'))],
+    ['never settles', () => new Promise<void>(() => {})],
+  ])(
+    'an event emit that %s inside a request hook changes nothing',
+    async (_name, emit) => {
+      const host = rpcContext(projectDir, { emit: emit as () => Promise<void> })
+      await setupOpenCodeV2(
+        host.ctx,
+        deps({
+          installers: {
+            ...noInstallers,
+            bootstrap: installBootstrap,
+          },
+        }),
+      )
+
+      const [prompt] = host.promptHooks
+      await expect(
+        prompt?.({ sessionID: 'ses_1' }) as Promise<unknown>,
+      ).resolves.toBeUndefined()
+
+      expect(errorMessages()).toEqual([
+        'systematic: bootstrap could not be put for a session: store is down',
+      ])
+      expect((await host.pull()).notices).toMatchObject([
+        {
+          noticeClass: 'degraded',
+          toast: 'The Systematic bootstrap was not applied to a session.',
+        },
+      ])
+    },
+  )
+
+  test('a reporter that throws inside the safe guard leaves the guard silent', async () => {
+    const guard = createSafeGuard(() => {
+      throw new Error('reporter broke')
+    })
+
+    expect(
+      guard.sync('x', 'degraded', () => {
+        throw new Error('boom')
+      })(),
+    ).toBeUndefined()
+    await expect(
+      guard.async('y', 'none', async () => {
+        throw new Error('boom')
+      })(),
+    ).resolves.toBeUndefined()
   })
 })

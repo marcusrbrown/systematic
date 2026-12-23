@@ -1,3 +1,4 @@
+import { diagnosticNotice } from './diagnostics.js'
 import type { V2Installer } from './opencode-v2.js'
 import { isRecord } from './validation.js'
 
@@ -33,6 +34,9 @@ import { isRecord } from './validation.js'
 
 /** One stable key, so a changed bootstrap replaces the old value in place. */
 export const BOOTSTRAP_ENTRY_KEY = 'systematic.bootstrap'
+
+/** The toast of a session that went on without the bootstrap. */
+const NOT_APPLIED = 'The Systematic bootstrap was not applied to a session.'
 
 /** The host rejects an entry value over 256 KiB of JSON. */
 export const BOOTSTRAP_MAX_BYTES = 256 * 1024
@@ -92,6 +96,7 @@ export const installBootstrap: V2Installer = async ({
   if (bytes > BOOTSTRAP_MAX_BYTES) {
     report(
       `the bootstrap is ${bytes} bytes, over the ${BOOTSTRAP_MAX_BYTES} byte limit for an instruction entry; not injecting it`,
+      diagnosticNotice('fixable', 'bootstrap-too-large', 'bootstrap'),
     )
     return
   }
@@ -130,7 +135,16 @@ export const installBootstrap: V2Installer = async ({
       const message = error instanceof Error ? error.message : 'unknown error'
       if (!reported.has(message)) {
         reported.add(message)
-        report(`bootstrap could not be put for a session: ${message}`)
+        report(
+          `bootstrap could not be put for a session: ${message}`,
+          diagnosticNotice(
+            'degraded',
+            'bootstrap-put-failed',
+            'bootstrap',
+            undefined,
+            NOT_APPLIED,
+          ),
+        )
       }
       return
     }
@@ -139,6 +153,7 @@ export const installBootstrap: V2Installer = async ({
 
   const onPrompt = guard.async(
     'bootstrap prompt hook',
+    'degraded',
     async (event: unknown) => {
       const sessionID = sessionIdOf(event)
       if (sessionID === undefined || done.has(sessionID)) return
@@ -148,9 +163,10 @@ export const installBootstrap: V2Installer = async ({
       }
       await put(sessionID)
     },
+    NOT_APPLIED,
   )
 
-  await guard.async('bootstrap registration', () =>
+  await guard.async('bootstrap registration', 'degraded', () =>
     ctx.session.hook('prompt', onPrompt),
   )()
 }

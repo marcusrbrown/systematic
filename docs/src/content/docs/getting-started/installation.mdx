@@ -50,6 +50,8 @@ It is one npm package for both OpenCode lines. The only difference is the config
 
    Close and reopen your OpenCode session. Systematic registers all bundled skills, agents and commands automatically on startup: through OpenCode's `config` hook on v1, and through the plugin's `setup` function on v2. No manual wiring, no scaffolding commands. On v2, Systematic reads `systematic.json` once at startup, so restart OpenCode after you change it.
 
+   The package also has a TUI part, which an OpenCode v2 TUI loads by itself to show Systematic's [diagnostics](/systematic/guides/architecture/#diagnostics); on OpenCode v1, `opencode plugin` may add a `tui.json` entry for it, which does nothing.
+
 3. **Verify it's working**
 
    In any conversation, check that `systematic_skill` appears in the available tool list. You can also run the bootstrap skill:
