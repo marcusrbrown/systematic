@@ -32,7 +32,7 @@ An Update also clears any stale marker on the doc: see Lifecycle Consistency. Pr
 
 ### Consolidate Flow
 
-The orchestrator handles consolidation directly (no subagent needed — the docs are already read and the merge is a focused edit). Process Consolidate candidates by topic cluster. On a `path:` run, check the canonical doc and every cross-reference update against the scope rule in "Exact path scope" of `SKILL.md` before the first write. For each cluster identified in Phase 1.75:
+The orchestrator handles consolidation directly (no subagent needed — the docs are already read and the merge is a focused edit). Process Consolidate candidates by topic cluster. On a `path:` run, check the canonical doc and every cross-reference update against the scope rule in "Exact path scope" of `SKILL.md` before the first write. In every mode, apply Lifecycle Consistency ("Read-only pointers") before the first write. For each cluster identified in Phase 1.75:
 
 1. **Confirm the canonical doc** — the broader, more current, more accurate doc in the cluster.
 2. **Extract unique content** from the subsumed doc(s) — anything the canonical doc does not already cover. This might be specific edge cases, additional prevention rules, or alternative debugging approaches.
@@ -46,7 +46,7 @@ If a doc cluster has 3+ overlapping docs, process pairwise: consolidate the two 
 
 ### Replace Flow
 
-Process Replace candidates **one at a time, sequentially**. Each replacement is written by a subagent to protect the main context window.
+Process Replace candidates **one at a time, sequentially**. Each replacement is written by a subagent to protect the main context window. Apply Lifecycle Consistency ("Read-only pointers") before the first write.
 
 The three support files (the frontmatter schema, the category mapping and the section template) are read when Phase 4 of `SKILL.md` says to, before a replacement writer is dispatched.
 
@@ -107,7 +107,7 @@ Then for EVERY file processed, list:
 
 For **Keep** outcomes that edited no file, list them under a reviewed-without-edits section so the result is visible without creating git churn. A Keep that removed a stale marker is listed as a change.
 
-In both modes, list every action that was not carried out under **Recommended**: a failed write, a deferred Delete, or an action that the `path:` scope rule did not let start.
+In both modes, list every action that was not carried out under **Recommended**: a failed write, a deferred Delete, or an action that a read-only pointer or the `path:` scope rule did not let start.
 
 The report also carries what the Discoverability Check produced:
 - A recommendation that was not applied because the check only recommends: a `Discoverability recommendation` line of its own, not an entry under **Recommended**, with the proposed text and where it would go
