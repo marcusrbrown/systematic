@@ -15,10 +15,13 @@ import { isRecord } from './validation.js'
  * The request limits for the `sketcher` agent on OpenCode v2.
  *
  * One request hook, registered for the host's `context` and `compaction` request
- * kinds, acts on a request only when its agent is `sketcher` and its system
- * text holds the bundled agent's composed prompt. A request whose agent has
- * another name, or a `sketcher` with a prompt of the user's own, is left
- * completely alone. For a bundled `sketcher` request the hook keeps only the
+ * kinds, acts on a request only when its agent is `sketcher` and one of its
+ * system parts holds the bundled agent's composed prompt whole. The agent name
+ * alone cannot tell the bundled agent from a user's own `sketcher`. Text around
+ * the prompt in that part does not matter and is left as it is: a plugin listed
+ * before this one can add its own there. A request whose agent has another
+ * name, or a `sketcher` with a prompt of the user's own, is left completely
+ * alone. For a bundled `sketcher` request the hook keeps only the
  * tool keys that `sketcher.tools` selects and the ids `sketcher.extra_tools`
  * lists, cuts Systematic's bootstrap entry
  * and the host's skills entry from the system text, and, for `shell`, cuts the
@@ -115,13 +118,13 @@ export interface SketcherRequestFacts {
   composed: string
 }
 
-/** The agent's own prompt is present as a system part. Surrounding whitespace is ignored. */
+/** One system part holds the agent's composed prompt whole, with or without other text around it. Surrounding whitespace is ignored. */
 function carriesComposedText(
   systemTexts: readonly string[],
   composed: string,
 ): boolean {
   const wanted = composed.trim()
-  return wanted !== '' && systemTexts.some((text) => text.trim() === wanted)
+  return wanted !== '' && systemTexts.some((text) => text.includes(wanted))
 }
 
 function unrealizable(setting: string, missing: string): string {
