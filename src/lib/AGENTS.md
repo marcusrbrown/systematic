@@ -176,7 +176,7 @@ How to choose:
 - A packaged bootstrap file that cannot be read is `degraded`.
 - A problem that is both (the person can fix it, and a feature stopped) is `fixable`.
 - A failed registration or installer is `degraded`.
-- A failure around a request is `degraded` only when the request went out without something Systematic promised: the bootstrap was not applied, or Sketcher's limits were not applied. Its `toast` says "not applied". A failure in bookkeeping (a meter line, kept skill output, cleanup, a tracker) is `none`.
+- A failure around a request that the person cannot fix is `degraded` only when the request went out without something Systematic promised: the bootstrap was not applied, or Sketcher's limits were not applied because its hook failed. Its `toast` says "not applied". A failure in bookkeeping (a meter line, kept skill output, cleanup, a tracker) is `none`.
 
 The identity is a stable `kind`, a `subject` (the setting or name involved) and, when a config file declared it, that `file` by real path. It never holds rendered text, error text, a config value or anything from an auth file. `claimDiagnostic` adds the project directory, so one problem is claimed once per project and process.
 
