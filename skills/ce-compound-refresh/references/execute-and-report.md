@@ -134,3 +134,7 @@ If every action is carried out, no action is listed under Recommended. If no wri
 
 **Legacy cleanup** (if `docs/solutions/_archived/` exists):
 - List archived files found and recommend disposition: restore (if still relevant), delete (if truly obsolete), or consolidate (if overlapping with active docs)
+
+**Commit** (what Phase 5 of `SKILL.md` produced or decided):
+- The branch name and the commit, the PR link or why there is none, and any failure
+- When Phase 5 did not run, why: the run is stopped, or no document under `docs/solutions/` changed

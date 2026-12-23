@@ -242,7 +242,7 @@ Apply the pattern guidance in `references/investigate-and-classify.md`, already 
 
 - Unambiguous Keep, Update, Consolidate, auto-Delete, and Replace (with sufficient evidence) → execute directly
 - Ambiguous cases → mark as stale
-- Then run the Discoverability Check and generate the report (see Output Format)
+- Then follow the autofix order in Output Format
 
 ### Interactive mode
 
@@ -278,15 +278,16 @@ After every action has been carried out, when a root `AGENTS.md` exists, read `r
 
 ## Output Format
 
-After the actions, the order is: Discoverability Check, then the report, then Phase 5: Commit Changes.
+After the actions, the order depends on the mode:
+
+- **Interactive:** Discoverability Check, then the report, then Phase 5: Commit Changes. What Phase 5 produces or decides (a branch name, a PR link, a failure, whether a consented instruction-file edit was committed or left unstaged) is printed after the report, as its own note.
+- **Autofix:** Discoverability Check, then Phase 5: Commit Changes, then the report. The report includes what Phase 5 produced or decided, or why it did not run, and is the last thing printed.
 
 The report formats are in `references/execute-and-report.md`, read before the first write or before reporting a completed review.
 
 ## Phase 5: Commit Changes
 
-Enter this phase after the report is printed, and only when the run is not stopped and a document under `docs/solutions/` changed. A Keep that clears a stale marker is a change. A consented instruction-file edit alone never brings a run here: it is left unstaged, and the report says so.
-
-What this phase produces or decides (a branch name, a PR link, a failure, whether a consented instruction-file edit was committed or left unstaged) is printed after the report, as its own note.
+Enter this phase where Output Format places it, and only when the run is not stopped and a document under `docs/solutions/` changed. A Keep that clears a stale marker is a change. A consented instruction-file edit alone never brings a run here: it is left unstaged, and the report says so.
 
 ### Stopped runs
 
@@ -307,9 +308,9 @@ Use sensible defaults — no user to ask:
 
 | Context | Default action |
 |---------|---------------|
-| On main/master | Create a branch named for what was refreshed (e.g., `docs/refresh-auth-and-ci-learnings`), commit, attempt to open a PR. If PR creation fails, give the branch name in the note. |
+| On main/master | Create a branch named for what was refreshed (e.g., `docs/refresh-auth-and-ci-learnings`), commit, attempt to open a PR. If PR creation fails, report the branch name. |
 | On a feature branch | Commit as a separate commit on the current branch |
-| Git operations fail | Include the recommended git commands in the note and continue |
+| Git operations fail | Include the recommended git commands in the report and continue |
 
 Stage only the files that compound-refresh modified — not other dirty files in the working tree.
 
