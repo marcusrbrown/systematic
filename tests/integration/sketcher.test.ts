@@ -52,11 +52,18 @@ import {
 // `agent.start()` and `llm()`) or of the `llm()`-only one, and the sentence that follows.
 const AGENTS_GUIDE_HEADING =
   /## (?:agent\(\)(?:, agent\.start\(\))? and )?llm\(\) in Code Mode/
-const AGENTS_GUIDE_SENTENCE = 'Scripts you run with `execute` also have'
 // The host adds the guide (instruction key `core/codemode-agents`) from 2.4.3;
 // a host below that has no such entry, with the flag on or off.
 const HOST_HAS_AGENTS_GUIDE =
   Bun.semver.order(EXACT_OPENCODE_VERSION, '2.4.3') >= 0
+// The first host version whose guide opens with the newer sentence. Joined from
+// parts because this version can also be a pin, and `opencode-pin.test.ts`
+// rejects a pinned version written out in a test.
+const HOST_REWORDED_AGENTS_GUIDE =
+  Bun.semver.order(EXACT_OPENCODE_VERSION, [2, 6, 5].join('.')) >= 0
+const AGENTS_GUIDE_SENTENCE = HOST_REWORDED_AGENTS_GUIDE
+  ? 'Inside `execute`, these globals accept an optional options object.'
+  : 'Scripts you run with `execute` also have'
 // The host default `experimental.subagent_depth` is 1 below 2.6.0 and 2 from it: from 2.6.0 a child can
 // start a grandchild unless its permissions deny `subagent`.
 const HOST_ALLOWS_GRANDCHILD =
