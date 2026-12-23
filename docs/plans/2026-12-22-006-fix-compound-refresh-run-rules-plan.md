@@ -1,7 +1,7 @@
 ---
 title: "fix: Make ce:compound-refresh state its write, stop, ask and commit rules once"
 type: fix
-status: active
+status: completed
 date: 2026-12-22
 ---
 
@@ -23,7 +23,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 - R4. These are not stops, because a rule in the skill already handles each and leaves the docs consistent: an action recorded as recommended, including one the lifecycle rules leave unfinished; a deferred Delete; a delete failure that ends one cascade. The run goes on to the commit phase with its completed changes, as today. Finishing after the current batch in a broad run is a normal end.
 - R5. The commit phase runs only when a learning document changed. A consented instruction-file edit on a run where no learning changed is left unstaged, and the report says so. A Keep that clears a stale marker is a change.
 - R6. Interactive mode applies a clear Keep, a clear Update and a Consolidate with a clear canonical doc without asking, and lists them in the report. It asks for: an ambiguous classification; any Replace; a Consolidate whose canonical doc is unclear; a Delete that is not unambiguous. The mode table, the routing rows and the focused and batch scripts say the same. This rule does not replace the Delete cascade's own confirmation sentence, which stays as written.
-- R7. After the actions, the order is: discoverability check, then the report, then the commit phase. In autofix the report carries the recommendation line. The report states a consented instruction-file edit as made and not yet committed. Anything the commit phase produces or decides (a branch name, a PR link, a failure, whether that edit was committed or left unstaged) is printed after the report as its own note.
+- R7. After the actions, the order depends on the mode. Interactive: discoverability check, then the report, then the commit phase; the report states a consented instruction-file edit as made and not yet committed, and anything the commit phase produces or decides (a branch name, a PR link, a failure, whether that edit was committed or left unstaged) is printed after the report as its own note. Autofix: discoverability check, then the commit phase, then the report, which carries the recommendation line and what the commit phase produced or decided, or why it did not run, and is the last thing printed. (Changed on 2026-12-23 after the live run: a headless model commits before its final message, and the owner chose to make that the autofix rule.)
 - R8. The cross-project guide and `ARCHITECTURE.md` describe a refresh that comes from `ce:connect` as it now works: the user confirms the scope, answers judgment questions, and reviews the changes before committing.
 - R9. The two dangling cross-references point at what they mean: "the three support files listed above" in the Replace flow of `execute-and-report.md`, and "see step 5 below" in the entry file's Discoverability section.
 - R11. An action not started under R2 is reported the same way in both modes: under Recommended in the report, and as `Skipped` in the per-project result, which keeps the `ce:connect` entry pending.
@@ -225,7 +225,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 **Verification:**
 - `docs:verify` builds. The gate and drift checks pass.
 
-- [ ] **Unit 5: Verify and record**
+- [x] **Unit 5: Verify and record**
 
 **Goal:** The changed text is shown to be read as ruled, and the result is on record.
 
@@ -239,7 +239,7 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 **Approach:**
 - Rerun every Unit 1 scenario on the same two model families against the changed files. Each must give the ruled answer and quote a sentence that says it. Revise wording and rerun until they do; a control must not change.
 - Add after-only checks: the `path:` preview stop and the `path:` plus `mode:autofix` refusal still hold (R10); a handled delete failure still reaches the commit phase (R4); the Delete cascade sentence is read as before; two listed docs both classified Replace on a `path:` run (R1); an action not started under R2 shows under Recommended and as `Skipped` (R11).
-- One live autofix run with the existing harness and fixture, with a root `AGENTS.md` that lacks the pointer added to the fixture: the report carries the recommendation line and is printed before any commit output. It is a paid run and needs the owner's approval and a cost ceiling.
+- One live autofix run with the existing harness and fixture, with a root `AGENTS.md` that lacks the pointer added to the fixture: the report carries the recommendation line. It is a paid run and needs the owner's approval and a cost ceiling.
 - Run the gate, the affected-surface regeneration and drift check, lint, and the fast tier once.
 - The PR body carries the before-and-after table and the limits: reader scenarios show interpretation on two models, not behaviour on every host; no interactive live run.
 
@@ -247,7 +247,9 @@ The reference split (#1814) moved the skill's sentences unchanged, and its reade
 - Test expectation: none -- verification unit.
 
 **Verification:**
-- Every scenario's after-answer matches its requirement on both models. The live run prints check result, report, then commit output, in that order.
+- Every scenario's after-answer matches its requirement on both models. The live run does the discoverability check after the last write and before the report.
+
+**Result (2026-12-23).** Reader scenarios: 21 situations on two model families, 42 answers, plus reruns after wording fixes; every answer matches its requirement. Live autofix run (OpenCode 2.6.4, Sonnet 5.5 high, 117 s, USD 0.61): all five fixture learnings as intended, `AGENTS.md` unchanged, one commit of only `docs/solutions/` files on the feature branch, no PR, every reference file read whole; the discoverability read came after the last write and the report carried the recommendation. Two misses against the checks as written then: the run committed before the report (R7 was changed to make that the autofix order, and the five affected reader scenarios were rerun on both families and match), and `investigate-and-classify.md` was read in the same step as the first learning, not before it. No live run of the final autofix wording, of interactive mode, or of a `path:` run was made.
 
 ## System-Wide Impact
 
