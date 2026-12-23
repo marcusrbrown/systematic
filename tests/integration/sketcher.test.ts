@@ -15,6 +15,10 @@ import path from 'node:path'
 
 import { requireOpencodeAvailable } from '../../scripts/lib/opencode-availability.js'
 import {
+  DIAGNOSTICS_RPC,
+  type V2DiagnosticsSnapshot,
+} from '../../src/lib/opencode-v2-diagnostics.js'
+import {
   MCP_FIXTURE_INSTRUCTIONS,
   MCP_FIXTURE_SERVER,
 } from './fixtures/mcp-instructions-server.js'
@@ -394,32 +398,78 @@ return { paths, found, attempts }`
 
 const APPENDED_MARKER = 'FIXTURE-PLUGIN-APPENDED-BLOCK'
 
-/** A plugin whose `context` hook adds a block to the end of the first system part, as a prompt-injecting plugin does. */
-function createAppendingPlugin(rootDir: string): string {
-  const dir = path.join(rootDir, 'append-system-plugin')
+/** A plugin whose `context` hook rewrites the text of the first system part, `first.text`, with `rewrite`. */
+function createSystemPlugin(
+  rootDir: string,
+  name: string,
+  rewrite: string,
+): string {
+  const dir = path.join(rootDir, name)
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(
     path.join(dir, 'package.json'),
-    JSON.stringify({
-      name: 'append-system-plugin',
-      type: 'module',
-      exports: { '.': './index.js' },
-    }),
+    JSON.stringify({ name, type: 'module', exports: { '.': './index.js' } }),
   )
   fs.writeFileSync(
     path.join(dir, 'index.js'),
     `export default {
-  id: 'append-system-plugin',
+  id: ${JSON.stringify(name)},
   async setup(ctx) {
     await ctx.session.hook('context', (event) => {
       const first = event.system[0]
-      if (first) first.text = first.text + ${JSON.stringify(`\n\n## ${APPENDED_MARKER}`)}
+      if (first) first.text = ${rewrite}
     })
   },
 }
 `,
   )
   return dir
+}
+
+/** Adds a block to the end of the first system part, as a prompt-injecting plugin does. */
+function createAppendingPlugin(rootDir: string): string {
+  return createSystemPlugin(
+    rootDir,
+    'append-system-plugin',
+    `first.text + ${JSON.stringify(`\n\n## ${APPENDED_MARKER}`)}`,
+  )
+}
+
+const REPLACEMENT_MARKER = 'FIXTURE-PLUGIN-REPLACEMENT'
+
+/** Another plugin's two ways of changing the bundled prompt itself, by the expression that gives the first part's new text. */
+const PROMPT_REWRITES = [
+  [
+    'replaces a sentence inside the prompt',
+    'SK61',
+    `first.text.replace(${JSON.stringify(SKETCHER_PROMPT_MARKER)}, ${JSON.stringify(REPLACEMENT_MARKER)})`,
+  ],
+  [
+    'replaces the whole first system part',
+    'SK62',
+    JSON.stringify(REPLACEMENT_MARKER),
+  ],
+] as const
+
+/** The server output lines that report a `sketcher` request whose limits were not applied. */
+function notAppliedLines(host: SketcherHost): string[] {
+  return host
+    .output()
+    .split('\n')
+    .filter((line) =>
+      line.includes('sketcher: another plugin changed its system prompt'),
+    )
+}
+
+/** The same problem in the list a v2 TUI pulls over the plugin RPC. */
+async function notAppliedNotices(host: SketcherHost) {
+  const rpc = host.client.rpc(DIAGNOSTICS_RPC)
+  const pulled = (await rpc.diagnostics(null, {
+    location: { directory: host.fixture.projectDir },
+  })) as V2DiagnosticsSnapshot
+  return pulled.notices.filter((notice) =>
+    notice.key.includes('sketcher-limits-not-applied'),
+  )
 }
 
 // ── The meter lines ──────────────────────────────────────────────────────────
@@ -1454,6 +1504,19 @@ if (HOST === 'v2') {
         )
 
         test(
+          'the user’s own sketcher is not reported as missing its limits',
+          async () => {
+            const request = await firstRequest(host, SKETCHER, 'SK63')
+            expect(systemText(request)).toContain(USER_PROMPT)
+            // The check runs after the request has gone; give it longer than it takes to report.
+            await Bun.sleep(1000)
+            expect(notAppliedLines(host)).toEqual([])
+            expect(await notAppliedNotices(host)).toEqual([])
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
           'a second turn of the same session carries no meter line',
           async () => {
             const { first, second } = await twoTextTurns(host, SKETCHER, 'SK13')
@@ -1565,10 +1628,56 @@ if (HOST === 'v2') {
             }
             expect(meterLines(second[0]).map((line) => line.turn)).toEqual([1])
             expect(meterLines(second[0])[0]?.text).toMatch(METER_LINE)
+            expect(notAppliedLines(host)).toEqual([])
           },
           TIMEOUT_MS,
         )
       })
+
+      describe.each(PROMPT_REWRITES)(
+        'sketcher on behind a plugin that %s',
+        (_change, tag, rewrite) => {
+          let host: SketcherHost
+
+          beforeAll(async () => {
+            host = await startSketcherHost({
+              systematic: { sketcher: { enabled: true, tools: 'shell' } },
+              pluginsBefore: (rootDir) => [
+                createSystemPlugin(rootDir, 'rewrite-system-plugin', rewrite),
+              ],
+            })
+          }, 300_000)
+
+          afterAll(async () => {
+            await host.stop()
+          }, TIMEOUT_MS)
+
+          test(
+            'the request goes unlimited and the session is reported once',
+            async () => {
+              const { first, second } = await twoTextTurns(host, SKETCHER, tag)
+              expect(first).toHaveLength(1)
+              expect(second).toHaveLength(1)
+              for (const request of [first[0], second[0]]) {
+                const system = systemText(request)
+                expect(system).toContain(REPLACEMENT_MARKER)
+                expect(system).not.toContain(SKETCHER_PROMPT_MARKER)
+                expect(system).toContain(BOOTSTRAP_MARKER)
+                expect(chatToolNames(request ?? {}).length).toBeGreaterThan(1)
+              }
+              expect(meterLines(second[0])).toEqual([])
+              expect(notAppliedLines(host)).toHaveLength(1)
+              expect(notAppliedLines(host)[0]).toContain(
+                'systematic: sketcher: another plugin changed its system prompt, so its tool limit, system-text cuts and usage lines were not applied to this session.',
+              )
+              const notices = await notAppliedNotices(host)
+              expect(notices).toHaveLength(1)
+              expect(notices[0]?.noticeClass).toBe('fixable')
+            },
+            TIMEOUT_MS,
+          )
+        },
+      )
 
       describe('sketcher meter lines', () => {
         let host: SketcherHost
