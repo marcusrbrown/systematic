@@ -233,7 +233,7 @@ OpenCode cuts a tool result at 51,200 bytes. `systematic_skill` returns `ce:plan
 
 ## Implementation Units
 
-- [ ] **Unit 1: Record the baseline**
+- [x] **Unit 1: Record the baseline**
 
 **Goal:** Capture what a reader does with the current text, and the current sizes, before any text moves.
 
@@ -255,6 +255,8 @@ OpenCode cuts a tool result at 51,200 bytes. `systematic_skill` returns `ce:plan
 
 **Verification:**
 - A baseline answer exists for every situation on both families, with the base commit recorded.
+
+**Baseline recorded:** 20 situations answered on two model families (Claude Sonnet 5.6 and GPT-6.3 Astra) against the entry file at `c15c8afa`, as stateless readers given a reference only when they asked for it by name. 17 agree on the next action. Three are not strict baselines, because the base text is ambiguous: 7b (a redirect to brainstorm: load it or offer to), 8 (which files a one-word resume edit needs) and 9 (whether to ask "update or new?" after showing a plan). Thirteen new-rule situations (N1 to N13) have no baseline. Sizes: entry file 66,459 bytes; tool result 67,107 bytes at a 68-character install path and 67,473 at a 114-character one. Compare later sizes at the same path length.
 
 - [ ] **Unit 2: Move the authoring text**
 
