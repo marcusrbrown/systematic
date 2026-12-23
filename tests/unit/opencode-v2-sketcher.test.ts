@@ -40,6 +40,9 @@ const BOOTSTRAP_TEXT =
 const CODEMODE_TEXT = '# Code Mode\nexecute runs scripts.'
 const OTHER_TEXT = 'Another plugin says:  keep   this\tbyte for byte.\n'
 const DATE_TEXT = 'Today is a day.'
+// What another plugin's own hook writes into the first system part.
+const APPENDED = '## Another plugin\n\nIts own guidance.'
+const PREPENDED = 'Another plugin speaks first.'
 
 interface Part {
   type: 'text'
@@ -165,6 +168,46 @@ describe('decideSketcherRequest: who owns the request', () => {
       ...standardSystem().slice(1),
     ]
     expect(decide('shell', ['shell'], { system })).toBeDefined()
+  })
+
+  test.each([
+    ['alone', COMPOSED],
+    ['followed by another plugin’s block', `${COMPOSED}\n\n${APPENDED}`],
+    ['preceded by another plugin’s block', `${PREPENDED}\n\n${COMPOSED}`],
+    ['between two such blocks', `${PREPENDED}\n\n${COMPOSED}\n\n${APPENDED}`],
+  ])('takes the composed prompt %s in one system part', (_shape, text) => {
+    const system: Part[] = [
+      { type: 'text', text },
+      ...standardSystem().slice(1),
+    ]
+    expect(decide('shell', ['shell', 'read'], { system })?.keep).toEqual([
+      'shell',
+    ])
+  })
+
+  test.each(['sketcher', 'orchestrator'])(
+    'leaves an agent named %s alone when its prompt only quotes a line of the composed prompt',
+    (agent) => {
+      const system: Part[] = [
+        {
+          type: 'text',
+          text: `My own prompt. It quotes "Tool: shell." and SKETCHER-COMPOSED-PROMPT.`,
+        },
+        ...standardSystem().slice(1),
+      ]
+      expect(decide('shell', ['shell'], { agent, system })).toBeUndefined()
+    },
+  )
+
+  test('leaves a request whose composed prompt was changed inside alone', () => {
+    const system: Part[] = [
+      {
+        type: 'text',
+        text: COMPOSED.replace('\n\n', `\n\n${APPENDED}\n\n`),
+      },
+      ...standardSystem().slice(1),
+    ]
+    expect(decide('shell', ['shell'], { system })).toBeUndefined()
   })
 })
 
@@ -1731,6 +1774,29 @@ describe('installSketcher: the meter lines', () => {
     )
     expect(messages).toEqual([])
   })
+
+  test.each([
+    ['context', 0, 7],
+    ['compaction', 1, 5],
+  ] as const)(
+    'the %s hook limits a request with text around the composed prompt and leaves that text in place',
+    async (_kind, hook, length) => {
+      const host = await install('shell', true, {
+        stored: () => [storedStep(1), storedStep(2)],
+        models: () => WINDOWED,
+      })
+      const around = `${PREPENDED}\n\n${COMPOSED}\n\n${APPENDED}`
+      const system = standardSystem()
+      system[0] = { type: 'text', text: around }
+      const event = request({ system, messages: turn() })
+      await host.hooks[hook]?.callback(event)
+      expect(Object.keys(event.tools)).toEqual(['shell'])
+      expect(event.system[0]?.text).toBe(around)
+      expect(event.system[1]?.text).not.toContain('SYSTEMATIC_WORKFLOWS')
+      expect(event.system[1]?.text).toContain(OTHER_TEXT)
+      expect(outline(event.messages)).toHaveLength(length)
+    },
+  )
 
   test('the compaction hook adds no line and reads nothing; the context hook still does', async () => {
     const host = await install('shell', true, {

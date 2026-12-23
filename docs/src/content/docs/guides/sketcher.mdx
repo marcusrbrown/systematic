@@ -141,11 +141,13 @@ The line is built from the step data the host already stores and is inserted int
 
 Only those entries are cut, each by its exact text. The host's environment block and any other plugin's system text stay.
 
+Another plugin may add text to `sketcher`'s system prompt. Systematic leaves that text in place and still applies these limits, wherever the plugin sits in your list. A plugin listed before Systematic that edits or replaces the prompt itself is different: Systematic then does not recognise the request, applies none of these limits and reports nothing. If `sketcher` has its full tool list, list Systematic before that plugin.
+
 The request the host makes to write a compaction summary gets the same tool and instruction limits, and no usage line.
 
 The agent's prompt replaces the host's base prompt. The agent stops after 1,000 steps for one user message, and at that limit the host makes the last step text-only.
 
-If you define your own agent named `sketcher` with its own prompt, Systematic leaves it alone: it keeps its tools, gets the bootstrap and gets no usage line. A change to the bundled agent's model or permissions in your OpenCode config does not count as a different prompt: the agent still gets the behaviour described here.
+If you define your own agent named `sketcher` with its own prompt, Systematic leaves it alone: it keeps its tools, gets the bootstrap and gets no usage line. A prompt that holds the whole bundled prompt, unchanged, counts as the bundled one. A change to the bundled agent's model or permissions in your OpenCode config does not count as a different prompt: the agent still gets the behaviour described here.
 
 ## Differences from FreeHand
 
