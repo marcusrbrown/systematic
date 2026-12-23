@@ -28,6 +28,7 @@ import {
   cutInstructionEntries,
   decideSketcherRequest,
   installSketcher,
+  isBundledSketcherPrompt,
   MCP_GUIDANCE_INSTRUCTION_KEY,
   SKETCHER_BOOTSTRAP_INSTRUCTION_KEY,
   SKILL_GUIDANCE_INSTRUCTION_KEY,
@@ -740,11 +741,13 @@ interface HostFakes {
   registered?: () => unknown
   /** What `ctx.mcp.list` answers with, or throws. */
   servers?: (call: { signal?: AbortSignal }) => unknown
+  /** What `ctx.agent.get` answers with, or throws; without it the registered `sketcher` is a user's own. */
+  agent?: (call: { signal?: AbortSignal; agentID?: string }) => unknown
 }
 
 function createHost(refuse: boolean | string = false, fakes: HostFakes = {}) {
   const hooks: { name: string; callback: ContextHook }[] = []
-  const calls = { context: 0, list: 0, tools: 0, servers: 0 }
+  const calls = { context: 0, list: 0, tools: 0, servers: 0, agent: 0 }
   /** The signal each host call received, by call. */
   const signals: { context: AbortSignal[]; list: AbortSignal[] } = {
     context: [],
@@ -778,7 +781,15 @@ function createHost(refuse: boolean | string = false, fakes: HostFakes = {}) {
         return fakes.models?.({ signal: options?.signal }) ?? { data: [] }
       },
     },
-    // The two reads answer synchronously here when a fake throws, unlike `ctx.model.list` above.
+    agent: {
+      get(input?: { agentID?: string }, options?: { signal?: AbortSignal }) {
+        calls.agent += 1
+        return fakes.agent
+          ? fakes.agent({ signal: options?.signal, agentID: input?.agentID })
+          : Promise.resolve({ data: { system: 'My own sketcher prompt.' } })
+      },
+    },
+    // The three reads answer synchronously here when a fake throws, unlike `ctx.model.list` above.
     tool: {
       list() {
         calls.tools += 1
@@ -1672,6 +1683,225 @@ describe('installSketcher: MCP servers that stay out of Code Mode', () => {
       jest.advanceTimersByTime(2000)
       await flush()
       expect(signal?.aborted).toBe(true)
+    })
+  })
+})
+
+// --- A bundled `sketcher` request the limits missed ------------------------------
+
+describe('isBundledSketcherPrompt', () => {
+  test.each<[string, unknown, boolean]>([
+    ['the composed prompt', COMPOSED, true],
+    ['with surrounding whitespace', `\n  ${COMPOSED}\n\n`, true],
+    ['inside other text', `${PREPENDED}\n\n${COMPOSED}\n\n${APPENDED}`, true],
+    ['a user’s own prompt', 'My own sketcher prompt.', false],
+    ['an edited prompt', COMPOSED.replace('Tool: shell.', 'Tool: any.'), false],
+    ['part of the prompt', 'SKETCHER-COMPOSED-PROMPT', false],
+    ['an empty prompt', '', false],
+    ['no prompt', undefined, false],
+    ['null', null, false],
+    ['a list', [COMPOSED], false],
+  ])('%s: %#', (_name, system, expected) => {
+    expect(isBundledSketcherPrompt(system, COMPOSED)).toBe(expected)
+  })
+
+  test('surrounding whitespace of the composed prompt is ignored', () => {
+    expect(isBundledSketcherPrompt(COMPOSED, `\n${COMPOSED}\n`)).toBe(true)
+  })
+
+  test('an empty composed prompt matches nothing', () => {
+    expect(isBundledSketcherPrompt('anything', ' \n')).toBe(false)
+  })
+})
+
+describe('installSketcher: a bundled sketcher request that is not recognised', () => {
+  const NOT_APPLIED =
+    "sketcher: another plugin changed its system prompt, so its tool limit, system-text cuts and usage lines were not applied to this session. List Systematic before that plugin, or stop that plugin from editing sketcher's prompt."
+
+  const bundled = () => Promise.resolve({ data: { system: COMPOSED } })
+
+  const edited = (sessionID = 'ses_1') =>
+    request({
+      sessionID,
+      system: [
+        { type: 'text', text: COMPOSED.replace('Tool: shell.', 'Tool: any.') },
+        ...standardSystem().slice(1),
+      ],
+    })
+
+  let notices: unknown[]
+
+  const notAppliedHost = async (fakes: HostFakes = { agent: bundled }) => {
+    const host = createHost(false, fakes)
+    notices = []
+    await installSketcher({
+      ctx: host.ctx,
+      snapshot: snapshotWith('shell'),
+      guard: createSafeGuard(),
+      report: (message, notice) => {
+        messages.push(message)
+        notices.push(notice)
+      },
+    })
+    return host
+  }
+
+  const send = async (
+    host: ReturnType<typeof createHost>,
+    event: unknown,
+    hook = 0,
+  ) => {
+    await host.hooks[hook]?.callback(event)
+    await settled()
+  }
+
+  test('is reported once per session, with its identity, and left as it is', async () => {
+    const asked: (string | undefined)[] = []
+    const host = await notAppliedHost({
+      agent: (call) => {
+        asked.push(call.agentID)
+        return bundled()
+      },
+    })
+    const event = edited()
+    const before = structuredClone(event)
+    await send(host, event)
+    await send(host, edited())
+    expect(event).toEqual(before)
+    expect(messages).toEqual([NOT_APPLIED])
+    expect(notices).toEqual([
+      {
+        noticeClass: 'fixable',
+        identity: {
+          kind: 'sketcher-limits-not-applied',
+          subject: 'sketcher',
+        },
+        toast:
+          "Sketcher's limits were not applied: another plugin changed its prompt. List Systematic before that plugin.",
+      },
+    ])
+    expect(asked).toEqual(['sketcher'])
+
+    await send(host, edited('ses_2'))
+    expect(messages).toEqual([NOT_APPLIED, NOT_APPLIED])
+    expect(host.calls.agent).toBe(2)
+  })
+
+  test('the summary request is checked too, and a session is still reported once', async () => {
+    const host = await notAppliedHost()
+    await send(host, edited(), 1)
+    expect(messages).toEqual([NOT_APPLIED])
+    await send(host, edited())
+    expect(messages).toEqual([NOT_APPLIED])
+    expect(host.calls.agent).toBe(1)
+  })
+
+  test('a user’s own sketcher is not reported, and is read once per session', async () => {
+    const host = await notAppliedHost({})
+    await send(host, edited())
+    await send(host, edited())
+    expect(messages).toEqual([])
+    expect(host.calls.agent).toBe(1)
+  })
+
+  test('requests that arrive while the read is pending share it and report once', async () => {
+    const answer = deferred<unknown>()
+    const host = await notAppliedHost({ agent: () => answer.promise })
+    host.hooks[0]?.callback(edited())
+    host.hooks[0]?.callback(edited())
+    await settled()
+    expect(host.calls.agent).toBe(1)
+    answer.resolve({ data: { system: COMPOSED } })
+    await settled()
+    expect(messages).toEqual([NOT_APPLIED])
+  })
+
+  test('a recognised request is limited and the registered agent is not read', async () => {
+    const host = await notAppliedHost()
+    const event = request()
+    await send(host, event)
+    await send(host, request(), 1)
+    expect(Object.keys(event.tools)).toEqual(['shell'])
+    expect(host.calls.agent).toBe(0)
+    expect(messages).toEqual([])
+  })
+
+  test('a request of another agent reads nothing', async () => {
+    const host = await notAppliedHost()
+    const event = { ...edited(), agent: 'orchestrator' }
+    await send(host, event)
+    await send(host, event, 1)
+    expect(host.calls.agent).toBe(0)
+    expect(messages).toEqual([])
+  })
+
+  test.each<[string, () => unknown]>([
+    ['rejects', () => Promise.reject(new Error('no agent'))],
+    [
+      'throws',
+      () => {
+        throw new Error('no agent')
+      },
+    ],
+  ])(
+    'a read that %s reports nothing and a later request of the session reads again',
+    async (_name, failure) => {
+      let fail = true
+      const host = await notAppliedHost({
+        agent: () => (fail ? failure() : bundled()),
+      })
+      await send(host, edited())
+      expect(messages).toEqual([])
+      fail = false
+      await send(host, edited())
+      expect(messages).toEqual([NOT_APPLIED])
+      expect(host.calls.agent).toBe(2)
+    },
+  )
+
+  describe('a read the host does not answer', () => {
+    const flush = async (): Promise<void> => {
+      for (let tick = 0; tick < 50; tick++) await Promise.resolve()
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+    })
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+
+    test('does not hold the request, reports nothing, is aborted at the deadline and is read again once it settles', async () => {
+      const answers = [deferred<unknown>(), deferred<unknown>()]
+      let signal: AbortSignal | undefined
+      let read = 0
+      const host = await notAppliedHost({
+        agent: (call) => {
+          signal ??= call.signal
+          return answers[read++]?.promise
+        },
+      })
+      // Nothing to wait on: the hook is done when it returns.
+      expect(host.hooks[0]?.callback(edited())).toBeUndefined()
+      await flush()
+      expect(signal?.aborted).toBe(false)
+      jest.advanceTimersByTime(2000)
+      await flush()
+      expect(signal?.aborted).toBe(true)
+      expect(messages).toEqual([])
+      // The host has not answered yet: no second call piles up.
+      host.hooks[0]?.callback(edited())
+      await flush()
+      expect(host.calls.agent).toBe(1)
+
+      answers[0]?.reject(new Error('aborted'))
+      await flush()
+      host.hooks[0]?.callback(edited())
+      await flush()
+      answers[1]?.resolve({ data: { system: COMPOSED } })
+      await flush()
+      expect(host.calls.agent).toBe(2)
+      expect(messages).toEqual([NOT_APPLIED])
     })
   })
 })

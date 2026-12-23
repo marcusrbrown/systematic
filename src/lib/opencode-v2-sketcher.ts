@@ -44,6 +44,14 @@ import { isRecord } from './validation.js'
  * native compaction could replay the lines. The request therefore continues
  * the request before it only up to the first line.
  *
+ * A `sketcher` request that is not recognised may still be meant for the bundled
+ * agent: a plugin listed before this one can edit or replace its prompt. The
+ * host's registered `sketcher` agent is then read, once per session, and if its
+ * prompt is the bundled one the session is reported as running without these
+ * limits. A `sketcher` with a prompt of the user's own is not reported. Nothing
+ * waits for the read; one that fails or does not answer in time is made again
+ * on a later request.
+ *
  * A setting the host cannot offer is reported once per session and nothing
  * stands in for it. The one exception is `both` where the shell lives inside
  * `execute`: that is `execute` alone, with no report.
@@ -130,6 +138,18 @@ function carriesComposedText(
 ): boolean {
   const wanted = composed.trim()
   return wanted !== '' && systemTexts.some((text) => text.includes(wanted))
+}
+
+/**
+ * Whether the host's registered `sketcher` prompt is the bundled one, by the
+ * rule that recognises a request: it holds the composed prompt whole, alone or
+ * with other text around it. Pure.
+ */
+export function isBundledSketcherPrompt(
+  system: unknown,
+  composed: string,
+): boolean {
+  return typeof system === 'string' && carriesComposedText([system], composed)
 }
 
 function unrealizable(setting: string, missing: string): string {
@@ -500,6 +520,17 @@ function oncePerSessionAndName(report: DiagnosticReporter) {
   }
 }
 
+/** Adds a session to a bounded set, the oldest going first; false when it was already there. */
+function rememberSession(sessions: Set<string>, sessionID: string): boolean {
+  if (sessions.has(sessionID)) return false
+  sessions.add(sessionID)
+  if (sessions.size > REMEMBERED_SESSIONS) {
+    const oldest = sessions.values().next().value
+    if (oldest !== undefined) sessions.delete(oldest)
+  }
+  return true
+}
+
 function oncePerSession(report: DiagnosticReporter) {
   const reported = new Set<string>()
   return (
@@ -507,14 +538,19 @@ function oncePerSession(report: DiagnosticReporter) {
     message: string,
     notice: DiagnosticNotice,
   ): void => {
-    if (reported.has(sessionID)) return
-    reported.add(sessionID)
-    if (reported.size > REMEMBERED_SESSIONS) {
-      const oldest = reported.values().next().value
-      if (oldest !== undefined) reported.delete(oldest)
-    }
-    report(message, notice)
+    if (rememberSession(reported, sessionID)) report(message, notice)
   }
+}
+
+/** The line is too long for a toast, and its remedy comes last. */
+function limitsNotAppliedNotice(): DiagnosticNotice {
+  return diagnosticNotice(
+    'fixable',
+    'sketcher-limits-not-applied',
+    SKETCHER_AGENT,
+    undefined,
+    "Sketcher's limits were not applied: another plugin changed its prompt. List Systematic before that plugin.",
+  )
 }
 
 /** Callers that arrive while `read` is pending share its promise. It is forgotten once it settles, so nothing is cached. */
@@ -554,7 +590,7 @@ export const installSketcher: V2Installer = async ({
   // A model's window is kept once a model list has answered; a failed list is not kept, so the next request asks again.
   const windowCache = new Map<string, number | undefined>()
 
-  // One host read per slot (the model list, one session's context, the tool list or the MCP server list) is pending at a time, and the slot frees when the host promise settles. A request that finds a meter read busy goes without what it gives; the server reports share a pending registry read.
+  // One host read per slot (the model list, one session's context, the tool list, the MCP server list or the registered agent) is pending at a time, and the slot frees when the host promise settles. A request that finds a meter read busy goes without what it gives; the reports share a pending registry or agent read.
   const pending = new Set<string>()
 
   // A lookup past its deadline rejects and is aborted. Every supported host (2.4.2 and later) forwards the signal, so the host cancels the call and the slot frees at the deadline; the slot stays held only while a call neither settles nor honours the abort (`ctx.tool.list` takes no signal). For the meter, that request goes without lines or window, which breaks the cache prefix once.
@@ -686,6 +722,36 @@ export const installSketcher: V2Installer = async ({
     }
   }
 
+  const readSketcherAgent = sharedWhilePending(() =>
+    lookup('agent-get', (options) =>
+      ctx.agent.get({ agentID: SKETCHER_AGENT }, options),
+    ),
+  )
+  // Sessions whose registered agent has been read, whatever it held.
+  const checkedSessions = new Set<string>()
+
+  // For a request that was not recognised. Never rejects: it runs after the hook has returned.
+  const reportLimitsNotApplied = async (
+    agentName: string,
+    sessionID: string,
+  ): Promise<void> => {
+    if (agentName !== SKETCHER_AGENT || checkedSessions.has(sessionID)) return
+    try {
+      const got: unknown = await readSketcherAgent()
+      // Requests of one session that shared the read all get here: only the first goes on.
+      if (!rememberSession(checkedSessions, sessionID)) return
+      const agent = isRecord(got) && isRecord(got.data) ? got.data : undefined
+      // Any other prompt is a user's own `sketcher`, which is meant to be left alone.
+      if (!isBundledSketcherPrompt(agent?.system, composed)) return
+      report(
+        "sketcher: another plugin changed its system prompt, so its tool limit, system-text cuts and usage lines were not applied to this session. List Systematic before that plugin, or stop that plugin from editing sketcher's prompt.",
+        limitsNotAppliedNotice(),
+      )
+    } catch {
+      // The session is not marked, so a later request reads again.
+    }
+  }
+
   /** Limits a bundled `sketcher` request in place; false when the request is not one. */
   const limit = (event: Record<string, unknown>): boolean => {
     if (typeof event.agent !== 'string') return false
@@ -700,11 +766,14 @@ export const installSketcher: V2Installer = async ({
       extraTools,
       composed,
     })
-    if (decision === undefined) return false
+    const sessionID = typeof event.sessionID === 'string' ? event.sessionID : ''
+    if (decision === undefined) {
+      void reportLimitsNotApplied(event.agent, sessionID)
+      return false
+    }
     keepOnly(toolMap, decision.keep)
     cutInstructionEntries(event.system, decision.cutKeys)
     cutHostUpdateMessages(event.messages)
-    const sessionID = typeof event.sessionID === 'string' ? event.sessionID : ''
     if (decision.diagnostic !== undefined) {
       reportOnce(
         sessionID,

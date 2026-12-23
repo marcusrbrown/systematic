@@ -527,6 +527,7 @@ describe('the class of every v2 diagnostic', () => {
       registered?: unknown[]
       servers?: string[]
       system?: unknown
+      agentSystem?: string
     } = {},
   ): Promise<Raised[]> {
     const record = recorder()
@@ -542,6 +543,9 @@ describe('the class of every v2 diagnostic', () => {
         },
         model: { list: host.models ?? (async () => ({ data: [] })) },
         tool: { list: async () => host.registered ?? [] },
+        agent: {
+          get: async () => ({ data: { system: host.agentSystem } }),
+        },
         mcp: {
           list: async () => ({
             data: (host.servers ?? []).map((name) => ({ name })),
@@ -1101,6 +1105,18 @@ describe('the class of every v2 diagnostic', () => {
       noticeClass: 'none',
       kind: 'sketcher-meter-failed',
       keeps: [],
+    },
+    {
+      name: 'a sketcher prompt another plugin changed',
+      raise: () =>
+        sketcherRequest({ tools: 'shell' }, ['shell'], {
+          system: [{ text: 'PROMP' }],
+          agentSystem: 'PROMPT',
+        }),
+      noticeClass: 'fixable',
+      kind: 'sketcher-limits-not-applied',
+      subject: 'sketcher',
+      keeps: ['not applied', 'List Systematic before that plugin'],
     },
     {
       name: 'sketcher limits that could not be applied',
