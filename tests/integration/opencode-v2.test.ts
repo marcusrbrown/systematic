@@ -131,6 +131,14 @@ const HOST = 'v2'
 const HOST_RESOLVES_OFFERED_TOOLS_IN_EXECUTE =
   Bun.semver.order(resolveTargetOpencodePin(HOST), '2.6.0') >= 0
 
+// The host's `opencode.session` Code Mode tools, read from each host version's
+// own list: `move` and `rename` at first, `interrupt` added in 2.4.6, `create`
+// and `prompt` added in 2.6.0.
+const HOST_HAS_SESSION_INTERRUPT =
+  Bun.semver.order(resolveTargetOpencodePin(HOST), '2.4.6') >= 0
+const HOST_HAS_SESSION_CREATE =
+  Bun.semver.order(resolveTargetOpencodePin(HOST), '2.6.0') >= 0
+
 requireOpencodeAvailable(getOpencodeAvailability(HOST))
 if (!isOpencodeAvailable(HOST)) {
   console.warn(
@@ -2362,7 +2370,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       // `session.prompt` instructs any session and `session.interrupt` stops one.
       // They reach the guard as `opencode_session_*`. The offered list is checked
       // whole, so a host that adds a session tool fails here until someone decides
-      // whether these roles may call it.
+      // whether these roles may call it. A host without one of the three tools
+      // answers `Unknown tool` for it.
       test.each(['designer', 'fixer', 'explorer', 'oracle'])(
         'a Code Mode script run by %s cannot create, prompt or interrupt another session',
         async (agentName) => {
@@ -2373,13 +2382,13 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             offered: string[]
             attempts: Record<string, string>
           }
-          expect(report.offered, raw).toEqual([
-            'create',
-            'interrupt',
-            'move',
-            'prompt',
-            'rename',
-          ])
+          const dispatchTools = [
+            ...(HOST_HAS_SESSION_CREATE ? ['create', 'prompt'] : []),
+            ...(HOST_HAS_SESSION_INTERRUPT ? ['interrupt'] : []),
+          ]
+          expect(report.offered, raw).toEqual(
+            [...dispatchTools, 'move', 'rename'].sort(),
+          )
           expect(Object.keys(report.attempts).sort(), raw).toEqual([
             'create',
             'interrupt',
@@ -2387,7 +2396,9 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           ])
           for (const [kind, outcome] of Object.entries(report.attempts)) {
             expect(outcome, `${agentName} ${kind}: ${raw}`).toContain(
-              `not available to the ${agentName} agent: it may not start or control other agents`,
+              dispatchTools.includes(kind)
+                ? `not available to the ${agentName} agent: it may not start or control other agents`
+                : `Unknown tool 'opencode.session.${kind}'`,
             )
           }
           // The run's own session is the only one the host has.
