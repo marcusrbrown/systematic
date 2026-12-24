@@ -1170,7 +1170,7 @@ describe('Fro Bot brokered push anchor (trusted same-repo PR head)', () => {
       `${EXPRESSION_PREFIX}{{ steps.prehead.outputs.sha }}`,
     )
     expect(runFroBotWith['brokered-push-extra-paths']).toBe(
-      'skills,agents,tests',
+      'skills,agents,tests,HARNESSES.md,ATTRIBUTIONS.md',
     )
   })
 })

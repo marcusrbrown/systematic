@@ -1138,9 +1138,12 @@ jobs:
           # default (`github`), which an empty string would not.
           response-mode: ${{ (github.event_name == 'workflow_dispatch' && inputs.mode == 'release-notes' && 'none') || 'github' }}
           trusted-head-sha: ${{ steps.prehead.outputs.sha }}
-          # Default brokered-push paths are src/, packages/*/src/ and docs/.
+          # Default brokered-push paths are src/, packages/*/src/, docs/ and the root
+          # README.md, ARCHITECTURE.md and STRUCTURE.md. HARNESSES.md records what a
+          # real-host test observed and ATTRIBUTIONS.md counts the bundled files, so a
+          # test or skill fix usually edits them too.
           # .github, scripts, package.json and lockfiles stay denied by the action.
-          brokered-push-extra-paths: skills,agents,tests
+          brokered-push-extra-paths: skills,agents,tests,HARNESSES.md,ATTRIBUTIONS.md
           model: >-
             ${{
               ((github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'review')) &&
