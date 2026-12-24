@@ -2961,7 +2961,7 @@ function renderPinsLine(notes) {
 
 // node_modules/.bun/js-yaml@5.6.0/node_modules/js-yaml/dist/js-yaml.mjs
 /*! js-yaml 5.6.0 https://github.com/nodeca/js-yaml @license MIT */
-var NOT_RESOLVED = /* @__PURE__ */ Symbol('NOT_RESOLVED')
+var NOT_RESOLVED = Symbol('NOT_RESOLVED')
 function defineScalarTag(tagName, options) {
   return {
     tagName,
@@ -4289,7 +4289,7 @@ function getScalarValue(input, scalar) {
       return getPlainValue(input, valueStart, valueEnd)
   }
 }
-var DEFAULT_TAG_HANDLERS = Object.assign(/* @__PURE__ */ Object.create(null), {
+var DEFAULT_TAG_HANDLERS = Object.assign(Object.create(null), {
   '!': '!',
   '!!': 'tag:yaml.org,2002:',
 })
@@ -6002,6 +6002,9 @@ function loadAll(input, iteratorOrOptions, options) {
   if (iterator === null) return documents
   for (const document of documents) iterator(document)
 }
+var INVALID = Symbol('INVALID')
+var VISIT_BREAK = Symbol('visit:break')
+var VISIT_SKIP = Symbol('visit:skip')
 function hasBit(mask, bit) {
   return (mask & (1 << bit)) !== 0
 }
