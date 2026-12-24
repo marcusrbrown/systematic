@@ -1,7 +1,7 @@
 ---
 title: "refactor: Move ce:plan's drafting and scoping text into references so the entry file loads whole"
 type: refactor
-status: active
+status: completed
 date: 2026-12-23
 ---
 
@@ -356,7 +356,9 @@ OpenCode cuts a tool result at 51,200 bytes. `systematic_skill` returns `ce:plan
 - Real host 2.6.4, scripted model: the `ce:plan` result is 45,063 bytes through `systematic_skill` (6,137 spare) and 44,793 through the host's own `skill` tool, not cut, last line present. The restore-path test passes on 2.6.4 and on the 2.4.2 floor.
 - `ce:review` (run 20261224-033542-28f56866): Ready with fixes. Applied: a fast-tier test that the rendered `ce:plan` result stays 2,000 bytes under the cut, and the authoring read at 5.3.3-5.3.7 moved above the instruction to execute the deepening steps. Left as residual by the owner's decision: no test executes the read gates or the stop rule; the reader check and the live run are their verification.
 
-- [ ] **Unit 5: Verify and record**
+- Live run (2026-12-24, OpenCode 2.6.4, Claude Sonnet 5.5 high, headless solo request, branch build at `b46ce47b`): 15 of 15 checks pass, in 212 s and 27 requests, for USD 1.33 at list price. The skill result arrived whole at 44,706 bytes. `synthesis-summary.md` and `scoping-synthesis-solo.md` were read together in step 2, before the first research dispatch in step 4. `plan-authoring.md` was in hand at request 7, `plan-sections.md` and `markdown-rendering.md` at request 9, and the plan was first written in step 15. The brainstorm synthesis file and `universal-planning.md` were never read. No question was asked and nothing outside `docs/plans/` changed. One observation: the model asked for `plan-authoring.md` in the same step as its research dispatches, which do not depend on it. Not exercised live: a refused read, the brainstorm-sourced route, resume and deepening, interactive mode, and any host other than OpenCode v2.
+
+- [x] **Unit 5: Verify and record**
 
 **Goal:** Show the move changed no behaviour and the entry file arrives whole.
 
