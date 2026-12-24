@@ -40,8 +40,8 @@ import {
  * are guarded for dispatch only. Their own `task: deny` is an agent rule, and a
  * session-level allow lifts it, so without this one of them could start or
  * control other agents. The guard refuses the dispatch tool, the three
- * child-control tools, `automation_create` and `automation_resume` for them
- * and nothing else:
+ * child-control tools, `automation_create`, `automation_resume` and the host's
+ * session tools that create, prompt or interrupt for them and nothing else:
  * their shell and file tools stay allowed, and the `oracle`'s `edit` deny stays
  * an agent rule.
  *
@@ -86,13 +86,17 @@ const NO_DISPATCH_ROLE_NAMES: readonly string[] = [
 
 /**
  * The tools a no-dispatch role is refused: the v2 dispatch tool, the
- * child-control tools, `automation_create` and `automation_resume`. An
+ * child-control tools, `automation_create`, `automation_resume` and the host's
+ * `opencode_session_*` tools that create, prompt or interrupt. An
  * automation can start a child session of its creator on each run (a prompt
  * action to `{ subagent }`, or a code action that sends to one), and the host
  * starts it outside any tool call. Creating one and resuming a paused one are
  * the two calls that make it run: a resume runs a due one-shot at once, late,
  * and the host scopes it by project, not by session, so any agent can resume
  * another's. `automation_list` and `automation_delete` stay allowed: they start
+ * nothing. `opencode.session.create` starts an independent session with any
+ * primary agent, `session.prompt` instructs any session and `session.interrupt`
+ * stops one. `session.move` and `session.rename` stay allowed: they start
  * nothing.
  */
 const DISPATCH_TOOLS: readonly string[] = [
@@ -100,6 +104,9 @@ const DISPATCH_TOOLS: readonly string[] = [
   ...CHILD_CONTROL_TOOL_NAMES,
   'automation_create',
   'automation_resume',
+  'opencode_session_create',
+  'opencode_session_prompt',
+  'opencode_session_interrupt',
 ]
 
 /** What the guard keeps for one guarded agent. */
