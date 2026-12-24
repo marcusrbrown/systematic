@@ -1,14 +1,14 @@
 ---
 title: OpenCode truncates plugin tool output before any hook runs
 date: 2026-09-26
-last_updated: 2026-10-28
+last_updated: 2026-12-24
 category: integration-issues
 module: systematic-plugin
 problem_type: integration_issue
 component: tooling
 symptoms:
   - "systematic_skill output for a large skill ends with `...N bytes truncated...` and a 'Full output saved to' hint"
-  - "ce:review (71 KB) and ce:plan (63 KB) reach the model cut off mid-instructions"
+  - "In September 2026, ce:review (71 KB) and ce:plan (63 KB) reached the model cut off mid-instructions; ce:plan has fit under the cut since its December 2026 split"
   - "Unit tests on the tool's returned string pass while the model still sees a preview"
 root_cause: wrong_api
 resolution_type: code_fix

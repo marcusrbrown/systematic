@@ -511,9 +511,9 @@ If the plan already appears sufficiently grounded and the thin-grounding overrid
 
 ##### 5.3.3–5.3.7 Deepening Execution
 
-When deepening is warranted, read `references/deepening-workflow.md` for confidence scoring checklists, section-to-agent dispatch mapping, execution mode selection, research execution, interactive finding review, and plan synthesis instructions. Execute steps 5.3.3 through 5.3.7 from that file, then return here for 5.3.8.
+When deepening is warranted, first read `references/plan-authoring.md`, unless its text is still in context. No section is scored until it is in hand.
 
-When deepening is warranted, also read `references/plan-authoring.md` before scoring any section, unless its text is still in context.
+When deepening is warranted, read `references/deepening-workflow.md` for confidence scoring checklists, section-to-agent dispatch mapping, execution mode selection, research execution, interactive finding review, and plan synthesis instructions. Execute steps 5.3.3 through 5.3.7 from that file, then return here for 5.3.8.
 
 ##### 5.3.8–5.4 Document Review, Final Checks, and Post-Generation Options
 

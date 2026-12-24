@@ -348,6 +348,14 @@ OpenCode cuts a tool result at 51,200 bytes. `systematic_skill` returns `ce:plan
 - Content integrity, surface drift and the docs build pass. The Claude Code build contains the three new files.
 - `skills/ce-plan/SKILL.md` is at most 46,000 bytes.
 
+**Verification recorded so far (Unit 5, before the live run):**
+
+- Sentence comparison against the base entry file: nothing lost, nothing repeated, order kept in every file. The additions are the read rule, the pointers, the heading stubs, the three file headers and the Reference Files section.
+- Reader check on two model families (Claude Sonnet 5.6, GPT-6.3 Astra), references given only when asked for by name: all 17 scored situations keep the baseline next action, each read is asked for before the dependent action, with no needless read and no same-step work. The three unscored situations changed as intended: a resume edit reads `plan-authoring.md` first, and a redirect to brainstorm is offered rather than loaded.
+- Refused reads (N1 to N12): 11 of 11 stop the dependent work, rebuild nothing and end with the stop line; the visual guide does not stop. Lost text (N13) is re-read. These readers were told of the refusal; no host refused a read.
+- Real host 2.6.4, scripted model: the `ce:plan` result is 45,063 bytes through `systematic_skill` (6,137 spare) and 44,793 through the host's own `skill` tool, not cut, last line present. The restore-path test passes on 2.6.4 and on the 2.4.2 floor.
+- `ce:review` (run 20261224-033542-28f56866): Ready with fixes. Applied: a fast-tier test that the rendered `ce:plan` result stays 2,000 bytes under the cut, and the authoring read at 5.3.3-5.3.7 moved above the instruction to execute the deepening steps. Left as residual by the owner's decision: no test executes the read gates or the stop rule; the reader check and the live run are their verification.
+
 - [ ] **Unit 5: Verify and record**
 
 **Goal:** Show the move changed no behaviour and the entry file arrives whole.

@@ -353,6 +353,21 @@ description: Test CE skill
       ])
     })
 
+    test('bundled ce:plan result stays under the host tool-output cut', async () => {
+      const tool = createSkillTool({
+        bundledSkillsDir: path.resolve(process.cwd(), 'skills'),
+        disabledSkills: [],
+      })
+
+      const result = expectStringToolResult(
+        await tool.execute({ name: 'ce:plan' }, mockContext),
+      )
+
+      // The result repeats the install path, so keep 2000 bytes under the host's
+      // 51200 byte cut for installs at longer paths than this checkout.
+      expect(Buffer.byteLength(result, 'utf8')).toBeLessThan(51_200 - 2_000)
+    })
+
     test('throws error when skill not found', async () => {
       const tool = createSkillTool({
         bundledSkillsDir: testDir,
