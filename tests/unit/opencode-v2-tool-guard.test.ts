@@ -353,6 +353,8 @@ describe('the guard table', () => {
           'execute',
           'automation_list',
           'automation_delete',
+          'opencode_session_move',
+          'opencode_session_rename',
         ]) {
           expect(decideToolCall(agent, tool, { table })).toEqual({
             allowed: true,
@@ -362,7 +364,7 @@ describe('the guard table', () => {
     )
 
     test.each(['designer', 'fixer', 'explorer', 'oracle'])(
-      '%s is refused the dispatch tool, the three child-control tools, automation_create and automation_resume, naming the tool and the agent',
+      '%s is refused the dispatch tool, the three child-control tools, automation_create, automation_resume and the host session tools that create, prompt or interrupt, naming the tool and the agent',
       (agent) => {
         for (const tool of [
           'subagent',
@@ -371,6 +373,9 @@ describe('the guard table', () => {
           'systematic_task_cancel',
           'automation_create',
           'automation_resume',
+          'opencode_session_create',
+          'opencode_session_prompt',
+          'opencode_session_interrupt',
         ]) {
           const verdict = decideToolCall(agent, tool, { table })
           expect(verdict.allowed, `${agent} ${tool}`).toBe(false)

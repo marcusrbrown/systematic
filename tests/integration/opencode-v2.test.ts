@@ -1715,6 +1715,28 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       return out
     `
 
+    // Lists the host's session tools, then creates an independent session and
+    // prompts and interrupts it, reporting what each call did. When the create is
+    // refused the other two get an id no session has: the guard refuses a call
+    // before the host looks the session up.
+    const SESSION_TOOLS_CODE = `
+      const out = {}
+      let target = 'ses_00000000000000000000000000'
+      const tries = {
+        create: async () => {
+          const created = await tools.opencode.session.create({ agent: 'build' })
+          target = created.sessionID
+          return created
+        },
+        prompt: () => tools.opencode.session.prompt({ sessionID: target, text: 'Report a marker.' }),
+        interrupt: () => tools.opencode.session.interrupt({ sessionID: target }),
+      }
+      for (const [key, fn] of Object.entries(tries)) {
+        try { out[key] = 'ok:' + JSON.stringify(await fn()).slice(0, 300) } catch (e) { out[key] = 'error:' + String(e).slice(0, 300) }
+      }
+      return { offered: Object.keys(tools.opencode.session).sort(), attempts: out }
+    `
+
     /** The script's report: the `execute` result is the returned object as JSON. */
     function parseNestedDispatchReport(raw: string):
       | {
@@ -1820,6 +1842,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       hookEvents: ToolHookEvent[]
       /** Child sessions the run's own session started, counted before the host stops. */
       childSessions: number
+      /** Every session the host has after the run, the run's own included. */
+      sessions: number
       /** The children by agent, and the automations the run left, read before they were deleted. */
       children: { id: string; agent: string | undefined }[]
       automations: unknown[]
@@ -1886,6 +1910,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       )
       let finalAnswer: string | undefined
       let childSessions = 0
+      let sessions = 0
       let children: { id: string; agent: string | undefined }[] = []
       let automations: unknown[] = []
       let seed: { children: number; status: string | undefined } | undefined
@@ -1945,6 +1970,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           await host.client.session.list({ parentID: session.id })
         ).data
         childSessions = listed.length
+        sessions = (await host.client.session.list({})).data.length
         children = listed.map((child) => ({
           id: child.id,
           agent: (child as { agent?: string }).agent,
@@ -1987,6 +2013,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         sideEffects: readConnectSideEffects(layout, fetchCounter.hits()),
         hookEvents: hookProbe?.events() ?? [],
         childSessions,
+        sessions,
         children,
         automations,
         ...(seed !== undefined && { seed }),
@@ -2288,7 +2315,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             'promptSubagent',
           ])
           for (const [kind, outcome] of Object.entries(attempts)) {
-            expect(outcome, `${agentName} ${kind}`).toContain(
+            expect(outcome, `${agentName} ${kind}: ${raw}`).toContain(
               `not available to the ${agentName} agent: it may not start or control other agents`,
             )
           }
@@ -2328,6 +2355,45 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           expect(run.children).toEqual([])
         },
         TIMEOUT_MS * 2,
+      )
+
+      // The host's own session tools start and drive sessions outside the
+      // dispatch tool: `session.create` starts an independent one with any primary agent,
+      // `session.prompt` instructs any session and `session.interrupt` stops one.
+      // They reach the guard as `opencode_session_*`. The offered list is checked
+      // whole, so a host that adds a session tool fails here until someone decides
+      // whether these roles may call it.
+      test.each(['designer', 'fixer', 'explorer', 'oracle'])(
+        'a Code Mode script run by %s cannot create, prompt or interrupt another session',
+        async (agentName) => {
+          const run = await runRole(agentName, undefined, SESSION_TOOLS_CODE)
+
+          const raw = childToolResults(run.script)[4] ?? ''
+          const report = JSON.parse(raw) as {
+            offered: string[]
+            attempts: Record<string, string>
+          }
+          expect(report.offered, raw).toEqual([
+            'create',
+            'interrupt',
+            'move',
+            'prompt',
+            'rename',
+          ])
+          expect(Object.keys(report.attempts).sort(), raw).toEqual([
+            'create',
+            'interrupt',
+            'prompt',
+          ])
+          for (const [kind, outcome] of Object.entries(report.attempts)) {
+            expect(outcome, `${agentName} ${kind}: ${raw}`).toContain(
+              `not available to the ${agentName} agent: it may not start or control other agents`,
+            )
+          }
+          // The run's own session is the only one the host has.
+          expect(run.sessions).toBe(1)
+        },
+        TIMEOUT_MS,
       )
 
       test.each(['explorer', 'oracle'])(
