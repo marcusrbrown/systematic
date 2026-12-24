@@ -1170,7 +1170,7 @@ describe('Fro Bot brokered push anchor (trusted same-repo PR head)', () => {
       `${EXPRESSION_PREFIX}{{ steps.prehead.outputs.sha }}`,
     )
     expect(runFroBotWith['brokered-push-extra-paths']).toBe(
-      'skills,agents,tests',
+      'skills,agents,tests,HARNESSES.md,ATTRIBUTIONS.md',
     )
   })
 })
@@ -1266,7 +1266,7 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-9qmh-m7c6-f92p',
       // zod 4.1.8 / 3.25.76
       'GHSA-mrhx-c7xc-m3w5',
-      // tar 7.5.24 (npm-bundled copy and the @opencode/util copy)
+      // tar 7.5.22 (npm-bundled copy) and 7.5.24 (@opencode/util copy)
       'GHSA-25mm-r35j-6hgm',
       'GHSA-wpwg-r92p-fjjh',
       'GHSA-rgjp-p5j7-w36x',
@@ -1293,7 +1293,6 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-37g9-w4hg-h9qr',
       // npm-bundled glob and minimatch
       'GHSA-3g3m-2fjr-6pw4',
-      'GHSA-c6wh-w8c3-cv3g',
       'GHSA-qxr8-q827-836c',
       'GHSA-g3hv-75wg-m249',
       'GHSA-c859-jr93-m5j4',
@@ -1337,11 +1336,21 @@ describe('Fro Bot autoheal strategies', () => {
     const entry = (id: string): string =>
       block.split('\n- ').find((item) => item.includes(id)) ?? ''
     expectPromptFragments(entry('GHSA-343g-5v7x-x325'), [
+      'tar 7.5.22',
       'tar 7.5.24',
       'npm 12.2.3',
       'node-gyp',
       'pacote',
       '@opencode/util',
+    ])
+    // The glob accepts name the copy npm ships, not the one bun.lock records.
+    expectPromptFragments(entry('GHSA-3g3m-2fjr-6pw4'), [
+      '13.0.5 under `@opencode/util`',
+      '13.0.6, bundled inside npm 12.2.3',
+      'inside the range',
+    ])
+    expectPromptFragments(entry('GHSA-qxr8-q827-836c'), [
+      '13.0.6 bundled inside npm 12.2.3',
     ])
     expectPromptFragments(entry('GHSA-37g9-w4hg-h9qr'), [
       'ws 8.21.0',
