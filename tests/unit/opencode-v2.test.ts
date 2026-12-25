@@ -2229,6 +2229,9 @@ describe('the orchestrator, its roles and council seats', () => {
         expect(() => hook?.({ agent, tool: 'automation_create' })).toThrow(
           /automation_create/,
         )
+        expect(() => hook?.({ agent, tool: 'automation_update' })).toThrow(
+          /automation_update/,
+        )
         expect(() => hook?.({ agent, tool: 'automation_resume' })).toThrow(
           /automation_resume/,
         )

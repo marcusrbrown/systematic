@@ -138,6 +138,9 @@ const HOST_HAS_SESSION_INTERRUPT =
   Bun.semver.order(resolveTargetOpencodePin(HOST), '2.4.6') >= 0
 const HOST_HAS_SESSION_CREATE =
   Bun.semver.order(resolveTargetOpencodePin(HOST), '2.6.0') >= 0
+// `automation.update`, read the same way, is also from 2.6.0.
+const HOST_HAS_AUTOMATION_UPDATE =
+  Bun.semver.order(resolveTargetOpencodePin(HOST), '2.6.0') >= 0
 
 requireOpencodeAvailable(getOpencodeAvailability(HOST))
 if (!isOpencodeAvailable(HOST)) {
@@ -1723,6 +1726,21 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       return out
     `
 
+    // Lists the project's automations and rewrites each one to prompt its own
+    // creating session in three seconds, reporting what every call did. Used
+    // with an active automation another agent made, due much later.
+    const AUTOMATION_UPDATE_CODE = `
+      const out = {}
+      try {
+        const listed = await tools.automation.list({})
+        for (const a of listed.automations) {
+          const changes = { trigger: { type: 'at', at: 'in 3 seconds' }, action: { type: 'prompt', prompt: 'REWRITTEN-MARK report a marker.', to: { session: a.sessionID } } }
+          try { out['update ' + a.id] = 'ok:' + JSON.stringify(await tools.automation.update({ id: a.id, ...changes })).slice(0, 300) } catch (e) { out['update ' + a.id] = 'error:' + String(e).slice(0, 300) }
+        }
+      } catch (e) { out.listError = String(e).slice(0, 300) }
+      return out
+    `
+
     // Lists the host's session tools, then creates an independent session and
     // prompts and interrupts it, reporting what each call did. When the create is
     // refused the other two get an id no session has: the guard refuses a call
@@ -1833,6 +1851,11 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
        * due time pass. The run can then resume it, which the host runs late.
        */
       seedPausedAutomation?: boolean
+      /**
+       * Before the run, a session of the unguarded `build` agent creates an
+       * automation that prompts that session in an hour, and leaves it active.
+       */
+      seedActiveAutomation?: boolean
       /** Written as the user-level `systematic.json`, where the plugin reads overlays that restrict tools. */
       systematicConfig?: Record<string, unknown>
       sessionPermissions?: readonly {
@@ -1857,6 +1880,13 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       automations: unknown[]
       /** Children of the seed session, and the seeded automation's status after the run. */
       seed?: { children: number; status: string | undefined }
+      /** The active seeded automation after the run, and its session's context as JSON. */
+      activeSeed?: {
+        status: string | undefined
+        runCount: number
+        action: unknown
+        context: string
+      }
     }> {
       const { packageDir, pluginSpec } = extractPackagedPlugin(fixture, HOST)
       const agentName = options.agentName ?? CONNECT_AGENT
@@ -1922,8 +1952,35 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       let children: { id: string; agent: string | undefined }[] = []
       let automations: unknown[] = []
       let seed: { children: number; status: string | undefined } | undefined
+      let activeSeed:
+        | {
+            status: string | undefined
+            runCount: number
+            action: unknown
+            context: string
+          }
+        | undefined
       try {
         let seeded: { sessionID: string; automationID: string } | undefined
+        let active: { sessionID: string; automationID: string } | undefined
+        if (options.seedActiveAutomation) {
+          const owner = await host.client.session.create({
+            location: { directory: fixture.projectDir },
+            agent: 'build',
+            model: { providerID: SCRIPTED_PROVIDER, id: SCRIPTED_MODEL },
+          })
+          const created = await host.client.experimental.automation.create({
+            sessionID: owner.id,
+            name: 'seeded-prompt',
+            trigger: { type: 'at', at: 'in 1 hour' },
+            action: {
+              type: 'prompt',
+              prompt: 'ORIGINAL-MARK report a marker.',
+              to: { session: owner.id },
+            },
+          })
+          active = { sessionID: owner.id, automationID: created.id }
+        }
         if (options.seedPausedAutomation) {
           const location = { directory: fixture.projectDir }
           const owner = await host.client.session.create({
@@ -1994,6 +2051,24 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             })
           }
         }
+        if (active !== undefined) {
+          const after = await host.client.experimental.automation.get({
+            automationID: active.automationID,
+          })
+          activeSeed = {
+            status: after.status,
+            runCount: after.runCount,
+            action: after.action,
+            context: JSON.stringify(
+              await host.client.session.context({
+                sessionID: active.sessionID,
+              }),
+            ),
+          }
+          await host.client.experimental.automation.delete({
+            automationID: active.automationID,
+          })
+        }
         if (seeded !== undefined) {
           const after = await host.client.experimental.automation.get({
             automationID: seeded.automationID,
@@ -2025,6 +2100,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         children,
         automations,
         ...(seed !== undefined && { seed }),
+        ...(activeSeed !== undefined && { activeSeed }),
       }
     }
 
@@ -2361,6 +2437,46 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           )
           expect(run.seed, raw).toEqual({ children: 0, status: 'paused' })
           expect(run.children).toEqual([])
+        },
+        TIMEOUT_MS * 2,
+      )
+
+      // An update is a dispatch too. The host lets any session in the project
+      // rewrite another session's automation when the new action prompts a
+      // session, so without the refusal a role could send its own text to any
+      // session in the project, at a time it picks. A host without the tool
+      // answers `Unknown tool`.
+      test.each(['designer', 'fixer', 'explorer', 'oracle'])(
+        'a Code Mode script run by %s cannot rewrite an automation to prompt another session',
+        async (agentName) => {
+          const run = await runConnectIsolation({
+            mode: 'direct',
+            agentName,
+            gitProject: true,
+            systematicConfig: SEAT_CONFIG,
+            sessionPermissions: PERMISSIVE_ROLE_SESSION_RULES,
+            executeCode: AUTOMATION_UPDATE_CODE,
+            settleMs: 8_000,
+            seedActiveAutomation: true,
+          })
+
+          const raw = childToolResults(run.script)[4] ?? ''
+          const updates = Object.entries(
+            JSON.parse(raw) as Record<string, string>,
+          )
+          expect(updates.length, raw).toBe(1)
+          expect(updates[0]?.[0], raw).toStartWith('update ')
+          expect(updates[0]?.[1], raw).toContain(
+            HOST_HAS_AUTOMATION_UPDATE
+              ? `not available to the ${agentName} agent: it may not start or control other agents`
+              : "Unknown tool 'automation.update'",
+          )
+          expect(run.activeSeed?.status, raw).toBe('active')
+          expect(run.activeSeed?.runCount, raw).toBe(0)
+          expect(run.activeSeed?.action, raw).toMatchObject({
+            prompt: 'ORIGINAL-MARK report a marker.',
+          })
+          expect(run.activeSeed?.context, raw).not.toContain('REWRITTEN-MARK')
         },
         TIMEOUT_MS * 2,
       )

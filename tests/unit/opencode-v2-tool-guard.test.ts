@@ -352,6 +352,7 @@ describe('the guard table', () => {
           'webfetch',
           'execute',
           'automation_list',
+          'automation_pause',
           'automation_delete',
           'opencode_session_move',
           'opencode_session_rename',
@@ -364,7 +365,7 @@ describe('the guard table', () => {
     )
 
     test.each(['designer', 'fixer', 'explorer', 'oracle'])(
-      '%s is refused the dispatch tool, the three child-control tools, automation_create, automation_resume and the host session tools that create, prompt or interrupt, naming the tool and the agent',
+      '%s is refused the dispatch tool, the three child-control tools, automation_create, automation_update, automation_resume and the host session tools that create, prompt or interrupt, naming the tool and the agent',
       (agent) => {
         for (const tool of [
           'subagent',
@@ -372,6 +373,7 @@ describe('the guard table', () => {
           'systematic_task_status',
           'systematic_task_cancel',
           'automation_create',
+          'automation_update',
           'automation_resume',
           'opencode_session_create',
           'opencode_session_prompt',
