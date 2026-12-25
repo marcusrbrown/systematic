@@ -1,6 +1,7 @@
 ---
 title: Express a fill-gaps-only guarantee as merge position, not a policy check
 date: 2026-09-20
+last_updated: 2026-12-25
 category: best-practices
 module: config-system
 problem_type: architecture_pattern
@@ -36,7 +37,7 @@ harness blocks, and would be one `!` away from inverting.
 Express the guarantee as **chain position plus merge granularity**, so no predicate
 is required.
 
-`buildOverlaySources` (`src/lib/config.ts:2144`) decides position by provenance:
+`buildOverlaySources` in `src/lib/config.ts` decides position by provenance:
 
 ```ts
 const ordered =
@@ -49,8 +50,8 @@ A user- or custom-authored bundle keeps its historical position *after* user bas
 it is authoritative and overrides, which is the point of a profile. A project-sourced
 bundle goes *first*, so user base merges over it.
 
-The merge itself is field-additive (`mergeProfileOverlayValue`,
-`src/lib/config.ts:3375`):
+The merge itself is field-additive (`mergeProfileOverlayValue` in
+`src/lib/config.ts`):
 
 ```ts
 const result: OverlayConfig = { ...previous, ...next }
@@ -71,7 +72,7 @@ single property makes one function serve both directions purely by argument orde
 | Normal (user/custom bundle) | user base | profile bundle | profile — unchanged behavior |
 | Advisory (project bundle) | project bundle | user overlay | user, project fills gaps |
 
-`resolveOverlayEntryValue` (`src/lib/config.ts:3271`) routes to it with a per-source
+`resolveOverlayEntryValue` in `src/lib/config.ts` routes to it with a per-source
 branch, not a per-field test.
 
 ## Why This Matters

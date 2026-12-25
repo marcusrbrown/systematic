@@ -1,6 +1,7 @@
 ---
 title: An exemption must be predicated on the uncheckable condition, not a proxy for it
 date: 2026-08-18
+last_updated: 2026-12-25
 category: best-practices
 module: content-integrity
 problem_type: best_practice
@@ -24,11 +25,11 @@ tags:
 
 A new fail-closed gate compared the plugin hook set claimed in contributor-facing documents against the set the plugin entry point actually registers. It needed one escape hatch, for a real reason.
 
-`STRUCTURE.md` asserts completeness in prose without enumerating anything:
+At the time, `STRUCTURE.md` asserted completeness in prose without enumerating anything:
 
 > `src/index.ts` — plugin factory (`SystematicPlugin`), registers every OpenCode hook Systematic provides (config, tool, the workflow-guard observation hooks, and the system transform)
 
-There is no hook list to compare. Worse, naive extraction pulls the first inline-code span — `src/index.ts` — and reports it as a claimed hook name, producing a false violation on a correct document.
+There was no hook list to compare. Worse, naive extraction pulls the first inline-code span — `src/index.ts` — and reports it as a claimed hook name, producing a false violation on a correct document.
 
 The escape hatch chosen was the assertion's wording:
 
@@ -56,17 +57,27 @@ The plugin registers all six hooks:
 
 This matched the proxy, so the check returned the source-derived set and never read the list. A document claiming six hooks while listing three passed clean, exit 0 — precisely the drift the gate existed to catch.
 
-The corrected predicate names the actual condition:
+The corrected predicate, in `extractHookClaim` (`scripts/content-integrity.ts`), exempts an all-hooks claim only when the section names no *registered* hook:
 
 ```ts
-const claimed = extractClaimedHookNames(assertionSection)
-if (claimed.length > 0) return claimed   // enumerating — compare it
+const claimedHooks = extractClaimedHookNames(assertionSection)
+const namesRegisteredBySource = claimedHooks.filter((hook) =>
+  actualHooks.includes(hook),
+)
 
-// Names nothing comparable: a prose-only completeness claim.
-if (assertsCompleteness(assertion[0])) return [...actualHooks]
+if (
+  /\b(?:every|all)\b[\s\S]{0,30}\bhooks?\b/i.test(assertion[0]) &&
+  namesRegisteredBySource.length === 0
+) {
+  return [...actualHooks]
+}
+
+return claimedHooks
 ```
 
 Naming even one real hook means the document is enumerating and the full set must match. `STRUCTURE.md` still passes; the stale document now fails and names the three missing hooks.
+
+The filter to registered names keeps an inline span such as `src/index.ts` from turning a prose claim into a list. It also leaves one checkable case unchecked: an all-hooks claim that lists only unregistered names (`registers all six hooks:` followed by two invented names) is exempt and never compared. The test `uses the complete set for an all-hooks prose claim without hook names` in `tests/unit/content-integrity.test.ts` pins the exemption for a section whose only extracted name is `src/index.ts`; no test covers a list of wrong hook names. A claim without "every" or "all" is compared, and its unregistered names are reported (`fails when a document claims a hook that source does not register`).
 
 ## Why This Matters
 
