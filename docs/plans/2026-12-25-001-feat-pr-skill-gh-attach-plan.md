@@ -103,7 +103,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
   "schema_version": 2,
   "verdict": "extend",
   "scope": "marcusrbrown/systematic: skills/, agents/, src/, scripts/",
-  "freshness": { "vcs_reference": "5f9308ba466179b25936c23d7bf153ae9ad9c9a8" },
+  "freshness": { "vcs_reference": "fb69c4d205baf1437913c384dce1035ee184e086" },
   "budget": { "max_search_passes": 3, "max_candidate_inspections": 12, "exhausted": false },
   "candidates": [
     {
