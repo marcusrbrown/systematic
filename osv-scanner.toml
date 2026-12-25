@@ -151,7 +151,7 @@ effectiveUntil = 2027-03-13
 # glob 13.0.5 and 13.0.6: @opencode/util exact pin and npm 12.2.3 bundle
 [[IgnoredVulns]]
 id = "GHSA-3g3m-2fjr-6pw4"
-reason = "glob 13.0.5 under @opencode/util 2.6.4 (exact pin, via the dev @opencode/sdk) and glob 13.0.6 bundled in npm 12.2.3 are affected and neither ships; the pin holds the first and only a new npm release replaces the second. The fix is glob 13.0.7."
+reason = "glob 13.0.5 under @opencode/util 2.6.6 (exact pin, via the dev @opencode/sdk) and glob 13.0.6 bundled in npm 12.2.3 are affected and neither ships; the pin holds the first and only a new npm release replaces the second. The fix is glob 13.0.7."
 effectiveUntil = 2027-03-13
 
 # glob 13.x: fixed only in 14.0.6, blocked by ^13 ranges and the @opencode/util exact pin
