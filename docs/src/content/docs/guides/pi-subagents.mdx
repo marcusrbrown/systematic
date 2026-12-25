@@ -9,7 +9,7 @@ sidebar:
 
 This is an **opt-in complement** to `systematic_delegate`. The bounded built-in delegate stays the default — sequential, capped at 20 turns, depth-1, re-entry guarded. pi-subagents is the power-user path for users who need parallel or multi-model delegation and have already installed and configured pi-subagents separately.
 
-Tested interop contract: **pi-subagents 0.27.0 on Pi 1.10.0**. Versions outside the tested range are unsupported but nonfatal — the packaged and exported files are still valid; only the guidance contract is unverified.
+Tested interop contract: **pi-subagents 0.27.0 on Pi 1.11.0**. Versions outside the tested range are unsupported but nonfatal — the packaged and exported files are still valid; only the guidance contract is unverified.
 
 ## Prerequisites
 
@@ -227,7 +227,7 @@ Every operation walks the path from the scope anchor (the project cwd, or the re
 
 ### Tested runtime contract
 
-Systematic's tested interop contract targets `@tintinweb/pi-subagents@0.27.0` on Pi 1.10.0. Both the packaged and the exported `systematic-*` personas — including `systematic-repo-research-analyst` — are accepted and executed by that pi-subagents version through its Agent tool, with the persona file's own content driving the child request rather than a hardcoded prompt. A packaged persona dispatches from a project-scope or a global install, falls back to `general-purpose` when `packageAgents` is `false`, and loses to a local file of the same name. The combined path — a top-level pi-subagents call invoking a nested `systematic_delegate` — is supported end-to-end on this pinned version, consistent with the documented nested delegation boundary above.
+Systematic's tested interop contract targets `@tintinweb/pi-subagents@0.27.0` on Pi 1.11.0. Both the packaged and the exported `systematic-*` personas — including `systematic-repo-research-analyst` — are accepted and executed by that pi-subagents version through its Agent tool, with the persona file's own content driving the child request rather than a hardcoded prompt. A packaged persona dispatches from a project-scope or a global install, falls back to `general-purpose` when `packageAgents` is `false`, and loses to a local file of the same name. The combined path — a top-level pi-subagents call invoking a nested `systematic_delegate` — is supported end-to-end on this pinned version, consistent with the documented nested delegation boundary above.
 
 ## Delegation boundaries
 
