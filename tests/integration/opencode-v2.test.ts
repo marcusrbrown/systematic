@@ -3259,13 +3259,24 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       'two different over-limit outputs under one provider call id on separate turns each replay their own bytes live and after a restart',
       async () => {
         const { pluginSpec, packageDir } = extractPackagedPlugin(fixture, HOST)
+        // Only one bundled skill is still over the limit, so the second is
+        // added to the extracted copy of the package.
+        writeBundledSkill(
+          packageDir,
+          'probe-over-limit',
+          {},
+          Array.from(
+            { length: 700 },
+            (_unused, index) => `Probe line ${index} ${'.'.repeat(80)}`,
+          ).join('\n'),
+        )
         const render = (name: string) =>
           createSkillToolDescriptor({
             bundledSkillsDir: path.join(fs.realpathSync(packageDir), 'skills'),
             disabledSkills: [],
           }).load({ name }).output
         const first = render('ce:review')
-        const second = render('ce:plan')
+        const second = render('probe-over-limit')
         // The premise: both are over the host's limit, and they differ.
         expect(Buffer.byteLength(first)).toBeGreaterThan(51_200)
         expect(Buffer.byteLength(second)).toBeGreaterThan(51_200)
@@ -3309,7 +3320,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             await prompt(
               live,
               sessionID,
-              '@@TOOL systematic_skill {"name":"ce:plan"}',
+              '@@TOOL systematic_skill {"name":"probe-over-limit"}',
             )
             await prompt(live, sessionID, 'Carry on.')
             liveOutputs = lastRequestOutputs()

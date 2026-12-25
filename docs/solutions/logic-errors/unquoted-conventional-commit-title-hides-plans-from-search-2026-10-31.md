@@ -45,7 +45,7 @@ Quote the failing titles:
 +title: "feat: Add Agent Configuration Overlays"
 ```
 
-Fix the source of new ones. The ce:plan template showed `title: [Plan Title]` at v3.28.1, and it now shows a quoted placeholder. Phase 3.1 tells the planner why (`skills/ce-plan/SKILL.md:365`, `skills/ce-plan/SKILL.md:522`):
+Fix the source of new ones. The ce:plan template showed `title: [Plan Title]` at v3.28.1, and it now shows a quoted placeholder. Phase 3.1 tells the planner why (`skills/ce-plan/references/plan-authoring.md`: section 3.1 Title and File Naming; the template is in section 4.2 Core Plan Template):
 
 ```md
   - Quote the title in the frontmatter (`title: "feat: Add user authentication"`): a conventional-commit title contains a colon, which YAML reads as a mapping, and the plan then fails to parse
