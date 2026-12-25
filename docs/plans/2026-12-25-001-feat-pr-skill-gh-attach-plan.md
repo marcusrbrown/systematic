@@ -308,7 +308,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 **Verification:**
 - `bun run surfaces:affected --run` regenerates what the description change touches and `bun run surfaces:drift` passes.
 
-- [ ] U5. **Records and verification**
+- [x] U5. **Records and verification**
 
 **Goal:** The records describe the new route, and the new text is shown to change what a reader does.
 
@@ -339,6 +339,8 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 - The six situations give their required outcome on both families, the controls still pass, and the remaining situations give theirs on the new text.
 - Content integrity, surface drift, lint, `docs:verify` and one fast-tier run pass.
 - The pull request description lists what the old route promised and this drops: evidence commits, managed replacement of a Demo section, render verification, the whole-batch guarantee, and support without write access to the repository.
+
+**Part 1 verification, as run (2026-12-25).** Readers were Claude and GPT-6.3 Astra, one fresh reader per situation, same prompts before and after, no commands run. All six before-and-after situations gave the required outcome on both families: no reader loads `pr-attachments` or commits a media file, the attach-only route is taken on a clean tree, a rewrite keeps attachment lines by citing the rule, a run with no user creates the pull request without files, a failed create is looked up before anything else, and "attach these screenshots" loads `git-commit-push-pr`. Eight further situations were checked once on the new text and all gave the intended outcome. Not run: any live upload with the new text, and `gh pr edit` with a body file and attachments in one call, which rests on a reading of `gh`'s source.
 
 ### Part 2: held for the next major release
 
