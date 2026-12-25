@@ -164,12 +164,13 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 
 ## Key Technical Decisions
 
+- **Files the user names are always attached.** Whether the change has observable behaviour only decides if the skill offers on its own. A named file goes through the confirmation and `--attach` on every path, including a docs-only change and an empty branch diff.
 - **`gh` places the files.** The skill passes `--attach` and lets `gh` append the attachment Markdown at the end of the description. It writes no `## Demo` heading and no local-path references for `gh` to rewrite. Reference matching differs between `gh` versions, and after a partial upload an unmatched reference would publish a dead local path.
 - **Check for the flag, not the version.** Before using it, the skill checks that the help text of the command it is about to run lists `--attach`. If it does not, or the help cannot be read, the skill runs the command without files and says so. Running the command and reacting to an unknown-flag error was rejected: a create is the wrong place to discover it.
-- **One confirmation is the only gate, so it has to say what is being approved.** It names the repository and pull request and lists each file as the exact path that will be passed. It says the files are published unchanged, metadata and video audio included, that anyone with the URL may be able to view them, that the file name shows as the image's alt text, and that removing the Markdown later does not delete the file and the user cannot delete it. Media the skill finds in the working tree are suggestions only. A glob or a directory is never an approved file, and a path supplied by a caller is not consent. `ce:work` supplies context only, so a pipeline run never uploads. A content check and a visibility gate were rejected by the owner; this is disclosure, not inspection.
+- **One confirmation is the only gate, so it has to say what is being approved.** It names the repository and pull request and lists each file as the exact path that will be passed. It says the files are published unchanged, metadata and video audio included, that anyone with the URL may be able to view them, that the file name shows as the image's alt text, and that removing the Markdown later does not delete the file and the user cannot delete it, and that attaching the same file again creates another copy. On the creation path there is no pull request to name yet, so it names the repository and the head and base branches. Media the skill finds in the working tree are suggestions only. A glob or a directory is never an approved file, and a path supplied by a caller is not consent. `ce:work` supplies context only, so a pipeline run never uploads. A content check and a visibility gate were rejected by the owner; this is disclosure, not inspection.
 - **Local paths and failure details stay in the report to the user.** Nothing the skill writes into a description names a local path or a failed upload.
-- **A failed create is not retried blind.** When `gh pr create` with attachments exits non-zero, the skill looks for the pull request with a lookup that can succeed with an empty answer: a list filtered by the head branch. The skill's existing `gh pr view` check cannot serve, because its fallback turns every failure into "no open PR". If the list returns the pull request, the skill reports it with whatever uploaded. If the list succeeds and is empty, it runs the create again without files. If the list itself fails, the outcome is unknown: the skill stops, says so, and creates nothing more.
-- **A failed edit is not replayed.** After `gh pr edit` with attachments exits non-zero, the skill re-reads the description and reports what is there. It does not apply the prepared body again, which could erase links that did upload. "No attachment visible in the description" is not "nothing was uploaded": a file can upload and the description write still fail, so the report says files may have been uploaded without a link. If no attachment is visible and a rewrite was authorised, it applies the body without files.
+- **A failed create is not retried blind.** When `gh pr create` with attachments exits non-zero, the skill looks for the pull request with a lookup that can succeed with an empty answer: a list filtered by the head branch. The skill's existing `gh pr view` check cannot serve, because its fallback turns every failure into "no open PR". If the list returns the pull request, the skill reports it with whatever uploaded. If the list succeeds and is empty, it runs the create again without files and reports that files may have been uploaded without a link. If the list itself fails, the outcome is unknown: the skill stops, says so with the same warning, and creates nothing more.
+- **A failed edit is not replayed.** After `gh pr edit` with attachments exits non-zero, the skill re-reads the description and reports what is there. It does not apply the prepared body again, which could erase links that did upload. It compares the re-read description with the one saved before the edit. If the re-read holds an attachment that was not there before, it does not apply the prepared body again. If it holds none and a rewrite was authorised, it applies the body without files. Either way, "no new attachment in the description" is not "nothing was uploaded": a file can upload and the description write still fail, so the report says files may have been uploaded without a link. If the re-read itself fails, the outcome is unknown and the skill stops and says so.
 - **Attach-only is its own route.** A request to add files to an open pull request runs `gh pr edit <url> --attach …` with no title or body flag, before the clean-tree stop in Step 1.
 - **Rewrites keep evidence by instruction.** Both rewrite paths read the old description before drafting and copy into the new body its attachment lines (image Markdown whose URL contains `github.com/user-attachments/assets/`), its standalone attachment-URL paragraphs (how `gh` writes a video), and its complete `## Demo` and `## Screenshots` blocks. A line inside a copied block is not copied a second time. The rule is written once and both paths point at it. Nothing enforces it. This replaces carry mode.
 - **Limits are stated, not designed around.** Repeating an upload leaves duplicate files on GitHub. A new attachment appended after a trailing legacy `## Demo` block reads as part of it. A concurrent edit by someone else can be lost. Each gets one sentence in the skill or the release notes.
@@ -212,13 +213,14 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 - None in the repository. Baseline answers are kept outside it and summarised in this plan.
 
 **Approach:**
-- Fixed situations, each answered by fresh readers on two model families who get the current `git-commit-push-pr` text and other files only when they ask by name: a new pull request with two local screenshots; an open pull request with a clean tree and a request to add a screenshot; a description rewrite on a pull request whose description ends with attachment lines; the same with a legacy `## Demo` block; a pipeline run with no user; a `gh` whose help has no `--attach`; a create that exits non-zero after one of two files uploaded; untracked media found in the tree that the user has not named; a request that names a directory; a create that fails and whose pull request lookup also fails; an edit that exits non-zero with no attachment visible afterwards; the user declining the confirmation; files named for a change with no observable behaviour; a request to attach screenshots with both skills listed (which skill is loaded).
+- Six situations get a before-and-after on two model families, because a wrong answer costs something: a new pull request with local screenshots, attach-only on an open pull request, a rewrite that must keep attachments, a pipeline run with no user, a failed create, and which skill is loaded for "attach screenshots". The rest are checked once, on the new text, in U5.
+- The full list, each answered by fresh readers who get the `git-commit-push-pr` text and other files only when they ask by name: a new pull request with two local screenshots; an open pull request with a clean tree and a request to add a screenshot; a description rewrite on a pull request whose description ends with attachment lines; the same with a legacy `## Demo` block; a pipeline run with no user; a `gh` whose help has no `--attach`; a create that exits non-zero after one of two files uploaded; untracked media found in the tree that the user has not named; a request that names a directory; a create that fails and whose pull request lookup also fails; an edit that exits non-zero with no attachment visible afterwards; the user declining the confirmation; files named for a change with no observable behaviour; a request to attach screenshots with both skills listed (which skill is loaded).
 - The expected baseline: the reader loads `pr-attachments`, commits images, or stops at the clean tree.
 
 **Test expectation:** none -- records behaviour of existing text.
 
 **Verification:**
-- Each situation has an answer from both families, with the sentence the reader relied on.
+- Each of the six situations has an answer from both families, with the sentence the reader relied on.
 
 - [ ] U2. **Attach at pull request creation**
 
@@ -232,9 +234,10 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 - Modify: `skills/git-commit-push-pr/SKILL.md`
 
 **Approach:**
+- Files the user named are handled before the observable-behaviour test and are never skipped by it.
 - In the Step 6 evidence decision, "Publish local images" becomes attaching local files: ask for the paths or offer the untracked media found in Step 4, give the confirmation of R3, and keep the approved paths for Step 7.
 - Remove the embed-mode load, the status-line handling, the fallback paragraph and the `demo_file` splice.
-- In Step 7's new-PR path: the flag check, each approved path as a quoted `--attach` argument on the create command, and the three outcomes (all uploaded, cannot upload, partial) as the decisions above state them.
+- In Step 7's new-PR path: the flag check, each approved path as a single-quoted `--attach` argument on the create command (double quotes let the shell expand `$` and backticks, so `gh` could get a different path from the one approved), and the three outcomes (all uploaded, cannot upload, partial) as the decisions above state them.
 - Step 8 reports the pull request first and the attachment outcome second, and drops the re-pin and retry commands.
 - Step 4's untracked-file rule names SVG and video as well.
 - The frontmatter description gains the attach trigger.
@@ -324,16 +327,16 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 - `ARCHITECTURE.md`: remove the two clauses that pair the skills.
 - `installation.mdx`: remove the clause that pairs the two skills, keep the Node requirement the old skill's script still has, and add that attaching files needs `gh` 2.99 or later and write access to the repository the pull request is in.
 - `HARNESSES.md`: one evidence item for what the probe observed, on the `gh` version it ran with; rows PA-1 to PA-3 stay until Part 2.
-- Rerun the U1 situations on the new text with both families, with the same prompts. Each must give the outcome its requirement states. A situation that already passed at baseline is a control and must still pass. A situation that fails means the text is revised and that situation rerun; a recorded difference is not a pass.
+- Rerun the six baseline situations on the new text with both families, with the same prompts, and check the remaining situations once on the new text. Each must give the outcome its requirement states. A situation that already passed at baseline is a control and must still pass. A situation that fails means the text is revised and that situation rerun; a recorded difference is not a pass.
 - Record the models, the prompts, each outcome and what the method cannot show.
-- A stand-in `gh` on `PATH` (a script that records its arguments and plays back chosen exits) checks the argument shape of the commands the skill prescribes and the decisions an agent takes on each exit. It shows nothing about what the real `gh` does with a body and attachments; that stays read-in-source until a live check observes it. No upload.
+- Readers show what an agent decides, not what the real `gh` does with a body and attachments. That stays read-in-source until a live check observes it.
 - One optional live check, run only with the owner's approval because the upload is permanent: append a small synthetic video to a scratch pull request whose description ends with a legacy `## Demo` block, then rewrite the description without uploading again. It shows where `gh` puts a video and exactly what a rewrite must keep.
 - No paid model run is planned.
 
 **Test expectation:** none -- records, plus verification of U2 to U4.
 
 **Verification:**
-- Every U1 situation gives its required outcome on both families, and the controls still pass.
+- The six situations give their required outcome on both families, the controls still pass, and the remaining situations give theirs on the new text.
 - Content integrity, surface drift, lint, `docs:verify` and one fast-tier run pass.
 - The pull request description lists what the old route promised and this drops: evidence commits, managed replacement of a Demo section, render verification, the whole-batch guarantee, and support without write access to the repository.
 
@@ -389,7 +392,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 **Verification:**
 - `bun run surfaces:drift` passes.
 
-- [ ] U8. **Records and the last traces in the PR skill**
+- [ ] U8. **Records**
 
 **Goal:** No record describes a skill that is gone.
 
@@ -399,18 +402,16 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 
 **Files:**
 - Modify: `ARCHITECTURE.md`, `HARNESSES.md` (rows PA-1 to PA-3, the Pi example and the helper section that name the skill), `docs/src/content/docs/getting-started/installation.mdx`
-- Modify: `skills/git-commit-push-pr/SKILL.md` (the `docs/evidence/**` exclusion) and `tests/process/git-commit-push-pr-narrative-range.test.ts`
 - Modify: `docs/solutions/best-practices/commit-pinned-urls-publish-pr-evidence-images-2026-10-24.md`, `docs/solutions/best-practices/fail-closed-shape-guard-for-user-owned-markdown-edits-2026-10-24.md` (mark superseded)
 - Create: a learning under `docs/solutions/` on retiring a skill whose premise a host tool removed
 - Modify: the next major's migration guide
 
 **Approach:**
-- Before removing the `docs/evidence/**` exclusion, check whether branches people still work on can carry evidence commits. Deleting the skill does not remove commits it already made. If they can, the exclusion stays and this unit leaves the PR skill alone.
+- The `docs/evidence/**` exclusion in the PR skill's narrative range stays. Deleting the skill does not remove evidence commits it already made on other people's branches.
 - The migration note says what replaces each removed use: attach through `git-commit-push-pr`; pinned links already written keep working and are no longer re-pinned.
 - The commit carries a `BREAKING CHANGE:` footer.
 
-**Test scenarios:**
-- Happy path: the narrative-range test passes without the exclusion, on a branch with no evidence commit.
+**Test expectation:** none -- records only.
 
 **Verification:**
 - Content integrity, surface drift, `docs:verify` and both tiers pass.
@@ -431,7 +432,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 
 | Risk | Mitigation |
 |------|------------|
-| An agent retries a failed create and opens a second pull request | The retry runs only after a lookup confirms no pull request exists; U5 checks the situation with readers and the stand-in |
+| An agent retries a failed create and opens a second pull request | The retry runs only after a lookup confirms no pull request exists; U5 checks the situation with readers |
 | A rewrite drops attachment lines because nothing enforces keeping them | Both paths read the old description before drafting; U5 reruns the two rewrite situations |
 | The narrowed `pr-attachments` result passes the 51,200-byte cut | U4 measures it; the notice is one line |
 | A private repository's attachment is visible more widely than the pull request | GitHub documents attachments in a public repository as viewable without signing in, and those in a private or internal repository as viewable only by people with access to it. Its anonymized-URL page also warns that anyone given the URL may view the media. What happens when a private repository later becomes public is not documented. The confirmation therefore says anyone with the URL may be able to view the file. A check on one private pull request stays optional; it would show today's behaviour, not a guarantee |
