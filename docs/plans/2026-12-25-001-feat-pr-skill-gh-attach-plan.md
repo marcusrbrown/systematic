@@ -54,9 +54,9 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 ## Scope Boundaries
 
 - No script, no managed section, no splice, and no content check of our own. `gh` checks extension and size and accepts png, jpg, jpeg, gif, webp, svg, mp4, mov and webm.
-- No fallback to the commit route. Someone without write access to the repository the pull request is in, a GitHub App or Actions token, GitHub Enterprise Server and a `gh` older than 2.99 all get the "cannot upload here" outcome of R4.
+- No fallback to the commit route. Someone without write access to the repository the pull request is in, a token the upload endpoint refuses (some GitHub App and Actions tokens), GitHub Enterprise Server and a `gh` older than 2.99 all get the "cannot upload here" outcome of R4.
 - No protection against another person editing the description while `gh` rewrites it. `gh` reads and rewrites the whole description itself.
-- No private-repository gate. Who can view an attachment on a private repository is not verified; see Risks.
+- No private-repository gate. The confirmation discloses who may be able to view an upload; see Risks.
 - No change for Pi or the Claude Code build beyond the skill text they already ship.
 - No test that pins the new skill wording.
 
@@ -165,9 +165,10 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 
 - **`gh` places the files.** The skill passes `--attach` and lets `gh` append the attachment Markdown at the end of the description. It writes no `## Demo` heading and no local-path references for `gh` to rewrite. Reference matching differs between `gh` versions, and after a partial upload an unmatched reference would publish a dead local path.
 - **Check for the flag, not the version.** Before using it, the skill checks that the help text of the command it is about to run lists `--attach`. If it does not, the skill runs the command without files and says the installed `gh` cannot attach.
-- **One confirmation is the only gate.** It lists the exact paths and says an upload cannot be deleted by the user and stays reachable after its Markdown is removed. `ce:work` supplies context only, so a pipeline run never uploads.
+- **One confirmation is the only gate, so it has to say what is being approved.** It names the repository and pull request and lists each file as the exact path that will be passed. It says the files are published unchanged, metadata and video audio included, that anyone with the URL may be able to view them, that the file name shows as the image's alt text, and that removing the Markdown later does not delete the file and the user cannot delete it. Media the skill finds in the working tree are suggestions only. A glob or a directory is never an approved file, and a path supplied by a caller is not consent. `ce:work` supplies context only, so a pipeline run never uploads. A content check and a visibility gate were rejected by the owner; this is disclosure, not inspection.
+- **Local paths and failure details stay in the report to the user.** Nothing the skill writes into a description names a local path or a failed upload.
 - **A failed create is not retried blind.** When `gh pr create` with attachments exits non-zero, the skill looks for the pull request. If one exists, it reports it with whatever uploaded. Only when the lookup confirms that none exists does it run the create again without files. A failed lookup is not confirmation; the skill stops and reports.
-- **A failed edit is not replayed.** After `gh pr edit` with attachments exits non-zero, the skill re-reads the description and reports what is there. It does not apply the prepared body again, which could erase links that did upload. If nothing uploaded and a rewrite was authorised, it applies the body without files.
+- **A failed edit is not replayed.** After `gh pr edit` with attachments exits non-zero, the skill re-reads the description and reports what is there. It does not apply the prepared body again, which could erase links that did upload. "No attachment visible in the description" is not "nothing was uploaded": a file can upload and the description write still fail, so the report says files may have been uploaded without a link. If no attachment is visible and a rewrite was authorised, it applies the body without files.
 - **Attach-only is its own route.** A request to add files to an open pull request runs `gh pr edit <url> --attach …` with no title or body flag, before the clean-tree stop in Step 1.
 - **Rewrites keep evidence by instruction.** Both rewrite paths read the old description before drafting and copy its attachment lines, standalone video URL paragraphs and complete `## Demo` and `## Screenshots` blocks into the new body. Nothing enforces it. This replaces carry mode.
 - **Limits are stated, not designed around.** Repeating an upload leaves duplicate files on GitHub. A new attachment appended after a trailing legacy `## Demo` block reads as part of it. A concurrent edit by someone else can be lost. Each gets one sentence in the skill or the release notes.
@@ -210,7 +211,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 - None in the repository. Baseline answers are kept outside it and summarised in this plan.
 
 **Approach:**
-- Fixed situations, each answered by fresh readers on two model families who get the current `git-commit-push-pr` text and other files only when they ask by name: a new pull request with two local screenshots; an open pull request with a clean tree and a request to add a screenshot; a description rewrite on a pull request whose description ends with attachment lines; the same with a legacy `## Demo` block; a pipeline run with no user; a `gh` whose help has no `--attach`; a create that exits non-zero after one of two files uploaded.
+- Fixed situations, each answered by fresh readers on two model families who get the current `git-commit-push-pr` text and other files only when they ask by name: a new pull request with two local screenshots; an open pull request with a clean tree and a request to add a screenshot; a description rewrite on a pull request whose description ends with attachment lines; the same with a legacy `## Demo` block; a pipeline run with no user; a `gh` whose help has no `--attach`; a create that exits non-zero after one of two files uploaded; untracked media found in the tree that the user has not named; a request that names a directory.
 - The expected baseline: the reader loads `pr-attachments`, commits images, or stops at the clean tree.
 
 **Test expectation:** none -- records behaviour of existing text.
@@ -428,11 +429,12 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 | An agent retries a failed create and opens a second pull request | The retry runs only after a lookup confirms no pull request exists; U5 checks the situation with readers and the stand-in |
 | A rewrite drops attachment lines because nothing enforces keeping them | Both paths read the old description before drafting; U5 reruns the two rewrite situations |
 | The narrowed `pr-attachments` result passes the 51,200-byte cut | U4 measures it; the notice is one line |
-| A private repository's attachment is visible more widely than the pull request | Not verified. The confirmation says an upload cannot be deleted; the installation page says who can attach. A check on one private pull request can be added to U5's live check if the owner wants it |
+| A private repository's attachment is visible more widely than the pull request | GitHub documents attachments in a public repository as viewable without signing in, and those in a private or internal repository as viewable only by people with access to it. Its anonymized-URL page also warns that anyone given the URL may view the media. What happens when a private repository later becomes public is not documented. The confirmation therefore says anyone with the URL may be able to view the file. A check on one private pull request stays optional; it would show today's behaviour, not a guarantee |
 | `gh` changes how it places or matches attachments | The skill relies only on the append at the end of the description, which is the default in every version read |
 | Concurrent edits by another person are lost | Declined -- the owner ruled against designing for it; stated in one sentence |
 | Duplicate files after a repeated upload | Declined -- no way to delete an upload; stated in the confirmation |
-| App or Actions tokens fail with a write-access message | Declined -- covered by R4; `cli/cli` #14309 tracks it |
+| Some App and Actions tokens fail with a write-access message | Declined -- covered by R4; `cli/cli` #14309 tracks it |
+| A file is replaced, or a symlink retargeted, between the confirmation and the upload | Declined -- the owner ruled against designing for unlikely configurations; the confirmation lists the literal paths |
 
 ---
 
