@@ -4,17 +4,12 @@
 // Run `bun run ce-review-validator:build` to regenerate.
 // source-digest: e8a0410e108efa81df150bb5dc2e7c8986ebf4a72fefe60cfebba1e69e603775
 var __defProp = Object.defineProperty
-var __returnValue = (v) => v
-function __exportSetter(name, newValue) {
-  this[name] = __returnValue.bind(null, newValue)
-}
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, {
       get: all[name],
       enumerable: true,
       configurable: true,
-      set: __exportSetter.bind(all, name),
     })
 }
 
@@ -448,10 +443,7 @@ var NUMBER_FORMAT_RANGES = /* @__PURE__ */ (() => ({
   safeint: [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
   int32: [-2147483648, 2147483647],
   uint32: [0, 4294967295],
-  float32: [
-    -340282346638528860000000000000000000000,
-    340282346638528860000000000000000000000,
-  ],
+  float32: [-3.4028234663852886e38, 3.4028234663852886e38],
   float64: [-Number.MAX_VALUE, Number.MAX_VALUE],
 }))()
 var BIGINT_FORMAT_RANGES = {
@@ -765,6 +757,7 @@ function own(inst, key, value, enumerable = true) {
 function hide(inst, key, value) {
   return own(inst, key, value, false)
 }
+// @__NO_SIDE_EFFECTS__
 function derived(computes, table) {
   for (const key in computes) {
     const compute = computes[key]
@@ -902,6 +895,7 @@ function newError(Definition) {
   }
   return new Definition()
 }
+// @__NO_SIDE_EFFECTS__
 function $constructor(name, initializer, proto, params) {
   const zodProto = {}
   function Internals(def) {
@@ -3856,11 +3850,13 @@ function snapshotChecks(def) {
   if (def.checks) def.checks = [...def.checks]
   return def
 }
+// @__NO_SIDE_EFFECTS__
 function _string(Class, params) {
   return new Class(
     snapshotChecks({ type: 'string', ...normalizeParams(params) }),
   )
 }
+// @__NO_SIDE_EFFECTS__
 function _email(Class, params) {
   return new Class({
     type: 'string',
@@ -3870,6 +3866,7 @@ function _email(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _guid(Class, params) {
   return new Class({
     type: 'string',
@@ -3879,6 +3876,7 @@ function _guid(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _uuid(Class, params) {
   return new Class({
     type: 'string',
@@ -3888,6 +3886,7 @@ function _uuid(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv4(Class, params) {
   return new Class({
     type: 'string',
@@ -3898,6 +3897,7 @@ function _uuidv4(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv6(Class, params) {
   return new Class({
     type: 'string',
@@ -3908,6 +3908,7 @@ function _uuidv6(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _uuidv7(Class, params) {
   return new Class({
     type: 'string',
@@ -3918,6 +3919,7 @@ function _uuidv7(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _url(Class, params) {
   return new Class({
     type: 'string',
@@ -3927,6 +3929,7 @@ function _url(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _emoji2(Class, params) {
   return new Class({
     type: 'string',
@@ -3936,6 +3939,7 @@ function _emoji2(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _nanoid(Class, params) {
   return new Class({
     type: 'string',
@@ -3945,6 +3949,7 @@ function _nanoid(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _cuid(Class, params) {
   return new Class({
     type: 'string',
@@ -3954,6 +3959,7 @@ function _cuid(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _cuid2(Class, params) {
   return new Class({
     type: 'string',
@@ -3963,6 +3969,7 @@ function _cuid2(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _ulid(Class, params) {
   return new Class({
     type: 'string',
@@ -3972,6 +3979,7 @@ function _ulid(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _xid(Class, params) {
   return new Class({
     type: 'string',
@@ -3981,6 +3989,7 @@ function _xid(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _ksuid(Class, params) {
   return new Class({
     type: 'string',
@@ -3990,6 +3999,7 @@ function _ksuid(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _ipv4(Class, params) {
   return new Class({
     type: 'string',
@@ -3999,6 +4009,7 @@ function _ipv4(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _ipv6(Class, params) {
   return new Class({
     type: 'string',
@@ -4008,6 +4019,7 @@ function _ipv6(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _cidrv4(Class, params) {
   return new Class({
     type: 'string',
@@ -4017,6 +4029,7 @@ function _cidrv4(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _cidrv6(Class, params) {
   return new Class({
     type: 'string',
@@ -4026,6 +4039,7 @@ function _cidrv6(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _base64(Class, params) {
   return new Class({
     type: 'string',
@@ -4035,6 +4049,7 @@ function _base64(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _base64url(Class, params) {
   return new Class({
     type: 'string',
@@ -4044,6 +4059,7 @@ function _base64url(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _e164(Class, params) {
   return new Class({
     type: 'string',
@@ -4053,6 +4069,7 @@ function _e164(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _jwt(Class, params) {
   return new Class({
     type: 'string',
@@ -4062,6 +4079,7 @@ function _jwt(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDateTime(Class, params) {
   return new Class({
     type: 'string',
@@ -4073,6 +4091,7 @@ function _isoDateTime(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDate(Class, params) {
   return new Class({
     type: 'string',
@@ -4081,6 +4100,7 @@ function _isoDate(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _isoTime(Class, params) {
   return new Class({
     type: 'string',
@@ -4090,6 +4110,7 @@ function _isoTime(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _isoDuration(Class, params) {
   return new Class({
     type: 'string',
@@ -4098,11 +4119,13 @@ function _isoDuration(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _number(Class, params) {
   return new Class(
     snapshotChecks({ type: 'number', checks: [], ...normalizeParams(params) }),
   )
 }
+// @__NO_SIDE_EFFECTS__
 function _int(Class, params) {
   return new Class({
     type: 'number',
@@ -4112,23 +4135,27 @@ function _int(Class, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _boolean(Class, params) {
   return new Class({
     type: 'boolean',
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _unknown(Class) {
   return new Class({
     type: 'unknown',
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _never(Class, params) {
   return new Class({
     type: 'never',
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _lt(value, params) {
   return new $ZodCheckLessThan({
     check: 'less_than',
@@ -4137,6 +4164,7 @@ function _lt(value, params) {
     inclusive: false,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _lte(value, params) {
   return new $ZodCheckLessThan({
     check: 'less_than',
@@ -4145,6 +4173,7 @@ function _lte(value, params) {
     inclusive: true,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _gt(value, params) {
   return new $ZodCheckGreaterThan({
     check: 'greater_than',
@@ -4153,6 +4182,7 @@ function _gt(value, params) {
     inclusive: false,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _gte(value, params) {
   return new $ZodCheckGreaterThan({
     check: 'greater_than',
@@ -4161,6 +4191,7 @@ function _gte(value, params) {
     inclusive: true,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _multipleOf(value, params) {
   return new $ZodCheckMultipleOf({
     check: 'multiple_of',
@@ -4168,6 +4199,7 @@ function _multipleOf(value, params) {
     value,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _maxLength(maximum, params) {
   const ch = new $ZodCheckMaxLength({
     check: 'max_length',
@@ -4176,6 +4208,7 @@ function _maxLength(maximum, params) {
   })
   return ch
 }
+// @__NO_SIDE_EFFECTS__
 function _minLength(minimum, params) {
   return new $ZodCheckMinLength({
     check: 'min_length',
@@ -4183,6 +4216,7 @@ function _minLength(minimum, params) {
     minimum,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _length(length, params) {
   return new $ZodCheckLengthEquals({
     check: 'length_equals',
@@ -4190,6 +4224,7 @@ function _length(length, params) {
     length,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _regex(pattern, params) {
   return new $ZodCheckRegex({
     check: 'string_format',
@@ -4198,6 +4233,7 @@ function _regex(pattern, params) {
     pattern,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _lowercase(params) {
   return new $ZodCheckLowerCase({
     check: 'string_format',
@@ -4205,6 +4241,7 @@ function _lowercase(params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _uppercase(params) {
   return new $ZodCheckUpperCase({
     check: 'string_format',
@@ -4212,6 +4249,7 @@ function _uppercase(params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _includes(includes, params) {
   return new $ZodCheckIncludes({
     check: 'string_format',
@@ -4220,6 +4258,7 @@ function _includes(includes, params) {
     includes,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _startsWith(prefix, params) {
   return new $ZodCheckStartsWith({
     check: 'string_format',
@@ -4228,6 +4267,7 @@ function _startsWith(prefix, params) {
     prefix,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _endsWith(suffix, params) {
   return new $ZodCheckEndsWith({
     check: 'string_format',
@@ -4236,27 +4276,34 @@ function _endsWith(suffix, params) {
     suffix,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _overwrite(tx) {
   return new $ZodCheckOverwrite({
     check: 'overwrite',
     tx,
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _normalize(form) {
   return _overwrite((input) => input.normalize(form))
 }
+// @__NO_SIDE_EFFECTS__
 function _trim() {
   return _overwrite((input) => input.trim())
 }
+// @__NO_SIDE_EFFECTS__
 function _toLowerCase() {
   return _overwrite((input) => input.toLowerCase())
 }
+// @__NO_SIDE_EFFECTS__
 function _toUpperCase() {
   return _overwrite((input) => input.toUpperCase())
 }
+// @__NO_SIDE_EFFECTS__
 function _slugify() {
   return _overwrite((input) => slugify(input))
 }
+// @__NO_SIDE_EFFECTS__
 function _array(Class, element, params) {
   return new Class({
     type: 'array',
@@ -4264,6 +4311,7 @@ function _array(Class, element, params) {
     ...normalizeParams(params),
   })
 }
+// @__NO_SIDE_EFFECTS__
 function _refine(Class, fn, _params) {
   const schema = new Class({
     type: 'custom',
@@ -4273,6 +4321,7 @@ function _refine(Class, fn, _params) {
   })
   return schema
 }
+// @__NO_SIDE_EFFECTS__
 function _superRefine(fn, params) {
   const ch = _check((payload) => {
     payload.addIssue = (issue2) => {
@@ -4292,6 +4341,7 @@ function _superRefine(fn, params) {
   }, params)
   return ch
 }
+// @__NO_SIDE_EFFECTS__
 function _check(fn, params) {
   const ch = new $ZodCheck({
     check: 'custom',
@@ -5256,7 +5306,7 @@ var nonoptionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema)
   seen.ref = def.innerType
 }
-var UNREPRESENTABLE_DEFAULT = Symbol()
+var UNREPRESENTABLE_DEFAULT = /* @__PURE__ */ Symbol()
 function serializeDefaultValue(value, schema, ctx, json, params) {
   let unrepresentable = false
   const serialized = JSON.stringify(value, (_, val) => {
