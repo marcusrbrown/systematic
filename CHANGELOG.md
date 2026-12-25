@@ -4,6 +4,36 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.46.1](https://github.com/marcusrbrown/systematic/compare/v3.46.0...v3.46.1) (2026-12-25)
+
+### Bug Fixes
+
+* **skills:** name Pi 1.11.0 in the Pi profile and refresh the pin records ([#1845](https://github.com/marcusrbrown/systematic/issues/1845)) ([fb69c4d](https://github.com/marcusrbrown/systematic/commit/fb69c4d205baf1437913c384dce1035ee184e086))
+* **skills:** split ce:plan into an entry file and references so it loads whole ([#1841](https://github.com/marcusrbrown/systematic/issues/1841)) ([c4cdeaf](https://github.com/marcusrbrown/systematic/commit/c4cdeafbd25ea5061fbd5e3999f9667cc31f63e3))
+* **v2:** refuse automation.update to the no-dispatch roles ([#1847](https://github.com/marcusrbrown/systematic/issues/1847)) ([f83cfb5](https://github.com/marcusrbrown/systematic/commit/f83cfb5d4755895cf7fb831889c16bc1567b7db5))
+* **v2:** refuse session create, prompt and interrupt to the no-dispatch roles ([#1836](https://github.com/marcusrbrown/systematic/issues/1836)) ([4b97cfc](https://github.com/marcusrbrown/systematic/commit/4b97cfc80d61d7319b7231feb77e27e86fced408))
+
+### Build System
+
+* **deps:** update Pi to v1.11.0 ([#1843](https://github.com/marcusrbrown/systematic/issues/1843)) ([56db7c3](https://github.com/marcusrbrown/systematic/commit/56db7c328dccbb9ea0f52154078a10f868de9bc0))
+* **dev:** update dependency conventional-changelog-conventionalcommits to v10.4.3 ([#1831](https://github.com/marcusrbrown/systematic/issues/1831)) ([6989254](https://github.com/marcusrbrown/systematic/commit/6989254012026a8b4341e79d2e6578dbcb97541d))
+* **dev:** update OpenCode v2 to v2.6.5 ([#1821](https://github.com/marcusrbrown/systematic/issues/1821)) ([7aca956](https://github.com/marcusrbrown/systematic/commit/7aca956b0668372cf49e534fa02d81de8c606caa))
+
+### Documentation
+
+* **solutions:** refresh two learnings and record that a presence gate does not limit a living doc's size ([#1846](https://github.com/marcusrbrown/systematic/issues/1846)) ([1f5b769](https://github.com/marcusrbrown/systematic/commit/1f5b76901827b48ac490c6e3a26c8c05f526a38c))
+
+### Continuous Integration
+
+* **fro-bot:** let a brokered push change HARNESSES.md and ATTRIBUTIONS.md ([#1839](https://github.com/marcusrbrown/systematic/issues/1839)) ([117f0c9](https://github.com/marcusrbrown/systematic/commit/117f0c99a0690a98b87ed4df6524438b7c1e23a8))
+
+### Miscellaneous Chores
+
+* **deps:** update bfra-me/.github to v4.52.0 ([#1834](https://github.com/marcusrbrown/systematic/issues/1834)) ([a1a5da3](https://github.com/marcusrbrown/systematic/commit/a1a5da38e80a00fecc7bc63c4470dbc71bba7e83))
+* **deps:** update fro-bot/agent to v0.170.0 ([#1835](https://github.com/marcusrbrown/systematic/issues/1835)) ([5fce9a9](https://github.com/marcusrbrown/systematic/commit/5fce9a9836f8599753f5bb377dcabe766b815924))
+* **dev:** update dependency typebox to v1.4.11 ([#1842](https://github.com/marcusrbrown/systematic/issues/1842)) ([5f9308b](https://github.com/marcusrbrown/systematic/commit/5f9308ba466179b25936c23d7bf153ae9ad9c9a8))
+* **security:** correct the tar and glob facts in the accepted-risk list ([#1833](https://github.com/marcusrbrown/systematic/issues/1833)) ([be78f0f](https://github.com/marcusrbrown/systematic/commit/be78f0f3f181ba93743f40f6376b2fbea55054a9))
+
 ## [3.46.0](https://github.com/marcusrbrown/systematic/compare/v3.45.0...v3.46.0) (2026-12-23)
 
 ### Features
