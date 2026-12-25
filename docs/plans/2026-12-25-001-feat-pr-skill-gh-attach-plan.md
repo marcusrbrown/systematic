@@ -164,7 +164,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 
 ## Key Technical Decisions
 
-- **Files the user names are always attached.** Whether the change has observable behaviour only decides if the skill offers on its own. A named file goes through the confirmation and `--attach` on every path, including a docs-only change and an empty branch diff.
+- **Files the user names are always attached.** Whether the change has observable behaviour only decides if the skill offers on its own. A named file goes through the confirmation and `--attach` on every path, including a docs-only change. With an empty branch diff and no open pull request there is nothing to attach to, and the skill says so.
 - **`gh` places the files.** The skill passes `--attach` and lets `gh` append the attachment Markdown at the end of the description. It writes no `## Demo` heading and no local-path references for `gh` to rewrite. Reference matching differs between `gh` versions, and after a partial upload an unmatched reference would publish a dead local path.
 - **Check for the flag, not the version.** Before using it, the skill checks that the help text of the command it is about to run lists `--attach`. If it does not, or the help cannot be read, the skill runs the command without files and says so. Running the command and reacting to an unknown-flag error was rejected: a create is the wrong place to discover it.
 - **One confirmation is the only gate, so it has to say what is being approved.** It names the repository and pull request and lists each file as the exact path that will be passed. It says the files are published unchanged, metadata and video audio included, that anyone with the URL may be able to view them, that the file name shows as the image's alt text, and that removing the Markdown later does not delete the file and the user cannot delete it, and that attaching the same file again creates another copy. On the creation path there is no pull request to name yet, so it names the repository and the head and base branches. Media the skill finds in the working tree are suggestions only. A glob or a directory is never an approved file, and a path supplied by a caller is not consent. `ce:work` supplies context only, so a pipeline run never uploads. A content check and a visibility gate were rejected by the owner; this is disclosure, not inspection.
@@ -201,7 +201,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 
 ### Part 1: ships now
 
-- [ ] U1. **Record the baseline**
+- [x] U1. **Record the baseline**
 
 **Goal:** Evidence of what an agent does with the current text, before any skill text changes.
 
@@ -222,7 +222,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 **Verification:**
 - Each of the six situations has an answer from both families, with the sentence the reader relied on.
 
-- [ ] U2. **Attach at pull request creation**
+- [x] U2. **Attach at pull request creation**
 
 **Goal:** A new pull request gets its files through the skill's own `gh pr create`.
 

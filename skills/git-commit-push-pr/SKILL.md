@@ -1,6 +1,6 @@
 ---
 name: git-commit-push-pr
-description: Commit, push, and open a PR with an adaptive, value-first description. Use when the user says "commit and PR", "push and open a PR", "ship this", "create a PR", "open a pull request", "commit push PR", or wants to go from working changes to an open pull request in one step. Also use when the user says "update the PR description", "refresh the PR description", "freshen the PR", or wants to rewrite an existing PR description. Produces PR descriptions that scale in depth with the complexity of the change, avoiding cookie-cutter templates.
+description: Commit, push, and open a PR with an adaptive, value-first description. Use when the user says "commit and PR", "push and open a PR", "ship this", "create a PR", "open a pull request", "commit push PR", or wants to go from working changes to an open pull request in one step. Also use when the user wants to attach local screenshots, images or video to a pull request. Also use when the user says "update the PR description", "refresh the PR description", "freshen the PR", or wants to rewrite an existing PR description. Produces PR descriptions that scale in depth with the complexity of the change, avoiding cookie-cutter templates.
 license: MIT
 ---
 
@@ -155,7 +155,7 @@ If the PR check returned `state: OPEN`, note the URL -- this is the existing-PR 
 
 1. If on the default branch, create a feature branch first with `git checkout -b <branch-name>`.
 2. Scan changed files for naturally distinct concerns. If files clearly group into separate logical changes, create separate commits (2-3 max). Group at the file level only (no `git add -p`). When ambiguous, one commit is fine.
-3. Never stage an untracked image file without asking. Image files are PNG, JPEG, GIF and WebP, such as `.png` or `.jpg`. A screenshot meant for the PR description is evidence, not part of the change, so it stays out of the feature commit. When untracked images exist, ask the evidence-source question from Step 6 first, and do not ask again in Step 6. Stage an image only when the user says it is part of the change.
+3. Never stage an untracked image or video file without asking: PNG, JPEG, GIF, WebP, SVG, MP4, MOV or WebM. A screenshot or recording meant for the PR description is evidence, not part of the change, so it stays out of the feature commit. When such files exist and the user named none to attach, ask the evidence-source question from Step 6 first, and do not ask again in Step 6. Stage one only when the user says it is part of the change.
 4. Stage and commit each group in a single call. Avoid `git add -A` or `git add .`. Follow conventions from Step 2:
    ```bash
    git add file1 file2 file3 && git commit -m "$(cat <<'EOF'
@@ -195,6 +195,16 @@ The working-tree diff from Step 1 only shows uncommitted changes at invocation t
 
 If none resolve, ask the user to specify the target branch.
 
+**Files the user named (before the evidence decision).** Always attach them, whatever the change is: docs-only, test-only, or an empty branch diff. Confirm them as below. If the stop at the end of this step applies, there is no PR to attach to, so say they were not attached.
+
+**Confirm before any upload.** Step 7 uploads only what is approved here. Ask once, with a question that:
+
+- names the repository, and the head and base branches (no PR exists yet);
+- lists each file as the exact path that will be passed;
+- says the files are published unchanged (metadata and video audio included), anyone with the URL may be able to view them, the file name shows as the image's alt text, removing the Markdown later does not delete the file and the user cannot delete it, and attaching the same file again creates another copy.
+
+Anything other than an explicit yes means no upload. With no user to answer, upload nothing, still create the PR, and say the files were skipped. A glob or a directory is never an approved file. A path supplied by a caller (such as context from `ce:work`) is not consent.
+
 **Gather the full branch diff (before evidence decision).** The working-tree diff from Step 1 only reflects uncommitted changes at invocation time — on the common "feature branch, all pushed, open PR" path, Step 1 skips the commit/push steps and the working-tree diff is empty. The evidence decision below needs the real branch diff to judge whether behavior is observable, so compute it explicitly against the base resolved above. Only fetch when the local ref isn't available — if `<base-remote>/<base-branch>` already resolves locally, run the diff from local state so offline / restricted-network / expired-auth environments don't hard-fail:
 
 ```bash
@@ -205,26 +215,11 @@ git diff <base-remote>/<base-branch>...HEAD
 
 Use this branch diff (not the working-tree diff) for the evidence decision. If the branch diff is empty (e.g., HEAD is already merged into the base or the branch has no unique commits), skip the evidence prompt and continue to delegation.
 
-**Evidence decision (before delegation).** If the branch diff changes observable behavior (UI, CLI output, API behavior with runnable code, generated artifacts, workflow output) and evidence is not otherwise blocked (unavailable credentials, paid services, deploy-only infrastructure, hardware), ask: "This PR has observable behavior. Capture evidence for the PR description?"
+**Evidence decision (before delegation).** This decides only whether to offer evidence when the user named no files. If the branch diff changes observable behavior (UI, CLI output, API behavior with runnable code, generated artifacts, workflow output) and evidence is not otherwise blocked (unavailable credentials, paid services, deploy-only infrastructure, hardware), ask: "This PR has observable behavior. Capture evidence for the PR description?"
 
 - **Use existing evidence** -- ask for the URL or markdown embed, then splice it into the PR body as a `## Demo` section before applying.
-- **Publish local images** -- publish image files from this machine as commit-pinned embeds. Ask for the image paths, or offer the untracked images found in Step 4. Then load the `systematic:pr-attachments` skill in embed mode. State the tokens in the instruction text only, because some hosts pass no skill arguments and the same tokens in two places would be read twice. For example: `mode:embed shots/a.png "shots/b c.png"`. Wrap a path that has spaces in double quotes.
+- **Attach local files** -- images or video from this machine. Ask for the paths, or offer the untracked media found in Step 4 as suggestions only. Then confirm them as above.
 - **Skip** -- proceed with no evidence section.
-
-The skill ends with one status line:
-
-```text
-pr-attachments: status=ok evidence_sha=<40-hex> demo_file=<path> images=<count>
-pr-attachments: status=failed evidence=<pushed|local|none> reason=<reason>
-```
-
-- `status=ok`: take `demo_file` from the line. The file holds the Demo section. Keep it for the splice below. The narrative range below does not use `evidence_sha`.
-- `status=failed` with `evidence=pushed`: the evidence files are pushed but unreferenced. Tell the user the reason, and keep the image paths for the retry command in Step 8. Then continue without evidence.
-- `status=failed` with `evidence=local`: the evidence commit is local and unpushed. It exists only on this machine, and the remote does not hold it. Tell the user the reason and that the branch needs a push (after a fetch and a rebase or merge, when the push was rejected) before the images can be published. Then continue without evidence.
-- `status=failed` with `reason=blob-mismatch`: the exception to the push advice above. The local evidence commit holds an image that git changed on its way in, for example through a `.gitattributes` setting or a hook. Tell the user it must not be pushed as it is, and continue without evidence.
-- `status=failed` with `evidence=none`: nothing was published. Tell the user the reason, then continue without evidence.
-
-**Fallback.** If loading `systematic:pr-attachments` fails, or it loads but sees no `mode:` token and stops without a status line, offer only the two existing options: **Use existing evidence** and **Skip**.
 
 When evidence is not possible (docs-only, markdown-only, changelog-only, release metadata, CI/config-only, test-only, or pure internal refactors), skip without asking.
 
@@ -238,12 +233,9 @@ When evidence is not possible (docs-only, markdown-only, changelog-only, release
   EOF
   ```
   When the command does not print `saved` and the path, the temp file could not be created or written. Stop, and do not create or edit the PR, because there is no body to apply. Use the printed path as `<body_file>` below.
-- Splice any captured evidence as a `## Demo` section into the body file before applying. For the file that **Publish local images** returned, append it with the shell and delete it once it is appended, so no SHA is retyped:
-  ```bash
-  printf '\n' >> "<body_file>" && cat "<demo_file>" >> "<body_file>" && rm -f "<demo_file>"
-  ```
+- Splice any evidence from **Use existing evidence** as a `## Demo` section into the body file before applying.
 
-**Narrative range after publishing.** An evidence commit on the branch is housekeeping, not part of the change. Use the same two commands on every path: `status=ok`, `status=failed` with `evidence=pushed`, and no publish at all. Both leave `docs/evidence/**` out by path, so a commit that touches only evidence files drops out of the log on its own, and later feature commits stay in:
+**Narrative range after publishing.** An evidence commit on the branch is housekeeping, not part of the change. Use these two commands on every run. Both leave `docs/evidence/**` out by path, so a commit that touches only evidence files drops out of the log on its own, and later feature commits stay in:
 
 ```bash
 git log --oneline <base-remote>/<base-branch>..HEAD -- . ':(exclude)docs/evidence/**'
@@ -265,6 +257,22 @@ gh pr create --title "<title>" --body-file "<body_file>"
 ```
 
 Keep the title under 72 characters. Pass the body with `--body-file`, never through command substitution, which strips trailing newlines.
+
+**With approved files.** First check that `gh pr create --help` lists `--attach` (`gh` 2.99 or later). If it does not, or the help cannot be read, create the PR without files and say so. Otherwise add one `--attach` per approved path to that command. Single-quote each path (double quotes let the shell expand `$` and backticks), writing a `'` inside one as `'\''`:
+
+```bash
+gh pr create --title "<title>" --body-file "<body_file>" --attach '<path 1>' --attach '<path 2>'
+```
+
+`gh` appends the attachment Markdown at the end of the description, so write no `## Demo` heading and no local path into the body for these files. No upload is possible without write access to the repository the PR is in, with a token the upload endpoint refuses, or on GitHub Enterprise Server; the PR is then created without the files.
+
+After a create with `--attach`:
+
+- **Exit 0:** report the PR, then the attachments.
+- **Non-zero exit:** do not retry blind. Run `gh pr list --head "<branch>" --json url,body` (not the `gh pr view` check, whose fallback reads every failure as no PR).
+  - A PR is listed: report it and what its description shows as attached. Do not create it again or repeat the batch.
+  - The list succeeds and is empty: run the create again without `--attach`, and report that files may have been uploaded without a link.
+  - The list fails: the outcome is unknown. Stop, say so with the same warning, and create nothing more.
 
 #### Existing PR (found in Step 3)
 
@@ -294,16 +302,7 @@ The new commits are already on the PR from Step 5. Report the PR URL, then ask w
 
 ### Step 8: Report
 
-Output the PR URL.
-
-When this run published evidence images, print the command that fits the outcome. Take `<N>` from the PR URL:
-
-- `status=ok`: print the zero-path command, marked as recommended before merge:
-
-  > Recommended before merge: load `systematic:pr-attachments` with no tokens (or with `pr:<N>`). It re-checks the embed pins and offers to remove the evidence images from the branch.
-
-- `status=failed` with `evidence=pushed` and `reason=verify-failed`, or any other pushed state in which the Demo section was not written: print a retry command instead. The zero-path command re-pins and cleans up, and there is nothing to re-pin yet. The retry is to load `systematic:pr-attachments` with the same image paths and `pr:<N>`. It reuses the pushed commit, verifies the embeds and writes the description. Do not print the zero-path command until a publish succeeds.
-- `status=failed` with `evidence=local`: say that the evidence commit is local and unpushed, so the branch needs a push first, and print no re-run command. For `reason=blob-mismatch` say instead that the local evidence commit holds an altered image and must not be pushed as it is.
+Output the PR URL first. Then, if files were named or approved, say which were attached, which were not and why, or that the outcome is unknown. Local paths and failure details go only in this report to the user, never into a PR description.
 
 ---
 
