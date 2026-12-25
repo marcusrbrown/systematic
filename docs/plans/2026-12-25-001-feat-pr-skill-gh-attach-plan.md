@@ -252,7 +252,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 - The skill text names `pr-attachments` nowhere in the creation path.
 - Content integrity, lint and surface drift pass.
 
-- [ ] U3. **Attach to an open pull request and keep evidence across rewrites**
+- [x] U3. **Attach to an open pull request and keep evidence across rewrites**
 
 **Goal:** Files can be added to an open pull request on their own, and a rewrite does not lose what is already attached.
 
