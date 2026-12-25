@@ -64,10 +64,10 @@ such as an embed-only Demo inside a comment, so the scanner still errs toward hi
   ambiguous (`skills/pr-attachments/scripts/pr-attachments.mjs:852-861`). A body whose scan sets
   `ambiguousComment` is refused as a whole (`skills/pr-attachments/scripts/pr-attachments.mjs:1195-1196`).
 
-**Never hand-write the section when the tool refuses.** When the `pr-attachments` carry ends with
-`status=failed`, the caller leaves the description as it is and offers to retry, to apply the new body
+**Never hand-write the section when the tool refuses.** When the `pr-attachments` carry ended with
+`status=failed`, its caller left the description as it was and offered to retry, to apply the new body
 without a Demo section after an explicit yes, or to keep the current description
-(`skills/git-commit-push-pr/SKILL.md:318-319`).
+(`skills/git-commit-push-pr/SKILL.md:318-319` at `fb69c4d2`; that skill no longer uses carry mode).
 
 ## Why This Matters
 
