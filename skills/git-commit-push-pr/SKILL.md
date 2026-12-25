@@ -145,7 +145,7 @@ If the PR check returned `state: OPEN`, note the URL -- this is the existing-PR 
 
 1. If on the default branch, create a feature branch first with `git checkout -b <branch-name>`.
 2. Scan changed files for naturally distinct concerns. If files clearly group into separate logical changes, create separate commits (2-3 max). Group at the file level only (no `git add -p`). When ambiguous, one commit is fine.
-3. Never stage an untracked image or video file without asking: PNG, JPEG, GIF, WebP, SVG, MP4, MOV or WebM. A screenshot or recording meant for the PR description is evidence, not part of the change, so it stays out of the feature commit. When such files exist and the user named none to attach, ask the evidence-source question from Step 6 first, and do not ask again in Step 6. Stage one only when the user says it is part of the change.
+3. Never stage an untracked image or video file without asking: PNG, JPEG, GIF, WebP, SVG, MP4, MOV or WebM. A screenshot or recording meant for the PR description is evidence, not part of the change, so it stays out of the feature commit. When such files exist and the user named none to attach, ask what to do with them before staging: leave them out, attach them to the PR (Attaching files), or commit them as part of the change. Do not ask the evidence question again in Step 6. Stage one only when the user says it is part of the change.
 4. Stage and commit each group in a single call. Avoid `git add -A` or `git add .`. Follow conventions from Step 2:
    ```bash
    git add file1 file2 file3 && git commit -m "$(cat <<'EOF'
