@@ -281,7 +281,7 @@ The skill that already owns `gh pr create` and `gh pr edit` is `git-commit-push-
 - The skill's tool result stays well under the 51,200-byte cut (it is 21.5 KB today and this change removes more than it adds).
 - `tests/process/git-commit-push-pr-narrative-range.test.ts` still passes.
 
-- [ ] U4. **Narrow the old skill**
+- [x] U4. **Narrow the old skill**
 
 **Goal:** While it still ships, `pr-attachments` does not compete with the new route.
 

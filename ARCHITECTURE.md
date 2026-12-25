@@ -706,8 +706,7 @@ creating its directory; report-only mode never invokes the helper.
 **PR attachments** (`skills/pr-attachments/SKILL.md`,
 `skills/pr-attachments/scripts/pr-attachments.mjs`) — publishes local images as commit-pinned
 embeds in a managed `## Demo` section of a pull request description. It has four modes: PR mode
-writes the description; embed mode returns a Demo file and a status line for `git-commit-push-pr`
-to splice; carry mode copies the Demo section from an old description file into a regenerated one;
+writes the description; embed mode returns a Demo file and a status line to its caller; carry mode copies the Demo section from an old description file into a regenerated one;
 re-pin mode re-points the embeds after a rebase or force-push. A run with no image paths verifies the
 embeds the description already holds, then ends with an offer to remove the evidence files from the
 branch; a failed check withholds the offer. The skill commits images by pathspec under
@@ -737,8 +736,9 @@ A call that sleeps through such a cooldown sends no request when the sleep used 
 It takes JSON on stdin, writes JSON on stdout, and keeps no state. The `gh` calls and
 the push stay in the skill's prose. The helper needs `node` 18+ on PATH, and the skill stops with
 its state reported when `node` is missing or the helper fails; it never writes a helper result by
-hand. `git-commit-push-pr` loads the skill in embed mode to publish images and in carry mode to keep
-the Demo section through a description rewrite; its narrative excludes `docs/evidence/**` by path.
+hand. `git-commit-push-pr` attaches files with `gh --attach` and does not load this skill, which
+remains for re-pin and cleanup of links it wrote earlier until it is removed in the next major
+release. The PR skill's narrative excludes `docs/evidence/**` by path.
 
 **Claude Code plugin build** (`scripts/build-claude-code-plugin.ts`) — generates the CC bundle from
 `skills/` and `agents/` on every CI run; the build fails on any leftover source-namespace identifier
