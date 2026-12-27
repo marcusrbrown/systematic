@@ -15,7 +15,7 @@ const INVOKE = 'node "$SKILL_DIR/scripts/pr-attachments.mjs"'
 // Frozen here, then registered once by the registration unit: changing it
 // changes the generated registry entry.
 const FROZEN_DESCRIPTION =
-  'Use when attaching local screenshots or other images to a pull request, publishing evidence images as commit-pinned embeds in a managed Demo section of the PR description, re-pinning those embeds after a rebase or force-push, or cleaning up evidence images once the PR is done.'
+  'Use when re-pinning commit-pinned evidence links this skill wrote earlier in a pull request description, after a rebase or force-push, or when removing those evidence images once the PR is done.'
 
 const SUBCOMMANDS = [
   'classify',

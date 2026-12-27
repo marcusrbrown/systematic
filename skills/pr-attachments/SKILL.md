@@ -1,12 +1,14 @@
 ---
 name: pr-attachments
-description: "Use when attaching local screenshots or other images to a pull request, publishing evidence images as commit-pinned embeds in a managed Demo section of the PR description, re-pinning those embeds after a rebase or force-push, or cleaning up evidence images once the PR is done."
+description: "Use when re-pinning commit-pinned evidence links this skill wrote earlier in a pull request description, after a rebase or force-push, or when removing those evidence images once the PR is done."
 argument-hint: "[mode:embed] [image paths...] [pr:<number or branch>] | mode:carry old=<old body file> new=<new body file>"
 metadata:
   harness-portability: neutral-v1
 ---
 
 # PR Attachments
+
+**Superseded by `gh --attach`:** attach files with `systematic:git-commit-push-pr`. This skill is removed in the next major release, so use it only to re-pin or clean up links it already wrote.
 
 Publish local images as commit-pinned embeds in a managed `## Demo` section of a pull request description. Confirm that every embed serves an image before the description is written.
 
@@ -114,7 +116,7 @@ Pick the mode from the tokens and whether an open PR exists:
 | No paths, no `mode:embed` | Yes | Re-pin mode |
 | No `mode:` token | No | Stop |
 
-A load that sees no `mode:` token and finds no open PR stops with this message and never guesses a mode: open the PR first, or run through git-commit-push-pr. Never infer paths or a mode from the working directory.
+A load that sees no `mode:` token and finds no open PR stops with this message and never guesses a mode: open the PR first. Never infer paths or a mode from the working directory.
 
 ### Embed mode
 
