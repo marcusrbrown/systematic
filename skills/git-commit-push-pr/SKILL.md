@@ -88,7 +88,7 @@ If the PR is not open or the commit range cannot be resolved, report the issue, 
 If confirmed, apply with the returned title and body file. `--body-file` makes `gh` read the file as written, so trailing newlines and shell-special characters in the body survive:
 
 ```bash
-gh pr edit --title "<returned title>" --body-file "<returned body_file>"
+gh pr edit "<PR URL>" --title "<returned title>" --body-file "<returned body_file>"
 ```
 
 Report as in Step 8.
@@ -258,7 +258,7 @@ The new commits are already on the PR from Step 5. Report the PR URL, then ask w
 - If **yes**, follow Keeping evidence across a rewrite, run Step 6 to generate the title and body file (passing the existing PR URL for context), then apply. Files approved in Step 6 go on the same command as `--attach` flags (Passing the files):
 
   ```bash
-  gh pr edit --title "<title>" --body-file "<body_file>"
+  gh pr edit "<PR URL>" --title "<title>" --body-file "<body_file>"
   ```
 
 - If **no** -- skip Step 6 entirely, evidence prompt included. Files the user asked to attach still go through the attach-only route.
