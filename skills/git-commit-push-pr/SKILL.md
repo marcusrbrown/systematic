@@ -239,7 +239,7 @@ Using the title and body file generated in Step 6:
 gh pr create --head "<branch>" --title "<title>" --body-file "<body_file>"
 ```
 
-`<branch>` is the branch from Step 1, so the PR is opened for the branch this run pushed even if the checkout has changed since. When the push went to a fork, write it as `<fork owner>:<branch>`.
+`<branch>` is the feature branch whose commits Step 5 pushed, or that was already pushed: the branch created in Step 4 when the run started on the default branch, never the default branch. Naming it opens the PR for that branch even if the checkout has changed since. When the push went to a fork, pass `<fork owner>:<branch>` here; the `gh pr list --head` lookup below always takes the bare branch name.
 
 Keep the title under 72 characters. Pass the body with `--body-file`, never through command substitution, which strips trailing newlines.
 
