@@ -140,7 +140,7 @@
     "rimraf": "6.1.6",
     "semantic-release": "26.0.3",
     "semantic-release-export-data": "1.2.0",
-    "typebox": "1.4.11",
+    "typebox": "1.4.12",
     "typescript": "7.1.2"
   },
   "dependencies": {
