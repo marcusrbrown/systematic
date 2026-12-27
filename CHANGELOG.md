@@ -4,6 +4,20 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.47.0](https://github.com/marcusrbrown/systematic/compare/v3.46.1...v3.47.0) (2026-12-27)
+
+### Features
+
+* **skills:** attach local files to pull requests with gh --attach ([#1850](https://github.com/marcusrbrown/systematic/issues/1850)) ([a85bf12](https://github.com/marcusrbrown/systematic/commit/a85bf1205d677c75bf319fcd78fe5f133a9ef225))
+
+### Build System
+
+* **dev:** update OpenCode v2 to v2.6.7 ([#1852](https://github.com/marcusrbrown/systematic/issues/1852)) ([eb0f707](https://github.com/marcusrbrown/systematic/commit/eb0f707dc7c00b81133e02c68ee7ee805e7902a9))
+
+### Miscellaneous Chores
+
+* **deps:** update fro-bot/agent to v0.171.0 ([#1854](https://github.com/marcusrbrown/systematic/issues/1854)) ([cf670a1](https://github.com/marcusrbrown/systematic/commit/cf670a1ae7dd81b6f4e2b38074b932bb24473d43))
+
 ## [3.46.1](https://github.com/marcusrbrown/systematic/compare/v3.46.0...v3.46.1) (2026-12-25)
 
 ### Bug Fixes
