@@ -536,6 +536,9 @@ describe('foldPermissionRulesToV1Map: the skills mirror reads surviving rules on
 
 // --- Exhaustive check ------------------------------------------------------
 
+// The two tests here with a 30 s timeout take 1.5 to 3 seconds of pure CPU when
+// run alone, and a loaded machine pushes that past Bun's 5 second default.
+
 type Entry = [pattern: string, setting: RuleSetting][]
 type Grouped = [name: string, entry: Entry][]
 
@@ -670,7 +673,7 @@ describe('foldPermissionRulesToV1Map: every written list up to four rules', () =
     expect(tally.lists).toBe(551_880)
     expect(tally.compared).toBeGreaterThan(250_000)
     expect(tally.fellBack).toBeGreaterThan(0)
-  })
+  }, 30_000)
 })
 
 describe('foldPermissionRulesToV1Map: a wildcard name other than * beside a name it matches', () => {
@@ -990,5 +993,5 @@ describe('foldPermissionRulesToV1Map: a final bare deny of an exact name is emit
     expect(failures).toEqual([])
     expect(tally.lists).toBe(271_452)
     expect(tally.guaranteed).toBeGreaterThan(10_000)
-  })
+  }, 30_000)
 })
