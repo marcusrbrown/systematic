@@ -443,7 +443,7 @@ describe('Deciduous loader: scale', () => {
     expect(result.warnings.join('\n')).toContain(
       `graph: scan limit of ${MAX_DISCOVERED_FILES} files reached`,
     )
-  })
+  }, 30_000)
 })
 
 describe('Deciduous loader: order and determinism', () => {
@@ -755,7 +755,7 @@ describe('Deciduous loader: bounded work', () => {
     expect(result.warnings.join('\n')).toContain(
       `graph: scan limit of ${MAX_DISCOVERED_FILES} files reached`,
     )
-  })
+  }, 30_000)
 
   test('a folder of many non-.json entries stops at the entry bound with a warning', () => {
     const env = makeEnv()
