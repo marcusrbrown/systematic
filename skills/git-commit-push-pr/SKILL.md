@@ -146,7 +146,8 @@ If the PR check returned `state: OPEN`, note the URL -- this is the existing-PR 
 1. If on the default branch, create a feature branch first with `git checkout -b <branch-name>`.
 2. Scan changed files for naturally distinct concerns. If files clearly group into separate logical changes, create separate commits (2-3 max). Group at the file level only (no `git add -p`). When ambiguous, one commit is fine.
 3. Never stage an untracked image or video file without asking: PNG, JPEG, GIF, WebP, SVG, MP4, MOV or WebM. A screenshot or recording meant for the PR description is evidence, not part of the change, so it stays out of the feature commit. When such files exist and the user named none to attach, ask what to do with them before staging: leave them out, attach them to the PR (Attaching files), or commit them as part of the change. Do not ask the evidence question again in Step 6. Stage one only when the user says it is part of the change.
-4. Stage and commit each group in a single call. Avoid `git add -A` or `git add .`. Follow conventions from Step 2:
+4. A commit takes everything already staged, not only the files added here. Before committing, run `git diff --cached --name-only`. If it lists a file the user named to attach, or any image or video file, stop and ask whether it is part of the change; do not unstage it without an answer.
+5. Stage and commit each group in a single call. Avoid `git add -A` or `git add .`. Follow conventions from Step 2:
    ```bash
    git add file1 file2 file3 && git commit -m "$(cat <<'EOF'
    commit message here
@@ -276,7 +277,7 @@ Every upload, at creation or on an open PR, follows these rules. With no paths n
 
 Upload only what is approved here. Ask once, with a question that:
 
-- names the repository, and the open PR or, when there is none, the head and base branches;
+- names the repository, and the open PR or, when there is none, the head branch;
 - lists each file as the exact path that will be passed;
 - says the files are published unchanged (metadata and video audio included), anyone with the URL may be able to view them, the file name shows as the image's alt text, removing the Markdown later does not delete the file and the user cannot delete it, and attaching the same file again creates another copy.
 
@@ -310,7 +311,8 @@ Do not repeat the batch, and do not apply the prepared body again yet: it could 
 
 - **Attach-only:** report what is there and stop.
 - **Rewrite, and the description holds an attachment the saved one lacks:** report the PR and what is attached, and stop.
-- **Rewrite, and it holds no new attachment:** apply the body without `--attach`.
+- **Rewrite, and it equals the saved description:** apply the body without `--attach`.
+- **Rewrite, and it differs from the saved description in any other way:** someone else edited it. Stop and say so; do not overwrite it.
 - **The re-read fails:** the outcome is unknown. Stop and say so.
 
 In every case, report that files may have been uploaded without a link.
