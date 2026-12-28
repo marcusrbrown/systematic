@@ -143,7 +143,7 @@ If the PR check returned `state: OPEN`, note the URL -- this is the existing-PR 
 
 ### Step 4: Branch, stage, and commit
 
-1. If on the default branch, create a feature branch first with `git checkout -b <branch-name>`.
+1. If on the default branch, create a feature branch first with `git checkout -b <branch-name>`. A PR that Step 3 or the existing PR check found belongs to the branch the run started on: once this run creates a branch, here or in Step 1, it has no existing PR, so continue as with no open PR.
 2. Scan changed files for naturally distinct concerns. If files clearly group into separate logical changes, create separate commits (2-3 max). Group at the file level only (no `git add -p`). When ambiguous, one commit is fine.
 3. Never stage an untracked image or video file without asking: PNG, JPEG, GIF, WebP, SVG, MP4, MOV or WebM. A screenshot or recording meant for the PR description is evidence, not part of the change, so it stays out of the feature commit. When such files exist and the user named none to attach, ask what to do with them before staging: leave them out, attach them to the PR (Attaching files), or commit them as part of the change. Do not ask the evidence question again in Step 6. Stage one only when the user says it is part of the change.
 4. A commit takes everything already staged, not only the files added here. Before committing, run `git diff --cached --name-only`. If it lists a file the user named to attach, or any image or video file, stop and ask whether it is part of the change; do not unstage it without an answer. If it is not, unstage it with `git restore --staged <file>` before committing. With no user to answer, do not commit while it is staged.
