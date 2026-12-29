@@ -123,7 +123,7 @@ function runNarrativeLog(fixture: Fixture): { code: number; subjects: string } {
     env: isolatedEnv(fixture.home),
   })
   return {
-    code: result.exitCode,
+    code: result.exitCode ?? -1,
     subjects: result.stdout.toString(),
   }
 }
