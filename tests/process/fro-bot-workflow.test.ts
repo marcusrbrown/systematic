@@ -152,7 +152,7 @@ esac
       }
     }
     return {
-      exitCode: result.exitCode,
+      exitCode: result.exitCode ?? -1,
       stdout: result.stdout.toString(),
       outputs,
     }
@@ -548,7 +548,7 @@ describe('Fro Bot brokered push anchor (trusted same-repo PR head)', () => {
           .find((l) => l.startsWith('sha='))
       : undefined
     return {
-      exitCode: result.exitCode,
+      exitCode: result.exitCode ?? -1,
       stdout: result.stdout.toString(),
       sha: line?.slice('sha='.length),
     }
