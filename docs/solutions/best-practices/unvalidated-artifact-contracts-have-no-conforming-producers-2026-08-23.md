@@ -1,7 +1,7 @@
 ---
 title: An artifact contract with no validated write path has no conforming producers
 date: 2026-08-23
-last_updated: 2026-11-16
+last_updated: 2026-12-29
 category: best-practices
 module: ce-review
 problem_type: best_practice
@@ -258,16 +258,22 @@ belongs in the run record:
 
 ```text
 1. Write review-summary.json with schema_version: 1.
-2. If the systematic executable is on PATH, run
+2. Run the skill-local helper:
+   node "$SKILL_DIR/scripts/validate-review.mjs" artifact "$ARTIFACT_PATH".
+   If it cannot be resolved, fall back to
+   systematic-validate-review-artifact <path>, then
    systematic validate-review-artifact <path>.
-   Otherwise record that validation was unavailable, and why.
+   If none is available, record that validation was unavailable, and why.
 3. If it fails, repair the artifact and re-run the command.
 4. Do not report a verdict over a failing artifact.
 5. Keep the failing artifact on disk as evidence.
 ```
 
-Step 2 carries the availability branch because the instruction reaches harnesses the
-executable does not. Unavailable and skipped must not record the same way.
+The skill-local helper comes first because it ships beside the instruction and matches
+the contract (`aggregate validation resolves the skill-local helper first` in
+`tests/unit/ce-review-acceptance-contract.test.ts`). Step 2 keeps the availability
+branch because the instruction reaches harnesses where a command may not exist.
+Unavailable and skipped must not record the same way.
 
 The same shape applies to the schema itself: replace a hand-written JSON Schema kept
 beside a runtime schema with one Zod source, a generated committed artifact, and

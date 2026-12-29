@@ -182,6 +182,8 @@ bundled assets before editing or building the docs site.
   `bun run postupgrade` runs it on every Renovate bump), and `--check` (`bun run host-locks:check`) is the offline drift check
 - `scripts/generate-pi-subagents-personas.ts` — curates and writes the Pi-subagents persona fixture;
   pass `--check` for drift detection (`bun run pi-personas:generate` / `pi-personas:drift`)
+- `scripts/build-pi-package-agents.ts` — last step of `bun run build`: writes the packaged Pi-subagents
+  personas to `dist/pi-subagents/agents/`
 - `scripts/generate-agent-browser-skill.ts` — generates the agent-browser skill content; pass
   `--check` for drift detection
 - `scripts/generate-config-schema.ts` — JSON Schema codegen + drift check
@@ -201,6 +203,8 @@ bundled assets before editing or building the docs site.
   orphan `claude-code-plugin` branch, never committed to `main`
 - `scripts/run-evals.ts` — local eval CLI: creates isolated source/installed-mode fixtures, executes
   eval cases from `evals/cases/`, and persists privacy-checked results to `evals/runs/<runId>/`
+- `scripts/check-model-ids.ts` — dev-only check of every `provider/model` ID in the config schema JSON and
+  docs pages against the models.dev catalog (`bun run models:check`); not run in CI
 - `scripts/dispatch-release-notes.sh` — invoked by `.github/workflows/release-notes.yaml`; dispatches the
   release-notes narrative-rewrite workflow
 - `scripts/release-notes-candidate.ts` — stages, validates and applies the release-notes candidate for the
