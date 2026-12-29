@@ -758,8 +758,10 @@ The skill tool returns this file as text. It does not load any file named below,
 - `references/subagent-template.md` — read in Stage 4; build every persona prompt from it.
 - `references/diff-scope.md` — read in Stage 4; paste it verbatim into the template's `<scope-rules>` slot.
 - `references/reviewer-return-schema.json` — read in Stage 4; it fills the template's schema slot.
+- `references/pipeline-invocation.md` — read in Stage 4 before the first `screen` call; it also holds the `prepare`, `merge`, and `finalize` invocations.
 - `references/re-ask.md` — read in Stage 4 on the first `screen` exit 1 with the rejection envelope, before deciding whether or how to resume that reviewer.
 - `references/synthesis-artifact-contract.md` — read in Stage 5 for the artifact and reconciliation rules.
+- `references/validator-template.md` — read in Stage 5b before spawning validators; build every validator prompt from it.
 - `references/headless-output.md` — read in Stage 6 in headless mode, before assembling the final report.
 - `references/review-output-template.md` — read in Stage 6 before assembling the final report.
 
