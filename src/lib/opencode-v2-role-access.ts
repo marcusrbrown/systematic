@@ -145,11 +145,10 @@ export const installRoleAccess: V2Installer = async ({
 }) => {
   const agents = barredAgents(snapshot.plan.agents)
   if (agents.size === 0) return
+  // A host with no hook API is older than the permission this refuses, so it
+  // has nothing to lose and nothing to report.
   const permission: Plugin.Context['permission'] | undefined = ctx.permission
-  if (typeof permission?.hook !== 'function') {
-    notInstalled(report)
-    return
-  }
+  if (typeof permission?.hook !== 'function') return
   try {
     await permission.hook(
       'evaluate',

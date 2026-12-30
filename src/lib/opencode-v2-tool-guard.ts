@@ -29,7 +29,7 @@ import {
  *
  * The rule is an allowlist keyed on the agent's name. A listed agent may call
  * only the tools its policy in `read-only-policy.ts` names (the base tools,
- * `webfetch` for the roles and seats, and an MCP tool the operator granted the
+ * a page fetch (`webfetch` or `systematic_fetch`), and an MCP tool the operator granted the
  * agent in its planned permission rules); anything else, including a tool this
  * code has never heard of, is refused. Every other agent is left alone. The
  * listed agents are the researcher and the roles and seats the plan emits. An
@@ -129,14 +129,12 @@ export type GuardTable = ReadonlyMap<string, GuardEntry>
 
 /** The researcher alone: what the guard enforces when nothing else is known. */
 const RESEARCHER_TABLE: GuardTable = new Map(
-  READ_ONLY_AGENT_NAMES.map((name) => [
-    name,
-    {
-      kind: 'read-only',
-      policy: { webfetch: false, mcp: false },
-      rules: [],
-    } satisfies GuardEntry,
-  ]),
+  READ_ONLY_AGENT_NAMES.flatMap((name) => {
+    const policy = readOnlyPolicyOf(name, {})
+    return policy === undefined
+      ? []
+      : [[name, { kind: 'read-only', policy, rules: [] } satisfies GuardEntry]]
+  }),
 )
 
 /** The rules the operator's overlays and the agent's own frontmatter wrote. */

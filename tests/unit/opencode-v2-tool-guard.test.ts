@@ -109,7 +109,6 @@ describe('decideToolCall', () => {
     'shell',
     'edit',
     'write',
-    'webfetch',
     'websearch',
     'subagent',
     'question',
@@ -127,6 +126,13 @@ describe('decideToolCall', () => {
       expect(verdict.message).toContain('read-only')
     }
   })
+
+  test.each(['webfetch', 'systematic_fetch'])(
+    'lets the researcher fetch with %s',
+    (tool) => {
+      expect(decideToolCall(RESEARCHER, tool)).toEqual({ allowed: true })
+    },
+  )
 
   test('matches tool names exactly, not by prefix or case', () => {
     for (const tool of [
@@ -298,7 +304,11 @@ describe('the guard table', () => {
     test.each(['councillor', 'seat-a'])(
       'lets %s read, search and fetch a web page',
       (agent) => {
-        for (const tool of [...READ_ONLY_TOOL_ALLOWLIST, 'webfetch']) {
+        for (const tool of [
+          ...READ_ONLY_TOOL_ALLOWLIST,
+          'webfetch',
+          'systematic_fetch',
+        ]) {
           expect(decideToolCall(agent, tool, { table })).toEqual({
             allowed: true,
           })
@@ -327,8 +337,14 @@ describe('the guard table', () => {
       },
     )
 
-    test('the researcher keeps its verdicts: no web fetch, no passthrough', () => {
+    test('the researcher fetches, and gets no passthrough and no Code Mode', () => {
       expect(decideToolCall(RESEARCHER, 'webfetch', { table }).allowed).toBe(
+        true,
+      )
+      expect(
+        decideToolCall(RESEARCHER, 'systematic_fetch', { table }).allowed,
+      ).toBe(true)
+      expect(decideToolCall(RESEARCHER, 'execute', { table }).allowed).toBe(
         false,
       )
       expect(
@@ -408,10 +424,14 @@ describe('the guard table', () => {
     test('a refusal message lists the tools this agent may call', () => {
       const verdict = decideToolCall('councillor', 'shell', { table })
       expect(verdict.allowed).toBe(false)
-      if (!verdict.allowed) expect(verdict.message).toContain('webfetch')
+      if (!verdict.allowed) {
+        expect(verdict.message).toContain('webfetch, systematic_fetch')
+      }
       const researcher = decideToolCall(RESEARCHER, 'shell', { table })
+      expect(researcher.allowed).toBe(false)
       if (!researcher.allowed) {
-        expect(researcher.message).not.toContain('webfetch')
+        expect(researcher.message).toContain('webfetch, systematic_fetch')
+        expect(researcher.message).not.toContain('MCP')
       }
     })
   })

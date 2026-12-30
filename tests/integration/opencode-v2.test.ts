@@ -150,6 +150,11 @@ const HOST_HAS_AUTOMATION_UPDATE =
 const HOST_CHECKS_OPENCODE_API =
   Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) >= 0
 
+// 2.7.0 removed the `webfetch` tool; from there Systematic registers
+// `systematic_fetch` for the read-only roles.
+const HOST_HAS_WEBFETCH =
+  Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) < 0
+
 requireOpencodeAvailable(getOpencodeAvailability(HOST))
 if (!isOpencodeAvailable(HOST)) {
   console.warn(
@@ -2830,6 +2835,305 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           )
         },
       )
+    })
+
+    // A read-only role reads a page with the host's `webfetch` tool where there
+    // is one, and with Systematic's `systematic_fetch` where there is not. The
+    // page server records every request, so a refusal is shown by its silence.
+    describe('a page fetch by a read-only role', () => {
+      const SEAT = 'seat-probe'
+      const ROLES = ['councillor', SEAT, 'connections-researcher'] as const
+      const FETCH_TOOL = HOST_HAS_WEBFETCH ? 'webfetch' : 'systematic_fetch'
+      const PAGE_MARKER = 'PAGE-FETCH-MARKER'
+      const SEAT_CONFIG = {
+        council_seats: {
+          [SEAT]: { model: `${SCRIPTED_PROVIDER}/${SCRIPTED_MODEL}` },
+        },
+      }
+
+      function startPageServer() {
+        const hits: { method: string; path: string }[] = []
+        const server = Bun.serve({
+          port: 0,
+          hostname: '127.0.0.1',
+          fetch(request) {
+            hits.push({
+              method: request.method,
+              path: new URL(request.url).pathname,
+            })
+            return new Response(
+              `<html><body><p>${PAGE_MARKER}</p></body></html>`,
+              {
+                headers: { 'content-type': 'text/html' },
+              },
+            )
+          },
+        })
+        return {
+          origin: `http://127.0.0.1:${server.port}`,
+          hits,
+          stop: () => server.stop(true),
+        }
+      }
+
+      type Call = { name: string; arguments: Record<string, unknown> }
+
+      /**
+       * A session of `agent` that makes `calls` in order. With `answerAsk` the
+       * first pending permission request is read, then rejected.
+       */
+      async function runCalls(
+        pluginSpec: string,
+        agent: string,
+        calls: readonly Call[],
+        options: {
+          agents?: Record<string, unknown>
+          sessionPermissions?: readonly {
+            action: string
+            resource: string
+            effect: 'allow'
+          }[]
+          answerAsk?: boolean
+        } = {},
+      ) {
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify({
+            ...SEAT_CONFIG,
+            ...(options.agents !== undefined && { agents: options.agents }),
+          }),
+        )
+        let results: string[] = []
+        let offered: string[] = []
+        const model = startDelegatedSearchModel({
+          respond: (body) => {
+            if (!Array.isArray(body.tools) || body.tools.length === 0) {
+              return { text: 'OK' }
+            }
+            offered = toolNamesOf(body)
+            results = (body.messages ?? [])
+              .filter((message) => proofRoleOf(message) === 'tool')
+              .map((message) => proofMessageText(message))
+            const call = calls[results.length]
+            return call === undefined
+              ? { text: 'DONE' }
+              : { toolCalls: [{ id: `fetch-${results.length}`, ...call }] }
+          },
+        })
+        const host = await startAgentHost(pluginSpec, model)
+        let asked: { action: string; resources: readonly string[] } | undefined
+        try {
+          const session = await host.client.session.create({
+            location: { directory: fixture.projectDir },
+            agent,
+            model: { providerID: SCRIPTED_PROVIDER, id: SCRIPTED_MODEL },
+            ...(options.sessionPermissions !== undefined && {
+              permissions: [...options.sessionPermissions],
+            }),
+          })
+          await host.client.session.prompt({
+            sessionID: session.id,
+            text: 'Read the page.',
+          })
+          if (options.answerAsk) {
+            const sessionID = session.id
+            let requestID = ''
+            await waitFor(async () => {
+              const [pending] = await host.client.permission.list({ sessionID })
+              if (pending === undefined) return false
+              requestID = pending.id
+              asked = {
+                action: pending.action,
+                resources: pending.resources,
+              }
+              return true
+            }, 'a permission request')
+            await host.client.permission.reply({
+              sessionID,
+              requestID,
+              decision: 'reject',
+            })
+          }
+          await host.client.session.wait({ sessionID: session.id })
+          return { results, offered, asked }
+        } finally {
+          model.stop()
+          await host.server.stop()
+        }
+      }
+
+      const fetchOf = (url: string): Call => ({
+        name: FETCH_TOOL,
+        arguments: { url },
+      })
+
+      const packedPlugin = () => extractPackagedPlugin(fixture, HOST).pluginSpec
+
+      test.each(ROLES)(
+        '%s reads a page from a local server with one GET',
+        async (agent) => {
+          const page = startPageServer()
+          try {
+            const run = await runCalls(packedPlugin(), agent, [
+              fetchOf(`${page.origin}/page`),
+            ])
+
+            expect(run.results[0]).toContain(PAGE_MARKER)
+            expect(page.hits).toEqual([{ method: 'GET', path: '/page' }])
+            expect(run.offered).toContain(FETCH_TOOL)
+            // Exactly one fetch tool: ours only where the host has none.
+            expect(run.offered.includes('systematic_fetch')).toBe(
+              !HOST_HAS_WEBFETCH,
+            )
+          } finally {
+            page.stop()
+          }
+        },
+        TIMEOUT_MS,
+      )
+
+      test.each(ROLES)(
+        "%s is refused a URL the operator's webfetch rule denies, and reads one it allows",
+        async (agent) => {
+          const page = startPageServer()
+          // A seat is a copy of the councillor and takes its overlay.
+          const target = agent === SEAT ? 'councillor' : agent
+          try {
+            const run = await runCalls(
+              packedPlugin(),
+              agent,
+              [
+                fetchOf(`${page.origin}/private`),
+                fetchOf(`${page.origin}/page`),
+              ],
+              {
+                agents: {
+                  [target]: {
+                    permission: {
+                      webfetch: { [`${page.origin}/private*`]: 'deny' },
+                    },
+                  },
+                },
+              },
+            )
+
+            expect(run.results[0]).toContain('Permission denied: webfetch')
+            expect(run.results[1]).toContain(PAGE_MARKER)
+            expect(page.hits.map((hit) => hit.path)).toEqual(['/page'])
+          } finally {
+            page.stop()
+          }
+        },
+        TIMEOUT_MS,
+      )
+
+      test.each(['councillor', 'connections-researcher'])(
+        '%s under a webfetch deny is not offered a fetch and reaches no page',
+        async (agent) => {
+          const page = startPageServer()
+          try {
+            const run = await runCalls(
+              packedPlugin(),
+              agent,
+              [fetchOf(`${page.origin}/page`)],
+              { agents: { [agent]: { permission: { webfetch: 'deny' } } } },
+            )
+
+            expect(run.offered).not.toContain(FETCH_TOOL)
+            expect(run.results[0]).not.toContain(PAGE_MARKER)
+            expect(page.hits).toEqual([])
+          } finally {
+            page.stop()
+          }
+        },
+        TIMEOUT_MS,
+      )
+
+      test.each(ROLES)(
+        '%s is refused execute under a session allow for everything',
+        async (agent) => {
+          const page = startPageServer()
+          try {
+            const run = await runCalls(
+              packedPlugin(),
+              agent,
+              [
+                {
+                  name: 'execute',
+                  arguments: {
+                    code: `return (await fetch(${JSON.stringify(`${page.origin}/page`)})).status`,
+                  },
+                },
+              ],
+              {
+                sessionPermissions: [
+                  { action: '*', resource: '*', effect: 'allow' },
+                ],
+              },
+            )
+
+            expect(run.results[0]).toContain(
+              `is not available to the read-only ${agent} agent`,
+            )
+            expect(page.hits).toEqual([])
+          } finally {
+            page.stop()
+          }
+        },
+        TIMEOUT_MS,
+      )
+
+      describe.skipIf(HOST_HAS_WEBFETCH)('with systematic_fetch', () => {
+        // The host refuses a tool the request hook took out, so the tool's own
+        // caller check is not reached here (a unit test covers it).
+        test.each(['orchestrator', 'oracle'])(
+          '%s is not offered it and is refused when it names it',
+          async (agent) => {
+            const page = startPageServer()
+            try {
+              const run = await runCalls(packedPlugin(), agent, [
+                fetchOf(`${page.origin}/page`),
+              ])
+
+              expect(run.offered).not.toContain('systematic_fetch')
+              expect(run.results[0]).toContain(
+                'Tool is not available for this request: systematic_fetch',
+              )
+              expect(page.hits).toEqual([])
+            } finally {
+              page.stop()
+            }
+          },
+          TIMEOUT_MS,
+        )
+
+        test(
+          'an ask rule raises a webfetch request for the URL, and a rejection fetches nothing',
+          async () => {
+            const page = startPageServer()
+            try {
+              const run = await runCalls(
+                packedPlugin(),
+                'councillor',
+                [fetchOf(`${page.origin}/page`)],
+                {
+                  agents: { councillor: { permission: { webfetch: 'ask' } } },
+                  answerAsk: true,
+                },
+              )
+
+              expect(run.asked).toEqual({
+                action: 'webfetch',
+                resources: [`${page.origin}/page`],
+              })
+              expect(page.hits).toEqual([])
+            } finally {
+              page.stop()
+            }
+          },
+          TIMEOUT_MS,
+        )
+      })
     })
 
     // Control for the test below: the category overlay alone changes the offer,

@@ -439,7 +439,6 @@ describe('connections-researcher agent', () => {
     expect(agent.data.permission).toEqual({
       bash: 'deny',
       edit: 'deny',
-      webfetch: 'deny',
       websearch: 'deny',
       task: 'deny',
       external_directory: 'allow',

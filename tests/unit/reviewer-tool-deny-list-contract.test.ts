@@ -292,7 +292,6 @@ describe('agents outside the review deny list', () => {
     expect(agent.permission, `${agent.file}: permission`).toEqual([
       ['bash', 'deny'],
       ['edit', 'deny'],
-      ['webfetch', 'deny'],
       ['websearch', 'deny'],
       ['task', 'deny'],
       ['external_directory', 'allow'],

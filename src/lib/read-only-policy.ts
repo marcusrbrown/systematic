@@ -9,7 +9,8 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * researcher too). Neither host restates the tool lists.
  *
  * Who is read-only:
- * - `connections-researcher`, always. No web access and no MCP passthrough.
+ * - `connections-researcher`, always. It may fetch web pages. No web search and
+ *   no MCP passthrough.
  * - `councillor`, when the plan emits it. A caller narrows to the emitted
  *   agents (`readOnlyAgentNames` takes the plan's agents), so a role the user
  *   disabled, or a host agent of the same name the plan did not replace, is
@@ -20,8 +21,10 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * - every `council_seats` name, with the councillor's policy: a seat is a copy
  *   of the councillor on another model.
  *
- * No read-only agent gets a shell. They keep read, grep, glob, skill lookup,
- * `systematic_search`, and (roles and seats) `webfetch`.
+ * No read-only agent gets a shell or Code Mode. They keep read, grep, glob,
+ * skill lookup, `systematic_search`, and a page fetch: the host's `webfetch`, or
+ * on a host without it `systematic_fetch` (`opencode-v2-page-fetch.ts`). The
+ * host's `webfetch` permission decides which URLs either one reads.
  *
  * MCP passthrough rule (v2). The guard cannot tell an MCP tool from a host
  * tool by name, so it takes three facts together and refuses on any miss:
@@ -64,6 +67,12 @@ export const READ_ONLY_BASE_TOOLS: readonly string[] = [
   'systematic_skill',
 ]
 
+/** Systematic's page fetch tool, registered on a host with no `webfetch`. */
+export const PAGE_FETCH_TOOL_NAME = 'systematic_fetch'
+
+/** The names a page fetch goes by: the host's tool and Systematic's. */
+const PAGE_FETCH_TOOLS: readonly string[] = ['webfetch', PAGE_FETCH_TOOL_NAME]
+
 /** The bundled roles that are read-only. */
 export const READ_ONLY_ROLE_NAMES: readonly string[] = ['councillor']
 
@@ -75,14 +84,24 @@ const RESEARCHER = RESEARCHER_AGENT
 const HOST_NATIVE_NAMESPACE = 'opencode'
 
 export interface ReadOnlyPolicy {
-  /** The agent may call `webfetch`. */
+  /** The agent may fetch a web page. */
   readonly webfetch: boolean
+  /** The v1 definition denies web search outright. */
+  readonly websearchDenied: boolean
   /** The agent may call a namespaced tool the operator granted it. */
   readonly mcp: boolean
 }
 
-const RESEARCHER_POLICY: ReadOnlyPolicy = { webfetch: false, mcp: false }
-const ROLE_POLICY: ReadOnlyPolicy = { webfetch: true, mcp: true }
+const RESEARCHER_POLICY: ReadOnlyPolicy = {
+  webfetch: true,
+  websearchDenied: true,
+  mcp: false,
+}
+const ROLE_POLICY: ReadOnlyPolicy = {
+  webfetch: true,
+  websearchDenied: false,
+  mcp: true,
+}
 
 /** The part of the loaded config this module reads. */
 export interface ReadOnlyConfigView {
@@ -130,9 +149,13 @@ export function readOnlyAgentNames(
  * which HARNESSES.md rules out for bundled agents.
  */
 export function finalDeniesFor(policy: ReadOnlyPolicy): readonly string[] {
-  return policy.webfetch
-    ? ['bash', 'edit', 'task']
-    : ['bash', 'edit', 'task', 'webfetch', 'websearch']
+  return [
+    'bash',
+    'edit',
+    'task',
+    ...(policy.webfetch ? [] : ['webfetch']),
+    ...(policy.websearchDenied ? ['websearch'] : []),
+  ]
 }
 
 /** `*` any run, `?` one character, everything else literal. */
@@ -186,7 +209,7 @@ export type ReadOnlyVerdict =
 
 function allowedList(policy: ReadOnlyPolicy): string {
   const tools = policy.webfetch
-    ? [...READ_ONLY_BASE_TOOLS, 'webfetch']
+    ? [...READ_ONLY_BASE_TOOLS, ...PAGE_FETCH_TOOLS]
     : [...READ_ONLY_BASE_TOOLS]
   return policy.mcp
     ? `${tools.join(', ')}, and the MCP tools the operator granted it`
@@ -219,7 +242,9 @@ export function decideReadOnlyCall(
   const { tool } = call
   if (typeof tool === 'string') {
     if (READ_ONLY_BASE_TOOLS.includes(tool)) return { allowed: true }
-    if (policy.webfetch && tool === 'webfetch') return { allowed: true }
+    if (policy.webfetch && PAGE_FETCH_TOOLS.includes(tool)) {
+      return { allowed: true }
+    }
     if (isGrantedMcpCall(policy, tool, call)) return { allowed: true }
   }
   const name = typeof tool === 'string' ? tool : 'unknown'

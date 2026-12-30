@@ -49,7 +49,7 @@ Twenty-two of the 24 bundled dispatch-denied agents can run shell commands, so t
 
 - R10. Behaviour on the pinned 2.6.7 and the 2.4.2 floor does not change, except the grant in R2.
 - R11. The host tests pass on both the pinned host and 2.7.0. The two other 2.7.0 failures are explained and resolved.
-- R12. If the tool cannot be registered, read-only roles have no web access on that host and the user gets one diagnostic. If the enforcement in R6 cannot be installed, the emitted deny still applies and the user gets one diagnostic. A fault while deciding an `opencode_api` request for a dispatch-denied agent refuses that request.
+- R12. If the tool cannot be registered, read-only roles have no web access on that host and the user gets one diagnostic. If registering the enforcement in R6 fails, the emitted deny still applies and the user gets one diagnostic; a host with no permission hook API gets none, because every host probed (2.4.2, 2.6.7, 2.7.0) has it. A fault while deciding an `opencode_api` request for a dispatch-denied agent refuses that request.
 
 ---
 
@@ -176,7 +176,7 @@ Twenty-two of the 24 bundled dispatch-denied agents can run shell commands, so t
 - KTD6. Systematic registers its tool only when `webfetch` is absent from the host's tool registry at setup. If the registry cannot be read then, the host version from the plugin context decides. A later host that brings a native tool back gets no Systematic tool.
 - KTD7. The tool is registered as `installSearch` registers search: offered directly and kept out of the Code Mode catalog. It is removed from the requests of agents outside the fetching roles, so they carry no unused definition, and it refuses a caller outside those roles. Neither is a security requirement.
 - KTD8. The connections researcher's grant is made in the read-only policy and in its definition, so it applies on OpenCode v1 and v2. Its definition's instruction not to fetch is removed. Its `disallowedTools` entry for Pi and Claude Code is left alone; `ce:connect` runs only on OpenCode.
-- KTD9. Failures fail closed. A tool that cannot be registered leaves read-only roles without web access and raises one `degraded` diagnostic. A hook that cannot be installed raises one. A fault inside the hook refuses the `opencode_api` request it was deciding, with no diagnostic.
+- KTD9. Failures fail closed. A tool that cannot be registered leaves read-only roles without web access and raises one `degraded` diagnostic. A hook whose registration throws raises one. A fault inside the hook refuses the `opencode_api` request it was deciding, with no diagnostic.
 - KTD10. Tests branch on the pin with the existing constant pattern. A test that `connect-config.ts` cites as evidence keeps its name unless its meaning changes, and then the cite changes with it.
 
 ---
@@ -262,7 +262,7 @@ Twenty-two of the 24 bundled dispatch-denied agents can run shell commands, so t
 
 ### U3. A page-fetch tool for read-only roles
 
-- [ ] **U3**
+- [x] **U3**
 
 **Goal:** R1 to R5, and the tool part of R12.
 

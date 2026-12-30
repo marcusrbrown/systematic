@@ -429,21 +429,25 @@ describe('installRoleAccess', () => {
     expect(request.effect).toBe('deny')
   })
 
+  // A host with no hook API predates the permission the refusal is about, so
+  // there is nothing to tell the user.
   test.each([
     ['no permission domain', {}],
     ['a permission domain with no hook', { permission: {} }],
-    [
-      'a rejected registration',
-      {
-        permission: {
-          hook: async () => {
-            throw new Error('hook registry unavailable')
-          },
+  ])('a host with %s is left alone, with no diagnostic', async (_name, ctx) => {
+    const made = input(ctx)
+    await installRoleAccess(made.input)
+    expect(made.reports).toEqual([])
+  })
+
+  test('a hook that does not register gets one diagnostic', async () => {
+    const made = input({
+      permission: {
+        hook: async () => {
+          throw new Error('hook registry unavailable')
         },
       },
-    ],
-  ])('a host with %s gets one diagnostic', async (_name, ctx) => {
-    const made = input(ctx)
+    })
     await expect(
       Promise.resolve(installRoleAccess(made.input)),
     ).resolves.toBeUndefined()
@@ -459,8 +463,17 @@ describe('installRoleAccess', () => {
     expect(made.reports).toEqual([])
   })
 
-  test('the emitted deny is still planned when the hook cannot be installed', async () => {
-    const host = await setup({}, { permission: undefined })
+  test('the emitted deny is still planned when the hook does not register', async () => {
+    const host = await setup(
+      {},
+      {
+        permission: {
+          hook: async () => {
+            throw new Error('hook registry unavailable')
+          },
+        },
+      },
+    )
     const oracle = host.snapshot?.plan.agents.oracle
     expect(oracle?.config.permission).toMatchObject({ opencode_api: 'deny' })
     expect(

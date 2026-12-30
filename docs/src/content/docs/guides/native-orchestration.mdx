@@ -118,12 +118,25 @@ The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a mess
 
 ## Read-only roles
 
-`councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch`, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
+`councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, web page fetching, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
 
 The two hosts enforce this differently:
 
 - **v1** writes explicit denies for `bash`, `edit` and `task` and applies them after your overlays, so an overlay cannot bring them back. It does not use a blanket `'*': deny`. A deny list names what it blocks: any other tool the host offers stays offered, including a tool a later host version adds and every MCP tool.
 - **v2** refuses every call that is not on the role's allowlist, direct or from inside Code Mode, whatever the session's permission rules say. If the guard cannot register, the read-only agents and your seats are left out of the plan rather than run unguarded.
+
+### Fetching web pages
+
+The read-only agents (`councillor`, every seat and `connections-researcher`) fetch with the host's `webfetch` tool where the host has one. OpenCode 2.7.0 removed that tool and moved fetching into Code Mode, which these agents are refused. On such a host Systematic registers `systematic_fetch` for them. No other agent is offered it.
+
+It reads one `http` or `https` page with one `GET` and returns its text. Your `webfetch` permission rules decide which URLs, as they do for the host's tool.
+
+It does less than a browser or a script:
+
+- It follows no redirect. The result names the target, and fetching that is a new call with its own permission check.
+- It sends no `POST`, headers or body.
+- It returns text only. An HTML page is reduced to its text, so link targets and layout are lost.
+- It stops after 30 seconds, reads at most 1 MiB and cuts a long result, saying that it did.
 
 ### MCP access
 
@@ -180,7 +193,7 @@ To let one of them make a request, add a rule to its Systematic overlay that nam
 The limits:
 
 - Most of these agents have a shell and can start a host process themselves. For them this stops dispatch by habit. It is not a boundary.
-- Before 2.7.0 the host checks this route as `shell`, and 2.6.7 has it off. Systematic changes nothing there.
+- Before 2.7.0 the host checks this route as `shell`, and 2.4.2 and 2.6.7 have it off. Systematic changes nothing there.
 - A permission hook that another plugin registers after Systematic's can change the decision.
 - If the hook cannot be registered, Systematic reports it once. Only the deny rule is left, and a session allow lifts it.
 

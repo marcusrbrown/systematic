@@ -104,9 +104,10 @@ describe('which agents are read-only', () => {
 })
 
 describe('the policy per agent', () => {
-  test('the researcher has no web fetch and no MCP passthrough', () => {
+  test('the researcher may fetch web pages, and has no web search and no MCP passthrough', () => {
     expect(readOnlyPolicyOf('connections-researcher', OFF)).toEqual({
-      webfetch: false,
+      webfetch: true,
+      websearchDenied: true,
       mcp: false,
     })
   })
@@ -114,7 +115,11 @@ describe('the policy per agent', () => {
   test.each(['councillor', 'seat-a'])(
     '%s may fetch web pages and use operator-granted MCP tools',
     (name) => {
-      expect(readOnlyPolicyOf(name, ON)).toEqual({ webfetch: true, mcp: true })
+      expect(readOnlyPolicyOf(name, ON)).toEqual({
+        webfetch: true,
+        websearchDenied: false,
+        mcp: true,
+      })
     },
   )
 })
@@ -126,22 +131,27 @@ describe('finalDeniesFor', () => {
     expect([...finalDeniesFor(policy)].sort()).toEqual(['bash', 'edit', 'task'])
   })
 
-  test('the researcher is also denied web fetch and web search', () => {
+  test('the researcher is also denied web search, and keeps web fetch', () => {
     const policy = readOnlyPolicyOf('connections-researcher', OFF)
     if (policy === undefined) throw new Error('no policy')
     expect([...finalDeniesFor(policy)].sort()).toEqual([
       'bash',
       'edit',
       'task',
-      'webfetch',
       'websearch',
     ])
   })
 
+  test('a policy without web fetch denies it', () => {
+    expect(
+      finalDeniesFor({ webfetch: false, websearchDenied: false, mcp: false }),
+    ).toContain('webfetch')
+  })
+
   test('never denies every tool with a wildcard', () => {
     for (const policy of [
-      { webfetch: true, mcp: true },
-      { webfetch: false, mcp: false },
+      { webfetch: true, websearchDenied: false, mcp: true },
+      { webfetch: false, websearchDenied: true, mcp: false },
     ]) {
       expect(finalDeniesFor(policy)).not.toContain('*')
     }
@@ -335,8 +345,8 @@ describe('grantsTool', () => {
 })
 
 describe('decideReadOnlyCall', () => {
-  const oracle = { webfetch: true, mcp: true }
-  const researcher = { webfetch: false, mcp: false }
+  const oracle = { webfetch: true, websearchDenied: false, mcp: true }
+  const researcher = { webfetch: true, websearchDenied: true, mcp: false }
 
   test.each([...READ_ONLY_BASE_TOOLS])('lets a role call %s', (tool) => {
     expect(decideReadOnlyCall('oracle', oracle, { tool })).toEqual({
@@ -344,16 +354,32 @@ describe('decideReadOnlyCall', () => {
     })
   })
 
-  test('lets a role fetch a web page and the researcher not', () => {
-    expect(decideReadOnlyCall('oracle', oracle, { tool: 'webfetch' })).toEqual({
-      allowed: true,
-    })
-    expect(
-      decideReadOnlyCall('connections-researcher', researcher, {
-        tool: 'webfetch',
-      }).allowed,
-    ).toBe(false)
-  })
+  test.each(['webfetch', 'systematic_fetch'])(
+    'lets a role and the researcher fetch a web page with %s',
+    (tool) => {
+      expect(decideReadOnlyCall('oracle', oracle, { tool })).toEqual({
+        allowed: true,
+      })
+      expect(
+        decideReadOnlyCall('connections-researcher', researcher, { tool }),
+      ).toEqual({ allowed: true })
+    },
+  )
+
+  test.each(['webfetch', 'systematic_fetch'])(
+    'refuses %s under a policy without web fetch, and does not name it',
+    (tool) => {
+      const verdict = decideReadOnlyCall(
+        'oracle',
+        { webfetch: false, websearchDenied: false, mcp: false },
+        { tool },
+      )
+      expect(verdict.allowed).toBe(false)
+      if (!verdict.allowed) {
+        expect(verdict.message).not.toContain('systematic_skill, webfetch')
+      }
+    },
+  )
 
   test.each([
     'shell',

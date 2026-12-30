@@ -957,13 +957,6 @@ describe('the class of every v2 diagnostic', () => {
       keeps: ['skills directory', 'not allowed without asking'],
     },
     {
-      name: 'a host with no permission hook for the host API refusal',
-      raise: () => roleAccess({}),
-      noticeClass: 'degraded',
-      kind: 'host-api-refusal-unavailable',
-      keeps: ['host API', 'session allow'],
-    },
-    {
       name: 'a host API refusal hook that did not register',
       raise: () =>
         roleAccess({

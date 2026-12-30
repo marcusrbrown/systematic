@@ -257,9 +257,9 @@ describe('setupOpenCodeV2', () => {
     delete (without.ctx as unknown as { permission?: unknown }).permission
     await setupOpenCodeV2(without.ctx, deps())
     expect(without.transforms.length).toBeGreaterThan(0)
-    expect(errorMessages()).toHaveLength(2)
+    // The host API refusal says nothing on a host with no permission hook.
+    expect(errorMessages()).toHaveLength(1)
     expect(errorMessages()[0]).toContain('no permission or tool hook')
-    expect(errorMessages()[1]).toContain('host API refusal')
   })
 
   test('builds the bootstrap content once when bootstrap is enabled', async () => {
