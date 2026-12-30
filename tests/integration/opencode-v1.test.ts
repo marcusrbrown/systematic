@@ -467,6 +467,48 @@ describe.skipIf(!isOpencodeAvailable() || process.platform === 'win32')(
       TIMEOUT_MS,
     )
 
+    // Read over the server's API: `debug config` cuts a piped stdout short on a
+    // config this large.
+    test(
+      'a user overlay written as provider/model#variant reaches the host config as a separate model and variant',
+      async () => {
+        const { pluginUrl } = extractPackagedPlugin(fixture)
+        const project = fs.realpathSync(fixture.projectDir)
+        // Model overlays are read from user-level config.
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify({
+            agents: {
+              'repo-research-analyst': {
+                model: `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}#high`,
+              },
+            },
+          }),
+        )
+        const server = await startOpencodeServer(
+          fixture,
+          JSON.stringify({ plugin: [pluginUrl] }),
+        )
+        try {
+          const client = createOpencodeClient({
+            baseUrl: server.url,
+            directory: project,
+          })
+
+          const resolved = await client.config.get({ directory: project })
+
+          const agent = resolved.data?.agent?.['repo-research-analyst']
+          expect({ model: agent?.model, variant: agent?.variant }).toEqual({
+            model: `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}`,
+            variant: 'high',
+          })
+        } finally {
+          await server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
     // Delivery only: a paced repeat could not arrive for 8 s, so the unit tests
     // own "once". `serve` is not an interactive screen, so the line stays on
     // standard error. An attached client gets the toast from the event stream. The host's own
