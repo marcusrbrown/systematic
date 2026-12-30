@@ -1,7 +1,7 @@
 ---
 title: Release notes narrative CI automation architecture
 date: 2026-05-23
-last_updated: 2026-12-05
+last_updated: 2026-12-29
 category: best-practices
 module: release-pipeline
 problem_type: best_practice
@@ -53,7 +53,7 @@ The narrative runs in its own workflow, triggered by the `release: published` ev
 
 .github/workflows/release-notes.yaml (release: published, or workflow_dispatch with a tag)
   └─ narrate job (contents: read + actions: write; references no secrets, uses github.token)
-      ├─ check release author (vars.RELEASE_AUTHOR_LOGIN || 'systematic-release[bot]'); mismatch ends cleanly
+      ├─ check release author (vars.RELEASE_AUTHOR_LOGIN || 'systematic-release[bot]'); mismatch ends cleanly on release, fails on dispatch
       ├─ validate tag shape (and, on dispatch, an existing published release)
       ├─ checkout (persist-credentials: false)
       ├─ scripts/dispatch-release-notes.sh "$TAG":
@@ -70,7 +70,7 @@ The narrative runs in its own workflow, triggered by the `release: published` ev
       │   ├─ timeout 3000 gh run watch $RUN_ID   ← no --exit-status; the outcome comes from the run conclusion
       │   ├─ fetch conclusion + log (ANSI-stripped); security checks
       │   └─ re-read release body: exit 0 only if it starts with ## What's new
-      └─ gh workflow run docs.yaml --ref main -f tag="$TAG"   ← only if the script exited 0
+      └─ gh workflow run docs.yaml --ref main -f tag="$LATEST"   ← latest release, not $TAG; only if the script exited 0
 
 fro-bot.yaml (workflow_dispatch, mode=release-notes; two jobs)
   ├─ fro-bot job (github.token, read-only; no PAT)
@@ -263,7 +263,7 @@ If this throws `ReferenceError: VAR is not defined`, the YAML has a Lodash colli
 - **Recovering from `verify-mismatch`.** The edit landed but the body differs from the candidate, and a retry would treat a body that starts with the marker as already narrated. Reset the body to the committed CHANGELOG entry for that version, then dispatch Release Notes for the tag.
 - **Expired candidate.** The artifact is kept one day. An apply-only re-run after expiry fails with `candidate-missing`; recovery is a fresh Release Notes dispatch.
 - **PAT rotation.** If `FRO_BOT_PAT` is rotated while a release is in flight, the `apply` step fails with `edit-failed` (`gh` stderr is not logged), the child run concludes `failure`, and the dispatcher exits 2, so the `release-notes.yaml` run goes red. The operator restores the token and dispatches Release Notes again; the release still has its committed body, so the retry applies normally. No leaked-token incident response is defined here; that belongs in a separate security runbook.
-- **Release author gate.** `release-notes.yaml` only acts on releases authored by `vars.RELEASE_AUTHOR_LOGIN` (default `systematic-release[bot]`); any other author ends the run cleanly with a notice and no dispatch. Releases are created by the dedicated release App, not a personal or shared bot account. A manual dispatch is for re-narrating an existing published tag and is validated against the tag shape and the release's draft/prerelease state.
+- **Release author gate.** `release-notes.yaml` only acts on releases authored by `vars.RELEASE_AUTHOR_LOGIN` (default `systematic-release[bot]`); on a `release` event any other author ends the run cleanly with a notice and no dispatch, while on a manual dispatch it fails the job. Releases are created by the dedicated release App, not a personal or shared bot account. A manual dispatch is for re-narrating an existing published tag and is validated against the tag shape, the release's draft/prerelease state and its author.
 - **GitHub Actions conclusion taxonomy drift.** New conclusion values added by GitHub fall into the forward-compat default branch with `::error::narrative-not-applied` and exit 2. Tighten the classifier when a new value appears in production logs.
 
 ## Related
