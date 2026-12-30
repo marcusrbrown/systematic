@@ -239,15 +239,18 @@ interface V1Host {
 const ASKER = 'probe-asker'
 
 /**
- * A prompt carrying this text is held before the host stores it, until the test
- * writes the release file beside the plugin (or 30 s pass).
+ * A prompt carrying this text is held before the host stores it. The plugin
+ * writes the entered file beside itself once it holds the prompt, and lets go
+ * when the test writes the release file (or 30 s pass).
  */
 const SLOW_START = 'CC-SLOW-START'
+const SLOW_START_ENTERED = 'slow-start.entered'
 const SLOW_START_RELEASE = 'slow-start.release'
-const SLOW_START_PLUGIN = `import { existsSync } from 'node:fs'
+const SLOW_START_PLUGIN = `import { existsSync, writeFileSync } from 'node:fs'
 export default async () => ({
   'chat.message': async (_input, output) => {
     if (!JSON.stringify(output.parts).includes('${SLOW_START}')) return
+    writeFileSync(new URL('./${SLOW_START_ENTERED}', import.meta.url), '')
     const release = new URL('./${SLOW_START_RELEASE}', import.meta.url)
     for (let i = 0; i < 3000 && !existsSync(release); i++) {
       await new Promise((resolve) => setTimeout(resolve, 10))
@@ -868,6 +871,12 @@ if (HOST === 'v1') {
               parts: [{ type: 'text', text: `${CHILD_BRIEF} ${SLOW_START}` }],
             },
           })
+          // Without this the cancel and abort could reach the host first.
+          await waitFor(
+            () => fs.existsSync(path.join(host.directory, SLOW_START_ENTERED)),
+            'the plugin to hold the child prompt',
+            10_000,
+          )
           expect(await control.cancel(parentID, childID)).toBe(
             'Cancel: the child is not running, so there is nothing to cancel. (idle)',
           )
