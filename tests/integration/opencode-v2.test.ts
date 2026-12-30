@@ -2704,7 +2704,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     describe('the host API route from a script', () => {
       const API_SCRIPT = `
         const call = async (route, init) => {
-          try { return 'status ' + (await fetch('opencode:///api/' + route, init)).status } catch (e) { return String(e).slice(0, 300) }
+          try { return 'status ' + (await fetch('opencode:///api/' + route, init)).status } catch (e) { return String(e).slice(0, 600) }
         }
         return {
           post: await call('session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'host-api-probe' }) }),
@@ -2793,7 +2793,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       const packedPlugin = () => extractPackagedPlugin(fixture, HOST).pluginSpec
 
       const refusalOf = (agent: string) =>
-        `is not available to the ${agent} agent: it may not start or control other agents.`
+        `is not available to the ${agent} agent. An operator can allow it with a Systematic permission rule for opencode_api; a session allow does not.`
 
       describe.skipIf(!HOST_CHECKS_OPENCODE_API)(
         'on a host that checks it as opencode_api',

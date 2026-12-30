@@ -114,7 +114,7 @@ function refuseHostApi(
       const { resources } = request
       if (allowsEveryResource(rules, resources)) return
       request.effect = 'deny'
-      request.message = `The host API request "${resources.join(', ')}" is not available to the ${agent} agent: it may not start or control other agents.`
+      request.message = `The host API request "${resources.join(', ')}" is not available to the ${agent} agent. An operator can allow it with a Systematic permission rule for opencode_api; a session allow does not.`
     } catch {
       if (deciding) request.effect = 'deny'
     }
@@ -123,13 +123,13 @@ function refuseHostApi(
 
 function notInstalled(report: Parameters<V2Installer>[0]['report']): void {
   report(
-    'the host API refusal could not be installed; agents that may not dispatch are denied the host API by a permission rule only, which a session allow lifts',
+    'the host API refusal could not be installed; agents that may not dispatch are denied the host API by a permission rule only, which a session allow or a blanket overlay allow lifts',
     diagnosticNotice(
       'degraded',
       'host-api-refusal-unavailable',
       'host API',
       undefined,
-      'The host API refusal is not installed; a session allow lifts the deny rule.',
+      'The host API refusal is not installed; a session allow or a blanket overlay allow lifts the deny rule.',
     ),
   )
 }

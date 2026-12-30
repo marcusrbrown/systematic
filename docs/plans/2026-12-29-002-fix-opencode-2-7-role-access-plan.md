@@ -1,7 +1,7 @@
 ---
 title: "fix: Keep role web access and close the host API route on OpenCode 2.7.0"
 type: fix
-status: active
+status: completed
 date: 2026-12-29
 ---
 

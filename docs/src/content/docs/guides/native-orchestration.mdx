@@ -195,7 +195,7 @@ The limits:
 - Most of these agents have a shell and can start a host process themselves. For them this stops dispatch by habit. It is not a boundary.
 - Before 2.7.0 the host checks this route as `shell`, and 2.4.2 and 2.6.7 have it off. Systematic changes nothing there.
 - A permission hook that another plugin registers after Systematic's can change the decision.
-- If the hook cannot be registered, Systematic reports it once. Only the deny rule is left, and a session allow lifts it.
+- If the hook cannot be registered, Systematic reports it once. Only the deny rule is left, and a session allow or a blanket overlay allow lifts it.
 
 ## Writer roles and dispatch
 

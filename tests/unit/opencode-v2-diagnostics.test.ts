@@ -964,7 +964,7 @@ describe('the class of every v2 diagnostic', () => {
         }),
       noticeClass: 'degraded',
       kind: 'host-api-refusal-unavailable',
-      keeps: ['host API', 'session allow'],
+      keeps: ['host API', 'session allow', 'blanket overlay allow'],
     },
     {
       name: 'systematic_search already taken',
