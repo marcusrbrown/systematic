@@ -74,9 +74,20 @@ const modelSchema = z
   .nullable()
   .meta({
     description:
-      'Model identifier in provider/model format, or null to inherit parent model',
-    examples: ['anthropic/claude-sonnet-5-5', null],
+      'Model identifier in provider/model format, or null to inherit parent model. `provider/model#variant` means the same as a separate `variant`; a suffix that is malformed, or beside a separate `variant`, is ignored and reported.',
+    examples: [
+      'anthropic/claude-sonnet-5-5',
+      'anthropic/claude-opus-5-5#high',
+      null,
+    ],
   })
+
+// The `pi` block has no `variant`, so its `model` describes a suffix its own way.
+const piModelSchema = modelSchema.meta({
+  description:
+    'Model identifier in provider/model format, or null to inherit parent model. Pi takes no variant, so a `#variant` suffix here is ignored and reported.',
+  examples: ['anthropic/claude-sonnet-5-5', null],
+})
 
 const MAX_VARIANT_LENGTH = 128
 
@@ -278,7 +289,7 @@ const OpencodeHarnessBlockSchema = z
 
 const PiHarnessBlockSchema = z
   .object({
-    model: trustProtected(modelSchema).optional(),
+    model: trustProtected(piModelSchema).optional(),
     thinking: trustProtected(piSubagentsThinkingSchema).optional(),
   })
   .strict()
@@ -709,8 +720,8 @@ const CouncilSeatSchema = z
       )
       .meta({
         description:
-          'The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits.',
-        examples: ['anthropic/claude-opus-5-5'],
+          'The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits. `provider/model#variant` means the same as a separate `variant`; a suffix that is malformed, or beside a separate `variant`, is ignored and reported.',
+        examples: ['anthropic/claude-opus-5-5', 'openai/gpt-6-astra#high'],
       }),
     variant: z
       .string()

@@ -123,6 +123,25 @@ Any `agents.<name>` or `categories.<category>` overlay, in a profile or in base 
 
 The [configuration reference](/systematic/reference/configuration/#per-harness-routing-blocks) has the precedence order and the `model: null` rules.
 
+## Model and Variant in One String
+
+The `model` of an agent or category overlay, a profile entry, an `opencode` block or a council seat may be written `provider/model#variant`. It means the same as `"model": "provider/model"` with `"variant": "variant"` on that entry, and the separate fields work too. The provider ends at the first `/`, and the variant starts at the first `#` after it.
+
+```jsonc title="~/.config/opencode/systematic.json"
+{
+  "agents": {
+    "correctness-reviewer": { "model": "anthropic/claude-opus-5-5#high" }
+  }
+}
+```
+
+- **A suffix beside a `variant` on the same entry** is ignored: the `variant` applies, and Systematic reports it. A different `variant` in the `opencode` block or in a more specific layer is not a mistake, and wins as it does over a separate field.
+- **A malformed suffix** (empty, holding a second `#`, or longer than 128 characters) is dropped, the model is kept, and Systematic reports it. A value with no readable model, such as `provider/#high`, is left as written and reported, and does not route.
+- **On Pi** there is no variant. A suffix on the shared `model` is dropped without a report. A suffix written inside a `pi` block is dropped and reported. Neither changes `thinking`.
+- **A project config cannot set a model** in its own `agents` or `categories`, in either form. A profile that a repository defines under the [opt-in](#letting-a-repository-suggest-its-own-profiles) takes both forms, and stays advisory.
+
+`systematic config show` prints the resolved model and variant separately, and prints a config file's own text as written.
+
 ## Migrating Pi Subagents Thinking
 
 `pi_subagents.<name>.thinking` is deprecated in favour of `agents.<name>.pi.thinking` (and the category form). Move the value into the `pi` block:

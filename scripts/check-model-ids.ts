@@ -198,7 +198,7 @@ export interface Occurrence {
   provider: string
   model: string
   variant?: string
-  /** The token as written, including `+variant`. */
+  /** The token as written, including `+variant` or `#variant`. */
   raw: string
   file: string
   line: number
@@ -213,10 +213,11 @@ export interface Occurrence {
 }
 
 // Provider, then the model after the first `/` (which may itself contain `/`,
-// as in `openrouter/anthropic/...`), then an optional `+variant`. Model parts
-// end on a letter, digit or underscore so sentence punctuation is not taken.
+// as in `openrouter/anthropic/...`), then an optional variant: `+variant` as
+// prose writes it, or `#variant` as a config value does. Model parts end on a
+// letter, digit or underscore so sentence punctuation is not taken.
 const SEGMENT = '[A-Za-z0-9](?:[\\w.:@-]*\\w)?'
-const TOKEN_BODY = `([a-z0-9][a-z0-9_-]*)\\/(${SEGMENT}(?:\\/${SEGMENT})*)(?:\\+([A-Za-z][\\w-]*))?`
+const TOKEN_BODY = `([a-z0-9][a-z0-9_-]*)\\/(${SEGMENT}(?:\\/${SEGMENT})*)(?:[+#]([A-Za-z][\\w-]*))?`
 // In prose the lookbehind keeps path segments, URLs and `a/b/c` tails out.
 const TOKEN_PATTERN = new RegExp(`(?<![\\w@./:~+-])${TOKEN_BODY}`, 'g')
 // A JSON `model` value must be exactly one token.
@@ -224,8 +225,8 @@ const TOKEN_WHOLE = new RegExp(`^${TOKEN_BODY}$`)
 // What may not directly follow a token in prose: a character the pattern left
 // unconsumed that would make it a longer, different token. Sentence
 // punctuation (a `.` or `:` before a space) is fine.
-const STRAY_AFTER = /^(?:[-+@/]|[.:]\w)/
-const STRAY_RUN = /^[\w.:@+/-]*/
+const STRAY_AFTER = /^(?:[-+@/#]|[.:]\w)/
+const STRAY_RUN = /^[\w.:@+/#-]*/
 
 function lineOf(text: string, offset: number): number {
   let line = 1
@@ -376,7 +377,8 @@ function applyJsonModelValues(
 }
 
 /**
- * Every `provider/model[+variant]` token whose provider is in `providers`.
+ * Every `provider/model[+variant|#variant]` token whose provider is in
+ * `providers`.
  * Every occurrence is reported; dedup is the caller's concern. A token must be
  * complete: stray characters after it make it malformed instead of letting its
  * valid prefix pass. In `.json` and `.jsonc` files a `model` value is checked
