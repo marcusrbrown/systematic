@@ -4,6 +4,39 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.48.0](https://github.com/marcusrbrown/systematic/compare/v3.47.0...v3.48.0) (2026-12-30)
+
+### Features
+
+* **config:** accept [provider/model#variant](https://github.com/provider/model/issues/variant) wherever a model is set ([#1879](https://github.com/marcusrbrown/systematic/issues/1879)) ([7651776](https://github.com/marcusrbrown/systematic/commit/765177651685a9bebc15c9441eec9b3970e4d708))
+
+### Bug Fixes
+
+* **skills:** list pipeline-invocation and validator-template in ce:review's reference files ([#1877](https://github.com/marcusrbrown/systematic/issues/1877)) ([c3124e5](https://github.com/marcusrbrown/systematic/commit/c3124e50330cab4154cbb2522c9a7f935cd778bf))
+* **skills:** open a new pull request after creating a branch, not the starting branch's ([#1867](https://github.com/marcusrbrown/systematic/issues/1867)) ([6603229](https://github.com/marcusrbrown/systematic/commit/6603229dc85ed9459c1f774a2e63929d6a78ef9a))
+
+### Documentation
+
+* **harnesses:** move the CI-observed OpenCode v2 rows to 2.6.7 ([#1866](https://github.com/marcusrbrown/systematic/issues/1866)) ([ab818eb](https://github.com/marcusrbrown/systematic/commit/ab818eb49809bb29367ef303a8a27a41ba4a7181))
+* **solutions:** correct five learnings and two record lines ([#1876](https://github.com/marcusrbrown/systematic/issues/1876)) ([13310c1](https://github.com/marcusrbrown/systematic/commit/13310c107cb1b5ab4f47c86d678c040cbf5051c6))
+
+### Tests
+
+* give four CPU-bound unit tests an explicit 30 s limit ([#1862](https://github.com/marcusrbrown/systematic/issues/1862)) ([2039e7b](https://github.com/marcusrbrown/systematic/commit/2039e7b82fe0f158ad28238f41bd61021a40cf77))
+* handle a null exitCode from Bun.spawnSync ([#1873](https://github.com/marcusrbrown/systematic/issues/1873)) ([0e2b3e0](https://github.com/marcusrbrown/systematic/commit/0e2b3e0df47b6f90466f219d6a20be147f15faa8))
+
+### Continuous Integration
+
+* **release:** start Renovate in fro-bot/agent after a release ([#1881](https://github.com/marcusrbrown/systematic/issues/1881)) ([4f163a2](https://github.com/marcusrbrown/systematic/commit/4f163a2383211a32cafa5d91177e08588c9cae97))
+
+### Miscellaneous Chores
+
+* **deps:** maintain lockfiles ([#1871](https://github.com/marcusrbrown/systematic/issues/1871)) ([b2026fa](https://github.com/marcusrbrown/systematic/commit/b2026fa62b82b0e3fcc8e67d60edac6db17c1173))
+* **deps:** update bfra-me/.github to v4.53.0 ([#1863](https://github.com/marcusrbrown/systematic/issues/1863)) ([2a30d17](https://github.com/marcusrbrown/systematic/commit/2a30d17f4b19b5bfc61548d55cfa1c4ffac8e9cd))
+* **deps:** update dependency @biomejs/biome to v2.6.12 ([#1855](https://github.com/marcusrbrown/systematic/issues/1855)) ([b1ea7b5](https://github.com/marcusrbrown/systematic/commit/b1ea7b5eda6f556e0191ae4c25674a6942598342))
+* **deps:** update fro-bot/agent to v0.172.0 ([#1861](https://github.com/marcusrbrown/systematic/issues/1861)) ([a4b9e05](https://github.com/marcusrbrown/systematic/commit/a4b9e05c13156dffc8ccb380ca11cd084fd557a3))
+* **dev:** update dependency typebox to v1.4.12 ([#1853](https://github.com/marcusrbrown/systematic/issues/1853)) ([a8866c6](https://github.com/marcusrbrown/systematic/commit/a8866c629a8f45b90ab757ea72f8d8542dc04516))
+
 ## [3.47.0](https://github.com/marcusrbrown/systematic/compare/v3.46.1...v3.47.0) (2026-12-27)
 
 ### Features
