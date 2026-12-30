@@ -14,6 +14,7 @@ import {
   BootstrapSchema,
   CategoryOverlaySchema,
   createSystematicConfigSchema,
+  parseModelString,
   SECURITY_OVERLAY_FIELDS,
   SystematicConfigSchema,
   validateConfig,
@@ -2001,5 +2002,62 @@ describe('back-compat: existing config shapes (R13/R14, Unit 1 scope)', () => {
     })
     expect(result.data.profiles).toEqual({})
     expect(Object.hasOwn(result.data, 'profile')).toBe(false)
+  })
+})
+
+describe('parseModelString', () => {
+  test('splits provider/model#variant into the pair', () => {
+    expect(parseModelString('anthropic/claude-opus-5-6#xhigh')).toEqual({
+      kind: 'pair',
+      model: 'anthropic/claude-opus-5-6',
+      variant: 'xhigh',
+    })
+  })
+
+  test('keeps a further "/" in the model id', () => {
+    expect(parseModelString('openrouter/anthropic/claude-x#high')).toEqual({
+      kind: 'pair',
+      model: 'openrouter/anthropic/claude-x',
+      variant: 'high',
+    })
+  })
+
+  test('leaves a string with no "#" as it is', () => {
+    expect(parseModelString('openrouter/anthropic/claude-x')).toEqual({
+      kind: 'bare',
+      model: 'openrouter/anthropic/claude-x',
+    })
+  })
+
+  test('accepts a variant of 128 characters', () => {
+    const variant = 'v'.repeat(128)
+    expect(parseModelString(`p/m#${variant}`)).toEqual({
+      kind: 'pair',
+      model: 'p/m',
+      variant,
+    })
+  })
+
+  test.each([
+    ['an empty variant', 'p/m#', 'p/m', /empty/],
+    ['a second "#"', 'a/b#c#d', 'a/b', /second "#"/],
+    ['two "#" in a row', 'a/b##', 'a/b', /second "#"/],
+    ['a variant over 128', `p/m#${'v'.repeat(129)}`, 'p/m', /128/],
+  ])('keeps the model and names the problem for %s', (_, value, model, why) => {
+    const parsed = parseModelString(value)
+
+    expect(parsed).toMatchObject({ kind: 'bad-suffix', model })
+    expect(parsed.kind === 'bad-suffix' && parsed.reason).toMatch(why)
+  })
+
+  test.each([
+    ['an empty model id', 'a/#high'],
+    ['an empty model id and variant', 'p/#'],
+    ['a "#" in the provider', 'a#b/c'],
+    ['a "#" in the provider and a suffix', 'a#b/c#v'],
+    ['no provider', '/m#v'],
+    ['no "/"', 'model#v'],
+  ])('reads no model from %s', (_, value) => {
+    expect(parseModelString(value).kind).toBe('unreadable')
   })
 })

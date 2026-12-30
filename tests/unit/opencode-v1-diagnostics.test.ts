@@ -1130,6 +1130,7 @@ const projectField =
 const LONG_SOURCE = 'team-decision-records-and-runbooks'
 const LONG_SKILL = 'compound-docs-retrospective-helper'
 const LONG_AGENT = 'compound-engineering:review:security-sentinel'
+const LONG_MODEL = 'openrouter/anthropic/claude-sonnet-5-5-thinking'
 
 const longestName = (names: readonly string[]) =>
   [...names].sort((a, b) => b.length - a.length)[0] ?? ''
@@ -1229,6 +1230,31 @@ const TEMPLATE_CASES: readonly TemplateCase[] = [
     raise: (paths) => loadWith(paths, { project: { workflow_guard: true } }),
     keeps: ['workflow_guard', 'systematic.jsonc', 'Delete it'],
   },
+  ...(
+    [
+      ['model-suffix-invalid', { model: `${LONG_MODEL}#a#b` }, 'second "#"'],
+      [
+        'model-variant-doubled',
+        { model: `${LONG_MODEL}#high`, variant: 'low' },
+        'separate `variant`',
+      ],
+      [
+        'model-string-unreadable',
+        { model: 'openrouter/#high' },
+        'left as written',
+      ],
+      ['model-suffix-pi', { pi: { model: `${LONG_MODEL}#high` } }, 'Pi'],
+    ] as const
+  ).map(
+    ([kind, overlay, outcome]): TemplateCase => ({
+      kind,
+      raise: (paths) =>
+        loadWith(paths, {
+          user: { agents: { 'agent-native-reviewer': overlay } },
+        }),
+      keeps: ['agents.agent-native-reviewer.', outcome],
+    }),
+  ),
   {
     kind: 'project-config-skipped',
     raise: (paths) =>
@@ -1477,6 +1503,10 @@ describe('the toast of every shared and v1 diagnostic', () => {
       [
         'agent-definition-replaced',
         'harness-profile-unreadable',
+        'model-string-unreadable',
+        'model-suffix-invalid',
+        'model-suffix-pi',
+        'model-variant-doubled',
         'permission-order-not-kept',
         'profile-fallback',
         'profile-missing',

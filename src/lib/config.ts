@@ -18,6 +18,7 @@ import {
 } from './config-protected-fields.js'
 import {
   PI_SUBAGENTS_PROTECTED_FIELDS,
+  parseModelString,
   SECURITY_OVERLAY_FIELDS,
   type SketcherTools,
   SystematicConfigSchema,
@@ -1119,13 +1120,15 @@ function loadConfigSource(input: ConfigSourceLoadInput): LoadedConfigSource {
     // higher-priority empty config does NOT override a lower-priority explicit
     // setting). The schema's defaults are applied by the merge layer via
     // DEFAULT_CONFIG at the top of the spread chain.
+    // Model strings are split here, per file, so merging sees `model` and
+    // `variant` as separate fields.
     return {
       metadata: { kind: trust, presence: 'present' },
       source: {
         kind: 'file',
         layer,
         canonicalPath: resolveConfigSourcePath(filePath),
-        config: configWithoutSearch,
+        config: splitModelStrings(configWithoutSearch, filePath, warningSink),
         path: filePath,
         protectedFields,
         removedKeys: REMOVED_CONFIG_KEYS.filter((key) =>
@@ -1146,6 +1149,194 @@ function loadConfigSource(input: ConfigSourceLoadInput): LoadedConfigSource {
       failure: reason,
     }
   }
+}
+
+interface ModelStringMistake {
+  readonly kind:
+    | 'model-suffix-invalid'
+    | 'model-variant-doubled'
+    | 'model-string-unreadable'
+    | 'model-suffix-pi'
+  /** The written path of the `model` field. */
+  readonly entry: string
+  readonly value: string
+  /** What is wrong and what is used instead. */
+  readonly outcome: string
+}
+
+type ModelStringReporter = (mistake: ModelStringMistake) => void
+
+function createModelStringReporter(
+  filePath: string,
+  warningSink: DiagnosticReporter,
+): ModelStringReporter {
+  const file = resolveConfigSourcePath(filePath)
+  const safePath = sanitizeDiagnosticText(filePath)
+  return ({ kind, entry, value, outcome }) => {
+    const safeEntry = sanitizeDiagnosticText(entry)
+    warningSink(
+      `[systematic] \`${safeEntry}\` in config (${safePath}) is "${sanitizeDiagnosticText(value)}": ${outcome}.`,
+      diagnosticNotice(
+        'fixable',
+        kind,
+        entry,
+        file,
+        // A long value or path would push the outcome out of a toast.
+        `\`${safeEntry}\`: ${outcome}. File: ${safePath}`,
+      ),
+    )
+  }
+}
+
+/**
+ * One written object's `model: provider/model#variant` as `model` and
+ * `variant`. A mistake is reported and never removes a setting. Returns
+ * `written` itself when nothing changes.
+ */
+function splitWrittenModel(
+  written: Record<string, unknown>,
+  at: string,
+  report: ModelStringReporter,
+): Record<string, unknown> {
+  const value = written.model
+  if (typeof value !== 'string') return written
+  const parsed = parseModelString(value)
+  const entry = `${at}.model`
+  switch (parsed.kind) {
+    case 'bare':
+      return written
+    case 'unreadable':
+      report({
+        kind: 'model-string-unreadable',
+        entry,
+        value,
+        outcome: `${parsed.reason}, so it is left as written and will not route`,
+      })
+      return written
+    case 'bad-suffix':
+      report({
+        kind: 'model-suffix-invalid',
+        entry,
+        value,
+        outcome: `${parsed.reason}, so the suffix is ignored`,
+      })
+      return { ...written, model: parsed.model }
+    case 'pair':
+      if (Object.hasOwn(written, 'variant')) {
+        report({
+          kind: 'model-variant-doubled',
+          entry,
+          value,
+          outcome:
+            'it sits beside a separate `variant`, so the suffix is ignored',
+        })
+        return { ...written, model: parsed.model }
+      }
+      return { ...written, model: parsed.model, variant: parsed.variant }
+  }
+}
+
+/** Pi has no variant, so any suffix in a `pi` block is dropped and reported. */
+function dropPiModelSuffix(
+  block: Record<string, unknown>,
+  at: string,
+  report: ModelStringReporter,
+): Record<string, unknown> {
+  const value = block.model
+  if (typeof value !== 'string') return block
+  const parsed = parseModelString(value)
+  const entry = `${at}.model`
+  switch (parsed.kind) {
+    case 'bare':
+      return block
+    case 'unreadable':
+      report({
+        kind: 'model-string-unreadable',
+        entry,
+        value,
+        outcome: `${parsed.reason}, so it is left as written and will not route`,
+      })
+      return block
+    case 'bad-suffix':
+    case 'pair':
+      report({
+        kind: 'model-suffix-pi',
+        entry,
+        value,
+        outcome: 'Pi takes no variant, so the suffix is ignored',
+      })
+      return { ...block, model: parsed.model }
+  }
+}
+
+function splitOverlayEntry(
+  entry: unknown,
+  at: string,
+  report: ModelStringReporter,
+): unknown {
+  if (!isRecord(entry)) return entry
+  let result = splitWrittenModel(entry, at, report)
+  if (isRecord(entry.opencode)) {
+    const block = splitWrittenModel(entry.opencode, `${at}.opencode`, report)
+    if (block !== entry.opencode) result = { ...result, opencode: block }
+  }
+  if (isRecord(entry.pi)) {
+    const block = dropPiModelSuffix(entry.pi, `${at}.pi`, report)
+    if (block !== entry.pi) result = { ...result, pi: block }
+  }
+  return result
+}
+
+/** `value` with each entry passed through `split`; `value` itself if none changes. */
+function mapEntries(
+  value: unknown,
+  split: (entry: unknown, key: string) => unknown,
+): unknown {
+  if (!isRecord(value)) return value
+  let changed = false
+  const entries = Object.entries(value).map(([key, entry]) => {
+    const next = split(entry, key)
+    changed ||= next !== entry
+    return [key, next] as const
+  })
+  return changed ? Object.fromEntries(entries) : value
+}
+
+/** The `agents` and `categories` maps of a config or of a profile bundle. */
+function splitOverlayMaps(
+  holder: Record<string, unknown>,
+  prefix: string,
+  report: ModelStringReporter,
+): Record<string, unknown> {
+  let result = holder
+  for (const mapKey of ['agents', 'categories'] as const) {
+    const map = mapEntries(holder[mapKey], (entry, key) =>
+      splitOverlayEntry(entry, `${prefix}${mapKey}.${key}`, report),
+    )
+    if (map !== holder[mapKey]) result = { ...result, [mapKey]: map }
+  }
+  return result
+}
+
+/**
+ * A validated file with every overlay, profile and host-block model string
+ * split. The same object when no model string holds `#`.
+ */
+function splitModelStrings(
+  config: RawSystematicConfig,
+  filePath: string,
+  warningSink: DiagnosticReporter,
+): RawSystematicConfig {
+  const report = createModelStringReporter(filePath, warningSink)
+  const holder = config as Record<string, unknown>
+  let result = splitOverlayMaps(holder, '', report)
+  const profiles = mapEntries(holder.profiles, (bundle, name) =>
+    isRecord(bundle)
+      ? splitOverlayMaps(bundle, `profiles.${name}.`, report)
+      : bundle,
+  )
+  if (profiles !== holder.profiles) result = { ...result, profiles }
+  return result as RawSystematicConfig
 }
 
 /**

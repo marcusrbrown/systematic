@@ -78,10 +78,66 @@ const modelSchema = z
     examples: ['anthropic/claude-sonnet-5-5', null],
   })
 
+const MAX_VARIANT_LENGTH = 128
+
+/** A model string read as OpenCode v2 reads `provider/model#variant`. */
+export type ParsedModelString =
+  | { readonly kind: 'bare'; readonly model: string }
+  | {
+      readonly kind: 'pair'
+      readonly model: string
+      readonly variant: string
+    }
+  | {
+      readonly kind: 'bad-suffix'
+      readonly model: string
+      readonly reason: string
+    }
+  | { readonly kind: 'unreadable'; readonly reason: string }
+
+/**
+ * The only reader of `#` in a model string. The provider ends at the first `/`,
+ * the variant starts at the first `#` after it, the model id may hold more `/`,
+ * and no part is empty or holds `#`. A string with no `#` is returned as is.
+ */
+export function parseModelString(value: string): ParsedModelString {
+  if (!value.includes('#')) return { kind: 'bare', model: value }
+  const providerEnd = value.indexOf('/')
+  if (providerEnd <= 0) {
+    return { kind: 'unreadable', reason: 'there is no provider before "/"' }
+  }
+  if (value.slice(0, providerEnd).includes('#')) {
+    return { kind: 'unreadable', reason: 'the provider contains "#"' }
+  }
+  const variantStart = value.indexOf('#', providerEnd + 1)
+  if (variantStart === providerEnd + 1) {
+    return { kind: 'unreadable', reason: 'the model id before "#" is empty' }
+  }
+  // The provider holds no `#` and `value` does, so one follows the `/`.
+  const model = value.slice(0, variantStart)
+  const variant = value.slice(variantStart + 1)
+  const badSuffix = (reason: string): ParsedModelString => ({
+    kind: 'bad-suffix',
+    model,
+    reason,
+  })
+  if (variant === '') return badSuffix('the variant after "#" is empty')
+  if (variant.includes('#')) return badSuffix('it has a second "#"')
+  if (variant.length > MAX_VARIANT_LENGTH) {
+    return badSuffix(
+      `the variant after "#" is longer than ${MAX_VARIANT_LENGTH} characters`,
+    )
+  }
+  return { kind: 'pair', model, variant }
+}
+
 const variantSchema = z
   .string()
   .min(1)
-  .max(128, 'variant must be at most 128 characters')
+  .max(
+    MAX_VARIANT_LENGTH,
+    `variant must be at most ${MAX_VARIANT_LENGTH} characters`,
+  )
   .regex(/^\S+$/, 'must be a non-empty string without whitespace')
   .meta({
     description: 'Model variant identifier',

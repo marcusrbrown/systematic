@@ -10147,3 +10147,476 @@ describe('config diagnostics', () => {
     ).toThrow('sink broke')
   })
 })
+
+describe('model strings with a #variant suffix', () => {
+  const tracker = createTempDirTracker()
+  afterEach(() => {
+    tracker.cleanup()
+  })
+
+  const AGENT = 'correctness-reviewer'
+  const TARGET: RoutingTarget = { agentKey: AGENT, category: 'review' }
+
+  type LayerName = 'user' | 'userLocal' | 'project' | 'custom' | 'customLocal'
+  type Files = Partial<Record<LayerName, unknown>>
+
+  /** Loads the given files from a fresh tree, so two loads never share one. */
+  function load(files: Files) {
+    const root = tracker.track(
+      fs.realpathSync(
+        fs.mkdtempSync(path.join(os.tmpdir(), 'systematic-model-string-')),
+      ),
+    )
+    const homeDir = path.join(root, 'home')
+    const repo = path.join(root, 'repo')
+    const userDir = path.join(homeDir, '.config/opencode')
+    const customDir = path.join(root, 'custom')
+    const paths: Record<LayerName, string> = {
+      user: path.join(userDir, 'systematic.json'),
+      userLocal: path.join(userDir, 'systematic.local.json'),
+      project: path.join(repo, '.opencode/systematic.json'),
+      custom: path.join(customDir, 'systematic.json'),
+      customLocal: path.join(customDir, 'systematic.local.json'),
+    }
+    fs.mkdirSync(path.join(repo, '.git'), { recursive: true })
+    for (const [layer, value] of Object.entries(files)) {
+      const file = paths[layer as LayerName]
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify(value))
+    }
+    const lines: string[] = []
+    const notices: DiagnosticNotice[] = []
+    const result = loadConfigWithSources(repo, {
+      homeDir,
+      customConfigDir: customDir,
+      warningSink: (line, notice) => {
+        lines.push(line)
+        if (notice !== undefined) notices.push(notice)
+      },
+    })
+    return { result, lines, notices, paths }
+  }
+
+  /** The merged config and what both harnesses resolve for the agent. */
+  function outcome({ result }: ReturnType<typeof load>) {
+    const resolve = (harness: 'opencode' | 'pi') =>
+      resolveRouting({
+        overlays: result.overlays,
+        piSubagentsOverlays: result.piSubagentsOverlays,
+        target: TARGET,
+        harness,
+      })
+    return {
+      config: result.config,
+      opencode: resolve('opencode'),
+      pi: resolve('pi'),
+    }
+  }
+
+  const agent = (entry: Record<string, unknown>) => ({
+    agents: { [AGENT]: entry },
+  })
+  const profile = (entry: Record<string, unknown>) => ({
+    profile: 'p',
+    profiles: { p: agent(entry) },
+  })
+  const written = { model: 'p/m#v' }
+  const separate = { model: 'p/m', variant: 'v' }
+
+  function expectSameAsSeparateFields(
+    withString: Files,
+    withSeparateFields: Files,
+  ) {
+    const actual = load(withString)
+    const expected = load(withSeparateFields)
+    expect(outcome(actual)).toEqual(outcome(expected))
+    expect(actual.notices).toEqual([])
+    return outcome(actual)
+  }
+
+  test.each([
+    [
+      'an agent overlay',
+      (e: object) => ({ user: agent({ ...e, temperature: 0.2 }) }),
+    ],
+    [
+      'a category overlay',
+      (e: object) => ({ user: { categories: { review: e } } }),
+    ],
+    ['an opencode block', (e: object) => ({ user: agent({ opencode: e }) })],
+    [
+      'a profile entry',
+      (e: object) => ({ user: profile({ ...e, temperature: 0.2 }) }),
+    ],
+    [
+      'a profile category entry',
+      (e: object) => ({
+        user: {
+          profile: 'p',
+          profiles: { p: { categories: { review: e } } },
+        },
+      }),
+    ],
+    ['a custom.local file', (e: object) => ({ customLocal: agent({ ...e }) })],
+  ])('reads %s as the same separate fields', (_, files) => {
+    const result = expectSameAsSeparateFields(files(written), files(separate))
+
+    expect(result.opencode).toMatchObject({ model: 'p/m', qualifier: 'v' })
+  })
+
+  describe('merging with other layers', () => {
+    test('a later profile model keeps the base variant, as separate fields do', () => {
+      const result = expectSameAsSeparateFields(
+        { user: { ...profile({ model: 'q/n' }), ...agent(written) } },
+        { user: { ...profile({ model: 'q/n' }), ...agent(separate) } },
+      )
+
+      expect(result.opencode).toMatchObject({ model: 'q/n', qualifier: 'v' })
+    })
+
+    test('a user model over an advisory project profile keeps its variant, as separate fields do', () => {
+      const files = (entry: Record<string, unknown>): Files => ({
+        user: { allow_project_profiles: true, ...agent({ model: 'q/n' }) },
+        project: profile(entry),
+      })
+
+      const result = expectSameAsSeparateFields(files(written), files(separate))
+
+      expect(result.opencode).toMatchObject({ model: 'q/n', qualifier: 'v' })
+    })
+
+    test('a later bare model that replaces the entry drops the base variant', () => {
+      const files = (entry: Record<string, unknown>): Files => ({
+        user: profile(entry),
+        userLocal: agent({ model: 'q/n' }),
+      })
+
+      const result = expectSameAsSeparateFields(files(written), files(separate))
+
+      expect(result.opencode.model).toBe('q/n')
+      expect(result.opencode.qualifier).toBeUndefined()
+    })
+
+    test('a later variant alone replaces the base variant', () => {
+      const files = (entry: Record<string, unknown>): Files => ({
+        user: { ...profile({ variant: 'w' }), ...agent(entry) },
+      })
+
+      const result = expectSameAsSeparateFields(files(written), files(separate))
+
+      expect(result.opencode).toMatchObject({ model: 'p/m', qualifier: 'w' })
+    })
+
+    test('a variant-only replacement of the entry still fails as it does for separate fields', () => {
+      const failure = (entry: Record<string, unknown>) => () =>
+        load({ user: agent(entry), userLocal: agent({ variant: 'w' }) })
+      let expected = ''
+      try {
+        failure(separate)()
+      } catch (error) {
+        expected = (error as Error).message
+      }
+
+      expect(expected).toContain(AGENT)
+      expect(failure(written)).toThrow(expected)
+    })
+
+    test.each([
+      [
+        'an additive profile merge',
+        (entry: Record<string, unknown>): Files => ({
+          user: { ...profile({ model: null }), ...agent(entry) },
+        }),
+      ],
+      [
+        'whole-entry replacement',
+        (entry: Record<string, unknown>): Files => ({
+          user: agent(entry),
+          userLocal: agent({ model: null }),
+        }),
+      ],
+    ])(
+      'model: null over the string behaves as over separate fields in %s',
+      (_, files) => {
+        const result = expectSameAsSeparateFields(
+          files(written),
+          files(separate),
+        )
+
+        expect(result.opencode.model).toBeNull()
+        expect(result.opencode.qualifier).toBeUndefined()
+      },
+    )
+
+    test('opencode.variant beats the flat suffix without a diagnostic', () => {
+      const files = (entry: Record<string, unknown>): Files => ({
+        user: agent({ ...entry, opencode: { variant: 'w' } }),
+      })
+
+      const result = expectSameAsSeparateFields(files(written), files(separate))
+
+      expect(result.opencode.qualifier).toBe('w')
+    })
+
+    test('a category suffix is lost under an agent model, as separate fields are', () => {
+      const files = (entry: Record<string, unknown>): Files => ({
+        user: {
+          categories: { review: entry },
+          ...agent({ model: 'q/n' }),
+        },
+      })
+
+      const result = expectSameAsSeparateFields(files(written), files(separate))
+
+      expect(result.opencode).toMatchObject({ model: 'q/n' })
+      expect(result.opencode.qualifier).toBeUndefined()
+    })
+
+    test('a string in an inactive profile changes nothing', () => {
+      const files = (entry: Record<string, unknown>): Files => ({
+        user: {
+          ...agent({ model: 'q/n' }),
+          profiles: { unused: agent(entry) },
+        },
+      })
+
+      expectSameAsSeparateFields(files(written), files(separate))
+    })
+  })
+
+  describe('mistakes', () => {
+    const entry = `agents.${AGENT}.model`
+
+    function expectOneNotice(
+      loaded: ReturnType<typeof load>,
+      expected: {
+        readonly kind: string
+        readonly subject: string
+        readonly layer?: LayerName
+        readonly reason: RegExp
+      },
+    ) {
+      const file = loaded.paths[expected.layer ?? 'user']
+      expect(loaded.notices).toHaveLength(1)
+      expect(loaded.notices[0]).toMatchObject({
+        noticeClass: 'fixable',
+        identity: { kind: expected.kind, subject: expected.subject, file },
+      })
+      expect(loaded.lines).toHaveLength(1)
+      expect(loaded.lines[0]).toContain(`\`${expected.subject}\``)
+      expect(loaded.lines[0]).toContain(file)
+      expect(loaded.lines[0]).toMatch(expected.reason)
+    }
+
+    test.each([
+      ['an empty variant', 'p/m#', 'p/m', /empty/],
+      ['a second "#"', 'a/b#c#d', 'a/b', /second "#"/],
+      ['a variant over 128', `p/m#${'v'.repeat(129)}`, 'p/m', /128/],
+    ])(
+      'keeps the model and drops the suffix for %s',
+      (_, value, model, why) => {
+        const loaded = load({ user: agent({ model: value }) })
+
+        expect(loaded.result.config.agents?.[AGENT]).toEqual({ model })
+        expect(outcome(loaded).opencode.qualifier).toBeUndefined()
+        expectOneNotice(loaded, {
+          kind: 'model-suffix-invalid',
+          subject: entry,
+          reason: why,
+        })
+      },
+    )
+
+    test('a bad suffix beside a separate variant keeps the variant and says one thing', () => {
+      const loaded = load({ user: agent({ model: 'p/m#', variant: 'w' }) })
+
+      expect(loaded.result.config.agents?.[AGENT]).toEqual({
+        model: 'p/m',
+        variant: 'w',
+      })
+      expectOneNotice(loaded, {
+        kind: 'model-suffix-invalid',
+        subject: entry,
+        reason: /empty/,
+      })
+    })
+
+    test.each([
+      ['the flat fields', { model: 'p/m#v', variant: 'w' }, entry],
+      [
+        'an opencode block',
+        { opencode: { model: 'p/m#v', variant: 'w' } },
+        `agents.${AGENT}.opencode.model`,
+      ],
+    ])('uses the separate variant when %s hold both', (_, value, subject) => {
+      const loaded = load({ user: agent(value) })
+
+      expect(outcome(loaded).opencode).toMatchObject({
+        model: 'p/m',
+        qualifier: 'w',
+      })
+      expectOneNotice(loaded, {
+        kind: 'model-variant-doubled',
+        subject,
+        reason: /separate `variant`/,
+      })
+    })
+
+    test('a suffix and a variant from different files are not a mistake', () => {
+      const loaded = load({
+        user: { ...agent(written), profile: 'p' },
+        custom: { profiles: { p: agent({ variant: 'w' }) } },
+      })
+
+      expect(loaded.notices).toEqual([])
+      expect(outcome(loaded).opencode).toMatchObject({
+        model: 'p/m',
+        qualifier: 'w',
+      })
+    })
+
+    test.each([
+      ['an empty model id', 'p/#v', /model id before "#" is empty/],
+      ['a "#" in the provider', 'a#b/c', /provider contains "#"/],
+    ])('leaves a value with %s as written', (_, value, why) => {
+      const loaded = load({ user: agent({ model: value, variant: 'w' }) })
+
+      expect(loaded.result.config.agents?.[AGENT]).toEqual({
+        model: value,
+        variant: 'w',
+      })
+      expectOneNotice(loaded, {
+        kind: 'model-string-unreadable',
+        subject: entry,
+        reason: why,
+      })
+    })
+
+    test('an agent variant over a category with a bad suffix still resolves', () => {
+      const loaded = load({
+        user: {
+          categories: { review: { model: 'p/m#' } },
+          ...agent({ variant: 'w' }),
+        },
+      })
+
+      expect(outcome(loaded).opencode).toMatchObject({
+        model: 'p/m',
+        qualifier: 'w',
+      })
+      expectOneNotice(loaded, {
+        kind: 'model-suffix-invalid',
+        subject: 'categories.review.model',
+        reason: /empty/,
+      })
+    })
+
+    test('names a profile entry by its written path', () => {
+      const loaded = load({ user: profile({ model: 'p/m#' }) })
+
+      expectOneNotice(loaded, {
+        kind: 'model-suffix-invalid',
+        subject: `profiles.p.agents.${AGENT}.model`,
+        reason: /empty/,
+      })
+    })
+
+    test('a suffix with whitespace still fails the load', () => {
+      expect(() => load({ user: agent({ model: 'p/m#bad variant' }) })).toThrow(
+        `${entry} must be in provider/model format`,
+      )
+    })
+
+    test.each([
+      ['a readable suffix', 'p/m#v'],
+      ['an empty suffix', 'p/m#'],
+    ])('drops %s in the pi block and reports it once', (_, value) => {
+      const loaded = load({
+        user: agent({ pi: { model: value, thinking: 'high' } }),
+      })
+
+      expect(loaded.result.config.agents?.[AGENT]).toEqual({
+        pi: { model: 'p/m', thinking: 'high' },
+      })
+      expect(outcome(loaded).pi).toMatchObject({
+        model: 'p/m',
+        qualifier: 'high',
+      })
+      expectOneNotice(loaded, {
+        kind: 'model-suffix-pi',
+        subject: `agents.${AGENT}.pi.model`,
+        reason: /Pi/,
+      })
+    })
+
+    test('a flat suffix is no concern of Pi', () => {
+      const loaded = load({ user: agent(written) })
+
+      expect(outcome(loaded).pi.model).toBe('p/m')
+      expect(outcome(loaded).pi.qualifier).toBeUndefined()
+      expect(loaded.notices).toEqual([])
+    })
+  })
+
+  describe('trust', () => {
+    test('a project string is stripped as its separate fields are', () => {
+      const user = agent({ model: 'q/n' })
+      const project = (entry: Record<string, unknown>) =>
+        agent({
+          ...entry,
+          opencode: entry,
+          pi: { model: entry.model },
+          temperature: 0.3,
+        })
+
+      const actual = load({ user, project: project(written) })
+      const expected = load({ user, project: project(separate) })
+
+      expect(outcome(actual)).toEqual(outcome(expected))
+      expect(actual.result.config.agents?.[AGENT]).toEqual({
+        model: 'q/n',
+        temperature: 0.3,
+      })
+      expect(
+        actual.notices.map((notice) => notice.identity.kind),
+      ).not.toContain('model-suffix-pi')
+    })
+
+    test('a project mistake in a protected field is only reported as protected', () => {
+      const loaded = load({ project: agent({ model: 'p/m#' }) })
+
+      expect(loaded.notices.map((notice) => notice.identity.kind)).toEqual([
+        'project-protected-field',
+      ])
+    })
+
+    test('an opted-in project profile string fills what its separate fields would', () => {
+      const files = (entry: Record<string, unknown>): Files => ({
+        user: { allow_project_profiles: true },
+        project: profile(entry),
+      })
+
+      const result = expectSameAsSeparateFields(files(written), files(separate))
+
+      expect(result.opencode).toMatchObject({ model: 'p/m', qualifier: 'v' })
+    })
+
+    test('the same mistake in a user file and a project file is two problems', () => {
+      const loaded = load({
+        user: {
+          allow_project_profiles: true,
+          profiles: { u: agent({ model: 'p/m#' }) },
+        },
+        project: { profiles: { u: agent({ model: 'p/m#' }) } },
+      })
+
+      expect(loaded.notices.map((notice) => notice.identity)).toEqual(
+        [loaded.paths.user, loaded.paths.project].map((file) => ({
+          kind: 'model-suffix-invalid',
+          subject: `profiles.u.agents.${AGENT}.model`,
+          file,
+        })),
+      )
+    })
+  })
+})
