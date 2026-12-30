@@ -815,14 +815,28 @@ describe('v1 port', () => {
     ).rejects.toThrow('down')
   })
 
-  test('state: busy and retry are running; an absent entry reads idle for a known session', async () => {
+  const user = (created: number) => ({
+    info: { role: 'user', time: { created } },
+  })
+  const reply = (created: number, completed?: number) => ({
+    info: {
+      role: 'assistant',
+      time: { created, ...(completed !== undefined && { completed }) },
+    },
+  })
+  /** A history whose latest message has its reply. */
+  const FINISHED = { data: [user(1), reply(2, 3)] }
+
+  test('state: busy and retry are running; an absent entry reads idle for a child that replied', async () => {
     const map = {
       data: {
         [CHILD]: { type: 'busy' },
         [OTHER]: { type: 'retry', attempt: 3, message: 'x', next: 1 },
       },
     }
-    const port = createV1ChildPort(v1Stub({ statusMap: map }).client)
+    const port = createV1ChildPort(
+      v1Stub({ statusMap: map, messages: FINISHED }).client,
+    )
     expect(await port.state(CHILD, signal)).toEqual({
       label: 'busy',
       phase: 'running',
@@ -854,9 +868,12 @@ describe('v1 port', () => {
     },
   })
 
-  test('state: a recognized idle entry reads idle, and an omitted entry reads idle', async () => {
+  test('state: a recognized idle entry reads idle, and so does an omitted entry after a reply', async () => {
     const port = createV1ChildPort(
-      v1Stub({ statusMap: { data: { [CHILD]: { type: 'idle' } } } }).client,
+      v1Stub({
+        statusMap: { data: { [CHILD]: { type: 'idle' } } },
+        messages: FINISHED,
+      }).client,
     )
     expect(await port.state(CHILD, signal)).toEqual({
       label: 'idle',
@@ -866,6 +883,123 @@ describe('v1 port', () => {
       label: 'idle',
       phase: 'settled',
     })
+  })
+
+  test.each([
+    ['no message at all', []],
+    ['a user message with no reply', [user(1)]],
+    ['a reply still being written', [user(1), reply(2)]],
+    ['a new message after the last reply', [user(1), reply(2, 3), user(4)]],
+  ])(
+    'state: an omitted entry with %s is unknown and marked unstarted, not idle',
+    async (_name, data) => {
+      const port = createV1ChildPort(
+        v1Stub({ statusMap: { data: {} }, messages: { data } }).client,
+      )
+      expect(await port.state(CHILD, signal)).toMatchObject({
+        label: 'unknown',
+        phase: 'unknown',
+        unstarted: true,
+      })
+    },
+  )
+
+  test('state: a note stored while the child was writing its last reply leaves it idle', async () => {
+    const port = createV1ChildPort(
+      v1Stub({
+        statusMap: { data: {} },
+        messages: { data: [user(1), reply(2, 5), user(3)] },
+      }).client,
+    )
+    expect(await port.state(CHILD, signal)).toEqual({
+      label: 'idle',
+      phase: 'settled',
+    })
+  })
+
+  test('state: an omitted entry whose history cannot be read is not idle', async () => {
+    const port = createV1ChildPort(
+      v1Stub({ statusMap: { data: {} }, messages: { error: {} } }).client,
+    )
+    await expect(port.state(CHILD, signal)).rejects.toThrow()
+  })
+
+  const owned = { data: { id: CHILD, parentID: CALLER } }
+
+  test('cancel aborts a child that has not replied and has no status entry, and neither cancel nor status calls it idle', async () => {
+    const stub = v1Stub({
+      session: owned,
+      statusMap: { data: {} },
+      messages: { data: [user(1)] },
+    })
+    const c = control(createV1ChildPort(stub.client))
+    const status = await c.status(CALLER, CHILD)
+    expect(status).toStartWith('Status: unknown (')
+    expect(status).not.toContain('idle')
+    const result = await c.cancel(CALLER, CHILD)
+    expect(stub.calls.filter((call) => call.method === 'abort')).toHaveLength(1)
+    expect(result).toStartWith(
+      'Cancel: abort accepted, stop unconfirmed (the child reads unknown (',
+    )
+    expect(result).not.toContain('nothing to cancel')
+  })
+
+  test('an abort sent before the child is running is sent again once the child reads busy', async () => {
+    // The host drops an abort that arrives before it has a run to stop.
+    const stub = v1Stub({ session: owned })
+    let aborts = 0
+    let reads = 0
+    const history: unknown[] = [user(1)]
+    const client = {
+      ...stub.client,
+      session: {
+        ...stub.client.session,
+        status: async () => {
+          reads += 1
+          const busy = reads >= 3 && aborts < 2
+          return { data: busy ? { [CHILD]: { type: 'busy' } } : {} }
+        },
+        messages: async () => ({ data: history }),
+        abort: async () => {
+          aborts += 1
+          if (aborts === 2) history.push(reply(2, 3))
+          return { data: true }
+        },
+      },
+    } as V1ChildClient
+    const result = await createChildControl({
+      port: createV1ChildPort(client),
+      settleDelaysMs: [0, 0, 0],
+    }).cancel(CALLER, CHILD)
+    expect(aborts).toBe(2)
+    expect(result).toBe(
+      'Cancel: abort accepted, stop confirmed (the child reads idle).',
+    )
+  })
+
+  test('a child that was already busy is aborted once, however long it takes to settle', async () => {
+    const stub = v1Stub({
+      session: owned,
+      statusMap: { data: { [CHILD]: { type: 'busy' } } },
+    })
+    await control(createV1ChildPort(stub.client)).cancel(CALLER, CHILD)
+    expect(stub.calls.filter((call) => call.method === 'abort')).toHaveLength(1)
+  })
+
+  test('a finished child with no status entry is not aborted', async () => {
+    const stub = v1Stub({
+      session: owned,
+      statusMap: { data: {} },
+      messages: FINISHED,
+    })
+    const result = await control(createV1ChildPort(stub.client)).cancel(
+      CALLER,
+      CHILD,
+    )
+    expect(result).toBe(
+      'Cancel: the child is not running, so there is nothing to cancel. (idle)',
+    )
+    expect(stub.calls.some((call) => call.method === 'abort')).toBe(false)
   })
 
   test.each([
@@ -1039,6 +1173,7 @@ describe('v1 port', () => {
       v1Stub({
         session: { data: { id: CHILD, parentID: CALLER } },
         statusMap: { data: {} },
+        messages: FINISHED,
         ...extra,
       })
 
