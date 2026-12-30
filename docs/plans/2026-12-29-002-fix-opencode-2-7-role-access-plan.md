@@ -306,7 +306,7 @@ Twenty-two of the 24 bundled dispatch-denied agents can run shell commands, so t
 
 ### U4. Make the host tests hold on both versions
 
-- [ ] **U4**
+- [x] **U4**
 
 **Goal:** R11.
 

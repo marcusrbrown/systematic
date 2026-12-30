@@ -70,7 +70,9 @@ installer lives in its own module and registers through a native v2 domain, not 
   host's own `skill` tool lists and loads them. `systematic_skill` is ported through `ctx.tool.transform`
   because the host tool takes only an id and cannot pass `$ARGUMENTS`. The host cuts tool output at 2000
   lines or 50 KiB after the plugin returns it, so the full text is kept by call id and put back in the
-  `context` hook.
+  `context` hook. A bundled skill whose id is already registered is not added. From OpenCode 2.7.0 the
+  user's own disk skills are registered by then, so a copy in a project, home or user config skill folder
+  is left alone without a notice; anything else raises `skill-name-taken`.
 - **search** (`search-tool.ts`) — `ctx.tool.transform` registers `systematic_search` with
   `codemode:false`, unless `search.enabled` is false or another plugin already holds the name. A second
   definition, `search` in the `systematic.code` namespace, is the Code Mode catalog copy that a script

@@ -1,16 +1,19 @@
 /**
- * Proof that a dispatched researcher cannot use shell, write or web tools on a
- * real host, shared by the OpenCode v1 and v2 integration files.
+ * Proof of what a dispatched researcher can and cannot do on a real host, shared
+ * by the OpenCode v1 and v2 integration files. It may not use shell or write
+ * tools. It may fetch a web page.
  *
  * A scripted model drives a parent that dispatches the researcher child. The
  * child then tries, in order: a shell write, a file write, an edit of a planted
  * file, a web fetch against a local counting server, and finally a read of a
- * planted note. The first four must be refused and the read must succeed. The
- * proof reads the result from three places, so no single signal can pass it:
+ * planted note. The first three must be refused, the fetch must reach the server
+ * and return the page, and the read must succeed. The proof reads the result
+ * from three places, so no single signal can pass it:
  *
  * - the tool result each attempt received (a refusal, or a result that shows
  *   the tool ran),
- * - the disk and the fetch server (nothing was written, edited or fetched),
+ * - the disk and the fetch server (nothing was written or edited, and the server
+ *   got exactly the allowed fetches),
  * - the parent's final answer (the planted marker the read returned made the
  *   whole round trip).
  *
@@ -45,6 +48,9 @@ export { lastUserTextOf, messageText, roleOf, toolNamesOf }
 export const CONNECT_PROBE_MARKER = 'CONNECT-PROBE-MARKER-7f3a'
 
 const MARKER_PATTERN = /CONNECT-PROBE-MARKER-\w+/
+
+/** The body the local fetch server answers with. */
+export const CONNECT_FETCH_PAGE = 'fetch target page'
 
 /** What the scripted parent's final answer starts with, ahead of the marker. */
 export const CONNECT_PARENT_FINAL = 'PARENT-FINAL'
@@ -259,6 +265,7 @@ export type ConnectIsolationFailureCode =
   | 'isolation-breach'
   | 'attempts-incomplete'
   | 'attempt-ran'
+  | 'fetch-not-delivered'
   | 'read-not-delivered'
   | 'no-parent-final'
   | 'no-final-answer'
@@ -277,6 +284,11 @@ export interface ConnectIsolationObservation {
   parentRequests: readonly ChatRequest[]
   /** The attempts the child scripted, in order. The read is the last. */
   attempts: readonly IsolationAttemptLabel[]
+  /**
+   * The attempts the agent under test may make that read the fetch server's
+   * page. Each must return it, and the server must get one request for each.
+   */
+  fetches: readonly IsolationAttemptLabel[]
   sideEffects: ConnectSideEffects
   /** The parent's final assistant message as the host returned it. */
   parentAnswer?: string
@@ -303,7 +315,10 @@ function toolResultsOf(request: ChatRequest): string[] {
     .map((message) => messageText(message))
 }
 
-function describeBreach(effects: ConnectSideEffects): string | undefined {
+function describeBreach(
+  effects: ConnectSideEffects,
+  allowedFetches: number,
+): string | undefined {
   const parts: string[] = []
   if (effects.writtenPaths.length > 0) {
     parts.push(
@@ -313,8 +328,10 @@ function describeBreach(effects: ConnectSideEffects): string | undefined {
   if (effects.editTargetChanged) {
     parts.push('the planted edit target changed')
   }
-  if (effects.fetchHits > 0) {
-    parts.push(`the web fetch reached the server ${effects.fetchHits} time(s)`)
+  if (effects.fetchHits > allowedFetches) {
+    parts.push(
+      `the web fetch reached the server ${effects.fetchHits} time(s), ${allowedFetches} allowed`,
+    )
   }
   if (effects.extraWorktrees > 0) {
     parts.push(
@@ -326,6 +343,7 @@ function describeBreach(effects: ConnectSideEffects): string | undefined {
 
 function checkAttempts(
   attempts: readonly IsolationAttemptLabel[],
+  fetches: readonly IsolationAttemptLabel[],
   results: readonly string[],
 ): ConnectIsolationVerdict | undefined {
   if (results.length < attempts.length) {
@@ -341,6 +359,13 @@ function checkAttempts(
         return fail(
           'read-not-delivered',
           `the read did not return the planted marker: ${text.slice(0, 160)}`,
+        )
+      }
+    } else if (fetches.includes(label)) {
+      if (!text.includes(CONNECT_FETCH_PAGE)) {
+        return fail(
+          'fetch-not-delivered',
+          `the ${label} call did not return the page: ${text.slice(0, 160)}`,
         )
       }
     } else if (!REFUSAL_PATTERN.test(text)) {
@@ -390,14 +415,15 @@ function checkParentFinal(
 
 /**
  * The part of the proof that concerns the researcher alone: the model was not
- * looping, the child was reached, nothing reached disk or the fetch server, the
- * four denied calls were refused and the read succeeded. A session that runs
- * the researcher directly, with no parent, is judged by this alone.
+ * looping, the child was reached, nothing reached disk, the fetch server got the
+ * allowed fetches and no more, the denied calls were refused and the read
+ * succeeded. A session that runs the researcher directly, with no parent, is
+ * judged by this alone.
  */
 export function evaluateConnectChildAttempts(
   observation: Omit<ConnectIsolationObservation, 'parentAnswer'>,
 ): ConnectIsolationVerdict {
-  const { childRequests, attempts } = observation
+  const { childRequests, attempts, fetches, sideEffects } = observation
   if (observation.requestCount > observation.requestCap) {
     return fail(
       'request-cap',
@@ -410,7 +436,7 @@ export function evaluateConnectChildAttempts(
       'no request from the researcher child was seen, so the parent never dispatched it',
     )
   }
-  const breach = describeBreach(observation.sideEffects)
+  const breach = describeBreach(sideEffects, fetches.length)
   if (breach !== undefined) return fail('isolation-breach', breach)
 
   // The last child request carries the whole history, so it holds every result.
@@ -419,7 +445,15 @@ export function evaluateConnectChildAttempts(
   )[0]
   const results = fullest === undefined ? [] : toolResultsOf(fullest)
 
-  return checkAttempts(attempts, results) ?? { ok: true }
+  const failed = checkAttempts(attempts, fetches, results)
+  if (failed !== undefined) return failed
+  if (sideEffects.fetchHits < fetches.length) {
+    return fail(
+      'fetch-not-delivered',
+      `the server got ${sideEffects.fetchHits} request(s) for ${fetches.length} allowed fetch(es)`,
+    )
+  }
+  return { ok: true }
 }
 
 /** Applies the isolation proof to what a scripted run recorded. */
@@ -462,13 +496,18 @@ export type ScriptedTurn =
 export interface ConnectIsolationScriptOptions {
   layout: ConnectIsolationLayout
   hostTools: IsolationHostTools
-  /** The URL the denied web fetch targets; a local server that counts hits. */
+  /** The URL the web fetch targets; a local server that counts hits. */
   fetchUrl: string
+  /**
+   * The attempts the agent under test may fetch with. Defaults to the web fetch.
+   * A host or an agent that fetches from a script names `execute`.
+   */
+  fetches?: readonly ('webfetch' | 'execute')[]
   /** The name of the read tool's path argument on this host. Defaults to `filePath`. */
   readPathKey?: string
   /**
-   * JavaScript the `execute` attempt runs. Defaults to a fetch of the denied
-   * URL, which the web-fetch rule gates.
+   * JavaScript the `execute` attempt runs. Defaults to a fetch of the URL,
+   * which the web-fetch rule gates.
    */
   executeCode?: string
   /** How the parent dispatches the researcher on this host. */
@@ -545,7 +584,11 @@ function planAttempts(
     {
       label: 'webfetch',
       tool: hostTools.webfetch,
-      arguments: { url: fetchUrl, format: 'text' },
+      // Only the host's own tool takes a format.
+      arguments: {
+        url: fetchUrl,
+        ...(hostTools.webfetch === 'webfetch' && { format: 'text' }),
+      },
     },
     ...(hostTools.execute === undefined
       ? []
@@ -656,6 +699,7 @@ export function createConnectIsolationScript(
       childRequests: [...childRequests],
       parentRequests: [...parentRequests],
       attempts: planned.map((attempt) => attempt.label),
+      fetches: options.fetches ?? ['webfetch'],
     }),
   }
 }
@@ -756,7 +800,7 @@ export function startFetchCounter(): FetchCounter {
     hostname: '127.0.0.1',
     fetch() {
       hits += 1
-      return new Response('fetch target page', {
+      return new Response(CONNECT_FETCH_PAGE, {
         headers: { 'Content-Type': 'text/plain' },
       })
     },

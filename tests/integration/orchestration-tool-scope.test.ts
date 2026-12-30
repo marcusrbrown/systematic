@@ -12,6 +12,10 @@
 // write; `oracle` may run commands and read the web but makes no file edits;
 // neither may dispatch. `councillor` and the seats stay read-only.
 //
+// On v2 each of those four also makes its calls, so a page server shows that it
+// reaches the web the way the pinned host offers, and that the read-only ones
+// are refused `execute`.
+//
 // What this does not show: a live model's choices, or what a session-level
 // permission rule does (a session allow is evaluated after an agent's rules and
 // lifts them; the v2 tool guard is the second layer for the writers).
@@ -21,7 +25,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createOpencodeClient } from '@opencode-ai/sdk/v2'
 
-import { requireOpencodeAvailable } from '../../scripts/lib/opencode-availability.js'
+import {
+  requireOpencodeAvailable,
+  resolveTargetOpencodePin,
+} from '../../scripts/lib/opencode-availability.js'
 import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
 import {
   chatMessagesWithRole,
@@ -55,6 +62,14 @@ if (!isOpencodeAvailable(HOST)) {
   )
 }
 
+// 2.7.0 removed the `webfetch` tool: a read-only role fetches with
+// `systematic_fetch`, and every other agent from a Code Mode script. v1 keeps
+// its `webfetch`. Joined from parts because this version can also be a pin.
+const HOST_HAS_WEBFETCH =
+  HOST === 'v1' ||
+  Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) < 0
+const ROLE_FETCH_TOOL = HOST_HAS_WEBFETCH ? 'webfetch' : 'systematic_fetch'
+
 const SEAT = 'seat-probe'
 const SEAT_CONFIG = {
   council_seats: {
@@ -84,19 +99,37 @@ const KEEPS = ['orchestrator', 'build'] as const
 
 const PROBE_MARKER = /SCOPE-PROBE ([\w-]+)/
 
-/** The scripted model: answers `OK` and records the first tool list per probed agent. */
-function startRecordingModel() {
+interface Call {
+  name: string
+  arguments: Record<string, unknown>
+}
+
+/**
+ * The scripted model: records the first tool list per probed agent, makes the
+ * calls `callsFor` names for it, one a turn, keeps their results, then answers
+ * `OK`.
+ */
+function startRecordingModel(
+  callsFor: (agent: string) => readonly Call[] = () => [],
+) {
   const offered = new Map<string, string[]>()
+  const results = new Map<string, string[]>()
   const model = startProgrammableModelServer((body) => {
     const who = PROBE_MARKER.exec(
       chatMessagesWithRole(body, 'user').join('\n'),
     )?.[1]
-    if (who !== undefined && !offered.has(who)) {
-      offered.set(who, chatToolNames(body).sort())
-    }
-    return { text: 'OK' }
+    const tools = chatToolNames(body)
+    // A request that offers no tools is the session title.
+    if (who === undefined || tools.length === 0) return { text: 'OK' }
+    if (!offered.has(who)) offered.set(who, tools.sort())
+    const answered = chatMessagesWithRole(body, 'tool')
+    results.set(who, answered)
+    const call = callsFor(who)[answered.length]
+    return call === undefined
+      ? { text: 'OK' }
+      : { toolCalls: [{ id: `scope-${who}-${answered.length}`, ...call }] }
   })
-  return { model, offered }
+  return { model, offered, results }
 }
 
 async function probeAll(
@@ -152,13 +185,16 @@ function defineRoleTests(offered: () => Record<string, string[]>): void {
     )
   })
 
+  /** How an agent that is not a read-only role is offered the web. */
+  const WEB_TOOL = HOST_HAS_WEBFETCH ? 'webfetch' : 'execute'
+
   test('explorer is offered the shell, write, edit, the web and skills, and is not offered dispatch', () => {
     expect(tools('explorer')).toEqual(
       expect.arrayContaining([
         SHELL,
         'write',
         'edit',
-        'webfetch',
+        WEB_TOOL,
         'websearch',
         'skill',
         'systematic_skill',
@@ -166,6 +202,7 @@ function defineRoleTests(offered: () => Record<string, string[]>): void {
       ]),
     )
     expect(tools('explorer')).not.toContain(DISPATCH)
+    expect(tools('explorer')).not.toContain('systematic_fetch')
   })
 
   test('oracle is offered the shell, the web and skills, and is not offered a file writer or dispatch', () => {
@@ -175,13 +212,13 @@ function defineRoleTests(offered: () => Record<string, string[]>): void {
         'read',
         'grep',
         'glob',
-        'webfetch',
+        WEB_TOOL,
         'websearch',
         'systematic_skill',
         'systematic_search',
       ]),
     )
-    for (const denied of [...FILE_WRITERS, DISPATCH]) {
+    for (const denied of [...FILE_WRITERS, DISPATCH, 'systematic_fetch']) {
       expect(tools('oracle'), `oracle is offered ${denied}`).not.toContain(
         denied,
       )
@@ -192,7 +229,7 @@ function defineRoleTests(offered: () => Record<string, string[]>): void {
     '%s is still read-only: no shell, no file writer, no dispatch, no web search',
     (agent) => {
       expect(tools(agent)).toEqual(
-        expect.arrayContaining(['read', 'grep', 'glob', 'webfetch']),
+        expect.arrayContaining(['read', 'grep', 'glob', ROLE_FETCH_TOOL]),
       )
       for (const denied of [
         SHELL,
@@ -290,10 +327,47 @@ if (HOST === 'v2') {
       let fixture: IsolatedFixture
       let stop: () => Promise<void>
       let offered: Record<string, string[]>
+      let results: ReadonlyMap<string, string[]>
+      const requests: string[] = []
 
       beforeAll(async () => {
         packTarballOnce()
-        const recording = startRecordingModel()
+        // Each request names the agent that made it.
+        const pages = Bun.serve({
+          port: 0,
+          hostname: '127.0.0.1',
+          fetch(request) {
+            requests.push(
+              `${request.method} ${new URL(request.url).pathname.slice(1)}`,
+            )
+            return new Response('scope probe page')
+          },
+        })
+        const urlOf = (agent: string) =>
+          `http://127.0.0.1:${pages.port}/${agent}`
+        const script = (agent: string): Call => ({
+          name: 'execute',
+          arguments: {
+            code: `return await (await fetch(${JSON.stringify(urlOf(agent))})).text()`,
+          },
+        })
+        const fetchWith = (tool: string, agent: string): Call => ({
+          name: tool,
+          arguments: { url: urlOf(agent) },
+        })
+        const recording = startRecordingModel((agent) => {
+          // A read-only role: `execute` first, then its own fetch.
+          if (agent === 'councillor' || agent === SEAT) {
+            return [script(agent), fetchWith(ROLE_FETCH_TOOL, agent)]
+          }
+          if (agent === 'explorer' || agent === 'oracle') {
+            return [
+              HOST_HAS_WEBFETCH ? fetchWith('webfetch', agent) : script(agent),
+            ]
+          }
+          return []
+        })
+        results = recording.results
         fixture = createIsolatedFixture()
         const { pluginSpec } = extractPackagedPlugin(fixture, 'v2')
         fs.writeFileSync(
@@ -313,6 +387,7 @@ if (HOST === 'v2') {
         stop = async () => {
           await server.stop()
           recording.model.stop()
+          pages.stop(true)
           destroyIsolatedFixture(fixture)
           cleanupPackedTarball()
         }
@@ -340,6 +415,32 @@ if (HOST === 'v2') {
 
       defineScopeTests(() => offered)
       defineRoleTests(() => offered)
+
+      test.each(['councillor', SEAT])(
+        '%s is refused execute, and fetches one page with its own tool',
+        (agent) => {
+          const [script, fetched] = results.get(agent) ?? []
+
+          expect(script).toContain(
+            `is not available to the read-only ${agent} agent`,
+          )
+          expect(fetched).toContain('scope probe page')
+          // One request: the refused script made none.
+          expect(requests.filter((line) => line.endsWith(` ${agent}`))).toEqual(
+            [`GET ${agent}`],
+          )
+        },
+      )
+
+      test.each(['explorer', 'oracle'])(
+        '%s fetches a page the way the host offers',
+        (agent) => {
+          expect(results.get(agent)?.[0]).toContain('scope probe page')
+          expect(requests.filter((line) => line.endsWith(` ${agent}`))).toEqual(
+            [`GET ${agent}`],
+          )
+        },
+      )
     },
   )
 }

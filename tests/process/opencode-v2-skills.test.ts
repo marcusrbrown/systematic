@@ -25,6 +25,7 @@ import {
   restoreSkillResults,
   type SkillCallIds,
   skillOutputHandle,
+  userSkillFolders,
   type V2SkillRecord,
   type V2Storage,
 } from '../../src/lib/opencode-v2-skills.js'
@@ -349,6 +350,91 @@ describe('bundled skill registration', () => {
     addBundledSkill(editor, record, new Set(), () => {})
 
     expect(editor.skills.get('x')?.content).toBe('')
+  })
+
+  // From OpenCode 2.7.0 the host loads skills from disk before plugin
+  // transforms run, so a user's own copy of a bundled skill is already there.
+  const CONFIG_DIR = path.join(os.tmpdir(), 'xdg', 'opencode')
+
+  function collide(existingPath: string) {
+    const added: V2SkillRecord[] = []
+    const lines: string[] = []
+    addBundledSkill(
+      { get: () => ({ path: existingPath }), add: (s) => added.push(s) },
+      { id: 'x', name: 'x', path: '/ours/x/SKILL.md', content: 'ours' },
+      new Set(),
+      (line) => lines.push(line),
+      userSkillFolders('/work/project', '/home/me', [CONFIG_DIR]),
+    )
+    return { added, lines }
+  }
+
+  test.each([
+    '/work/project/.opencode/skills/x/SKILL.md',
+    '/work/project/.opencode/skill/x/SKILL.md',
+    '/home/me/.claude/skills/x/SKILL.md',
+    '/home/me/.agents/skills/x/SKILL.md',
+    path.join(CONFIG_DIR, 'skills/x/SKILL.md'),
+    path.join(CONFIG_DIR, 'skill/x/SKILL.md'),
+  ])("the user's own copy at %s is left in place silently", (existing) => {
+    const { added, lines } = collide(existing)
+
+    expect(added).toEqual([])
+    expect(lines).toEqual([])
+  })
+
+  // The host reports a symlinked skills folder by its real path.
+  test.each([
+    'project/.claude/skills',
+    'project/.opencode/skills',
+    'home/.agents/skills',
+    'home/.claude/skills',
+    'config/skills',
+  ])("a user's copy reached through a symlinked %s is silent", (link) => {
+    const root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'skill-link-')),
+    )
+    try {
+      const shared = path.join(root, 'dotfiles/skills')
+      fs.mkdirSync(path.join(shared, 'x'), { recursive: true })
+      fs.mkdirSync(path.dirname(path.join(root, link)), { recursive: true })
+      fs.symlinkSync(shared, path.join(root, link))
+      const lines: string[] = []
+
+      addBundledSkill(
+        {
+          get: () => ({ path: path.join(shared, 'x/SKILL.md') }),
+          add: () => {},
+        },
+        { id: 'x', name: 'x', path: '/ours/x/SKILL.md', content: 'ours' },
+        new Set(),
+        (line) => lines.push(line),
+        userSkillFolders(
+          path.join(root, 'project/packages/app'),
+          path.join(root, 'home'),
+          [path.join(root, 'config')],
+        ),
+      )
+
+      expect(lines).toEqual([])
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test.each([
+    '/work/node_modules/other-plugin/skills/x/SKILL.md',
+    '/work/project/.opencode/plugins/other/skills/x/SKILL.md',
+    path.join(CONFIG_DIR, 'node_modules/other/skills/x/SKILL.md'),
+    `${CONFIG_DIR}-other/skills/x/SKILL.md`,
+    'skill://server/x',
+  ])('a skill at %s is left in place and reported', (existing) => {
+    const { added, lines } = collide(existing)
+
+    expect(added).toEqual([])
+    expect(lines).toEqual([
+      'skill "x" is already defined elsewhere (another plugin, or a skills path or MCP server of yours); skipping the bundled skill',
+    ])
   })
 })
 
