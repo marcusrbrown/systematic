@@ -959,12 +959,44 @@ describe('v1 port', () => {
       expect(aborts(stub)).toBe(2)
     })
 
-    test('a first abort the host refuses is not watched', async () => {
-      const stub = omitted({ abort: { error: {} } })
-      await control(createV1ChildPort(stub.client)).cancel(CALLER, CHILD)
+    test('an abort sent as the window closes is followed by one more read', async () => {
+      let reads = 0
+      const stub = omitted()
+      const client = {
+        ...stub.client,
+        session: {
+          ...stub.client.session,
+          status: async () => {
+            reads += 1
+            return { data: reads === 2 ? { [CHILD]: { type: 'busy' } } : {} }
+          },
+        },
+      } as V1ChildClient
       expect(
-        stub.calls.filter((call) => call.method === 'status'),
-      ).toHaveLength(1)
+        await control(createV1ChildPort(client)).cancel(CALLER, CHILD),
+      ).toBe('Cancel: abort accepted, stop confirmed (the child reads idle).')
+      expect(reads).toBe(3)
+    })
+
+    test('an explicit refusal on the first abort stops further aborts', async () => {
+      let reads = 0
+      const stub = omitted({ abort: { error: {} } })
+      const client = {
+        ...stub.client,
+        session: {
+          ...stub.client.session,
+          status: async () => {
+            reads += 1
+            if (reads === 1) return { data: {} }
+            // The refusal has arrived by the time the child reads busy.
+            await Bun.sleep(1)
+            return { data: { [CHILD]: { type: 'busy' } } }
+          },
+        },
+      } as V1ChildClient
+      expect(
+        await control(createV1ChildPort(client)).cancel(CALLER, CHILD),
+      ).toBe('Cancel: abort outcome uncertain, stop unconfirmed.')
       expect(aborts(stub)).toBe(1)
     })
 
@@ -1177,6 +1209,18 @@ describe('v1 port', () => {
       accepted: false,
     })
     expect(stub.raw.gets).toEqual([])
+  })
+
+  test('clearPending: a request that is already gone is not a failure', async () => {
+    const stub = v1Stub({
+      pending: { data: [{ id: 'per_1', sessionID: CHILD }] },
+      reply: { error: {}, response: { status: 404 } },
+    })
+    const outcome = await createV1ChildPort(stub.client).clearPending?.(
+      CHILD,
+      signal,
+    )
+    expect(outcome?.note).toBeUndefined()
   })
 
   test('clearPending: a permission listing the host answers with an error is reported, not read as an empty list', async () => {

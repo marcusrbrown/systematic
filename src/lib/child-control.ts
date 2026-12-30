@@ -262,6 +262,42 @@ function describeStop(after: ChildState | undefined, note: string): string {
   return `${CHILD_CONTROL_RESULT.abortConfirmed} (the child reads ${describeState(after)}).${note}`
 }
 
+/** A child that may be about to start: idle by omission, or not readable. */
+function mayBeUnstarted(
+  port: ChildPort,
+  state: ChildState | undefined,
+): boolean {
+  return (
+    port.dropsEarlyAbort === true &&
+    (state === undefined || state.absent === true)
+  )
+}
+
+/**
+ * The bounds of cancel's watch: open for the window, by the clock, and for as
+ * long as the first abort is unanswered. A refusal of that abort closes it.
+ */
+function watchBounds(
+  windowMs: number,
+  callMs: number,
+  stopping: Promise<Bounded<StopOutcome>>,
+) {
+  const end = performance.now() + windowMs
+  let first: Bounded<StopOutcome> | undefined
+  void stopping.then((reply) => {
+    first = reply
+  })
+  const remaining = (): number =>
+    first === undefined ? callMs : end - performance.now()
+  const refused = (): boolean => first?.ok === true && !first.value.accepted
+  return {
+    refused,
+    open: (): boolean => !refused() && remaining() >= WATCH_STEP_MS,
+    /** What one call may take: the time left, capped. */
+    left: (): number => Math.max(1, Math.min(callMs, remaining())),
+  }
+}
+
 export function createChildControl(options: ChildControlOptions): ChildControl {
   const { port } = options
   const deadlineMs = options.deadlineMs ?? DEFAULT_DEADLINE_MS
@@ -305,10 +341,16 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
 
   const readState = async (
     childId: string,
+    withinMs = deadlineMs,
   ): Promise<ChildState | undefined> => {
-    const read = await run((signal) => port.state(childId, signal))
+    const read = await bounded(withinMs, (signal) =>
+      port.state(childId, signal),
+    )
     return read.ok ? read.value : undefined
   }
+
+  const accepted = (stopped: Bounded<StopOutcome>): boolean =>
+    stopped.ok && stopped.value.accepted
 
   const message = async (
     caller: unknown,
@@ -387,82 +429,69 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     return last
   }
 
+  /** Aborts again unless the first abort was refused; true when accepted. */
+  const abortAgain = async (
+    id: string,
+    bounds: ReturnType<typeof watchBounds>,
+  ): Promise<boolean> =>
+    !bounds.refused() &&
+    accepted(await bounded(bounds.left(), (signal) => port.stop(id, signal)))
+
+  /** A watch that ended on an abort gets one more read, a step long, to see it. */
+  const lookAgain = async (
+    id: string,
+    last: ChildState | undefined,
+  ): Promise<ChildState | undefined> =>
+    last?.phase === 'running' ? readState(id, WATCH_STEP_MS) : last
+
   /**
-   * Reads the status for the settle window, by the clock, aborting again while
-   * the child reads running. No read or abort outlasts the window.
+   * Runs beside the first abort, which the host may drop: reads the status for
+   * the settle window, by the clock, and for as long as that abort is
+   * unanswered, aborting again while the child reads running. A refusal ends it.
    */
-  const watch = async (id: string) => {
-    const end =
-      performance.now() + settleDelays.reduce((sum, delay) => sum + delay, 0)
-    const left = () =>
-      Math.max(1, Math.min(WATCH_CALL_MS, deadlineMs, end - performance.now()))
+  const watch = async (id: string, stopping: Promise<Bounded<StopOutcome>>) => {
+    const bounds = watchBounds(
+      settleDelays.reduce((sum, delay) => sum + delay, 0),
+      Math.min(WATCH_CALL_MS, deadlineMs),
+      stopping,
+    )
     let seen = false
-    let acknowledged = false
+    let repeated = false
     let last: ChildState | undefined
     do {
-      const read = await bounded(left(), (signal) => port.state(id, signal))
       // Only the latest read counts: after a failed one the state is unknown.
-      last = read.ok ? read.value : undefined
+      last = await readState(id, bounds.left())
       if (last?.phase === 'running') {
         seen = true
-        const again = await bounded(left(), (signal) => port.stop(id, signal))
-        acknowledged ||= again.ok && again.value.accepted
+        repeated = (await abortAgain(id, bounds)) || repeated
       } else if (seen && last?.phase === 'settled') {
         break
       }
       await new Promise((resolve) =>
-        setTimeout(resolve, Math.min(WATCH_STEP_MS, left())),
+        setTimeout(resolve, Math.min(WATCH_STEP_MS, bounds.left())),
       )
       // A read started with less than a step left would only be cut off.
-    } while (end - performance.now() >= WATCH_STEP_MS)
-    return { seen, acknowledged, last }
+    } while (bounds.open())
+    if (!bounds.refused()) last = await lookAgain(id, last)
+    const stopped = await stopping
+    const acknowledged = repeated || accepted(stopped)
+    return { stopped, seen, acknowledged, last }
   }
 
-  /** The stop's own sentence with its leading space, or empty. */
-  const stopNoteOf = (stopped: Bounded<StopOutcome>): string =>
-    stopped.ok && stopped.value.note !== undefined
-      ? ` ${stopped.value.note}`
-      : ''
-
-  /** The cancel result for any child but an unlisted one. */
-  const afterAbort = async (
-    id: string,
-    stopped: Bounded<StopOutcome>,
-  ): Promise<string> => {
-    if (!stopped.ok || !stopped.value.accepted) {
-      return CHILD_CONTROL_RESULT.abortUncertain
-    }
-    // Three separate answers: the abort (accepted, above), the approval
-    // cleanup (its own deadline) and the stop check. A slow cleanup never
-    // changes the first.
-    const cleanupNote = await clearStranded(id)
-    return describeStop(
-      await settle(id),
-      `${stopNoteOf(stopped)}${cleanupNote}`,
-    )
-  }
-
-  /**
-   * The cancel result for an unlisted child. A refused abort ends here; after
-   * an accepted one, or one whose reply was lost, the status is watched.
-   */
+  /** The cancel result for an unlisted child, whose first abort is in flight. */
   const afterUnlistedAbort = async (
     id: string,
-    stopped: Bounded<StopOutcome>,
-    early: Promise<string>,
+    stopping: Promise<Bounded<StopOutcome>>,
   ): Promise<string> => {
-    if (stopped.ok && !stopped.value.accepted) {
-      return `${CHILD_CONTROL_RESULT.abortUncertain}${await early}`
-    }
-    const { seen, acknowledged, last } = await watch(id)
+    // Rejected now, without waiting for the abort reply or the watch.
+    const early = clearStranded(id)
+    const { stopped, seen, acknowledged, last } = await watch(id, stopping)
     // A second pass covers a request made while the child started.
-    const cleanup = new Set([await early, await clearStranded(id)])
-    const notes = `${stopNoteOf(stopped)}${[...cleanup].join('')}`
-    // With the first reply lost, only a later acknowledged abort of a run then
-    // seen to end says anything about the stop.
-    if (!stopped.ok && !(acknowledged && last?.phase === 'settled')) {
-      return `${CHILD_CONTROL_RESULT.abortUncertain}${notes}`
-    }
+    const cleanup = new Set(await Promise.all([early, clearStranded(id)]))
+    const stopNote =
+      stopped.ok && stopped.value.note ? ` ${stopped.value.note}` : ''
+    const notes = `${stopNote}${[...cleanup].join('')}`
+    if (!acknowledged) return `${CHILD_CONTROL_RESULT.abortUncertain}${notes}`
     return !seen && last?.phase === 'settled'
       ? `${CHILD_CONTROL_RESULT.nothingToCancel} (${describeState(last)}) An abort was sent in case it had not started yet.${notes}`
       : describeStop(last, notes)
@@ -477,10 +506,7 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     }
     const id = childId as string
     const before = await readState(id)
-    // A child that may be about to start: idle by omission, or not readable.
-    const unstarted =
-      port.dropsEarlyAbort === true &&
-      (before === undefined || before.absent === true)
+    const unstarted = mayBeUnstarted(port, before)
     // Only a child known to have stopped skips the interrupt. An unknown or
     // unreadable state is not a stop, so the abort is still attempted.
     if (before?.phase === 'settled' && !unstarted) {
@@ -490,13 +516,18 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
       return `${CHILD_CONTROL_RESULT.nothingToCancel} (${describeState(before)})${note}`
     }
     const stopping = run((signal) => port.stop(id, signal))
-    // An unlisted child may hold a request an earlier abort stranded: reject it
-    // now, without waiting for this abort or the watch.
-    const early = unstarted ? clearStranded(id) : undefined
+    if (unstarted) return afterUnlistedAbort(id, stopping)
     const stopped = await stopping
-    return early === undefined
-      ? afterAbort(id, stopped)
-      : afterUnlistedAbort(id, stopped, early)
+    if (!stopped.ok || !stopped.value.accepted) {
+      return CHILD_CONTROL_RESULT.abortUncertain
+    }
+    // Three separate answers: the abort (accepted, above), the approval
+    // cleanup (its own deadline) and the stop check. A slow cleanup never
+    // changes the first.
+    const stopNote =
+      stopped.value.note === undefined ? '' : ` ${stopped.value.note}`
+    const cleanupNote = await clearStranded(id)
+    return describeStop(await settle(id), `${stopNote}${cleanupNote}`)
   }
 
   const assertResumable = async (
@@ -752,7 +783,10 @@ async function rejectPending(
         headers: { 'Content-Type': 'application/json' },
         signal,
       })
-      if (isRecord(replied) && replied.error) failed += 1
+      // 404: already answered, by another pass or with a sibling: a reject also
+      // rejects the session's other pending requests.
+      const gone = statusOf(replied) === 404
+      if (isRecord(replied) && replied.error && !gone) failed += 1
     }
     return failed === 0
       ? {}

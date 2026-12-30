@@ -22,16 +22,44 @@ const UNREADABLE =
 
 const NEVER = (): Promise<never> => new Promise(() => {})
 
+/** A reply the test releases when it chooses. */
+function gate<T>() {
+  let open: (value: T) => void = () => {}
+  let opened = false
+  const reply = new Promise<T>((resolve) => {
+    open = (value) => {
+      opened = true
+      resolve(value)
+    }
+  })
+  return { reply, open, isOpen: () => opened }
+}
+
+/** Waits until `check` holds, and fails the test if it does not in time. */
+async function until(check: () => boolean, timeoutMs = 400): Promise<void> {
+  const deadline = performance.now() + timeoutMs
+  while (!check()) {
+    if (performance.now() > deadline) throw new Error('condition never held')
+    await Bun.sleep(1)
+  }
+}
+
 /** A v1 child whose status reads and aborts the test scripts, both 1-based. */
 function v1Child(script: {
   status: (read: number, aborts: number) => unknown
   abort?: (abort: number) => unknown
   pending?: { id: string; sessionID: string }[]
+  /** Replaces the answer to the nth permission listing, 1-based. */
+  list?: (list: number) => Promise<unknown> | undefined
+  /** Waits before the host applies the nth permission reply, 1-based. */
+  beforeReply?: (reply: number) => Promise<unknown> | undefined
 }) {
   const count = { reads: 0, aborts: 0 }
   const rejected: unknown[] = []
   // Tests add to this while a cancel runs; a rejected request leaves it.
   const pending = [...(script.pending ?? [])]
+  let lists = 0
+  let replies = 0
   const client = {
     session: {
       get: async () => ({ data: { id: CHILD, parentID: CALLER } }),
@@ -45,13 +73,20 @@ function v1Child(script: {
       },
     },
     _client: {
-      get: async () => ({ data: [...pending] }),
+      get: async () => {
+        lists += 1
+        return script.list?.(lists) ?? { data: [...pending] }
+      },
       post: async (args: { path: { requestID: string } }) => {
-        rejected.push(args.path)
+        replies += 1
+        await script.beforeReply?.(replies)
         const at = pending.findIndex(
           (entry) => entry.id === args.path.requestID,
         )
-        if (at !== -1) pending.splice(at, 1)
+        // The host answers 404 for a request that is no longer pending.
+        if (at === -1) return { error: {}, response: { status: 404 } }
+        rejected.push(args.path)
+        pending.splice(at, 1)
         return { data: true }
       },
     },
@@ -257,6 +292,98 @@ describe('cancel on a v1 child with no status entry', () => {
       'Cancel: abort outcome uncertain, stop unconfirmed.',
     )
     expect(child.count.aborts).toBe(2)
+  })
+
+  test('a child seen running is aborted again while the first abort is still unanswered', async () => {
+    const first = gate<unknown>()
+    const child = v1Child({
+      status: (read, aborts) => (read > 1 && aborts < 2 ? BUSY : ABSENT),
+      abort: (abort) => (abort === 1 ? first.reply : undefined),
+    })
+    const cancelled = cancelWithin(child, 300)
+    await until(() => child.count.aborts === 2)
+    expect(first.isOpen()).toBe(false)
+    first.open({ data: true })
+    expect(await cancelled).toBe(CONFIRMED)
+  })
+
+  const accepted = () => ({ data: true })
+  const lost = () => Promise.reject(new Error('lost'))
+
+  // The child starts and ends between the first abort being sent and answered.
+  test.each([
+    ['accepted', 'accepted', accepted, accepted, CONFIRMED],
+    ['lost', 'accepted', lost, accepted, CONFIRMED],
+    [
+      'lost',
+      'lost',
+      lost,
+      lost,
+      'Cancel: abort outcome uncertain, stop unconfirmed.',
+    ],
+  ])(
+    'a run seen and ended while the first abort is unanswered (first reply %s, repeat %s) is not reported as never running',
+    async (_first, _repeat, firstReply, repeatReply, expected) => {
+      const first = gate<unknown>()
+      const child = v1Child({
+        status: (read) => (read === 3 ? BUSY : ABSENT),
+        abort: (abort) => (abort === 1 ? first.reply : repeatReply()),
+      })
+      const cancelled = cancelWithin(child, 150)
+      await until(() => child.count.reads >= 4)
+      first.open(firstReply())
+      expect(await cancelled).toBe(expected)
+      expect(child.count.aborts).toBe(2)
+    },
+  )
+
+  test('a child that starts after the window while the first abort is unanswered is still aborted', async () => {
+    const first = gate<unknown>()
+    let startsAt = Number.POSITIVE_INFINITY
+    const child = v1Child({
+      status: (_read, aborts) =>
+        aborts < 2 && performance.now() >= startsAt ? BUSY : ABSENT,
+      abort: (abort) => (abort === 1 ? first.reply : undefined),
+    })
+    startsAt = performance.now() + 150
+    const cancelled = cancelWithin(child, 80)
+    await until(() => child.count.aborts === 2)
+    first.open({ data: true })
+    expect(await cancelled).toBe(CONFIRMED)
+  })
+
+  test('an explicit refusal of the first abort stops further aborts', async () => {
+    const first = gate<unknown>()
+    const child = v1Child({
+      status: (read) => (read === 1 ? ABSENT : BUSY),
+      abort: (abort) => (abort === 1 ? first.reply : undefined),
+    })
+    const cancelled = cancelWithin(child, 500)
+    await until(() => child.count.aborts >= 3)
+    first.open({ error: {} })
+    await Bun.sleep(5)
+    const sent = child.count.aborts
+    const started = performance.now()
+    await cancelled
+    expect(performance.now() - started).toBeLessThan(200)
+    expect(child.count.aborts).toBe(sent)
+  })
+
+  test('the second pass rejects a new request while the first listing is still held', async () => {
+    const listing = gate<unknown>()
+    const child = v1Child({
+      status: () => ABSENT,
+      list: (list) => (list === 1 ? listing.reply : undefined),
+    })
+    const cancelled = cancelWithin(child, 80)
+    await until(() => child.count.reads >= 2)
+    child.pending.push({ id: 'per_new', sessionID: CHILD })
+    await until(() => child.rejected.length === 1)
+    expect(listing.isOpen()).toBe(false)
+    // The first pass now tries the same request and finds it gone.
+    listing.open({ data: [{ id: 'per_new', sessionID: CHILD }] })
+    expect(await cancelled).toBe(NOT_SEEN)
+    expect(child.rejected).toEqual([{ requestID: 'per_new' }])
   })
 
   test('a first abort that times out still rejects the stranded permission request', async () => {
