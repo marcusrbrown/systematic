@@ -1047,6 +1047,41 @@ describe('cli config show', () => {
     }
   })
 
+  it('--json prints the model and variant of a provider/model#variant overlay separately', () => {
+    const root = mkTempCwd()
+    const home = path.join(root, 'home')
+    const project = path.join(root, 'project')
+    try {
+      fs.mkdirSync(project, { recursive: true })
+      writeUserConfig(home, {
+        agents: {
+          'correctness-reviewer': { model: 'anthropic/haiku#high' },
+        },
+      })
+
+      const json = runCli(['config', 'show', '--json'], project, {
+        HOME: home,
+      })
+
+      expect(json.exitCode).toBe(0)
+      const parsed = JSON.parse(json.stdout) as {
+        routing: {
+          target: { agentKey: string }
+          opencode: { model?: string; qualifier?: string }
+        }[]
+      }
+      const entry = parsed.routing.find(
+        (r) => r.target.agentKey === 'correctness-reviewer',
+      )
+      expect(entry?.opencode).toMatchObject({
+        model: 'anthropic/haiku',
+        qualifier: 'high',
+      })
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('a missing profile name prints the fallback that occurred', () => {
     const root = mkTempCwd()
     const home = path.join(root, 'home')

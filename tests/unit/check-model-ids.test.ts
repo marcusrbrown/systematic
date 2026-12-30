@@ -245,6 +245,95 @@ describe('extractOccurrences', () => {
     })
   })
 
+  describe('a #variant suffix', () => {
+    const read = (file: string, text: string) =>
+      extractOccurrences(file, text, providers)
+
+    test('a JSON model value is that model with that variant', () => {
+      const occ = read('x.json', '{ "model": "anthropic/claude-opus-5-5#max" }')
+      expect(occ).toHaveLength(1)
+      expect(occ[0]).toMatchObject({
+        id: 'anthropic/claude-opus-5-5',
+        variant: 'max',
+        raw: 'anthropic/claude-opus-5-5#max',
+      })
+      expect(occ[0]?.malformed).toBeUndefined()
+    })
+
+    test('a schema example value is that model with that variant', () => {
+      const occ = read(
+        'x.json',
+        '{ "examples": ["anthropic/claude-opus-5-5#max", null] }',
+      )
+      expect(occ.map((o) => [o.id, o.variant])).toEqual([
+        ['anthropic/claude-opus-5-5', 'max'],
+      ])
+    })
+
+    test('prose is read the same way', () => {
+      const occ = read('a.mdx', 'Use `anthropic/claude-opus-5-5#high`.')
+      expect(occ.map((o) => [o.id, o.variant])).toEqual([
+        ['anthropic/claude-opus-5-5', 'high'],
+      ])
+    })
+
+    test('an unknown model written with a suffix is still missing', () => {
+      const result = checkOccurrences(
+        read('x.json', '{ "model": "anthropic/claude-gone#max" }'),
+        catalog,
+        [],
+      )
+      expect(result.findings.map((f) => [f.kind, f.occurrence.raw])).toEqual([
+        ['missing', 'anthropic/claude-gone#max'],
+      ])
+    })
+
+    test('a suffix that is not an effort value is a bad variant', () => {
+      const result = checkOccurrences(
+        read('x.json', '{ "model": "anthropic/claude-opus-5-5#turbo" }'),
+        catalog,
+        [],
+      )
+      expect(result.findings.map((f) => f.kind)).toEqual(['bad-variant'])
+    })
+
+    describe('beside a sibling `variant`, which is the one the loader uses', () => {
+      const findings = (model: string, variant: string) =>
+        checkOccurrences(
+          read('x.json', JSON.stringify({ model, variant })),
+          catalog,
+          [],
+        ).findings.map((f) => [f.kind, f.occurrence.variant])
+
+      test('the sibling variant is checked', () => {
+        expect(findings('anthropic/claude-opus-5-5#max', 'turbo')).toEqual([
+          ['bad-variant', 'turbo'],
+        ])
+      })
+
+      test('the ignored suffix is not', () => {
+        expect(findings('anthropic/claude-opus-5-5#turbo', 'max')).toEqual([])
+      })
+    })
+
+    test('a malformed suffix is a malformed token', () => {
+      for (const raw of [
+        'anthropic/claude-opus-5-5#',
+        'anthropic/claude-opus-5-5#max#x',
+        'anthropic/claude-opus-5-5#123',
+      ]) {
+        for (const [file, text] of [
+          ['a.mdx', `use ${raw} now`],
+          ['x.json', `{ "model": "${raw}" }`],
+        ] as const) {
+          const occ = read(file, text)
+          expect(occ).toHaveLength(1)
+          expect(occ[0]).toMatchObject({ raw, malformed: true })
+        }
+      }
+    })
+  })
+
   test('does not read variant keys in markdown prose', () => {
     const occ = extractOccurrences(
       'a.mdx',

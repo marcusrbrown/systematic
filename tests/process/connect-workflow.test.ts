@@ -1818,6 +1818,88 @@ describe('prepare: date and configuration', () => {
     expect(result.outputs.get('variant')).toBe('')
   })
 
+  it.each([
+    ['a suffix', 'a/b#high', '', 'a/b', 'high'],
+    [
+      'a suffix on a nested model id',
+      'a/b/c@d#x.high',
+      '',
+      'a/b/c@d',
+      'x.high',
+    ],
+    ['the variant input', 'a/b', 'high', 'a/b', 'high'],
+    ['neither', 'a/b', '', 'a/b', ''],
+  ])(
+    'splits the researcher model and variant from %s',
+    (_, researcher, variant, model, expected) => {
+      const result = runStep(makeBox(), 'prepare', 'Validate configuration', {
+        ...CONFIG_ENV,
+        RESEARCHER_MODEL: researcher,
+        VARIANT: variant,
+      })
+      expect(result.exitCode).toBe(0)
+      expect(result.outputs.get('model')).toBe(model)
+      expect(result.outputs.get('variant')).toBe(expected)
+    },
+  )
+
+  it('reports a researcher-model suffix beside a variant input before checking how either variant is spelled', () => {
+    for (const [researcher, variant] of [
+      ['a/b#high', 'very high'],
+      ['a/b#very high', 'high'],
+    ] as const) {
+      const result = runStep(makeBox(), 'prepare', 'Validate configuration', {
+        ...CONFIG_ENV,
+        RESEARCHER_MODEL: researcher,
+        VARIANT: variant,
+      })
+      expect(result.exitCode).toBe(1)
+      expect(result.stdout).toContain(
+        '::error::The researcher-model input has a #variant suffix and the variant input is set.',
+      )
+    }
+  })
+
+  it('refuses a researcher-model suffix beside a variant input, naming both, before any lookup', () => {
+    const box = makeBox()
+    const result = runStep(box, 'prepare', 'Validate configuration', {
+      ...CONFIG_ENV,
+      RESEARCHER_MODEL: 'a/b#high',
+      VARIANT: 'low',
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toMatch(/::error::.*researcher-model/)
+    expect(result.stdout).toMatch(/::error::.* variant input/)
+    expect(result.outputs.has('model')).toBe(false)
+    expect(calls(box).filter((line) => line.startsWith('gh '))).toEqual([])
+  })
+
+  it.each([
+    ['an empty suffix', { RESEARCHER_MODEL: 'a/b#' }],
+    ['a second #', { RESEARCHER_MODEL: 'a/b#x#y' }],
+    ['a suffix with a space', { RESEARCHER_MODEL: 'a/b#hi gh' }],
+    ['a suffix with a second line', { RESEARCHER_MODEL: 'a/b#high\nx=1' }],
+    [
+      'a suffix over 64 characters',
+      { RESEARCHER_MODEL: `a/b#${'v'.repeat(65)}` },
+    ],
+    ['a suffix with no model', { RESEARCHER_MODEL: '#high' }],
+    ['a suffix on the parent model', { PARENT_MODEL: 'a/b#high' }],
+  ])('refuses %s', (_, env) => {
+    const box = makeBox()
+    const result = runStep(box, 'prepare', 'Validate configuration', {
+      ...CONFIG_ENV,
+      VARIANT: '',
+      ...env,
+    })
+    expect(result.exitCode).toBe(1)
+    expect(result.stdout).toContain(
+      'PARENT_MODEL' in env ? 'parent-model' : 'researcher-model',
+    )
+    expect(result.outputs.has('model')).toBe(false)
+    expect(calls(box).filter((line) => line.startsWith('gh '))).toEqual([])
+  })
+
   it('takes an unset step timeout, which arrives as an empty string, as the default the agent step also applies', () => {
     const script = asString(
       stepNamed('prepare', 'Validate configuration').run,

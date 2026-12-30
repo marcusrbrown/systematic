@@ -366,7 +366,7 @@ Each key under `agents` or `categories` is an object with the following fields.
 
 ### model
 
-Model identifier in provider/model format, or null to inherit parent model
+Model identifier in provider/model format, or null to inherit parent model. `provider/model#variant` means the same as a separate `variant`; a suffix that is malformed, or beside a separate `variant`, is ignored and reported.
 
 **Type:** `string` | `null`
 
@@ -374,6 +374,10 @@ Model identifier in provider/model format, or null to inherit parent model
 
 ```json
 anthropic/claude-sonnet-5-5
+```
+
+```json
+anthropic/claude-opus-5-5#high
 ```
 
 ```json
@@ -578,7 +582,7 @@ OpenCode-specific routing block. When present, model/variant here override the f
 
 #### model
 
-Model identifier in provider/model format, or null to inherit parent model
+Model identifier in provider/model format, or null to inherit parent model. `provider/model#variant` means the same as a separate `variant`; a suffix that is malformed, or beside a separate `variant`, is ignored and reported.
 
 **Type:** `string` | `null`
 
@@ -586,6 +590,10 @@ Model identifier in provider/model format, or null to inherit parent model
 
 ```json
 anthropic/claude-sonnet-5-5
+```
+
+```json
+anthropic/claude-opus-5-5#high
 ```
 
 ```json
@@ -631,7 +639,7 @@ Pi-specific routing block. When present, model/thinking here override the flat m
 
 #### model
 
-Model identifier in provider/model format, or null to inherit parent model
+Model identifier in provider/model format, or null to inherit parent model. Pi takes no variant, so a `#variant` suffix here is ignored and reported.
 
 **Type:** `string` | `null`
 
@@ -1350,7 +1358,7 @@ Councillor seats for the council procedure, keyed by seat name. Each seat is emi
 
 ### `<name>.model`
 
-The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits.
+The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits. `provider/model#variant` means the same as a separate `variant`; a suffix that is malformed, or beside a separate `variant`, is ignored and reported.
 
 **Type:** `string`
 
@@ -1358,6 +1366,10 @@ The model this seat runs, in `provider/model` form. The seat is a copy of the bu
 
 ```json
 anthropic/claude-opus-5-5
+```
+
+```json
+openai/gpt-6-astra#high
 ```
 
 
@@ -1518,7 +1530,7 @@ Each named bundle under `profiles` may set `agents.<name>` and `categories.<name
 
 ### model
 
-Model identifier in provider/model format, or null to inherit parent model
+Model identifier in provider/model format, or null to inherit parent model. `provider/model#variant` means the same as a separate `variant`; a suffix that is malformed, or beside a separate `variant`, is ignored and reported.
 
 **Type:** `string` | `null`
 
@@ -1526,6 +1538,10 @@ Model identifier in provider/model format, or null to inherit parent model
 
 ```json
 anthropic/claude-sonnet-5-5
+```
+
+```json
+anthropic/claude-opus-5-5#high
 ```
 
 ```json
@@ -1611,7 +1627,7 @@ OpenCode-specific routing block. When present, model/variant here override the f
 
 #### model
 
-Model identifier in provider/model format, or null to inherit parent model
+Model identifier in provider/model format, or null to inherit parent model. `provider/model#variant` means the same as a separate `variant`; a suffix that is malformed, or beside a separate `variant`, is ignored and reported.
 
 **Type:** `string` | `null`
 
@@ -1619,6 +1635,10 @@ Model identifier in provider/model format, or null to inherit parent model
 
 ```json
 anthropic/claude-sonnet-5-5
+```
+
+```json
+anthropic/claude-opus-5-5#high
 ```
 
 ```json
@@ -1664,7 +1684,7 @@ Pi-specific routing block. When present, model/thinking here override the flat m
 
 #### model
 
-Model identifier in provider/model format, or null to inherit parent model
+Model identifier in provider/model format, or null to inherit parent model. Pi takes no variant, so a `#variant` suffix here is ignored and reported.
 
 **Type:** `string` | `null`
 

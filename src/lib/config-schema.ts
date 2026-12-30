@@ -74,14 +74,81 @@ const modelSchema = z
   .nullable()
   .meta({
     description:
-      'Model identifier in provider/model format, or null to inherit parent model',
-    examples: ['anthropic/claude-sonnet-5-5', null],
+      'Model identifier in provider/model format, or null to inherit parent model. `provider/model#variant` means the same as a separate `variant`; a suffix that is malformed, or beside a separate `variant`, is ignored and reported.',
+    examples: [
+      'anthropic/claude-sonnet-5-5',
+      'anthropic/claude-opus-5-5#high',
+      null,
+    ],
   })
+
+// The `pi` block has no `variant`, so its `model` describes a suffix its own way.
+const piModelSchema = modelSchema.meta({
+  description:
+    'Model identifier in provider/model format, or null to inherit parent model. Pi takes no variant, so a `#variant` suffix here is ignored and reported.',
+  examples: ['anthropic/claude-sonnet-5-5', null],
+})
+
+const MAX_VARIANT_LENGTH = 128
+
+/** A model string read as OpenCode v2 reads `provider/model#variant`. */
+export type ParsedModelString =
+  | { readonly kind: 'bare'; readonly model: string }
+  | {
+      readonly kind: 'pair'
+      readonly model: string
+      readonly variant: string
+    }
+  | {
+      readonly kind: 'bad-suffix'
+      readonly model: string
+      readonly reason: string
+    }
+  | { readonly kind: 'unreadable'; readonly reason: string }
+
+/**
+ * The only reader of `#` in a model string. The provider ends at the first `/`,
+ * the variant starts at the first `#` after it, the model id may hold more `/`,
+ * and no part is empty or holds `#`. A string with no `#` is returned as is.
+ */
+export function parseModelString(value: string): ParsedModelString {
+  if (!value.includes('#')) return { kind: 'bare', model: value }
+  const providerEnd = value.indexOf('/')
+  if (providerEnd <= 0) {
+    return { kind: 'unreadable', reason: 'there is no provider before "/"' }
+  }
+  if (value.slice(0, providerEnd).includes('#')) {
+    return { kind: 'unreadable', reason: 'the provider contains "#"' }
+  }
+  const variantStart = value.indexOf('#', providerEnd + 1)
+  if (variantStart === providerEnd + 1) {
+    return { kind: 'unreadable', reason: 'the model id before "#" is empty' }
+  }
+  // The provider holds no `#` and `value` does, so one follows the `/`.
+  const model = value.slice(0, variantStart)
+  const variant = value.slice(variantStart + 1)
+  const badSuffix = (reason: string): ParsedModelString => ({
+    kind: 'bad-suffix',
+    model,
+    reason,
+  })
+  if (variant === '') return badSuffix('the variant after "#" is empty')
+  if (variant.includes('#')) return badSuffix('it has a second "#"')
+  if (variant.length > MAX_VARIANT_LENGTH) {
+    return badSuffix(
+      `the variant after "#" is longer than ${MAX_VARIANT_LENGTH} characters`,
+    )
+  }
+  return { kind: 'pair', model, variant }
+}
 
 const variantSchema = z
   .string()
   .min(1)
-  .max(128, 'variant must be at most 128 characters')
+  .max(
+    MAX_VARIANT_LENGTH,
+    `variant must be at most ${MAX_VARIANT_LENGTH} characters`,
+  )
   .regex(/^\S+$/, 'must be a non-empty string without whitespace')
   .meta({
     description: 'Model variant identifier',
@@ -222,7 +289,7 @@ const OpencodeHarnessBlockSchema = z
 
 const PiHarnessBlockSchema = z
   .object({
-    model: trustProtected(modelSchema).optional(),
+    model: trustProtected(piModelSchema).optional(),
     thinking: trustProtected(piSubagentsThinkingSchema).optional(),
   })
   .strict()
@@ -653,8 +720,8 @@ const CouncilSeatSchema = z
       )
       .meta({
         description:
-          'The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits.',
-        examples: ['anthropic/claude-opus-5-5'],
+          'The model this seat runs, in `provider/model` form. The seat is a copy of the bundled `councillor` agent that runs on this model, so it keeps the same prompt, permissions and read-only limits. `provider/model#variant` means the same as a separate `variant`; a suffix that is malformed, or beside a separate `variant`, is ignored and reported.',
+        examples: ['anthropic/claude-opus-5-5', 'openai/gpt-6-astra#high'],
       }),
     variant: z
       .string()

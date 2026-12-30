@@ -840,6 +840,46 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     )
 
     test(
+      'a user overlay written as provider/model#variant registers the agent with the split model reference',
+      async () => {
+        const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
+        // Model overlays are read from user-level config.
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify({
+            agents: {
+              'repo-research-analyst': {
+                model: `${SCRIPTED_PROVIDER}/${SCRIPTED_MODEL}#high`,
+              },
+            },
+          }),
+        )
+        const toolModel = startToolModelServer()
+        const { server, client } = await startAgentHost(pluginSpec, toolModel)
+        try {
+          const listed = await listAgents(client)
+
+          const agent = listed.find(
+            (a) => String(a.id) === 'repo-research-analyst',
+          )
+          expect({
+            providerID: String(agent?.model?.providerID),
+            id: String(agent?.model?.id),
+            variant: String(agent?.model?.variant),
+          }).toEqual({
+            providerID: SCRIPTED_PROVIDER,
+            id: SCRIPTED_MODEL,
+            variant: 'high',
+          })
+        } finally {
+          toolModel.stop()
+          await server.stop()
+        }
+      },
+      TIMEOUT_MS,
+    )
+
+    test(
       'an agent with a managed skills list is refused a skill outside it, and an unmanaged agent is not',
       async () => {
         const { pluginSpec } = extractPackagedPlugin(fixture, HOST)
