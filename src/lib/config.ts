@@ -382,7 +382,7 @@ interface RawSystematicConfig
   pi_subagents?: { categories?: unknown; agents?: unknown }
   /** Raw and unvalidated: `splitSearchBlock` validates it apart from the rest of the file. */
   search?: unknown
-  /** As the file wrote it (schema-validated for a user-level file, stripped from a project file). */
+  /** Schema-validated, with `model` strings split; stripped from a project file. */
   council_seats?: Record<string, CouncilSeat>
   orchestrator_routing_file?: string
   /** As the file wrote it: any field may be absent. */
@@ -1319,8 +1319,8 @@ function splitOverlayMaps(
 }
 
 /**
- * A validated file with every overlay, profile and host-block model string
- * split. The same object when no model string holds `#`.
+ * A validated file with every overlay, profile, host-block and council-seat
+ * model string split. The same object when no model string holds `#`.
  */
 function splitModelStrings(
   config: RawSystematicConfig,
@@ -1336,6 +1336,14 @@ function splitModelStrings(
       : bundle,
   )
   if (profiles !== holder.profiles) result = { ...result, profiles }
+  const seats = mapEntries(holder.council_seats, (seat, name) =>
+    isRecord(seat)
+      ? splitWrittenModel(seat, `council_seats.${name}`, report)
+      : seat,
+  )
+  if (seats !== holder.council_seats) {
+    result = { ...result, council_seats: seats }
+  }
   return result as RawSystematicConfig
 }
 

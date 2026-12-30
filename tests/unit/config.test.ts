@@ -10558,6 +10558,93 @@ describe('model strings with a #variant suffix', () => {
     })
   })
 
+  describe('council seats', () => {
+    const seat = (value: Record<string, unknown>) => ({
+      council_seats: { one: value },
+    })
+    const seatsOf = (loaded: ReturnType<typeof load>) =>
+      loaded.result.config.council_seats
+
+    test('reads a seat string as the two-field seat', () => {
+      const loaded = load({
+        user: seat({ model: 'openai/gpt-6-astra#high' }),
+      })
+      const twoFields = load({
+        user: seat({ model: 'openai/gpt-6-astra', variant: 'high' }),
+      })
+
+      expect(seatsOf(loaded)).toEqual({
+        one: { model: 'openai/gpt-6-astra', variant: 'high' },
+      })
+      expect(seatsOf(loaded)).toEqual(seatsOf(twoFields))
+      expect(loaded.notices).toEqual([])
+    })
+
+    // A seat's `model` and `variant` both allow whitespace, unlike an overlay's.
+    test('keeps whitespace in a suffix, as the two-field seat does', () => {
+      const loaded = load({ user: seat({ model: 'a/b#hi gh' }) })
+      const twoFields = load({
+        user: seat({ model: 'a/b', variant: 'hi gh' }),
+      })
+
+      expect(seatsOf(loaded)).toEqual({
+        one: { model: 'a/b', variant: 'hi gh' },
+      })
+      expect(seatsOf(loaded)).toEqual(seatsOf(twoFields))
+      expect(loaded.notices).toEqual([])
+    })
+
+    test.each([
+      [
+        'an empty variant',
+        { model: 'a/b#' },
+        { model: 'a/b' },
+        'model-suffix-invalid',
+      ],
+      [
+        'a variant over 128',
+        { model: `a/b#${'v'.repeat(129)}` },
+        { model: 'a/b' },
+        'model-suffix-invalid',
+      ],
+      [
+        'a suffix beside a variant',
+        { model: 'a/b#v', variant: 'w' },
+        { model: 'a/b', variant: 'w' },
+        'model-variant-doubled',
+      ],
+      [
+        'no readable model',
+        { model: 'a/#high' },
+        { model: 'a/#high' },
+        'model-string-unreadable',
+      ],
+    ])('keeps the seat and reports %s once', (_, value, expected, kind) => {
+      const loaded = load({ user: seat(value) })
+
+      expect(seatsOf(loaded)).toEqual({ one: expected })
+      expect(loaded.notices.map((notice) => notice.identity)).toEqual([
+        { kind, subject: 'council_seats.one.model', file: loaded.paths.user },
+      ])
+    })
+
+    test.each([
+      ['a bare model over a string', { model: 'p/m#v' }, { model: 'q/n' }],
+      [
+        'a string over two fields',
+        { model: 'p/m', variant: 'v' },
+        { model: 'q/n#w' },
+      ],
+      ['a string over a string', { model: 'p/m#v' }, { model: 'q/n#w' }],
+    ])('a later same-named seat replaces whole: %s', (_, first, later) => {
+      const loaded = load({ user: seat(first), custom: seat(later) })
+      const alone = load({ custom: seat(later) })
+
+      expect(seatsOf(loaded)).toEqual(seatsOf(alone))
+      expect(seatsOf(loaded)?.one?.model).toBe('q/n')
+    })
+  })
+
   describe('trust', () => {
     test('a project string is stripped as its separate fields are', () => {
       const user = agent({ model: 'q/n' })
