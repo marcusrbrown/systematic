@@ -30,6 +30,8 @@ function v1Child(script: {
 }) {
   const count = { reads: 0, aborts: 0 }
   const rejected: unknown[] = []
+  // Tests add to this while a cancel runs; a rejected request leaves it.
+  const pending = [...(script.pending ?? [])]
   const client = {
     session: {
       get: async () => ({ data: { id: CHILD, parentID: CALLER } }),
@@ -43,14 +45,18 @@ function v1Child(script: {
       },
     },
     _client: {
-      get: async () => ({ data: script.pending ?? [] }),
-      post: async (args: { path: unknown }) => {
+      get: async () => ({ data: [...pending] }),
+      post: async (args: { path: { requestID: string } }) => {
         rejected.push(args.path)
+        const at = pending.findIndex(
+          (entry) => entry.id === args.path.requestID,
+        )
+        if (at !== -1) pending.splice(at, 1)
         return { data: true }
       },
     },
   } as unknown as V1ChildClient
-  return { port: createV1ChildPort(client), count, rejected }
+  return { port: createV1ChildPort(client), count, rejected, pending }
 }
 
 function cancelWithin(
@@ -192,6 +198,66 @@ describe('cancel on a v1 child with no status entry', () => {
       )
     },
   )
+
+  test('a pending request is rejected while a status read is still held, and a later one by the end', async () => {
+    let release: () => void = () => {}
+    let released = false
+    const held = new Promise<typeof ABSENT>((resolve) => {
+      release = () => {
+        released = true
+        resolve(ABSENT)
+      }
+    })
+    const child = v1Child({
+      status: (read) => (read === 2 ? held : ABSENT),
+      pending: [{ id: 'per_first', sessionID: CHILD }],
+    })
+    const cancelled = cancelWithin(child, 300)
+    while (child.count.reads < 2) await Bun.sleep(1)
+    await Bun.sleep(5)
+    expect(released).toBe(false)
+    expect(child.rejected).toEqual([{ requestID: 'per_first' }])
+    child.pending.push({ id: 'per_second', sessionID: CHILD })
+    release()
+    expect(await cancelled).toBe(NOT_SEEN)
+    expect(child.rejected).toEqual([
+      { requestID: 'per_first' },
+      { requestID: 'per_second' },
+    ])
+  })
+
+  test('a first abort that has not answered does not hold the rejection', async () => {
+    const child = v1Child({
+      status: () => ABSENT,
+      abort: (abort) => (abort === 1 ? NEVER() : undefined),
+      pending: [{ id: 'per_stuck', sessionID: CHILD }],
+    })
+    const cancelled = cancelWithin(child, 50, 300)
+    await Bun.sleep(30)
+    expect(child.rejected).toEqual([{ requestID: 'per_stuck' }])
+    await cancelled
+  })
+
+  test('a lost first reply, then an acknowledged abort and a run seen to end, reads confirmed', async () => {
+    const child = v1Child({
+      status: (read, aborts) => (read >= 3 && aborts < 2 ? BUSY : ABSENT),
+      abort: (abort) =>
+        abort === 1 ? Promise.reject(new Error('lost')) : undefined,
+    })
+    expect(await cancelWithin(child, 500)).toBe(CONFIRMED)
+    expect(child.count.aborts).toBe(2)
+  })
+
+  test('a lost first reply stays uncertain when no later abort is acknowledged either', async () => {
+    const child = v1Child({
+      status: (read) => (read === 2 ? BUSY : ABSENT),
+      abort: () => Promise.reject(new Error('lost')),
+    })
+    expect(await cancelWithin(child, 500)).toBe(
+      'Cancel: abort outcome uncertain, stop unconfirmed.',
+    )
+    expect(child.count.aborts).toBe(2)
+  })
 
   test('a first abort that times out still rejects the stranded permission request', async () => {
     const child = v1Child({

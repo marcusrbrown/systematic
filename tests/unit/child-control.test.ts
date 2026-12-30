@@ -735,6 +735,8 @@ function v1Stub(
 ): V1Stub {
   const calls: V1Stub['calls'] = []
   const raw: V1Stub['raw'] = { gets: [], posts: [] }
+  // As on the host, an answered request is no longer pending.
+  const answered = new Set<unknown>()
   const settle = async (name: string, args: unknown, value: unknown) => {
     calls.push({ method: name, args })
     if (value instanceof Error) throw value
@@ -754,11 +756,20 @@ function v1Stub(
       _client: {
         get: async (args: { url: string }) => {
           raw.gets.push(args.url)
-          return options.pending ?? { data: [] }
+          const pending = (options.pending ?? { data: [] }) as {
+            data?: unknown
+          }
+          return Array.isArray(pending.data)
+            ? { data: pending.data.filter((entry) => !answered.has(entry.id)) }
+            : pending
         },
         post: async (args: { url: string; path: unknown; body: unknown }) => {
           raw.posts.push({ url: args.url, path: args.path, body: args.body })
-          return options.reply ?? { data: true }
+          const reply = (options.reply ?? { data: true }) as { error?: unknown }
+          if (reply.error === undefined) {
+            answered.add((args.path as { requestID: string }).requestID)
+          }
+          return reply
         },
       },
     }),
@@ -910,9 +921,56 @@ describe('v1 port', () => {
       },
     )
 
-    test('a cleanup that fails after a failed abort is named beside it', async () => {
+    test.each([
+      ['reply is lost', new Error('boom')],
+      ['is accepted', { data: true }],
+    ])(
+      'a cleanup that fails both times when the first abort %s is said once',
+      async (_name, abort) => {
+        const stub = omitted({
+          abort,
+          pending: { error: {}, response: { status: 500 } },
+        })
+        const result = await control(createV1ChildPort(stub.client)).cancel(
+          CALLER,
+          CHILD,
+        )
+        expect(stub.raw.gets).toHaveLength(2)
+        expect(result.match(/could not be listed/g)).toHaveLength(1)
+      },
+    )
+
+    test('a first abort whose reply is lost is sent again when the child then reads busy', async () => {
+      let reads = 0
+      const stub = omitted({ abort: new Error('boom') })
+      const client = {
+        ...stub.client,
+        session: {
+          ...stub.client.session,
+          status: async () => {
+            reads += 1
+            return { data: reads === 1 ? {} : { [CHILD]: { type: 'busy' } } }
+          },
+        },
+      } as V1ChildClient
+      expect(
+        await control(createV1ChildPort(client)).cancel(CALLER, CHILD),
+      ).toBe('Cancel: abort outcome uncertain, stop unconfirmed.')
+      expect(aborts(stub)).toBe(2)
+    })
+
+    test('a first abort the host refuses is not watched', async () => {
+      const stub = omitted({ abort: { error: {} } })
+      await control(createV1ChildPort(stub.client)).cancel(CALLER, CHILD)
+      expect(
+        stub.calls.filter((call) => call.method === 'status'),
+      ).toHaveLength(1)
+      expect(aborts(stub)).toBe(1)
+    })
+
+    test('a cleanup that fails after a refused abort is named beside it', async () => {
       const stub = omitted({
-        abort: new Error('boom'),
+        abort: { error: {} },
         pending: { error: {}, response: { status: 500 } },
       })
       expect(

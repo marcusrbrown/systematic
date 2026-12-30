@@ -397,6 +397,7 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     const left = () =>
       Math.max(1, Math.min(WATCH_CALL_MS, deadlineMs, end - performance.now()))
     let seen = false
+    let acknowledged = false
     let last: ChildState | undefined
     do {
       const read = await bounded(left(), (signal) => port.state(id, signal))
@@ -404,7 +405,8 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
       last = read.ok ? read.value : undefined
       if (last?.phase === 'running') {
         seen = true
-        await bounded(left(), (signal) => port.stop(id, signal))
+        const again = await bounded(left(), (signal) => port.stop(id, signal))
+        acknowledged ||= again.ok && again.value.accepted
       } else if (seen && last?.phase === 'settled') {
         break
       }
@@ -413,29 +415,54 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
       )
       // A read started with less than a step left would only be cut off.
     } while (end - performance.now() >= WATCH_STEP_MS)
-    return { seen, last }
+    return { seen, acknowledged, last }
   }
 
-  /** The cancel result once the abort was sent: its outcome, the approval cleanup and the stop check. */
+  /** The stop's own sentence with its leading space, or empty. */
+  const stopNoteOf = (stopped: Bounded<StopOutcome>): string =>
+    stopped.ok && stopped.value.note !== undefined
+      ? ` ${stopped.value.note}`
+      : ''
+
+  /** The cancel result for any child but an unlisted one. */
   const afterAbort = async (
     id: string,
-    unstarted: boolean,
     stopped: Bounded<StopOutcome>,
   ): Promise<string> => {
     if (!stopped.ok || !stopped.value.accepted) {
-      // An unlisted child may still hold a request an earlier abort stranded.
-      const cleanup = unstarted ? await clearStranded(id) : ''
-      return `${CHILD_CONTROL_RESULT.abortUncertain}${cleanup}`
+      return CHILD_CONTROL_RESULT.abortUncertain
     }
-    // Three separate answers: the abort (accepted), the approval cleanup (its
-    // own deadline) and the stop check. A slow cleanup never changes the first.
-    const stopNote =
-      stopped.value.note === undefined ? '' : ` ${stopped.value.note}`
-    // Watched before the cleanup, which then covers a request made meanwhile.
-    const watched = unstarted ? await watch(id) : undefined
-    const notes = `${stopNote}${await clearStranded(id)}`
-    if (watched === undefined) return describeStop(await settle(id), notes)
-    const { seen, last } = watched
+    // Three separate answers: the abort (accepted, above), the approval
+    // cleanup (its own deadline) and the stop check. A slow cleanup never
+    // changes the first.
+    const cleanupNote = await clearStranded(id)
+    return describeStop(
+      await settle(id),
+      `${stopNoteOf(stopped)}${cleanupNote}`,
+    )
+  }
+
+  /**
+   * The cancel result for an unlisted child. A refused abort ends here; after
+   * an accepted one, or one whose reply was lost, the status is watched.
+   */
+  const afterUnlistedAbort = async (
+    id: string,
+    stopped: Bounded<StopOutcome>,
+    early: Promise<string>,
+  ): Promise<string> => {
+    if (stopped.ok && !stopped.value.accepted) {
+      return `${CHILD_CONTROL_RESULT.abortUncertain}${await early}`
+    }
+    const { seen, acknowledged, last } = await watch(id)
+    // A second pass covers a request made while the child started.
+    const cleanup = new Set([await early, await clearStranded(id)])
+    const notes = `${stopNoteOf(stopped)}${[...cleanup].join('')}`
+    // With the first reply lost, only a later acknowledged abort of a run then
+    // seen to end says anything about the stop.
+    if (!stopped.ok && !(acknowledged && last?.phase === 'settled')) {
+      return `${CHILD_CONTROL_RESULT.abortUncertain}${notes}`
+    }
     return !seen && last?.phase === 'settled'
       ? `${CHILD_CONTROL_RESULT.nothingToCancel} (${describeState(last)}) An abort was sent in case it had not started yet.${notes}`
       : describeStop(last, notes)
@@ -462,8 +489,14 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
       const note = await clearStranded(id)
       return `${CHILD_CONTROL_RESULT.nothingToCancel} (${describeState(before)})${note}`
     }
-    const stopped = await run((signal) => port.stop(id, signal))
-    return afterAbort(id, unstarted, stopped)
+    const stopping = run((signal) => port.stop(id, signal))
+    // An unlisted child may hold a request an earlier abort stranded: reject it
+    // now, without waiting for this abort or the watch.
+    const early = unstarted ? clearStranded(id) : undefined
+    const stopped = await stopping
+    return early === undefined
+      ? afterAbort(id, stopped)
+      : afterUnlistedAbort(id, stopped, early)
   }
 
   const assertResumable = async (
