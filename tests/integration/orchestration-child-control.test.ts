@@ -24,6 +24,7 @@ import {
 } from 'bun:test'
 import fs from 'node:fs'
 import path from 'node:path'
+import { createOpencodeClient as createPluginClient } from '@opencode-ai/sdk'
 import { createOpencodeClient } from '@opencode-ai/sdk/v2'
 
 import { requireOpencodeAvailable } from '../../scripts/lib/opencode-availability.js'
@@ -32,6 +33,9 @@ import {
   CHILD_CONTROL_REFUSAL,
   CHILD_MESSAGE_TOOL,
   CHILD_STATUS_TOOL,
+  createChildControl,
+  createV1ChildPort,
+  type V1ChildClient,
 } from '../../src/lib/child-control.js'
 import {
   chatMessagesWithRole,
@@ -234,10 +238,31 @@ interface V1Host {
 
 const ASKER = 'probe-asker'
 
-function v1HostConfig(modelUrl: string): string {
+/**
+ * A prompt carrying this text is held before the host stores it. The plugin
+ * writes the entered file beside itself once it holds the prompt, and lets go
+ * when the test writes the release file (or 30 s pass).
+ */
+const SLOW_START = 'CC-SLOW-START'
+const SLOW_START_ENTERED = 'slow-start.entered'
+const SLOW_START_RELEASE = 'slow-start.release'
+const SLOW_START_PLUGIN = `import { existsSync, writeFileSync } from 'node:fs'
+export default async () => ({
+  'chat.message': async (_input, output) => {
+    if (!JSON.stringify(output.parts).includes('${SLOW_START}')) return
+    writeFileSync(new URL('./${SLOW_START_ENTERED}', import.meta.url), '')
+    const release = new URL('./${SLOW_START_RELEASE}', import.meta.url)
+    for (let i = 0; i < 3000 && !existsSync(release); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  },
+})
+`
+
+function v1HostConfig(modelUrl: string, pluginSpecs: string[]): string {
   return withScriptedProvider(
     JSON.stringify({
-      plugin: [PLUGIN_SPEC],
+      plugin: [PLUGIN_SPEC, ...pluginSpecs],
       snapshot: false,
       formatter: false,
       lsp: false,
@@ -370,6 +395,7 @@ if (HOST === 'v1') {
       let host: V1Host
       let stop: () => Promise<void>
       let active: Script | undefined
+      let baseUrl: string
       const gates: Gate[] = []
 
       beforeAll(async () => {
@@ -377,15 +403,18 @@ if (HOST === 'v1') {
           active === undefined ? { text: 'OK' } : active.respond(body, index),
         )
         const fixture = createIsolatedFixture()
+        const slowStart = path.join(fixture.projectDir, 'slow-start.mjs')
+        fs.writeFileSync(slowStart, SLOW_START_PLUGIN)
         const server = await startOpencodeServer(
           fixture,
-          v1HostConfig(model.url),
+          v1HostConfig(model.url, [`file://${fs.realpathSync(slowStart)}`]),
           { OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS: 'true' },
           'v1',
         )
         const directory = fs.realpathSync(fixture.projectDir)
         const client = createOpencodeClient({ baseUrl: server.url, directory })
         host = { client, fixture, directory, model }
+        baseUrl = server.url
         stop = async () => {
           for (const gate of gates) gate.open()
           await server.stop()
@@ -809,6 +838,55 @@ if (HOST === 'v1') {
           expect(fs.existsSync(marker)).toBe(false)
           expect(script.childRequests).toHaveLength(1)
           expect((await busyMap(host))[childID as string]).toBeUndefined()
+        },
+        TIMEOUT_MS,
+      )
+
+      // A recorded limit, not wanted behaviour: a child with no status entry
+      // reads idle whether it finished or has not started.
+      test(
+        'a child cancelled before the host has a run for it is answered as not running, and then runs',
+        async () => {
+          const script = createScript({
+            directives: {},
+            child: () => ({ text: 'CHILD-RAN' }),
+          })
+          active = script
+          // The plugin's kind of client, so no model round sits between the
+          // dispatch and the cancel.
+          const client = createPluginClient({
+            baseUrl,
+            directory: host.directory,
+          })
+          const control = createChildControl({
+            port: createV1ChildPort(client as unknown as V1ChildClient),
+          })
+          const parentID = await createSession(host, 'cc early cancel')
+          const childID = await createSession(host, 'cc early child', parentID)
+          const run = client.session.prompt({
+            path: { id: childID },
+            body: {
+              agent: 'build',
+              model: MODEL_REF,
+              parts: [{ type: 'text', text: `${CHILD_BRIEF} ${SLOW_START}` }],
+            },
+          })
+          // Without this the cancel and abort could reach the host first.
+          await waitFor(
+            () => fs.existsSync(path.join(host.directory, SLOW_START_ENTERED)),
+            'the plugin to hold the child prompt',
+            10_000,
+          )
+          expect(await control.cancel(parentID, childID)).toBe(
+            'Cancel: the child is not running, so there is nothing to cancel. (idle)',
+          )
+          // The host accepts an abort sent this early and then drops it.
+          const abort = await client.session.abort({ path: { id: childID } })
+          expect(abort.error).toBeUndefined()
+          expect(abort.data).toBe(true)
+          fs.writeFileSync(path.join(host.directory, SLOW_START_RELEASE), '')
+          await run
+          expect(await lastAssistantText(host, childID)).toBe('CHILD-RAN')
         },
         TIMEOUT_MS,
       )
