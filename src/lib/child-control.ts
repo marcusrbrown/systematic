@@ -79,6 +79,8 @@ const REMEMBERED_CHILDREN = 512
 const DEFAULT_SETTLE_DELAYS_MS = [0, 150, 350] as const
 /** The wait between status reads while cancel watches for a child to start. */
 const WATCH_STEP_MS = 25
+/** The longest one call in the watch may take, so a stalled one leaves time for more. */
+const WATCH_CALL_MS = 4 * WATCH_STEP_MS
 
 // --- Host ports ----------------------------------------------------------------
 
@@ -122,7 +124,8 @@ export interface StopOutcome {
 
 /**
  * Host I/O. Each method may throw or reject; the core treats that as a failed
- * call and never retries a write. The signal aborts at the deadline.
+ * call. A message is delivered at most once; `stop` may be repeated, and cancel
+ * repeats it on v1. The signal aborts at the deadline.
  */
 export interface ChildPort {
   /** An abort sent before the host has started a child does nothing (v1). */
@@ -392,14 +395,14 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     const end =
       performance.now() + settleDelays.reduce((sum, delay) => sum + delay, 0)
     const left = () =>
-      Math.max(1, Math.min(deadlineMs, end - performance.now()))
+      Math.max(1, Math.min(WATCH_CALL_MS, deadlineMs, end - performance.now()))
     let seen = false
     let last: ChildState | undefined
     do {
       const read = await bounded(left(), (signal) => port.state(id, signal))
-      // A failed or cut-off read says nothing new about the child.
-      if (read.ok) last = read.value
-      if (read.ok && read.value.phase === 'running') {
+      // Only the latest read counts: after a failed one the state is unknown.
+      last = read.ok ? read.value : undefined
+      if (last?.phase === 'running') {
         seen = true
         await bounded(left(), (signal) => port.stop(id, signal))
       } else if (seen && last?.phase === 'settled') {
@@ -408,16 +411,26 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
       await new Promise((resolve) =>
         setTimeout(resolve, Math.min(WATCH_STEP_MS, left())),
       )
-    } while (performance.now() < end)
+      // A read started with less than a step left would only be cut off.
+    } while (end - performance.now() >= WATCH_STEP_MS)
     return { seen, last }
   }
 
-  /** The cancel result for an accepted abort: the approval cleanup and the stop check. */
+  /** The cancel result once the abort was sent: its outcome, the approval cleanup and the stop check. */
   const afterAbort = async (
     id: string,
     unstarted: boolean,
-    stopNote: string,
+    stopped: Bounded<StopOutcome>,
   ): Promise<string> => {
+    if (!stopped.ok || !stopped.value.accepted) {
+      // An unlisted child may still hold a request an earlier abort stranded.
+      const cleanup = unstarted ? await clearStranded(id) : ''
+      return `${CHILD_CONTROL_RESULT.abortUncertain}${cleanup}`
+    }
+    // Three separate answers: the abort (accepted), the approval cleanup (its
+    // own deadline) and the stop check. A slow cleanup never changes the first.
+    const stopNote =
+      stopped.value.note === undefined ? '' : ` ${stopped.value.note}`
     // Watched before the cleanup, which then covers a request made meanwhile.
     const watched = unstarted ? await watch(id) : undefined
     const notes = `${stopNote}${await clearStranded(id)}`
@@ -450,15 +463,7 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
       return `${CHILD_CONTROL_RESULT.nothingToCancel} (${describeState(before)})${note}`
     }
     const stopped = await run((signal) => port.stop(id, signal))
-    if (!stopped.ok || !stopped.value.accepted) {
-      return CHILD_CONTROL_RESULT.abortUncertain
-    }
-    // Three separate answers: the abort (accepted, above), the approval
-    // cleanup (its own deadline) and the stop check. A slow cleanup never
-    // changes the first.
-    const stopNote =
-      stopped.value.note === undefined ? '' : ` ${stopped.value.note}`
-    return afterAbort(id, unstarted, stopNote)
+    return afterAbort(id, unstarted, stopped)
   }
 
   const assertResumable = async (

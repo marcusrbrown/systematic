@@ -871,165 +871,97 @@ describe('v1 port', () => {
   })
 
   // v1 lists no status entry for an idle child, nor for one it has not started,
-  // and drops an abort sent before it has started the child.
+  // and drops an abort sent before it has started the child. The cases that wait
+  // on the status watch are in `tests/process/child-control-watch.test.ts`.
   describe('cancel on a child with no status entry', () => {
-    const ABSENT = { data: {} }
-    const BUSY = { data: { [CHILD]: { type: 'busy' } } }
-    const NOT_SEEN =
-      'Cancel: the child is not running, so there is nothing to cancel. (idle) An abort was sent in case it had not started yet.'
-    const CONFIRMED =
-      'Cancel: abort accepted, stop confirmed (the child reads idle).'
+    const owned = { data: { id: CHILD, parentID: CALLER } }
+    const omitted = (extra: Parameters<typeof v1Stub>[0] = {}) =>
+      v1Stub({ session: owned, statusMap: { data: {} }, ...extra })
+    const aborts = (stub: V1Stub) =>
+      stub.calls.filter((call) => call.method === 'abort').length
 
-    /** A v1 child whose status reads, and the aborts after the first, the test scripts. */
-    function v1Child(script: {
-      status: (read: number, aborts: number) => unknown
-      laterAbort?: () => Promise<unknown>
-    }) {
-      const stub = v1Stub({
-        session: { data: { id: CHILD, parentID: CALLER } },
-      })
-      const count = { reads: 0, aborts: 0 }
-      const client = {
-        ...stub.client,
-        session: {
-          ...stub.client.session,
-          status: async () => {
-            count.reads += 1
-            return script.status(count.reads, count.aborts)
-          },
-          abort: async () => {
-            count.aborts += 1
-            return count.aborts > 1 && script.laterAbort
-              ? script.laterAbort()
-              : { data: true }
-          },
-        },
-      } as V1ChildClient
-      return { port: createV1ChildPort(client), count, stub }
-    }
-
-    const within = (port: ChildPort, windowMs: number) =>
-      createChildControl({
-        port,
-        deadlineMs: 2000,
-        settleDelaysMs: [windowMs],
-      })
-    const cancelWithin = (port: ChildPort, windowMs: number) =>
-      within(port, windowMs).cancel(CALLER, CHILD)
-
-    test('the abort is sent once, and a child never seen running is not called stopped', async () => {
-      const child = v1Child({ status: () => ABSENT })
-      expect(await cancelWithin(child.port, 80)).toBe(NOT_SEEN)
-      expect(child.count.aborts).toBe(1)
-      // The pre-read, then more than one read across the window.
-      expect(child.count.reads).toBeGreaterThan(2)
-      expect(child.stub.calls.some((call) => call.method === 'messages')).toBe(
-        false,
+    test('the abort is sent, and a child never seen running is not called stopped', async () => {
+      const stub = omitted()
+      expect(
+        await control(createV1ChildPort(stub.client)).cancel(CALLER, CHILD),
+      ).toBe(
+        'Cancel: the child is not running, so there is nothing to cancel. (idle) An abort was sent in case it had not started yet.',
       )
-    })
-
-    test('a child that turns busy during the watch is aborted again, and its stop is then confirmed', async () => {
-      const child = v1Child({
-        status: (read, aborts) => (read >= 3 && aborts < 2 ? BUSY : ABSENT),
-      })
-      expect(await cancelWithin(child.port, 500)).toBe(CONFIRMED)
-      expect(child.count.aborts).toBe(2)
-    })
-
-    test('a child still running when the window closes reads unconfirmed', async () => {
-      const child = v1Child({
-        status: (read) => (read === 1 ? ABSENT : BUSY),
-      })
-      expect(await cancelWithin(child.port, 80)).toBe(
-        'Cancel: abort accepted, stop unconfirmed (the child reads busy).',
-      )
-      expect(child.count.aborts).toBeGreaterThan(2)
+      expect(aborts(stub)).toBe(1)
+      expect(stub.calls.some((call) => call.method === 'messages')).toBe(false)
     })
 
     test.each([
-      [
-        'status read',
-        { status: (read: number) => (read === 1 ? ABSENT : NEVER()) },
-        'unreadable',
-      ],
-      [
-        'repeat abort',
-        {
-          status: (read: number) => (read === 1 ? ABSENT : BUSY),
-          laterAbort: NEVER,
-        },
-        'busy',
-      ],
+      ['rejects', new Error('boom')],
+      ['is refused by the host', { error: {} }],
     ])(
-      'a %s that never answers does not stretch the window to the call deadline',
-      async (_name, script, reading) => {
-        const child = v1Child(script)
-        const started = performance.now()
-        const result = await cancelWithin(child.port, 100)
-        expect(performance.now() - started).toBeLessThan(400)
-        expect(result).toBe(
-          `Cancel: abort accepted, stop unconfirmed (the child reads ${reading}).`,
-        )
+      'a first abort that %s is uncertain, and still rejects the stranded permission request',
+      async (_name, abort) => {
+        const stub = omitted({
+          abort,
+          pending: { data: [{ id: 'per_stuck', sessionID: CHILD }] },
+        })
+        expect(
+          await control(createV1ChildPort(stub.client)).cancel(CALLER, CHILD),
+        ).toBe('Cancel: abort outcome uncertain, stop unconfirmed.')
+        expect(stub.raw.posts.map((post) => post.path)).toEqual([
+          { requestID: 'per_stuck' },
+        ])
       },
     )
 
-    test('status reads that fail throughout the watch leave the stop unconfirmed', async () => {
-      const child = v1Child({
-        status: (read) => {
-          if (read === 1) return ABSENT
-          throw new Error('down')
-        },
+    test('a cleanup that fails after a failed abort is named beside it', async () => {
+      const stub = omitted({
+        abort: new Error('boom'),
+        pending: { error: {}, response: { status: 500 } },
       })
-      expect(await cancelWithin(child.port, 60)).toBe(
-        'Cancel: abort accepted, stop unconfirmed (the child reads unreadable).',
+      expect(
+        await control(createV1ChildPort(stub.client)).cancel(CALLER, CHILD),
+      ).toBe(
+        'Cancel: abort outcome uncertain, stop unconfirmed. Pending permission requests could not be listed.',
       )
     })
 
-    test('one failed status read during the watch does not end it', async () => {
-      const child = v1Child({
-        status: (read) => {
-          if (read === 2) throw new Error('down')
-          return ABSENT
-        },
+    test('a failed abort of a child that read busy runs no cleanup', async () => {
+      const stub = omitted({
+        statusMap: { data: { [CHILD]: { type: 'busy' } } },
+        abort: new Error('boom'),
+        pending: { data: [{ id: 'per_stuck', sessionID: CHILD }] },
       })
-      expect(await cancelWithin(child.port, 80)).toBe(NOT_SEEN)
-    })
-
-    test('a failed first read still watches, so a child that starts after the abort is aborted again', async () => {
-      const child = v1Child({
-        status: (read, aborts) => {
-          if (read === 1) throw new Error('down')
-          return read >= 3 && aborts < 2 ? BUSY : ABSENT
-        },
-      })
-      expect(await cancelWithin(child.port, 500)).toBe(CONFIRMED)
-      expect(child.count.aborts).toBe(2)
+      expect(
+        await control(createV1ChildPort(stub.client)).cancel(CALLER, CHILD),
+      ).toBe('Cancel: abort outcome uncertain, stop unconfirmed.')
+      expect(stub.raw.gets).toEqual([])
     })
 
     test('a listed idle entry has nothing to cancel and sends no abort', async () => {
-      const child = v1Child({
-        status: () => ({ data: { [CHILD]: { type: 'idle' } } }),
+      const stub = omitted({
+        statusMap: { data: { [CHILD]: { type: 'idle' } } },
       })
-      expect(await cancelWithin(child.port, 80)).toBe(
+      expect(
+        await control(createV1ChildPort(stub.client)).cancel(CALLER, CHILD),
+      ).toBe(
         'Cancel: the child is not running, so there is nothing to cancel. (idle)',
       )
-      expect(child.count.aborts).toBe(0)
+      expect(aborts(stub)).toBe(0)
     })
 
     test('status and message still read a missing entry as idle', async () => {
-      const child = v1Child({ status: () => ABSENT })
-      const c = within(child.port, 80)
+      const stub = omitted()
+      const c = control(createV1ChildPort(stub.client))
       expect(await c.status(CALLER, CHILD)).toBe('Status: idle.')
       expect(await c.message(CALLER, CHILD, 'x')).toContain(
         'The child is not running (idle).',
       )
-      expect(child.count.aborts).toBe(0)
+      expect(aborts(stub)).toBe(0)
     })
 
     test('a child already busy at the first read is aborted once', async () => {
-      const child = v1Child({ status: () => BUSY })
-      await cancelWithin(child.port, 80)
-      expect(child.count.aborts).toBe(1)
+      const stub = omitted({
+        statusMap: { data: { [CHILD]: { type: 'busy' } } },
+      })
+      await control(createV1ChildPort(stub.client)).cancel(CALLER, CHILD)
+      expect(aborts(stub)).toBe(1)
     })
   })
 
