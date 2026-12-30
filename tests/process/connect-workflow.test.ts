@@ -1843,6 +1843,23 @@ describe('prepare: date and configuration', () => {
     },
   )
 
+  it('reports a researcher-model suffix beside a variant input before checking how either variant is spelled', () => {
+    for (const [researcher, variant] of [
+      ['a/b#high', 'very high'],
+      ['a/b#very high', 'high'],
+    ] as const) {
+      const result = runStep(makeBox(), 'prepare', 'Validate configuration', {
+        ...CONFIG_ENV,
+        RESEARCHER_MODEL: researcher,
+        VARIANT: variant,
+      })
+      expect(result.exitCode).toBe(1)
+      expect(result.stdout).toContain(
+        '::error::The researcher-model input has a #variant suffix and the variant input is set.',
+      )
+    }
+  })
+
   it('refuses a researcher-model suffix beside a variant input, naming both, before any lookup', () => {
     const box = makeBox()
     const result = runStep(box, 'prepare', 'Validate configuration', {

@@ -334,7 +334,8 @@ function jsonModelValues(text: string): JsonModelValue[] {
 
 /**
  * In JSON/JSONC, a `model` value must be one complete token. Where it is, it
- * picks up its sibling `variant`. Where it is not but still holds a known
+ * picks up its sibling `variant`, which also replaces a `#variant` suffix, as
+ * the config loader does. Where it is not but still holds a known
  * provider's token (a trailing `-`, a leading space, two IDs), the text inside
  * is replaced by one malformed occurrence with the whole value as `raw`.
  */
@@ -352,8 +353,9 @@ function applyJsonModelValues(
     if (whole?.[1] && providers.has(whole[1])) {
       const { variant } = entry
       if (variant) {
+        const replacesSuffix = entry.value.includes('#')
         result = result.map((o) =>
-          inside(o) && !o.variant ? { ...o, variant } : o,
+          inside(o) && (replacesSuffix || !o.variant) ? { ...o, variant } : o,
         )
       }
     } else if (result.some(inside)) {

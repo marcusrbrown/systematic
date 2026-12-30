@@ -1,7 +1,7 @@
 ---
 title: "feat: Accept provider/model#variant as one string in model settings"
 type: feat
-status: active
+status: completed
 date: 2026-12-29
 ---
 

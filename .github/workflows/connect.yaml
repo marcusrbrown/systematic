@@ -156,10 +156,6 @@ jobs:
           [[ "$PARENT_MODEL" =~ $model_re ]] ||
             fail "The parent-model input is not a provider/model name."
           [ -n "$PROJECTS_RAW" ] || fail "The projects input is empty."
-          if [ -n "$VARIANT" ]; then
-            [[ "$VARIANT" =~ $variant_re ]] ||
-              fail "The variant input is not a variant name."
-          fi
           variant="$VARIANT"
           if [ "$model" != "$RESEARCHER_MODEL" ]; then
             [ -z "$VARIANT" ] ||
@@ -167,6 +163,9 @@ jobs:
             variant="${RESEARCHER_MODEL#*#}"
             [[ "$variant" =~ $variant_re ]] ||
               fail "The researcher-model input's #variant suffix is not a variant name."
+          elif [ -n "$VARIANT" ]; then
+            [[ "$VARIANT" =~ $variant_re ]] ||
+              fail "The variant input is not a variant name."
           fi
           # The agent step's timeout, in whole minutes. It must stay below the run
           # job's own timeout (`job_limit`), or a hung agent would end the job and

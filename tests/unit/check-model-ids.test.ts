@@ -297,6 +297,25 @@ describe('extractOccurrences', () => {
       expect(result.findings.map((f) => f.kind)).toEqual(['bad-variant'])
     })
 
+    describe('beside a sibling `variant`, which is the one the loader uses', () => {
+      const findings = (model: string, variant: string) =>
+        checkOccurrences(
+          read('x.json', JSON.stringify({ model, variant })),
+          catalog,
+          [],
+        ).findings.map((f) => [f.kind, f.occurrence.variant])
+
+      test('the sibling variant is checked', () => {
+        expect(findings('anthropic/claude-opus-5-5#max', 'turbo')).toEqual([
+          ['bad-variant', 'turbo'],
+        ])
+      })
+
+      test('the ignored suffix is not', () => {
+        expect(findings('anthropic/claude-opus-5-5#turbo', 'max')).toEqual([])
+      })
+    })
+
     test('a malformed suffix is a malformed token', () => {
       for (const raw of [
         'anthropic/claude-opus-5-5#',
