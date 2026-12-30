@@ -8,8 +8,9 @@ import * as yaml from 'js-yaml'
  *
  * - `build` runs repo code (bun install, docs/scripts, the docs build) with
  *   read-only credentials and never sees the deploy key.
- * - `deploy` is the only job that touches FRO_BOT_APPLICATION_* and runs no
- *   repo code, only the clone/replace/force-push of the downloaded artifact.
+ * - Only `deploy` and `notify-fro-bot-agent` touch FRO_BOT_APPLICATION_*, and
+ *   neither runs repo code: `deploy` clone/replace/force-pushes the downloaded
+ *   artifact, and the notify job starts Renovate in fro-bot/agent.
  * - A manual dispatch can only rebuild an existing published release tag.
  *
  * These are properties of the workflow YAML, not of any script, so they are

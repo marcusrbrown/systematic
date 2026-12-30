@@ -41,22 +41,33 @@ const INPUT_TAG_EXPR = '${{ github.event.inputs.tag }}'
 const RELEASE_AUTHOR_EXPR = '${{ github.event.release.author.login }}'
 // biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal workflow expression
 const DEFAULT_BRANCH_EXPR = '${{ github.event.repository.default_branch }}'
+// biome-ignore lint/suspicious/noTemplateCurlyInString: asserting the literal workflow expression
+const APP_TOKEN_EXPR = '${{ steps.app-token.outputs.token }}'
+
+const NOTIFY_JOB = 'notify-fro-bot-agent'
 
 describe('docs workflow privilege separation', () => {
-  test('the workflow defines exactly the build and deploy jobs', () => {
+  test('the workflow defines exactly the build, deploy and notify jobs', () => {
     const jobs = asRecord(readWorkflow().jobs, 'jobs')
-    expect(Object.keys(jobs).sort()).toEqual(['build', 'deploy'])
+    expect(Object.keys(jobs).sort()).toEqual(['build', 'deploy', NOTIFY_JOB])
   })
 
-  test('only the deploy job references FRO_BOT_APPLICATION_ID / FRO_BOT_APPLICATION_PRIVATE_KEY', () => {
+  test('only the deploy and notify jobs reference the Fro Bot App credentials and the docs environment', () => {
     const jobs = asRecord(readWorkflow().jobs, 'jobs')
     const secretPattern =
       /FRO_BOT_APPLICATION_ID|FRO_BOT_APPLICATION_PRIVATE_KEY/
 
-    expect(JSON.stringify(jobs.deploy)).toMatch(secretPattern)
-    expect(JSON.stringify(jobs.build)).not.toMatch(secretPattern)
+    const holders = Object.keys(jobs)
+      .filter((name) => secretPattern.test(JSON.stringify(jobs[name])))
+      .sort()
+    expect(holders).toEqual(['deploy', NOTIFY_JOB])
 
-    // And nothing outside the deploy job (workflow-level env, etc.).
+    const inDocsEnvironment = Object.keys(jobs)
+      .filter((name) => getJob(name).environment !== undefined)
+      .sort()
+    expect(inDocsEnvironment).toEqual(['deploy', NOTIFY_JOB])
+
+    // And nothing outside those jobs (workflow-level env, etc.).
     const { jobs: _jobs, ...rest } = readWorkflow()
     expect(JSON.stringify(rest)).not.toMatch(secretPattern)
   })
@@ -169,7 +180,7 @@ describe('docs workflow privilege separation', () => {
   })
 
   test('every `uses:` is pinned to a 40-hex commit SHA', () => {
-    for (const jobName of ['build', 'deploy']) {
+    for (const jobName of ['build', 'deploy', NOTIFY_JOB]) {
       for (const step of getSteps(jobName)) {
         if (step.uses === undefined) continue
         expect(String(step.uses)).toMatch(/@[0-9a-f]{40}(\s|$)/)
@@ -233,7 +244,7 @@ describe('docs workflow build job target validation', () => {
   })
 
   test('no run body in any job interpolates step or job outputs inline', () => {
-    for (const jobName of ['build', 'deploy']) {
+    for (const jobName of ['build', 'deploy', NOTIFY_JOB]) {
       for (const step of getSteps(jobName)) {
         expect(runOf(step)).not.toMatch(/\$\{\{\s*(steps|needs)\./)
       }
@@ -359,6 +370,73 @@ describe('docs workflow deploy freshness (executed)', () => {
     )
     expect(env.SOURCE_GH_TOKEN).toBe(GITHUB_TOKEN_EXPR)
     expect(env.GH_TOKEN).not.toBe(GITHUB_TOKEN_EXPR)
+  })
+})
+
+describe('docs workflow fro-bot/agent Renovate dispatch', () => {
+  const TOKEN_STEP = 'Create GitHub App token'
+  const DISPATCH_STEP = 'Dispatch Renovate in fro-bot/agent'
+  const REPOSITORY_GUARD = "github.repository == 'marcusrbrown/systematic'"
+
+  test('runs after build only, so it neither waits for nor blocks deploy', () => {
+    const needs = getJob(NOTIFY_JOB).needs
+    expect(Array.isArray(needs) ? needs : [needs]).toEqual(['build'])
+    expect(getJob('deploy').needs).toBe('build')
+  })
+
+  test('runs only for an admitted release tag', () => {
+    const condition = String(getJob(NOTIFY_JOB).if ?? '')
+    expect(condition).toContain("needs.build.outputs.proceed == 'true'")
+    expect(condition).toContain("needs.build.outputs.tag != ''")
+    expect(condition).not.toContain('||')
+  })
+
+  test('cannot fail the run, and warns when a step fails', () => {
+    expect(getJob(NOTIFY_JOB)['continue-on-error']).toBe(true)
+
+    const steps = getSteps(NOTIFY_JOB)
+    const warn = findStep(steps, 'Warn on failed dispatch')
+    // Last, so it also reports a failed token mint.
+    expect(steps.at(-1)?.name).toBe('Warn on failed dispatch')
+    expect(String(warn.if)).toContain('failure()')
+    expect(runOf(warn)).toContain('::warning::')
+    expect(runOf(warn)).toContain('Actions write on fro-bot/agent')
+  })
+
+  test('holds no GITHUB_TOKEN permission', () => {
+    expect(getJob(NOTIFY_JOB).permissions).toEqual({})
+  })
+
+  test('the App token is scoped to fro-bot/agent with actions: write only', () => {
+    const step = findStep(getSteps(NOTIFY_JOB), TOKEN_STEP)
+    const deployStep = findStep(getSteps('deploy'), TOKEN_STEP)
+
+    expect(step.uses).toBe(deployStep.uses)
+    expect(step.if).toBe(REPOSITORY_GUARD)
+    expect(Object.keys(asRecord(step.with, 'with')).sort()).toEqual([
+      'app-id',
+      'owner',
+      'permission-actions',
+      'private-key',
+      'repositories',
+    ])
+    expect(step.with).toMatchObject({
+      owner: 'fro-bot',
+      repositories: 'agent',
+      'permission-actions': 'write',
+    })
+  })
+
+  test('dispatches renovate.yaml on fro-bot/agent at main with that token', () => {
+    const step = findStep(getSteps(NOTIFY_JOB), DISPATCH_STEP)
+
+    expect(step.if).toBe(REPOSITORY_GUARD)
+    expect(runOf(step)).toBe(
+      'gh workflow run renovate.yaml --repo fro-bot/agent --ref main',
+    )
+    expect(step.env).toEqual({
+      GH_TOKEN: APP_TOKEN_EXPR,
+    })
   })
 })
 

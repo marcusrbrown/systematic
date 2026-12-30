@@ -11,7 +11,7 @@ Merging a feature PR never publishes.
    - the maintainer (`marcusrbrown`), or
    - the release gate (`release-gate.yaml`, Fro Bot), Wednesday and Sunday at 15:00 UTC, once required checks pass.
 3. The merge push runs `publish`: it re-verifies the merge and the approval, then runs semantic-release with the approved changelog entry as the notes. It publishes to npm with trusted publishing (OIDC), then creates the GitHub release. The release exists only if the npm publish succeeded.
-4. The published release then triggers `release-notes.yaml` (narrative), `docs.yaml` (docs deploy) and `publish-claude-code-plugin.yaml` (the `claude-code-plugin` branch).
+4. The published release then triggers `release-notes.yaml` (narrative), `docs.yaml` (docs deploy) and `publish-claude-code-plugin.yaml` (the `claude-code-plugin` branch). `docs.yaml` also uses the Fro Bot App to start Renovate in `fro-bot/agent` (Actions write on that repository only); a failure there is a warning and does not fail the run.
 
 Before you approve a release PR that touches model IDs in the docs or the config schema, run `bun scripts/check-model-ids.ts --fetch`. It checks every shipped `provider/model` ID against the live models.dev catalog and exits 1 on a missing or deprecated ID. models.dev can lag provider deprecations, so a pass does not replace reading the providers' deprecation pages.
 
