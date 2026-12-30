@@ -33,6 +33,7 @@ import {
   translatePermissionRules,
   type V2PermissionRule,
 } from './opencode-v2-permissions.js'
+import { installRoleAccess } from './opencode-v2-role-access.js'
 import { installSketcher } from './opencode-v2-sketcher.js'
 import { installSkillAccess } from './opencode-v2-skill-access.js'
 import { bundledSkillsDirOf, installSkills } from './opencode-v2-skills.js'
@@ -197,6 +198,7 @@ export interface V2Installers {
   toolGuard: V2Installer
   skills: V2Installer
   skillAccess: V2Installer
+  roleAccess: V2Installer
   search: V2Installer
   childControl: V2Installer
   sketcher: V2Installer
@@ -543,6 +545,7 @@ const DEFAULT_INSTALLERS: V2Installers = {
   toolGuard: installToolGuard,
   skills: installSkills,
   skillAccess: installSkillAccess,
+  roleAccess: installRoleAccess,
   search: installSearch,
   childControl: installChildControl,
   sketcher: installSketcher,
@@ -563,6 +566,7 @@ const INSTALLER_ORDER = [
   'toolGuard',
   'skills',
   'skillAccess',
+  'roleAccess',
   'search',
   'childControl',
   'sketcher',

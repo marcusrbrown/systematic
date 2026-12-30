@@ -13,6 +13,10 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Config } from '@opencode-ai/sdk'
 import {
+  extractAgentFrontmatter,
+  findAgentsInDir,
+} from '../../src/lib/agents.js'
+import {
   type AssetPlan,
   type AssetPlanInput,
   buildAssetPlan,
@@ -1516,9 +1520,10 @@ describe('buildAssetPlan: child-control denies', () => {
     const v1 = planWith(undefined)
     const v2 = buildAssetPlan({ ...planInput(), host: 'opencode-v2' })
     for (const name of scopedOut(v1)) {
-      expect(agentNamed(v2, name).config.permission).toEqual(
-        agentNamed(v1, name).config.permission,
-      )
+      // The host API deny is a v2 rule of its own, tested further down.
+      const { opencode_api: _v2Only, ...rest } = (agentNamed(v2, name).config
+        .permission ?? {}) as Record<string, unknown>
+      expect(rest).toEqual({ ...agentNamed(v1, name).config.permission })
     }
   })
 })
@@ -2308,5 +2313,132 @@ describe('buildAssetPlan: the sketcher agent', () => {
       const second = prompt(sketcherPlan(undefined, 'opencode-v2'))
       expect(second).toBe(first)
     })
+  })
+})
+
+describe('buildAssetPlan: the host API deny for agents barred from dispatch', () => {
+  const SHIPPED_AGENTS = path.resolve(import.meta.dir, '../../agents')
+  const DENY: PermissionRuleTriple = {
+    permission: 'opencode_api',
+    pattern: '*',
+    setting: 'deny',
+  }
+
+  /** A plan over the shipped agents for `host`. */
+  function shippedPlan(
+    config: Record<string, unknown> = {},
+    host: AssetPlanInput['host'] = 'opencode-v2',
+  ): AssetPlan {
+    writeSystematicConfig(config)
+    return buildAssetPlan({
+      ...planInput(),
+      bundledAgentsDir: SHIPPED_AGENTS,
+      host,
+    })
+  }
+
+  /** The agent's rules as a host reads them: the managed list, or its own map. */
+  function rulesOf(
+    plan: AssetPlan,
+    name: string,
+  ): readonly PermissionRuleTriple[] {
+    const { permission, config } = agentNamed(plan, name)
+    return permission.kind === 'managed'
+      ? permission.rules
+      : permissionMapToTriples(config.permission)
+  }
+
+  function withApiRule(plan: AssetPlan): string[] {
+    return Object.keys(plan.agents)
+      .filter((name) =>
+        rulesOf(plan, name).some((rule) => rule.permission === 'opencode_api'),
+      )
+      .sort()
+  }
+
+  /** The shipped agents whose own frontmatter denies dispatch. */
+  function deniedByFrontmatter(): string[] {
+    return findAgentsInDir(SHIPPED_AGENTS)
+      .filter((info) => {
+        const { permission } = extractAgentFrontmatter(
+          fs.readFileSync(info.file, 'utf8'),
+        )
+        return isRecord(permission) && permission.task === 'deny'
+      })
+      .map((info) => info.name)
+      .sort()
+  }
+
+  test('every shipped agent that denies dispatch, and no other, is denied opencode_api', () => {
+    const plan = shippedPlan()
+    const expected = deniedByFrontmatter()
+    expect(expected).toEqual(
+      expect.arrayContaining([
+        'connections-researcher',
+        'correctness-reviewer',
+        'councillor',
+        'designer',
+        'explorer',
+        'fixer',
+        'oracle',
+      ]),
+    )
+    expect(expected).not.toContain('orchestrator')
+
+    expect(withApiRule(plan)).toEqual(expected)
+    for (const name of Object.keys(plan.agents)) {
+      expect(agentNamed(plan, name).deniesDispatch === true).toBe(
+        expected.includes(name),
+      )
+    }
+    for (const name of expected) {
+      expect(rulesOf(plan, name)).toContainEqual(DENY)
+    }
+  })
+
+  test('council seats are denied it too', () => {
+    const plan = shippedPlan({
+      council_seats: { 'seat-probe': { model: 'openai/gpt-6-astra' } },
+    })
+    expect(rulesOf(plan, 'seat-probe')).toContainEqual(DENY)
+    expect(agentNamed(plan, 'seat-probe').deniesDispatch).toBe(true)
+  })
+
+  test('the deny is written before every overlay, so an overlay can lift it', () => {
+    const plan = shippedPlan({
+      categories: {
+        review: { permission: { opencode_api: { 'GET *': 'allow' } } },
+      },
+      agents: {
+        oracle: {
+          permission: { opencode_api: { 'GET /api/info': 'deny' } },
+        },
+      },
+    })
+    expect(
+      rulesOf(plan, 'oracle').filter(
+        (rule) => rule.permission === 'opencode_api',
+      ),
+    ).toEqual([
+      DENY,
+      { permission: 'opencode_api', pattern: 'GET *', setting: 'allow' },
+      { permission: 'opencode_api', pattern: 'GET /api/info', setting: 'deny' },
+    ])
+  })
+
+  test('an overlay that re-allows dispatch keeps the agent barred', () => {
+    const plan = shippedPlan({
+      agents: { oracle: { permission: { task: 'allow' } } },
+    })
+    expect(agentNamed(plan, 'oracle').deniesDispatch).toBe(true)
+    expect(rulesOf(plan, 'oracle')).toContainEqual(DENY)
+  })
+
+  test('the OpenCode v1 plan carries no opencode_api rule', () => {
+    const plan = shippedPlan({}, 'opencode-v1')
+    expect(withApiRule(plan)).toEqual([])
+    for (const planned of Object.values(plan.agents)) {
+      expect(planned.deniesDispatch).toBeUndefined()
+    }
   })
 })

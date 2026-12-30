@@ -59,7 +59,7 @@ Twenty-two of the 24 bundled dispatch-denied agents can run shell commands, so t
 - The host's own `general`, `build` and `explore` agents are not restricted.
 - Whether the dispatch guard should exist at all stays with the v4 list (#1777).
 - The pin is not moved. Renovate does that.
-- On 2.6.7 and 2.4.2 the same host route asks the `shell` permission, so agents with shell reach it there. That stays as it is.
+- On the pinned 2.6.7 a script's request to the host route asks the `shell` permission and then fails with `opencode:// URLs are off` (observed locally, also with the host flag set). Nothing changes there. The 2.4.2 floor was not run.
 - An agent with shell can still start a host process. This plan does not change that.
 - The fetch tool is not a security boundary against other agents. Any agent that calls it gets the same `webfetch` check it would get from a script.
 - OpenCode v1, Pi and Claude Code have no Code Mode. Nothing changes there except what R2's grant requires in the researcher's definition.
@@ -186,7 +186,7 @@ Twenty-two of the 24 bundled dispatch-denied agents can run shell commands, so t
 ### Resolved During Planning
 
 - Does any bundled skill or agent use the host API route? No; none names `opencode:///` or `opencode api`.
-- Is `opencode://` new in 2.7.0? No. On 2.4.2 and 2.6.7 it asks `shell`. Only the permission key is new.
+- Is `opencode://` usable before 2.7.0? Not on 2.6.7: the request asks `shell` and the host then answers that `opencode://` URLs are off.
 - Does an operator's blanket `*` allow lift the API deny? No. See KTD5.
 
 ### Deferred to Implementation
@@ -218,7 +218,7 @@ Twenty-two of the 24 bundled dispatch-denied agents can run shell commands, so t
 
 ### U2. Deny the host API route to dispatch-denied agents
 
-- [ ] **U2**
+- [x] **U2**
 
 **Goal:** R6 to R9, and the R6 part of R12.
 
@@ -359,7 +359,6 @@ Twenty-two of the 24 bundled dispatch-denied agents can run shell commands, so t
 | Denying the whole route blocks a use nobody has found | No bundled text uses it; an operator overlay lifts it |
 | Another plugin's `evaluate` hook, registered later, overrides the API refusal | Not defended; the owner does not harden against other plugins' conflicts |
 | Declined — covered by shell access: closing the route for agents with shell is not a boundary | Stated in the guide |
-| Declined — not established at the current pin: closing the `shell`-gated route on 2.6.7 and 2.4.2 | Left alone by scope |
 
 ---
 

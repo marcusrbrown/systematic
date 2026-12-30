@@ -159,6 +159,31 @@ On v2 the guard covers the role and seat names the plugin itself created on the 
 
 Both are also denied the three child-control tools. On v2 a session-level allow rule lifts an agent's own rules, so a session that allows `edit` lifts the `oracle`'s edit deny. The same session cannot lift the dispatch denies: the guard refuses them whatever the session says. If the guard cannot register, both roles are left out of the plan with the other guarded agents.
 
+## The host API from a script
+
+On OpenCode v2 2.7.0 a script run with `execute` can call the host's own API with `fetch("opencode:///api/...")`, which can create and prompt sessions. It is not a tool call, so the tool guard does not see it. The host checks it as the `opencode_api` permission on `METHOD /api/path`.
+
+Every bundled agent that may not dispatch (the agent's own file says `task: deny`: the reviewers, `councillor` and every seat, `designer`, `fixer`, `explorer`, `oracle` and `connections-researcher`) is refused every such request, read routes included. A session-level allow does not lift that. The orchestrator and other agents are not affected.
+
+To let one of them make a request, add a rule to its Systematic overlay that names `opencode_api` and allows the method and path:
+
+```json
+{
+  "agents": {
+    "oracle": { "permission": { "opencode_api": { "GET /api/info": "allow" } } }
+  }
+}
+```
+
+`categories.<name>.permission` works the same way, and a rule under `agents` wins over it. A rule for `opencode_*` names `opencode_api` too. A bare `'*': allow` does not lift the refusal, and a later blanket deny or ask takes an allow back. Granting `task` does not lift it either. An allow written only in OpenCode's own `agent.<name>.permission`, or given to a session, does not count.
+
+The limits:
+
+- Most of these agents have a shell and can start a host process themselves. For them this stops dispatch by habit. It is not a boundary.
+- Before 2.7.0 the host checks this route as `shell`, and 2.6.7 has it off. Systematic changes nothing there.
+- A permission hook that another plugin registers after Systematic's can change the decision.
+- If the hook cannot be registered, Systematic reports it once. Only the deny rule is left, and a session allow lifts it.
+
 ## Writer roles and dispatch
 
 `designer` and `fixer` may write files, so they are not read-only. They are kept from starting other agents differently on each host:

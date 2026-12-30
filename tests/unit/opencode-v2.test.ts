@@ -240,7 +240,7 @@ describe('setupOpenCodeV2', () => {
     expect(errorSpy).not.toHaveBeenCalled()
   })
 
-  test('the default installers register one permission evaluate hook, and a host without a permission domain leaves the rest of setup running', async () => {
+  test('the default installers register their two permission evaluate hooks, and a host without a permission domain leaves the rest of setup running', async () => {
     const registered: string[] = []
     const withHook = createFakeContext(projectDir)
     ;(withHook.ctx as unknown as { permission: unknown }).permission = {
@@ -249,15 +249,17 @@ describe('setupOpenCodeV2', () => {
       },
     }
     await setupOpenCodeV2(withHook.ctx, deps())
-    expect(registered).toEqual(['evaluate'])
+    // Skill access and the host API refusal.
+    expect(registered).toEqual(['evaluate', 'evaluate'])
     expect(errorSpy).not.toHaveBeenCalled()
 
     const without = createFakeContext(projectDir)
     delete (without.ctx as unknown as { permission?: unknown }).permission
     await setupOpenCodeV2(without.ctx, deps())
     expect(without.transforms.length).toBeGreaterThan(0)
-    expect(errorMessages()).toHaveLength(1)
+    expect(errorMessages()).toHaveLength(2)
     expect(errorMessages()[0]).toContain('no permission or tool hook')
+    expect(errorMessages()[1]).toContain('host API refusal')
   })
 
   test('builds the bootstrap content once when bootstrap is enabled', async () => {

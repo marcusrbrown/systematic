@@ -142,6 +142,14 @@ const HOST_HAS_SESSION_CREATE =
 const HOST_HAS_AUTOMATION_UPDATE =
   Bun.semver.order(resolveTargetOpencodePin(HOST), '2.6.0') >= 0
 
+// From 2.7.0 the host checks a script's `opencode:///api/` request as
+// `opencode_api` and has the route on. The pinned release before it asks `shell`
+// and then answers that the route is off. Joined from parts because this version
+// can also be a pin, and `opencode-pin.test.ts` rejects a pinned version written
+// out in a test.
+const HOST_CHECKS_OPENCODE_API =
+  Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) >= 0
+
 requireOpencodeAvailable(getOpencodeAvailability(HOST))
 if (!isOpencodeAvailable(HOST)) {
   console.warn(
@@ -2638,6 +2646,191 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       },
       TIMEOUT_MS,
     )
+
+    // The host API route. A Code Mode script's `fetch("opencode:///api/...")`
+    // is not a tool call, so the tool guard never sees it: on a host that checks
+    // it, Systematic's permission hook refuses it to every bundled agent barred
+    // from dispatch. The connections researcher and the councillor are not run
+    // here, because the guard already refuses them `execute`.
+    describe('the host API route from a script', () => {
+      const API_SCRIPT = `
+        const call = async (route, init) => {
+          try { return 'status ' + (await fetch('opencode:///api/' + route, init)).status } catch (e) { return String(e).slice(0, 300) }
+        }
+        return {
+          post: await call('session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'host-api-probe' }) }),
+          read: await call('info'),
+        }
+      `
+
+      const API_SESSION_ALLOW = [
+        { action: 'opencode_api', resource: '*', effect: 'allow' },
+        { action: 'execute', resource: '*', effect: 'allow' },
+        { action: 'shell', resource: '*', effect: 'allow' },
+      ] as const
+
+      /**
+       * A session of `agent` whose one call runs the script. `sessions` counts
+       * every session the host has afterwards, that one included.
+       */
+      async function runApiScript(
+        pluginSpec: string,
+        agent: string,
+        options: {
+          sessionAllow?: boolean
+          systematicConfig?: Record<string, unknown>
+        } = {},
+      ) {
+        if (options.systematicConfig !== undefined) {
+          fs.writeFileSync(
+            path.join(fixture.configDir, 'systematic.json'),
+            JSON.stringify(options.systematicConfig),
+          )
+        }
+        let report = ''
+        let offered: string[] = []
+        const model = startDelegatedSearchModel({
+          respond: (body) => {
+            if (!Array.isArray(body.tools) || body.tools.length === 0) {
+              return { text: 'OK' }
+            }
+            const results = (body.messages ?? []).filter(
+              (message) => proofRoleOf(message) === 'tool',
+            )
+            const result = results.at(-1)
+            if (result !== undefined) {
+              report = proofMessageText(result)
+              return { text: 'DONE' }
+            }
+            offered = toolNamesOf(body)
+            return {
+              toolCalls: [
+                {
+                  id: 'host-api',
+                  name: 'execute',
+                  arguments: { code: API_SCRIPT },
+                },
+              ],
+            }
+          },
+        })
+        const host = await startAgentHost(pluginSpec, model)
+        try {
+          const session = await host.client.session.create({
+            location: { directory: fixture.projectDir },
+            agent,
+            model: { providerID: SCRIPTED_PROVIDER, id: SCRIPTED_MODEL },
+            ...(options.sessionAllow && {
+              permissions: [...API_SESSION_ALLOW],
+            }),
+          })
+          await host.client.session.prompt({
+            sessionID: session.id,
+            text: 'Run the host API script.',
+          })
+          await host.client.session.wait({ sessionID: session.id })
+          const sessions = (await host.client.session.list({})).data.length
+          return {
+            ...(JSON.parse(report) as { post: string; read: string }),
+            sessions,
+            offered,
+          }
+        } finally {
+          model.stop()
+          await host.server.stop()
+        }
+      }
+
+      const packedPlugin = () => extractPackagedPlugin(fixture, HOST).pluginSpec
+
+      const refusalOf = (agent: string) =>
+        `is not available to the ${agent} agent: it may not start or control other agents.`
+
+      describe.skipIf(!HOST_CHECKS_OPENCODE_API)(
+        'on a host that checks it as opencode_api',
+        () => {
+          test.each(['oracle', 'explorer', 'correctness-reviewer'])(
+            '%s is refused the session route and a read route under a session allow, and creates no session',
+            async (agent) => {
+              const run = await runApiScript(packedPlugin(), agent, {
+                sessionAllow: true,
+              })
+
+              expect(run.post).toContain(refusalOf(agent))
+              expect(run.post).toContain('POST /api/session')
+              expect(run.read).toContain(refusalOf(agent))
+              expect(run.read).toContain('GET /api/info')
+              expect(run.sessions).toBe(1)
+            },
+            TIMEOUT_MS,
+          )
+
+          test(
+            'with no session allow the emitted rule already refuses it',
+            async () => {
+              const run = await runApiScript(packedPlugin(), 'oracle')
+
+              expect(run.post).toContain('Permission denied: opencode_api')
+              expect(run.read).toContain('Permission denied: opencode_api')
+              expect(run.sessions).toBe(1)
+            },
+            TIMEOUT_MS,
+          )
+
+          test(
+            'an operator overlay that allows opencode_api for oracle leaves the request to the host rules',
+            async () => {
+              const run = await runApiScript(packedPlugin(), 'oracle', {
+                systematicConfig: {
+                  agents: { oracle: { permission: { opencode_api: 'allow' } } },
+                },
+              })
+
+              expect(run.post).toBe('status 200')
+              expect(run.read).toBe('status 200')
+              expect(run.sessions).toBe(2)
+            },
+            TIMEOUT_MS,
+          )
+
+          // The negative control: the route works for an agent that may dispatch.
+          test(
+            'the orchestrator reaches the route and creates a session',
+            async () => {
+              const run = await runApiScript(packedPlugin(), 'orchestrator')
+
+              expect(run.post).toBe('status 200')
+              expect(run.read).toBe('status 200')
+              expect(run.sessions).toBe(2)
+            },
+            TIMEOUT_MS,
+          )
+        },
+      )
+
+      describe.skipIf(HOST_CHECKS_OPENCODE_API)(
+        'on a host that does not check opencode_api',
+        () => {
+          test(
+            'the emitted rule and the hook change nothing: oracle gets the same answer as the orchestrator',
+            async () => {
+              // One extraction: a fixture holds one copy of the package.
+              const pluginSpec = packedPlugin()
+              const control = await runApiScript(pluginSpec, 'orchestrator')
+              const run = await runApiScript(pluginSpec, 'oracle')
+
+              expect(run.offered).toEqual(
+                expect.arrayContaining(['execute', 'shell']),
+              )
+              expect(control.post).toContain('opencode:// URLs are off')
+              expect(run.post).toBe(control.post)
+              expect(run.read).toBe(control.read)
+            },
+            TIMEOUT_MS,
+          )
+        },
+      )
+    })
 
     // Control for the test below: the category overlay alone changes the offer,
     // so that test cannot pass with the overlays unread.
