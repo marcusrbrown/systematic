@@ -77,8 +77,8 @@ export const MAX_CHILD_MESSAGE_CHARS = 8000
 const REMEMBERED_CHILDREN = 512
 /** Waits between reads of a child's state after an abort: immediate, then two short waits. */
 const DEFAULT_SETTLE_DELAYS_MS = [0, 150, 350] as const
-/** The longest gap between reads while a child that may not have started is watched. */
-const UNSTARTED_STEP_MS = 25
+/** The wait between status reads while cancel watches for a child to start. */
+const WATCH_STEP_MS = 25
 
 // --- Host ports ----------------------------------------------------------------
 
@@ -101,12 +101,8 @@ export interface ChildState {
   readonly label: string
   readonly phase: ChildPhase
   readonly note?: string
-  /**
-   * The host may not have a run for this child yet, so an abort sent now can
-   * be dropped: cancel watches for the child to start and aborts it again.
-   * Set by the v1 port only.
-   */
-  readonly unstarted?: true
+  /** Idle only because the host lists nothing for the child (v1). */
+  readonly absent?: true
 }
 
 export type DeliverOutcome =
@@ -129,6 +125,8 @@ export interface StopOutcome {
  * call and never retries a write. The signal aborts at the deadline.
  */
 export interface ChildPort {
+  /** An abort sent before the host has started a child does nothing (v1). */
+  readonly dropsEarlyAbort?: true
   readonly lookup: (id: string, signal: AbortSignal) => Promise<Lookup>
   readonly state: (id: string, signal: AbortSignal) => Promise<ChildState>
   readonly deliver: (
@@ -375,34 +373,59 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
       : ' Approval cleanup failed: pending permission requests could not be cleared.'
   }
 
-  /**
-   * The same total wait in short steps: a child that starts just after a dropped
-   * abort has to be seen, and aborted, before it gets far.
-   */
-  const unstartedDelays = settleDelays.flatMap((delay) => {
-    const steps = Math.max(1, Math.ceil(delay / UNSTARTED_STEP_MS))
-    return Array.from({ length: steps }, () => delay / steps)
-  })
-
-  /**
-   * Reads the state after an abort until the child reads settled or the waits
-   * run out. A child that had not started is aborted again when it reads
-   * running.
-   */
-  const settle = async (
-    id: string,
-    unstarted: boolean,
-  ): Promise<ChildState | undefined> => {
+  /** Reads the state after an abort until the child reads settled or the waits run out. */
+  const settle = async (id: string): Promise<ChildState | undefined> => {
     let last: ChildState | undefined
-    for (const delay of unstarted ? unstartedDelays : settleDelays) {
+    for (const delay of settleDelays) {
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
       last = await readState(id)
       if (last?.phase === 'settled') return last
-      if (unstarted && last?.phase === 'running') {
-        await run((signal) => port.stop(id, signal))
-      }
     }
     return last
+  }
+
+  /**
+   * Reads the status for the settle window, by the clock, aborting again while
+   * the child reads running. No read or abort outlasts the window.
+   */
+  const watch = async (id: string) => {
+    const end =
+      performance.now() + settleDelays.reduce((sum, delay) => sum + delay, 0)
+    const left = () =>
+      Math.max(1, Math.min(deadlineMs, end - performance.now()))
+    let seen = false
+    let last: ChildState | undefined
+    do {
+      const read = await bounded(left(), (signal) => port.state(id, signal))
+      // A failed or cut-off read says nothing new about the child.
+      if (read.ok) last = read.value
+      if (read.ok && read.value.phase === 'running') {
+        seen = true
+        await bounded(left(), (signal) => port.stop(id, signal))
+      } else if (seen && last?.phase === 'settled') {
+        break
+      }
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(WATCH_STEP_MS, left())),
+      )
+    } while (performance.now() < end)
+    return { seen, last }
+  }
+
+  /** The cancel result for an accepted abort: the approval cleanup and the stop check. */
+  const afterAbort = async (
+    id: string,
+    unstarted: boolean,
+    stopNote: string,
+  ): Promise<string> => {
+    // Watched before the cleanup, which then covers a request made meanwhile.
+    const watched = unstarted ? await watch(id) : undefined
+    const notes = `${stopNote}${await clearStranded(id)}`
+    if (watched === undefined) return describeStop(await settle(id), notes)
+    const { seen, last } = watched
+    return !seen && last?.phase === 'settled'
+      ? `${CHILD_CONTROL_RESULT.nothingToCancel} (${describeState(last)}) An abort was sent in case it had not started yet.${notes}`
+      : describeStop(last, notes)
   }
 
   const cancel = async (caller: unknown, childId: unknown): Promise<string> => {
@@ -414,9 +437,13 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     }
     const id = childId as string
     const before = await readState(id)
-    // Only a settled child skips the interrupt. An unknown or unreadable state
-    // is not a stop, so the abort is still attempted.
-    if (before?.phase === 'settled') {
+    // A child that may be about to start: idle by omission, or not readable.
+    const unstarted =
+      port.dropsEarlyAbort === true &&
+      (before === undefined || before.absent === true)
+    // Only a child known to have stopped skips the interrupt. An unknown or
+    // unreadable state is not a stop, so the abort is still attempted.
+    if (before?.phase === 'settled' && !unstarted) {
       // An earlier abort may have left a permission request standing: clear it
       // here, so a second cancel can recover what the first could not.
       const note = await clearStranded(id)
@@ -431,13 +458,7 @@ export function createChildControl(options: ChildControlOptions): ChildControl {
     // changes the first.
     const stopNote =
       stopped.value.note === undefined ? '' : ` ${stopped.value.note}`
-    const unstarted = before?.unstarted === true
-    // An unstarted child is watched first, so the cleanup also covers a request
-    // it made between starting and being aborted.
-    const watched = unstarted ? await settle(id, true) : undefined
-    const cleanupNote = await clearStranded(id)
-    const after = unstarted ? watched : await settle(id, false)
-    return describeStop(after, `${stopNote}${cleanupNote}`)
+    return afterAbort(id, unstarted, stopNote)
   }
 
   const assertResumable = async (
@@ -586,53 +607,9 @@ function readV1StatusEntry(entry: unknown): ChildState {
 }
 
 /**
- * True when the history holds a reply completed at or after the latest user
- * message. A note stored while the child wrote its last reply counts as
- * answered; a new prompt after a finished reply does not.
- */
-function hasReplied(messages: unknown[]): boolean {
-  const infos = messages.flatMap((entry) =>
-    isRecord(entry) && isRecord(entry.info) ? [entry.info] : [],
-  )
-  const latest = (role: string, key: string): number | undefined => {
-    const times = infos.flatMap((info) => {
-      const value = info.role === role ? timeOf(info, key) : undefined
-      return value === undefined ? [] : [value]
-    })
-    return times.length === 0 ? undefined : Math.max(...times)
-  }
-  const asked = latest('user', 'created')
-  const replied = latest('assistant', 'completed')
-  return asked !== undefined && replied !== undefined && replied >= asked
-}
-
-/**
- * A child with no status entry has stopped, or the host has not started it yet.
- * Its history tells which.
- */
-async function readV1WithoutEntry(
-  client: V1ChildClient,
-  id: string,
-  signal: AbortSignal,
-): Promise<ChildState> {
-  const messages = dataOf(
-    await client.session.messages({ path: { id }, signal }),
-  )
-  if (!Array.isArray(messages)) throw new Error('no message list')
-  if (hasReplied(messages)) return { label: 'idle', phase: 'settled' }
-  return {
-    label: 'unknown',
-    phase: 'unknown',
-    note: 'no reply to its latest message: it may not have started yet, or it stopped before replying',
-    unstarted: true,
-  }
-}
-
-/**
  * The v1 port. Existence and ownership come from `session.get`; `session.status`
- * lists only busy and retrying sessions. An absent entry reads `idle` only for a
- * child whose history shows a reply: a child just prompted has no entry either,
- * until the host starts it.
+ * lists only busy and retrying sessions, so an absent entry reads `idle` for a
+ * session already known to exist.
  */
 export function createV1ChildPort(client: V1ChildClient): ChildPort {
   const lookup: ChildPort['lookup'] = async (id, signal) => {
@@ -649,9 +626,12 @@ export function createV1ChildPort(client: V1ChildClient): ChildPort {
   const state: ChildPort['state'] = async (id, signal) => {
     const data = dataOf(await client.session.status({ signal }))
     if (!isRecord(data)) throw new Error('no status map')
-    return Object.hasOwn(data, id)
-      ? readV1StatusEntry(data[id])
-      : readV1WithoutEntry(client, id, signal)
+    // `session.status` lists only busy and retrying sessions, so an omitted
+    // entry for a session known to exist is idle, or not started yet.
+    if (!Object.hasOwn(data, id)) {
+      return { label: 'idle', phase: 'settled', absent: true }
+    }
+    return readV1StatusEntry(data[id])
   }
 
   const deliver: ChildPort['deliver'] = async (id, text, signal) => {
@@ -690,7 +670,14 @@ export function createV1ChildPort(client: V1ChildClient): ChildPort {
   const clearPending: NonNullable<ChildPort['clearPending']> = (id, signal) =>
     rejectPending(client, id, signal)
 
-  return { lookup, state, deliver, stop, clearPending }
+  return {
+    dropsEarlyAbort: true,
+    lookup,
+    state,
+    deliver,
+    stop,
+    clearPending,
+  }
 }
 
 /**

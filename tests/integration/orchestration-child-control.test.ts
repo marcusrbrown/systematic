@@ -580,20 +580,14 @@ if (HOST === 'v1') {
         TIMEOUT_MS,
       )
 
-      /**
-       * Dispatches a child with `text`, cancels it at once and waits for the
-       * run to end. The child's model call takes long enough that a child left
-       * running is still running when the cancel returns.
-       */
-      async function cancelAtOnce(
+      const CANCELLED_TEXT = 'CHILD-RAN-TO-THE-END'
+
+      function prompt(
         direct: ReturnType<typeof directControl>,
-        script: Script,
-        parentID: string,
+        childID: string,
         text: string,
       ) {
-        const childID = await createSession(host, 'cc race child', parentID)
-        const before = script.childRequests.length
-        const run = direct.client.session.prompt({
+        return direct.client.session.prompt({
           path: { id: childID },
           body: {
             agent: 'build',
@@ -601,33 +595,53 @@ if (HOST === 'v1') {
             parts: [{ type: 'text', text }],
           },
         })
+      }
+
+      /**
+       * Prompts `childID` with `text`, cancels it at once and waits for the run
+       * to end.
+       */
+      async function cancelAtOnce(
+        direct: ReturnType<typeof directControl>,
+        script: Script,
+        parentID: string,
+        childID: string,
+        text: string,
+      ) {
+        const before = script.childRequests.length
+        const run = prompt(direct, childID, text)
         const result = await direct.control.cancel(parentID, childID)
         await run
-        const messages = await direct.client.session.messages({
-          path: { id: childID },
-        })
+        const messages = await storedMessages(host, childID)
         return {
-          childID,
           result,
           modelCalls: script.childRequests.length - before,
-          ranToTheEnd: (messages.data ?? []).some(
-            ({ info }) => info.role === 'assistant' && info.finish === 'stop',
+          ranToTheEnd: messages.some(
+            (message) => message.text === CANCELLED_TEXT,
           ),
         }
       }
 
-      function slowChild(): Script {
+      /**
+       * A child whose replies take long enough that one left running is still
+       * running when the cancel returns. `first` answers the first request at once.
+       */
+      function slowChild(first?: string): Script {
         return createScript({
           directives: {},
-          child: async () => {
+          child: async (round) => {
+            if (round === 1 && first !== undefined) return { text: first }
             await Bun.sleep(1_000)
-            return { text: 'CHILD-RAN-TO-THE-END' }
+            return { text: CANCELLED_TEXT }
           },
         })
       }
 
+      const CONFIRMED =
+        'Cancel: abort accepted, stop confirmed (the child reads idle).'
+
       test(
-        'a child cancelled the moment it is dispatched never runs to the end, and is never called not running',
+        'a child cancelled the moment it is dispatched is always sent an abort and never runs to the end',
         async () => {
           const script = slowChild()
           active = script
@@ -635,24 +649,25 @@ if (HOST === 'v1') {
           const parentID = await createSession(host, 'cc race')
           const outcomes: Awaited<ReturnType<typeof cancelAtOnce>>[] = []
           for (let i = 0; i < 20; i++) {
+            const childID = await createSession(host, 'cc race child', parentID)
             outcomes.push(
               await cancelAtOnce(
                 direct,
                 script,
                 parentID,
+                childID,
                 `${CHILD_BRIEF} race`,
               ),
             )
           }
           const tally: Record<string, number> = {}
           for (const { result, modelCalls, ranToTheEnd } of outcomes) {
-            const key = `${result.slice(0, 48)} | modelCalls=${modelCalls} ranToTheEnd=${ranToTheEnd}`
+            const key = `${result} | modelCalls=${modelCalls} ranToTheEnd=${ranToTheEnd}`
             tally[key] = (tally[key] ?? 0) + 1
           }
           note('v1.cancel-at-once', tally)
           for (const outcome of outcomes) {
-            expect(outcome.result).not.toContain('nothing to cancel')
-            expect(outcome.result).toContain('abort accepted')
+            expect(outcome.result).toMatch(/abort accepted|An abort was sent/)
             expect(outcome.ranToTheEnd).toBe(false)
           }
         },
@@ -666,19 +681,47 @@ if (HOST === 'v1') {
           active = script
           const direct = directControl(host, baseUrl)
           const parentID = await createSession(host, 'cc slow start')
+          const childID = await createSession(host, 'cc slow child', parentID)
           const outcome = await cancelAtOnce(
             direct,
             script,
             parentID,
+            childID,
             `${CHILD_BRIEF} ${SLOW_START}`,
           )
-          note('v1.slow-start', {
-            result: outcome.result,
-            modelCalls: outcome.modelCalls,
-            ranToTheEnd: outcome.ranToTheEnd,
-          })
-          expect(outcome.result).toContain('abort accepted')
+          note('v1.slow-start', outcome)
           expect(outcome.ranToTheEnd).toBe(false)
+          expect(outcome.result).toBe(CONFIRMED)
+        },
+        TIMEOUT_MS,
+      )
+
+      test(
+        'a finished child resumed and cancelled at once does not complete its continuation',
+        async () => {
+          const script = slowChild('CHILD-FIRST-ANSWER')
+          active = script
+          const direct = directControl(host, baseUrl)
+          const parentID = await createSession(host, 'cc resumed')
+          const childID = await createSession(
+            host,
+            'cc resumed child',
+            parentID,
+          )
+          await prompt(direct, childID, `${CHILD_BRIEF} first turn`)
+          expect(await lastAssistantText(host, childID)).toBe(
+            'CHILD-FIRST-ANSWER',
+          )
+          const outcome = await cancelAtOnce(
+            direct,
+            script,
+            parentID,
+            childID,
+            `${CHILD_BRIEF} ${SLOW_START}`,
+          )
+          note('v1.resumed', outcome)
+          expect(outcome.ranToTheEnd).toBe(false)
+          expect(outcome.result).toBe(CONFIRMED)
         },
         TIMEOUT_MS,
       )
@@ -694,24 +737,11 @@ if (HOST === 'v1') {
           const direct = directControl(host, baseUrl)
           const parentID = await createSession(host, 'cc idle abort')
           const childID = await createSession(host, 'cc idle child', parentID)
-          expect(await direct.control.status(parentID, childID)).toStartWith(
-            'Status: unknown (',
+          expect(await direct.control.cancel(parentID, childID)).toBe(
+            'Cancel: the child is not running, so there is nothing to cancel. (idle) An abort was sent in case it had not started yet.',
           )
-          expect(await direct.control.cancel(parentID, childID)).toStartWith(
-            'Cancel: abort accepted, stop unconfirmed',
-          )
-          await direct.client.session.prompt({
-            path: { id: childID },
-            body: {
-              agent: 'build',
-              model: MODEL_REF,
-              parts: [{ type: 'text', text: `${CHILD_BRIEF} after the abort` }],
-            },
-          })
+          await prompt(direct, childID, `${CHILD_BRIEF} after the abort`)
           expect(await lastAssistantText(host, childID)).toBe('CHILD-DONE')
-          expect(await direct.control.status(parentID, childID)).toBe(
-            'Status: idle.',
-          )
         },
         TIMEOUT_MS,
       )
