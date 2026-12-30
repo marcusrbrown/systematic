@@ -17,7 +17,7 @@ jobs:
   # Builds the docs site from a validated release tag. This job executes
   # repository code (bun install, docs/scripts, the docs build), so it
   # runs read-only and never sees the deploy key (that lives in the `docs`
-  # environment, available to the `deploy` job only).
+  # environment, available to the `deploy` and `notify-fro-bot-agent` jobs only).
   build:
     name: Build Docs
     runs-on: ubuntu-latest
@@ -128,9 +128,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Publishes the built artifact to fro-bot/systematic. Holds the only reference
-  # to the Fro Bot app credentials (via the `docs` environment) and runs no
-  # repository code: only the downloaded static artifact is touched.
+  # Publishes the built artifact to fro-bot/systematic. Holds the Fro Bot app
+  # credentials (via the `docs` environment) and runs no repository code: only
+  # the downloaded static artifact is touched.
   deploy:
     name: Deploy Docs
     needs: build
@@ -242,3 +242,39 @@ jobs:
           else
             echo "No changes to commit"
           fi
+
+  # Starts Renovate in fro-bot/agent so its `@fro.bot/systematic` bump PR opens
+  # soon after a release. The GitHub release is created after the npm publish, so
+  # the package is already installable. Best effort: it never fails the run.
+  notify-fro-bot-agent:
+    name: Notify fro-bot/agent
+    needs: build
+    runs-on: ubuntu-latest
+    # Every admitted run is for the latest release tag. A manual docs rebuild
+    # dispatches too: it looks the same as the one from release-notes.yaml.
+    if: ${{ needs.build.outputs.proceed == 'true' && needs.build.outputs.tag != '' }}
+    continue-on-error: true
+    environment: docs
+    permissions: {}
+    steps:
+      - name: Create GitHub App token
+        if: github.repository == 'marcusrbrown/systematic'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app-token
+        with:
+          app-id: ${{ secrets.FRO_BOT_APPLICATION_ID }}
+          private-key: ${{ secrets.FRO_BOT_APPLICATION_PRIVATE_KEY }}
+          owner: fro-bot
+          repositories: agent
+          permission-actions: write
+
+      - name: Dispatch Renovate in fro-bot/agent
+        if: github.repository == 'marcusrbrown/systematic'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: gh workflow run renovate.yaml --repo fro-bot/agent --ref main
+
+      # Also covers the token step, which fails if the permission is not granted.
+      - name: Warn on failed dispatch
+        if: failure()
+        run: echo "::warning::Could not start Renovate in fro-bot/agent. The Fro Bot App may lack Actions write on fro-bot/agent."
