@@ -238,12 +238,19 @@ interface V1Host {
 
 const ASKER = 'probe-asker'
 
-/** A prompt carrying this text is held before the host stores it. */
+/**
+ * A prompt carrying this text is held before the host stores it, until the test
+ * writes the release file beside the plugin (or 30 s pass).
+ */
 const SLOW_START = 'CC-SLOW-START'
-const SLOW_START_PLUGIN = `export default async () => ({
+const SLOW_START_RELEASE = 'slow-start.release'
+const SLOW_START_PLUGIN = `import { existsSync } from 'node:fs'
+export default async () => ({
   'chat.message': async (_input, output) => {
-    if (JSON.stringify(output.parts).includes('${SLOW_START}')) {
-      await new Promise((resolve) => setTimeout(resolve, 500))
+    if (!JSON.stringify(output.parts).includes('${SLOW_START}')) return
+    const release = new URL('./${SLOW_START_RELEASE}', import.meta.url)
+    for (let i = 0; i < 3000 && !existsSync(release); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
     }
   },
 })
@@ -864,8 +871,11 @@ if (HOST === 'v1') {
           expect(await control.cancel(parentID, childID)).toBe(
             'Cancel: the child is not running, so there is nothing to cancel. (idle)',
           )
-          // The host also drops an abort sent this early.
-          await client.session.abort({ path: { id: childID } })
+          // The host accepts an abort sent this early and then drops it.
+          const abort = await client.session.abort({ path: { id: childID } })
+          expect(abort.error).toBeUndefined()
+          expect(abort.data).toBe(true)
+          fs.writeFileSync(path.join(host.directory, SLOW_START_RELEASE), '')
           await run
           expect(await lastAssistantText(host, childID)).toBe('CHILD-RAN')
         },
