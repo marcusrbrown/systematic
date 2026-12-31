@@ -338,6 +338,33 @@ describe('a long URL or header', () => {
   })
 })
 
+describe('a self-closing element that would hold the rest of the page', () => {
+  const read = async (tag: string, contentType: string) => {
+    answer(
+      new Response(`<${tag} src="/a"/><p>Article</p>`, {
+        headers: { 'content-type': contentType },
+      }),
+    )
+    return (await fetchPage(new URL(`${base}/x`))).content.split('\n\n')[1]
+  }
+
+  test.each(['script', 'style', 'textarea', 'title'])(
+    'a self-closing %s is empty in XHTML',
+    async (tag) => {
+      expect(await read(tag, 'application/xhtml+xml')).toBe('Article')
+    },
+  )
+
+  test.each([
+    ['script', ''],
+    ['style', ''],
+    ['textarea', '<p>Article</p>'],
+    ['title', '<p>Article</p>'],
+  ])('a self-closing %s is an opening tag in HTML', async (tag, text) => {
+    expect(await read(tag, 'text/html')).toBe(text)
+  })
+})
+
 describe('htmlToText', () => {
   test.each(['textarea', 'title', 'TextArea'])(
     'a script tag inside a %s is text, and the rest of the page stays',

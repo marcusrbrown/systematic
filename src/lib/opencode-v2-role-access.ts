@@ -3,7 +3,7 @@ import type { PermissionRuleTriple, PlannedAgent } from './asset-plan.js'
 import { diagnosticNotice } from './diagnostics.js'
 import type { V2Installer } from './opencode-v2.js'
 import { permissionMapToTriples } from './opencode-v2-permissions.js'
-import { grantsTool, resourceMatches } from './read-only-policy.js'
+import { grantsTool, wildcardMatches } from './read-only-policy.js'
 
 /**
  * The host API refusal. A Code Mode script can `fetch("opencode:///api/...")`,
@@ -35,7 +35,7 @@ export function allowsHostApiRequest(
 ): boolean {
   return grantsTool(
     rules
-      .filter((rule) => resourceMatches(rule.pattern, resource))
+      .filter((rule) => wildcardMatches(rule.pattern, resource))
       .map((rule) => ({ ...rule, pattern: '*' })),
     HOST_API_ACTION,
   )

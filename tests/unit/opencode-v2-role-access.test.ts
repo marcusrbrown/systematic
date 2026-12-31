@@ -352,6 +352,14 @@ describe('allowsHostApiRequest', () => {
     expect(allowsHostApiRequest(allow(pattern), resource)).toBe(expected)
   })
 
+  test.each([
+    ['opencode_api *', true],
+    ['* *', false],
+  ])('an allow for the action %p is a grant: %p', (permission, expected) => {
+    const rules = [{ permission, pattern: '*', setting: 'allow' as const }]
+    expect(allowsHostApiRequest(rules, SESSION_ROUTE)).toBe(expected)
+  })
+
   test('no rule is no allow', () => {
     expect(allowsHostApiRequest([], SESSION_ROUTE)).toBe(false)
   })

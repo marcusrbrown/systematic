@@ -446,6 +446,48 @@ describe('decideReadOnlyCall', () => {
       }).allowed
     const URL_ = 'https://docs.example/page'
 
+    /** Runs `run` as if the host were on `platform`. */
+    function onPlatform(platform: NodeJS.Platform, run: () => void): void {
+      const real = Object.getOwnPropertyDescriptor(process, 'platform')
+      Object.defineProperty(process, 'platform', { value: platform })
+      try {
+        run()
+      } finally {
+        Object.defineProperty(process, 'platform', real as PropertyDescriptor)
+      }
+    }
+
+    test('an action ending in space-star matches the bare name, as on the host', () => {
+      const deny = rule('webfetch', 'deny')
+      const allow = rule('webfetch', 'allow')
+      expect(fetch([deny, rule('webfetch *', 'allow')], URL_)).toBe(true)
+      expect(fetch([allow, rule('webfetch *', 'deny')], URL_)).toBe(false)
+    })
+
+    test.each([
+      ['win32', false],
+      ['linux', true],
+      ['darwin', true],
+    ] as const)(
+      'on %s a rule for WebFetch leaves a webfetch call allowed: %p',
+      (platform, allowed) => {
+        onPlatform(platform, () => {
+          expect(fetch([rule('WebFetch', 'deny')], URL_)).toBe(allowed)
+        })
+      },
+    )
+
+    test('a rule of stars and a space-star is a blanket, not a grant', () => {
+      expect(fetch([rule('* *', 'deny')], URL_)).toBe(false)
+      expect(grantsTool([rule('* *', 'allow')], 'github_search')).toBe(false)
+      expect(
+        grantsTool(
+          [rule('github_search', 'deny'), rule('** *', 'allow')],
+          'github_search',
+        ),
+      ).toBe(false)
+    })
+
     test.each(['webfetch', 'systematic_fetch'])(
       'refuses %s, and says which rule did',
       (tool) => {

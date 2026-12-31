@@ -50,10 +50,11 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  *      a category overlay).
  *   3. the policy has `mcp: true` (the researcher's does not).
  *
- * A blanket `*` rule (or `**`, any run of `*`) is not a per-tool grant. A grant written only in
- * OpenCode's own config (`agent.<name>.permission`) is applied by the host
- * after this plugin and is not seen here, so it is refused: grant MCP access
- * through a Systematic overlay.
+ * A blanket `*` rule (or `**`, any run of `*`, or `* *`) is not a per-tool
+ * grant. A grant written only in OpenCode's own config
+ * (`agent.<name>.permission`) is applied by the host after this plugin and is
+ * not seen here, so it is refused: grant MCP access through a Systematic
+ * overlay.
  *
  * On v1 there is no MCP rule: the deny list names only `bash`, `edit` and
  * `task`, so every MCP tool the host
@@ -165,32 +166,29 @@ export function finalDeniesFor(policy: ReadOnlyPolicy): readonly string[] {
   ]
 }
 
-/** `*` any run, `?` one character, everything else literal. */
-function nameMatches(pattern: string, tool: string): boolean {
-  if (!pattern.includes('*') && !pattern.includes('?')) return pattern === tool
-  const escaped = pattern.replaceAll(/[.+^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(
-    `^${escaped.replaceAll('*', '.*').replaceAll('?', '.')}$`,
-    's',
-  ).test(tool)
-}
-
-/** A name of `*` characters only matches every tool, so it names none. */
+/**
+ * A name of `*` characters, with or without a trailing ` *`, matches every
+ * tool, so it names none (the host's `isUniversalPattern`).
+ */
 function isBlanketName(pattern: string): boolean {
-  return /^\*+$/.test(pattern)
+  return /^\*+(?: \*)?$/.test(pattern)
 }
 
-/** The host's own resource match, so a rule means here what it means there. */
-export function resourceMatches(pattern: string, resource: string): boolean {
+/**
+ * The host's own wildcard match, for actions and resources alike, so a rule
+ * means here what it means there (`Wildcard.match` in the host's
+ * `packages/core/src/util/wildcard.ts`).
+ */
+export function wildcardMatches(pattern: string, value: string): boolean {
   let source = pattern
     .replaceAll('\\', '/')
     .replaceAll(/[.+^${}()|[\]\\]/g, '\\$&')
     .replaceAll('*', '.*')
     .replaceAll('?', '.')
-  // `GET /api/info *` also matches with nothing after the path.
+  // `webfetch *` also matches `webfetch`, with nothing after it.
   if (source.endsWith(' .*')) source = `${source.slice(0, -3)}( .*)?`
   const flags = process.platform === 'win32' ? 'si' : 's'
-  return new RegExp(`^${source}$`, flags).test(resource.replaceAll('\\', '/'))
+  return new RegExp(`^${source}$`, flags).test(value.replaceAll('\\', '/'))
 }
 
 /** A URL as `systematic_fetch` asserts and requests it: parsed, no fragment. */
@@ -227,14 +225,14 @@ function deniesWebFetch(
   input: unknown,
 ): boolean {
   const forFetch = rules.filter((rule) =>
-    nameMatches(rule.permission, 'webfetch'),
+    wildcardMatches(rule.permission, 'webfetch'),
   )
   const endsInDeny = (applies: (pattern: string) => boolean): boolean =>
     forFetch.findLast((rule) => applies(rule.pattern))?.setting === 'deny'
   const urls = fetchUrls(tool, input)
   if (urls.length === 0) return endsInDeny((pattern) => pattern === '*')
   return urls.some((url) =>
-    endsInDeny((pattern) => resourceMatches(pattern, url)),
+    endsInDeny((pattern) => wildcardMatches(pattern, url)),
   )
 }
 
@@ -259,7 +257,9 @@ export function grantsTool(
 ): boolean {
   const covers = (rule: PermissionRuleTriple | undefined): boolean =>
     rule !== undefined && rule.pattern === '*' && rule.setting === 'allow'
-  const matching = rules.filter((rule) => nameMatches(rule.permission, tool))
+  const matching = rules.filter((rule) =>
+    wildcardMatches(rule.permission, tool),
+  )
   const last = matching.at(-1)
   const lastNamed = matching.findLast((rule) => !isBlanketName(rule.permission))
   return covers(last) && covers(lastNamed)

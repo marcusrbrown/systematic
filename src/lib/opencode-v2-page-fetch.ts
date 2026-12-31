@@ -138,10 +138,24 @@ function pastClosingTag(html: string, name: string, from: number): number {
   return end === -1 ? html.length : end + 1
 }
 
+/**
+ * The start of the tag at `open`, for the elements whose content is not markup.
+ * In XHTML a self-closing tag has none, so it is empty; HTML ignores the slash.
+ */
+function openerAt(
+  html: string,
+  open: number,
+  end: number,
+  xhtml: boolean,
+): string {
+  return xhtml && html[end - 1] === '/' ? '' : html.slice(open + 1, open + 10)
+}
+
 /** What the markup at `open` adds to the text, and where reading goes on. */
 function readMarkup(
   html: string,
   open: number,
+  xhtml: boolean,
 ): { text: string; next: number } {
   const rest = { text: '', next: html.length }
   if (html.startsWith('<!--', open)) {
@@ -154,13 +168,14 @@ function readMarkup(
   const end = tagEnd(html, open + 1)
   // An unterminated tag takes the rest of the page, as in a browser.
   if (end === -1) return rest
+  const opener = openerAt(html, open, end, xhtml)
   // `<style-guide>` is an element of its own, not the start of a style.
-  const rawText = OPENS_RAW_TEXT.exec(html.slice(open + 1, open + 8))?.[1]
+  const rawText = OPENS_RAW_TEXT.exec(opener)?.[1]
   if (rawText !== undefined) {
     const next = pastClosingTag(html, rawText.toLowerCase(), end + 1)
     return { text: '', next }
   }
-  const textOnly = OPENS_TEXT_ONLY.exec(html.slice(open + 1, open + 10))?.[1]
+  const textOnly = OPENS_TEXT_ONLY.exec(opener)?.[1]
   if (textOnly !== undefined) {
     const element = textOnly.toLowerCase()
     const next = closingTagAt(html, element, end + 1)
@@ -184,7 +199,7 @@ function readMarkup(
  * only numeric entities and `amp`, `apos`, `gt`, `lt`, `nbsp` and `quot`. It
  * reads the page once, so a hostile page cannot make it slow.
  */
-export function htmlToText(html: string): string {
+export function htmlToText(html: string, xhtml = false): string {
   const out: string[] = []
   let at = 0
   while (at < html.length) {
@@ -192,7 +207,7 @@ export function htmlToText(html: string): string {
     const end = open === -1 ? html.length : open
     out.push(htmlSegment(html.slice(at, end)))
     if (open === -1) break
-    const { text, next } = readMarkup(html, open)
+    const { text, next } = readMarkup(html, open, xhtml)
     out.push(text)
     at = next
   }
@@ -206,7 +221,7 @@ export function htmlToText(html: string): string {
 
 // ── The request ────────────────────────────────────────────────────────────
 
-type BodyKind = 'html' | 'text' | 'untyped' | 'other'
+type BodyKind = 'html' | 'xhtml' | 'text' | 'untyped' | 'other'
 
 const TEXT_APPLICATION =
   /^application\/(json|xml|javascript|ecmascript|yaml|x-yaml|toml|x-sh)$/
@@ -214,7 +229,8 @@ const TEXT_APPLICATION =
 function bodyKindOf(contentType: string): BodyKind {
   const mime = (contentType.split(';')[0] ?? '').trim().toLowerCase()
   if (mime === '') return 'untyped'
-  if (mime === 'text/html' || mime === 'application/xhtml+xml') return 'html'
+  if (mime === 'text/html') return 'html'
+  if (mime === 'application/xhtml+xml') return 'xhtml'
   const isText =
     mime.startsWith('text/') ||
     mime.endsWith('+json') ||
@@ -342,7 +358,9 @@ async function describeResponse(
     PAGE_FETCH_MAX_OUTPUT_BYTES -
     Buffer.byteLength(`${head}\n\n\n\n${CUT_NOTICE}`)
   const body = cutToOutput(
-    kind === 'html' ? htmlToText(decoded) : decoded,
+    kind === 'html' || kind === 'xhtml'
+      ? htmlToText(decoded, kind === 'xhtml')
+      : decoded,
     room,
   )
   const truncated = cut || body.cut
