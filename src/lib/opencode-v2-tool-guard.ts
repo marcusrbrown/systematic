@@ -29,7 +29,7 @@ import {
  *
  * The rule is an allowlist keyed on the agent's name. A listed agent may call
  * only the tools its policy in `read-only-policy.ts` names (the base tools,
- * a page fetch (`webfetch` or `systematic_fetch`), and an MCP tool the operator granted the
+ * `webfetch`, and an MCP tool the operator granted the
  * agent in its planned permission rules); anything else, including a tool this
  * code has never heard of, is refused. Every other agent is left alone. The
  * listed agents are the researcher and the roles and seats the plan emits. An

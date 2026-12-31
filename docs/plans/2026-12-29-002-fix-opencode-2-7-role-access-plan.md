@@ -9,6 +9,8 @@ date: 2026-12-29
 
 ## Overview
 
+**Outcome note (2026-12-31):** the page-fetch tool this plan describes (`systematic_fetch`, U3, and every requirement about read-only roles keeping web access) was built and then removed before merge. Measured use was five `webfetch` calls in a month by the councillor and none by the connections researcher. On a host with no `webfetch` tool those roles cannot read web pages. The host API refusal, the `webfetch` deny that holds against a session allow, and the researcher's grant on hosts that have `webfetch` shipped.
+
 OpenCode 2.7.0 removed the `webfetch` tool and added a host API route that a script can call. This plan gives the councillor, the council seats and the connections researcher a page-fetch tool of Systematic's own on hosts that have none, denies the host API route to every bundled agent that is barred from dispatch, and makes the host tests pass on both the pinned host and 2.7.0.
 
 ---

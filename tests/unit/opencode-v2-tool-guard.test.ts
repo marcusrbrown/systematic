@@ -127,12 +127,9 @@ describe('decideToolCall', () => {
     }
   })
 
-  test.each(['webfetch', 'systematic_fetch'])(
-    'lets the researcher fetch with %s',
-    (tool) => {
-      expect(decideToolCall(RESEARCHER, tool)).toEqual({ allowed: true })
-    },
-  )
+  test('lets the researcher fetch with webfetch', () => {
+    expect(decideToolCall(RESEARCHER, 'webfetch')).toEqual({ allowed: true })
+  })
 
   test('matches tool names exactly, not by prefix or case', () => {
     for (const tool of [
@@ -244,23 +241,21 @@ describe('a Systematic webfetch deny at the hook', () => {
       hooks[0]?.callback({ agent, tool, input: { url } })
   }
 
-  test.each(['webfetch', 'systematic_fetch'])(
-    'refuses %s for a role whose own definition or overlay denies it',
-    async (tool) => {
-      const call = await hookFor(
-        planned(RESEARCHER, { kind: 'unmanaged' }, {
-          webfetch: 'deny',
-        } as never),
-        managed('councillor', ['webfetch', '*', 'deny']),
-      )
+  test('refuses webfetch for a role whose own definition or overlay denies it', async () => {
+    const tool = 'webfetch'
+    const call = await hookFor(
+      planned(RESEARCHER, { kind: 'unmanaged' }, {
+        webfetch: 'deny',
+      } as never),
+      managed('councillor', ['webfetch', '*', 'deny']),
+    )
 
-      for (const agent of [RESEARCHER, 'councillor']) {
-        expect(call(agent, tool, 'https://docs.example/')).toThrow(
-          `web fetch is denied for the ${agent} agent`,
-        )
-      }
-    },
-  )
+    for (const agent of [RESEARCHER, 'councillor']) {
+      expect(call(agent, tool, 'https://docs.example/')).toThrow(
+        `web fetch is denied for the ${agent} agent`,
+      )
+    }
+  })
 
   test('reads the URL from the call, and leaves an ask to the host', async () => {
     const call = await hookFor(
@@ -375,11 +370,7 @@ describe('the guard table', () => {
     test.each(['councillor', 'seat-a'])(
       'lets %s read, search and fetch a web page',
       (agent) => {
-        for (const tool of [
-          ...READ_ONLY_TOOL_ALLOWLIST,
-          'webfetch',
-          'systematic_fetch',
-        ]) {
+        for (const tool of [...READ_ONLY_TOOL_ALLOWLIST, 'webfetch']) {
           expect(decideToolCall(agent, tool, { table })).toEqual({
             allowed: true,
           })
@@ -412,9 +403,6 @@ describe('the guard table', () => {
       expect(decideToolCall(RESEARCHER, 'webfetch', { table }).allowed).toBe(
         true,
       )
-      expect(
-        decideToolCall(RESEARCHER, 'systematic_fetch', { table }).allowed,
-      ).toBe(true)
       expect(decideToolCall(RESEARCHER, 'execute', { table }).allowed).toBe(
         false,
       )
@@ -496,12 +484,12 @@ describe('the guard table', () => {
       const verdict = decideToolCall('councillor', 'shell', { table })
       expect(verdict.allowed).toBe(false)
       if (!verdict.allowed) {
-        expect(verdict.message).toContain('webfetch, systematic_fetch')
+        expect(verdict.message).toContain('systematic_skill, webfetch')
       }
       const researcher = decideToolCall(RESEARCHER, 'shell', { table })
       expect(researcher.allowed).toBe(false)
       if (!researcher.allowed) {
-        expect(researcher.message).toContain('webfetch, systematic_fetch')
+        expect(researcher.message).toContain('systematic_skill, webfetch')
         expect(researcher.message).not.toContain('MCP')
       }
     })

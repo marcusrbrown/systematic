@@ -370,32 +370,28 @@ describe('decideReadOnlyCall', () => {
     })
   })
 
-  test.each(['webfetch', 'systematic_fetch'])(
-    'lets a role and the researcher fetch a web page with %s',
-    (tool) => {
-      expect(decideReadOnlyCall('oracle', oracle, { tool })).toEqual({
-        allowed: true,
-      })
-      expect(
-        decideReadOnlyCall('connections-researcher', researcher, { tool }),
-      ).toEqual({ allowed: true })
-    },
-  )
+  test('lets a role and the researcher fetch a web page', () => {
+    const tool = 'webfetch'
+    expect(decideReadOnlyCall('oracle', oracle, { tool })).toEqual({
+      allowed: true,
+    })
+    expect(
+      decideReadOnlyCall('connections-researcher', researcher, { tool }),
+    ).toEqual({ allowed: true })
+  })
 
-  test.each(['webfetch', 'systematic_fetch'])(
-    'refuses %s under a policy without web fetch, and does not name it',
-    (tool) => {
-      const verdict = decideReadOnlyCall(
-        'oracle',
-        { webfetch: false, websearchDenied: false, mcp: false },
-        { tool },
-      )
-      expect(verdict.allowed).toBe(false)
-      if (!verdict.allowed) {
-        expect(verdict.message).not.toContain('systematic_skill, webfetch')
-      }
-    },
-  )
+  test('refuses webfetch under a policy without web fetch, and does not name it', () => {
+    const tool = 'webfetch'
+    const verdict = decideReadOnlyCall(
+      'oracle',
+      { webfetch: false, websearchDenied: false, mcp: false },
+      { tool },
+    )
+    expect(verdict.allowed).toBe(false)
+    if (!verdict.allowed) {
+      expect(verdict.message).not.toContain('systematic_skill, webfetch')
+    }
+  })
 
   test.each([
     'shell',
@@ -434,13 +430,9 @@ describe('decideReadOnlyCall', () => {
 
   describe('a Systematic webfetch deny', () => {
     const AGENT = 'connections-researcher'
-    const fetch = (
-      rules: readonly PermissionRuleTriple[],
-      url?: string,
-      tool = 'webfetch',
-    ) =>
+    const fetch = (rules: readonly PermissionRuleTriple[], url?: string) =>
       decideReadOnlyCall(AGENT, researcher, {
-        tool,
+        tool: 'webfetch',
         rules,
         ...(url !== undefined && { input: { url } }),
       }).allowed
@@ -488,31 +480,23 @@ describe('decideReadOnlyCall', () => {
       ).toBe(false)
     })
 
-    test.each(['webfetch', 'systematic_fetch'])(
-      'refuses %s, and says which rule did',
-      (tool) => {
-        expect(
-          decideReadOnlyCall(AGENT, researcher, {
-            tool,
-            rules: [rule('webfetch', 'deny')],
-            input: { url: URL_ },
-          }),
-        ).toEqual({
-          allowed: false,
-          message: `The tool "${tool}" is refused: web fetch is denied for the ${AGENT} agent by its Systematic permission rule for webfetch.`,
-        })
-      },
-    )
+    test('refuses the fetch, and says which rule did', () => {
+      const tool = 'webfetch'
+      expect(
+        decideReadOnlyCall(AGENT, researcher, {
+          tool,
+          rules: [rule('webfetch', 'deny')],
+          input: { url: URL_ },
+        }),
+      ).toEqual({
+        allowed: false,
+        message: `The tool "${tool}" is refused: web fetch is denied for the ${AGENT} agent by its Systematic permission rule for webfetch.`,
+      })
+    })
 
-    test.each(['*', '**', 'web*'])(
-      'is read from a %s rule too, and for the fallback tool',
-      (name) => {
-        expect(fetch([rule(name, 'deny')], URL_)).toBe(false)
-        expect(fetch([rule(name, 'deny')], URL_, 'systematic_fetch')).toBe(
-          false,
-        )
-      },
-    )
+    test.each(['*', '**', 'web*'])('is read from a %s rule too', (name) => {
+      expect(fetch([rule(name, 'deny')], URL_)).toBe(false)
+    })
 
     test.each(['allow', 'ask'] as const)(
       'gives way to a later %s, which the host then decides',
@@ -547,7 +531,6 @@ describe('decideReadOnlyCall', () => {
       'HTTPS://DOCS.EXAMPLE/private',
     ])('a URL rule refuses %s', (url) => {
       expect(fetch(SCOPED, url)).toBe(false)
-      expect(fetch(SCOPED, url, 'systematic_fetch')).toBe(false)
     })
 
     test('a URL rule leaves other addresses, and a call with no URL, to the host', () => {
@@ -565,25 +548,36 @@ describe('decideReadOnlyCall', () => {
       expect(fetch(rules)).toBe(false)
     })
 
-    const ONE_SITE = [
-      rule('webfetch', 'deny'),
-      rule('webfetch', 'allow', 'https://docs.example/*'),
-    ] as const
+    describe('an exact-URL allow after a blanket deny', () => {
+      const SITE = 'https://docs.example'
+      const under = (...patterns: string[]) => [
+        rule('webfetch', 'deny'),
+        ...patterns.map((pattern) => rule('webfetch', 'allow', pattern)),
+      ]
 
-    test.each(['https://docs.example', 'https://docs.example/'])(
-      'the fallback tool is matched as the URL it requests, so %s is allowed',
-      (url) => {
-        expect(fetch(ONE_SITE, url, 'systematic_fetch')).toBe(true)
-        expect(
-          fetch(ONE_SITE, url.replace('docs', 'other'), 'systematic_fetch'),
-        ).toBe(false)
-      },
-    )
+      // The call is matched as written and as `https://docs.example/`, which
+      // the exact rule does not name, so the blanket deny applies to that form.
+      test.each([SITE, `${SITE}/`])(
+        'with one spelling allowed, %s is refused',
+        (url) => {
+          expect(fetch(under(SITE), url)).toBe(false)
+        },
+      )
 
-    test("the host's tool is still matched as written too", () => {
-      expect(fetch(ONE_SITE, 'https://docs.example/')).toBe(true)
-      expect(fetch(ONE_SITE, 'https://docs.example')).toBe(false)
-      expect(fetch(ONE_SITE, 'https://other.example/')).toBe(false)
+      test.each([SITE, `${SITE}/`])(
+        'with both spellings allowed, %s is fetched',
+        (url) => {
+          expect(fetch(under(SITE, `${SITE}/`), url)).toBe(true)
+        },
+      )
+
+      test('a /* rule allows every URL written with a path, and not the bare one', () => {
+        const rules = under(`${SITE}/*`)
+        expect(fetch(rules, `${SITE}/`)).toBe(true)
+        expect(fetch(rules, `${SITE}/page`)).toBe(true)
+        expect(fetch(rules, SITE)).toBe(false)
+        expect(fetch(rules, 'https://other.example/')).toBe(false)
+      })
     })
 
     test('the fragment is not part of what a rule is matched against', () => {

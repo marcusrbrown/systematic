@@ -12,9 +12,10 @@
 // write; `oracle` may run commands and read the web but makes no file edits;
 // neither may dispatch. `councillor` and the seats stay read-only.
 //
-// On v2 each of those four also makes its calls, so a page server shows that it
-// reaches the web the way the pinned host offers, and that the read-only ones
-// are refused `execute`.
+// On v2 each of those four, and the researcher, also makes its calls, so a page
+// server shows that it reaches the web the way the pinned host offers, that the
+// read-only ones are refused `execute`, and that on a host with no `webfetch`
+// they reach no page at all.
 //
 // What this does not show: a live model's choices, or what a session-level
 // permission rule does (a session allow is evaluated after an agent's rules and
@@ -62,13 +63,12 @@ if (!isOpencodeAvailable(HOST)) {
   )
 }
 
-// 2.7.0 removed the `webfetch` tool: a read-only role fetches with
-// `systematic_fetch`, and every other agent from a Code Mode script. v1 keeps
-// its `webfetch`. Joined from parts because this version can also be a pin.
+// 2.7.0 removed the `webfetch` tool: from there a read-only role cannot fetch a
+// page, and every other agent fetches from a Code Mode script. v1 keeps its
+// `webfetch`. Joined from parts because this version can also be a pin.
 const HOST_HAS_WEBFETCH =
   HOST === 'v1' ||
   Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) < 0
-const ROLE_FETCH_TOOL = HOST_HAS_WEBFETCH ? 'webfetch' : 'systematic_fetch'
 
 const SEAT = 'seat-probe'
 const SEAT_CONFIG = {
@@ -93,6 +93,13 @@ const SHELL = HOST === 'v1' ? 'bash' : 'shell'
 const DISPATCH = HOST === 'v1' ? 'task' : 'subagent'
 /** Every tool a host uses to change a file. */
 const FILE_WRITERS = ['edit', 'write', 'patch', 'apply_patch', 'multiedit']
+
+/** The read-only agents, which also make their calls on v2. */
+const READ_ONLY: readonly string[] = [
+  'councillor',
+  SEAT,
+  'connections-researcher',
+]
 
 /** Agents that keep them: the orchestrator, and a host agent Systematic does not own. */
 const KEEPS = ['orchestrator', 'build'] as const
@@ -202,7 +209,6 @@ function defineRoleTests(offered: () => Record<string, string[]>): void {
       ]),
     )
     expect(tools('explorer')).not.toContain(DISPATCH)
-    expect(tools('explorer')).not.toContain('systematic_fetch')
   })
 
   test('oracle is offered the shell, the web and skills, and is not offered a file writer or dispatch', () => {
@@ -218,7 +224,7 @@ function defineRoleTests(offered: () => Record<string, string[]>): void {
         'systematic_search',
       ]),
     )
-    for (const denied of [...FILE_WRITERS, DISPATCH, 'systematic_fetch']) {
+    for (const denied of [...FILE_WRITERS, DISPATCH]) {
       expect(tools('oracle'), `oracle is offered ${denied}`).not.toContain(
         denied,
       )
@@ -229,8 +235,9 @@ function defineRoleTests(offered: () => Record<string, string[]>): void {
     '%s is still read-only: no shell, no file writer, no dispatch, no web search',
     (agent) => {
       expect(tools(agent)).toEqual(
-        expect.arrayContaining(['read', 'grep', 'glob', ROLE_FETCH_TOOL]),
+        expect.arrayContaining(['read', 'grep', 'glob']),
       )
+      expect(tools(agent).includes('webfetch')).toBe(HOST_HAS_WEBFETCH)
       for (const denied of [
         SHELL,
         ...FILE_WRITERS,
@@ -351,19 +358,17 @@ if (HOST === 'v2') {
             code: `return await (await fetch(${JSON.stringify(urlOf(agent))})).text()`,
           },
         })
-        const fetchWith = (tool: string, agent: string): Call => ({
-          name: tool,
+        const webfetch = (agent: string): Call => ({
+          name: 'webfetch',
           arguments: { url: urlOf(agent) },
         })
         const recording = startRecordingModel((agent) => {
-          // A read-only role: `execute` first, then its own fetch.
-          if (agent === 'councillor' || agent === SEAT) {
-            return [script(agent), fetchWith(ROLE_FETCH_TOOL, agent)]
+          // A read-only agent: `execute` first, then the host's fetch tool.
+          if (READ_ONLY.includes(agent)) {
+            return [script(agent), webfetch(agent)]
           }
           if (agent === 'explorer' || agent === 'oracle') {
-            return [
-              HOST_HAS_WEBFETCH ? fetchWith('webfetch', agent) : script(agent),
-            ]
+            return [HOST_HAS_WEBFETCH ? webfetch(agent) : script(agent)]
           }
           return []
         })
@@ -416,18 +421,20 @@ if (HOST === 'v2') {
       defineScopeTests(() => offered)
       defineRoleTests(() => offered)
 
-      test.each(['councillor', SEAT])(
-        '%s is refused execute, and fetches one page with its own tool',
+      test.each(READ_ONLY)(
+        '%s is refused execute, and fetches a page only where the host has a fetch tool',
         (agent) => {
           const [script, fetched] = results.get(agent) ?? []
 
           expect(script).toContain(
             `is not available to the read-only ${agent} agent`,
           )
-          expect(fetched).toContain('scope probe page')
-          // One request: the refused script made none.
+          expect(fetched).toContain(
+            HOST_HAS_WEBFETCH ? 'scope probe page' : 'No tool named',
+          )
+          // The refused script made no request.
           expect(requests.filter((line) => line.endsWith(` ${agent}`))).toEqual(
-            [`GET ${agent}`],
+            HOST_HAS_WEBFETCH ? [`GET ${agent}`] : [],
           )
         },
       )

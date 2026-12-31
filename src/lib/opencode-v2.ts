@@ -27,7 +27,6 @@ import {
   DIAGNOSTICS_RPC,
   type V2Diagnostics,
 } from './opencode-v2-diagnostics.js'
-import { installPageFetch } from './opencode-v2-page-fetch.js'
 import {
   dropRepeatedRules,
   permissionMapToTriples,
@@ -201,7 +200,6 @@ export interface V2Installers {
   skillAccess: V2Installer
   roleAccess: V2Installer
   search: V2Installer
-  pageFetch: V2Installer
   childControl: V2Installer
   sketcher: V2Installer
   commands: V2Installer
@@ -549,7 +547,6 @@ const DEFAULT_INSTALLERS: V2Installers = {
   skillAccess: installSkillAccess,
   roleAccess: installRoleAccess,
   search: installSearch,
-  pageFetch: installPageFetch,
   childControl: installChildControl,
   sketcher: installSketcher,
   commands: installCommands,
@@ -571,7 +568,6 @@ const INSTALLER_ORDER = [
   'skillAccess',
   'roleAccess',
   'search',
-  'pageFetch',
   'childControl',
   'sketcher',
   'agents',

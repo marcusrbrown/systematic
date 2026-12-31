@@ -22,13 +22,14 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  *   of the councillor on another model.
  *
  * No read-only agent gets a shell or Code Mode. They keep read, grep, glob,
- * skill lookup, `systematic_search`, and a page fetch: the host's `webfetch`, or
- * on a host without it `systematic_fetch` (`opencode-v2-page-fetch.ts`). The
- * host's `webfetch` permission decides which URLs either one reads.
+ * skill lookup, `systematic_search`, and the host's `webfetch`, whose
+ * permission decides which URLs it reads. A host without that tool (OpenCode
+ * 2.7.0 and later) leaves them no way to fetch a page: the tool is not offered,
+ * and Code Mode, which fetches there, is refused.
  *
- * On v2 a session allow lifts an agent's own deny there, so the guard also
- * refuses either fetch when the agent's planned Systematic rules end in a deny
- * for `webfetch` at the call's URL (`deniesWebFetch`). An `ask` is left to the
+ * On v2 a session allow lifts an agent's own deny, so the guard also refuses
+ * `webfetch` when the agent's planned Systematic rules end in a deny for it at
+ * the call's URL (`deniesWebFetch`). An `ask` is left to the
  * host, which asks, and which a session allow answers. The guard sees the URL
  * of the call only: the host's `webfetch` follows redirects itself, so a URL
  * rule does not hold there against a redirect under a session allow.
@@ -74,12 +75,6 @@ export const READ_ONLY_BASE_TOOLS: readonly string[] = [
   'systematic_search',
   'systematic_skill',
 ]
-
-/** Systematic's page fetch tool, registered on a host with no `webfetch`. */
-export const PAGE_FETCH_TOOL_NAME = 'systematic_fetch'
-
-/** The names a page fetch goes by: the host's tool and Systematic's. */
-const PAGE_FETCH_TOOLS: readonly string[] = ['webfetch', PAGE_FETCH_TOOL_NAME]
 
 /** The bundled roles that are read-only. */
 export const READ_ONLY_ROLE_NAMES: readonly string[] = ['councillor']
@@ -191,37 +186,28 @@ export function wildcardMatches(pattern: string, value: string): boolean {
   return new RegExp(`^${source}$`, flags).test(value.replaceAll('\\', '/'))
 }
 
-/** A URL as `systematic_fetch` asserts and requests it: parsed, no fragment. */
-export function parseFetchUrl(raw: unknown): URL | null {
-  const url = typeof raw === 'string' ? URL.parse(raw) : null
-  if (url !== null) url.hash = ''
-  return url
-}
-
 /**
- * The forms of a fetch call's URL that a rule is matched against.
- * `systematic_fetch` asserts and requests the parsed one only. The host's
- * `webfetch` matches it as written (less the fragment), so both are read there.
+ * The forms of a fetch call's URL that a rule is matched against: as written,
+ * which is what the host's `webfetch` matches, and parsed, so another spelling
+ * of a denied address is refused too. Neither keeps the fragment.
  */
-function fetchUrls(tool: string, input: unknown): string[] {
+function fetchUrls(input: unknown): string[] {
   if (typeof input !== 'object' || input === null || !('url' in input))
     return []
   const { url } = input
   if (typeof url !== 'string') return []
-  const parsed = parseFetchUrl(url)?.href
-  if (tool === PAGE_FETCH_TOOL_NAME) return parsed === undefined ? [] : [parsed]
   const [written = ''] = url.split('#')
+  const parsed = URL.parse(written)?.href
   return parsed === undefined ? [written] : [written, parsed]
 }
 
 /**
- * Whether these rules deny a web fetch of the call's URL: for any form of it
- * from `fetchUrls`, the last rule that matches both `webfetch` and the URL is a
- * deny. With no URL only the rules that cover every resource are read.
+ * Whether these rules deny a web fetch of the call's URL: for either form of
+ * it, the last rule that matches both `webfetch` and the URL is a deny. With no
+ * URL only the rules that cover every resource are read.
  */
 function deniesWebFetch(
   rules: readonly PermissionRuleTriple[],
-  tool: string,
   input: unknown,
 ): boolean {
   const forFetch = rules.filter((rule) =>
@@ -229,7 +215,7 @@ function deniesWebFetch(
   )
   const endsInDeny = (applies: (pattern: string) => boolean): boolean =>
     forFetch.findLast((rule) => applies(rule.pattern))?.setting === 'deny'
-  const urls = fetchUrls(tool, input)
+  const urls = fetchUrls(input)
   if (urls.length === 0) return endsInDeny((pattern) => pattern === '*')
   return urls.some((url) =>
     endsInDeny((pattern) => wildcardMatches(pattern, url)),
@@ -281,7 +267,7 @@ export type ReadOnlyVerdict =
 
 function allowedList(policy: ReadOnlyPolicy): string {
   const tools = policy.webfetch
-    ? [...READ_ONLY_BASE_TOOLS, ...PAGE_FETCH_TOOLS]
+    ? [...READ_ONLY_BASE_TOOLS, 'webfetch']
     : [...READ_ONLY_BASE_TOOLS]
   return policy.mcp
     ? `${tools.join(', ')}, and the MCP tools the operator granted it`
@@ -314,8 +300,8 @@ export function decideReadOnlyCall(
   const { tool } = call
   if (typeof tool === 'string') {
     if (READ_ONLY_BASE_TOOLS.includes(tool)) return { allowed: true }
-    if (policy.webfetch && PAGE_FETCH_TOOLS.includes(tool)) {
-      if (!deniesWebFetch(call.rules ?? [], tool, call.input)) {
+    if (policy.webfetch && tool === 'webfetch') {
+      if (!deniesWebFetch(call.rules ?? [], call.input)) {
         return { allowed: true }
       }
       return {

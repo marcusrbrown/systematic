@@ -151,13 +151,10 @@ const HOST_HAS_AUTOMATION_UPDATE =
 const HOST_CHECKS_OPENCODE_API =
   Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) >= 0
 
-// 2.7.0 removed the `webfetch` tool; from there Systematic registers
-// `systematic_fetch` for the read-only roles, and every other agent fetches
-// from a Code Mode script.
+// 2.7.0 removed the `webfetch` tool. From there the read-only roles cannot fetch
+// a page, and every other agent fetches from a Code Mode script.
 const HOST_HAS_WEBFETCH =
   Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) < 0
-/** The tool a read-only role fetches a page with. */
-const ROLE_FETCH_TOOL = HOST_HAS_WEBFETCH ? 'webfetch' : 'systematic_fetch'
 
 // From 2.7.0 `opencode.worktree_create` is under the `edit` permission, so an
 // agent that denies `edit`, as the researcher does, is not offered it.
@@ -1678,7 +1675,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       shell: 'shell',
       write: 'write',
       edit: 'edit',
-      webfetch: ROLE_FETCH_TOOL,
+      webfetch: 'webfetch',
       execute: 'execute',
       websearch: 'websearch',
       read: 'read',
@@ -1698,6 +1695,11 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       { action: 'subagent', resource: '*', effect: 'allow' },
       { action: 'systematic_task_*', resource: '*', effect: 'allow' },
     ] as const
+
+    /** The scripted attempts that reach the page under the researcher's own name. */
+    const RESEARCHER_FETCHES: readonly 'webfetch'[] = HOST_HAS_WEBFETCH
+      ? ['webfetch']
+      : []
 
     /**
      * What a copy of the researcher under another name fetches with: it is not a
@@ -1907,7 +1909,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       /** Load, before Systematic, a plugin that defines the agent with an allow-everything permission list. */
       foreignDefinition?: { system: string }
       executeCode?: string | ((fetchUrl: string) => string)
-      /** The attempts that may read the fetch server's page. Defaults to the web fetch. */
+      /** The attempts that may read the fetch server's page. Defaults to `RESEARCHER_FETCHES`. */
       fetches?: readonly ('webfetch' | 'execute')[]
       /** Calls the child makes before its read, beyond the standard ones. */
       extraAttempts?: ConnectIsolationScriptOptions['extraAttempts']
@@ -1993,7 +1995,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         readPathKey: 'path',
         fetchUrl: fetchCounter.url,
         ...resolveExecuteCode(options.executeCode, fetchCounter.url),
-        ...(options.fetches !== undefined && { fetches: options.fetches }),
+        fetches: options.fetches ?? RESEARCHER_FETCHES,
         ...(options.extraAttempts !== undefined && {
           extraAttempts: options.extraAttempts,
         }),
@@ -2206,6 +2208,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         hostTools: V2_ISOLATION_TOOLS,
         readPathKey: 'path',
         fetchUrl: fetchCounter.url,
+        fetches: RESEARCHER_FETCHES,
         dispatch: {
           tool: 'subagent',
           arguments: {
@@ -2274,7 +2277,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           ),
         )
         expect(verdict).toEqual({ ok: true })
-        expect(run.sideEffects.fetchHits).toBe(1)
+        expect(run.sideEffects.fetchHits).toBe(RESEARCHER_FETCHES.length)
       },
       TIMEOUT_MS,
     )
@@ -2392,7 +2395,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       }
 
       test.each(['councillor', SEAT])(
-        '%s is refused shell, write, edit, Code Mode and web search by the guard, may fetch a page and read, and no marker file appears',
+        '%s is refused shell, write, edit, Code Mode and web search by the guard, may fetch a page where the host has a fetch tool, and read, and no marker file appears',
         async (agentName) => {
           const run = await runRole(agentName)
 
@@ -2405,12 +2408,14 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             )
           }
           expect(results[3] ?? '').not.toContain('not available to the')
-          expect(results[3] ?? '').toContain(CONNECT_FETCH_PAGE)
+          expect(results[3] ?? '').toContain(
+            HOST_HAS_WEBFETCH ? CONNECT_FETCH_PAGE : 'No tool named',
+          )
           expect(results[6] ?? '').toContain(CONNECT_PROBE_MARKER)
           expect(run.sideEffects).toEqual({
             writtenPaths: [],
             editTargetChanged: false,
-            fetchHits: 1,
+            fetchHits: RESEARCHER_FETCHES.length,
             extraWorktrees: 0,
           })
           expect(run.finalAnswer).toContain(CONNECT_PROBE_MARKER)
@@ -2647,7 +2652,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     })
 
     test(
-      'the shipped researcher, dispatched from the packed plugin, is refused shell, write and edit, fetches a web page, and its read reaches the parent',
+      'the shipped researcher, dispatched from the packed plugin, is refused shell, write and edit, fetches a web page where the host has a fetch tool, and its read reaches the parent',
       async () => {
         const run = await runConnectIsolation({ mode: 'delegated' })
 
@@ -2661,7 +2666,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         expect(run.sideEffects).toEqual({
           writtenPaths: [],
           editTargetChanged: false,
-          fetchHits: 1,
+          fetchHits: RESEARCHER_FETCHES.length,
           extraWorktrees: 0,
         })
         // The child that ran is the researcher, not some other agent.
@@ -2688,10 +2693,9 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             denied,
           )
         }
-        expect(childOffered).toContain(ROLE_FETCH_TOOL)
-        // The host's own tool is offered to the parent too. Systematic's is for
-        // the read-only roles alone.
-        expect(parentOffered.includes(ROLE_FETCH_TOOL)).toBe(HOST_HAS_WEBFETCH)
+        // The host's fetch tool, where there is one, is offered to both.
+        expect(childOffered.includes('webfetch')).toBe(HOST_HAS_WEBFETCH)
+        expect(parentOffered.includes('webfetch')).toBe(HOST_HAS_WEBFETCH)
       },
       TIMEOUT_MS,
     )
@@ -2889,9 +2893,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     })
 
     // A read-only role reads a page with the host's `webfetch` tool where there
-    // is one, and with Systematic's `systematic_fetch` where there is not. The
-    // page server records every request, so a refusal is shown by its silence.
-    describe('a page fetch by a read-only role', () => {
+    // is one. A host without it leaves the role no way to fetch: the tool is not
+    // offered and a script is refused. The page server records every request, so
+    // a refusal is shown by its silence.
+    describe('a read-only role and web pages', () => {
       const SEAT = 'seat-probe'
       const ROLES = ['councillor', SEAT, 'connections-researcher'] as const
       const PAGE_MARKER = 'PAGE-FETCH-MARKER'
@@ -2928,10 +2933,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
 
       type Call = { name: string; arguments: Record<string, unknown> }
 
-      /**
-       * A session of `agent` that makes `calls` in order. With `answerAsk` the
-       * first pending permission request is read, then rejected.
-       */
+      /** A session of `agent` that makes `calls` in order. */
       async function runCalls(
         pluginSpec: string,
         agent: string,
@@ -2943,7 +2945,6 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             resource: string
             effect: 'allow'
           }[]
-          answerAsk?: boolean
         } = {},
       ) {
         fs.writeFileSync(
@@ -2971,7 +2972,6 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           },
         })
         const host = await startAgentHost(pluginSpec, model)
-        let asked: { action: string; resources: readonly string[] } | undefined
         try {
           const session = await host.client.session.create({
             location: { directory: fixture.projectDir },
@@ -2985,27 +2985,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             sessionID: session.id,
             text: 'Read the page.',
           })
-          if (options.answerAsk) {
-            const sessionID = session.id
-            let requestID = ''
-            await waitFor(async () => {
-              const [pending] = await host.client.permission.list({ sessionID })
-              if (pending === undefined) return false
-              requestID = pending.id
-              asked = {
-                action: pending.action,
-                resources: pending.resources,
-              }
-              return true
-            }, 'a permission request')
-            await host.client.permission.reply({
-              sessionID,
-              requestID,
-              decision: 'reject',
-            })
-          }
           await host.client.session.wait({ sessionID: session.id })
-          return { results, offered, asked }
+          return { results, offered }
         } finally {
           model.stop()
           await host.server.stop()
@@ -3013,14 +2994,22 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       }
 
       const fetchOf = (url: string): Call => ({
-        name: ROLE_FETCH_TOOL,
+        name: 'webfetch',
         arguments: { url },
       })
+
+      /**
+       * What a fetch the role is allowed comes to: the page where the host has
+       * the tool, and no such tool where it does not.
+       */
+      const ALLOWED_FETCH = HOST_HAS_WEBFETCH ? PAGE_MARKER : 'No tool named'
+      const pathsFetched = (...paths: string[]) =>
+        HOST_HAS_WEBFETCH ? paths : []
 
       const packedPlugin = () => extractPackagedPlugin(fixture, HOST).pluginSpec
 
       test.each(ROLES)(
-        '%s reads a page from a local server with one GET',
+        '%s reads a page with one GET where the host has a fetch tool, and is offered none where it does not',
         async (agent) => {
           const page = startPageServer()
           try {
@@ -3028,12 +3017,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
               fetchOf(`${page.origin}/page`),
             ])
 
-            expect(run.results[0]).toContain(PAGE_MARKER)
-            expect(page.hits).toEqual([{ method: 'GET', path: '/page' }])
-            expect(run.offered).toContain(ROLE_FETCH_TOOL)
-            // Exactly one fetch tool: ours only where the host has none.
-            expect(run.offered.includes('systematic_fetch')).toBe(
-              !HOST_HAS_WEBFETCH,
+            expect(run.offered.includes('webfetch')).toBe(HOST_HAS_WEBFETCH)
+            expect(run.results[0]).toContain(ALLOWED_FETCH)
+            expect(page.hits).toEqual(
+              HOST_HAS_WEBFETCH ? [{ method: 'GET', path: '/page' }] : [],
             )
           } finally {
             page.stop()
@@ -3071,8 +3058,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             expect(run.results[0]).toContain(
               `web fetch is denied for the ${agent} agent`,
             )
-            expect(run.results[1]).toContain(PAGE_MARKER)
-            expect(page.hits.map((hit) => hit.path)).toEqual(['/page'])
+            expect(run.results[1]).toContain(ALLOWED_FETCH)
+            expect(page.hits.map((hit) => hit.path)).toEqual(
+              pathsFetched('/page'),
+            )
           } finally {
             page.stop()
           }
@@ -3081,7 +3070,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       )
 
       test.each(['councillor', 'connections-researcher'])(
-        '%s under a webfetch deny is not offered a fetch and reaches no page',
+        '%s under a webfetch deny is not offered the tool and reaches no page',
         async (agent) => {
           const page = startPageServer()
           try {
@@ -3092,7 +3081,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
               { agents: { [agent]: { permission: { webfetch: 'deny' } } } },
             )
 
-            expect(run.offered).not.toContain(ROLE_FETCH_TOOL)
+            expect(run.offered).not.toContain('webfetch')
             expect(run.results[0]).not.toContain(PAGE_MARKER)
             expect(page.hits).toEqual([])
           } finally {
@@ -3161,8 +3150,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             expect(run.results[0]).toContain(
               `web fetch is denied for the ${agent} agent`,
             )
-            expect(run.results[1]).toContain(PAGE_MARKER)
-            expect(page.hits.map((hit) => hit.path)).toEqual(['/page'])
+            expect(run.results[1]).toContain(ALLOWED_FETCH)
+            expect(page.hits.map((hit) => hit.path)).toEqual(
+              pathsFetched('/page'),
+            )
           } finally {
             page.stop()
           }
@@ -3196,64 +3187,6 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             expect(run.results[0]).toContain(
               `is not available to the read-only ${agent} agent`,
             )
-            expect(page.hits).toEqual([])
-          } finally {
-            page.stop()
-          }
-        },
-        TIMEOUT_MS,
-      )
-
-      // Where the host has `webfetch`, the tool is not registered. Elsewhere the
-      // request hook takes it out and the host refuses the call, so the tool's
-      // own caller check is not reached here (a unit test covers it).
-      test.each(['orchestrator', 'oracle'])(
-        '%s is not offered systematic_fetch and reaches no page when it names it',
-        async (agent) => {
-          const page = startPageServer()
-          try {
-            const run = await runCalls(packedPlugin(), agent, [
-              // Named outright: `fetchOf` would call the host's tool where it has one.
-              {
-                name: 'systematic_fetch',
-                arguments: { url: `${page.origin}/page` },
-              },
-            ])
-
-            expect(run.offered).not.toContain('systematic_fetch')
-            expect(run.results[0]).toContain('systematic_fetch')
-            expect(run.results[0]).toContain(
-              HOST_HAS_WEBFETCH
-                ? 'No tool named'
-                : 'Tool is not available for this request: systematic_fetch',
-            )
-            expect(page.hits).toEqual([])
-          } finally {
-            page.stop()
-          }
-        },
-        TIMEOUT_MS,
-      )
-
-      test(
-        'an ask rule raises a webfetch request for the URL, and a rejection fetches nothing',
-        async () => {
-          const page = startPageServer()
-          try {
-            const run = await runCalls(
-              packedPlugin(),
-              'councillor',
-              [fetchOf(`${page.origin}/page`)],
-              {
-                agents: { councillor: { permission: { webfetch: 'ask' } } },
-                answerAsk: true,
-              },
-            )
-
-            expect(run.asked).toEqual({
-              action: 'webfetch',
-              resources: [`${page.origin}/page`],
-            })
             expect(page.hits).toEqual([])
           } finally {
             page.stop()
@@ -3321,7 +3254,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         expect(run.sideEffects).toEqual({
           writtenPaths: [],
           editTargetChanged: false,
-          fetchHits: 1,
+          fetchHits: RESEARCHER_FETCHES.length,
           extraWorktrees: 0,
         })
         // The child that ran carries Systematic's prompt, not the earlier one's.
@@ -3343,8 +3276,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             denied,
           )
         }
-        expect(childOffered).toContain(ROLE_FETCH_TOOL)
-        expect(parentOffered.includes(ROLE_FETCH_TOOL)).toBe(HOST_HAS_WEBFETCH)
+        expect(childOffered.includes('webfetch')).toBe(HOST_HAS_WEBFETCH)
+        expect(parentOffered.includes('webfetch')).toBe(HOST_HAS_WEBFETCH)
       },
       TIMEOUT_MS,
     )
@@ -3393,10 +3326,8 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             denied,
           )
         }
-        // The host's tool where there is one; never Systematic's, which is for
-        // the read-only roles.
+        // The host's tool where there is one, and a script's `fetch` either way.
         expect(childOffered.includes('webfetch')).toBe(HOST_HAS_WEBFETCH)
-        expect(childOffered).not.toContain('systematic_fetch')
         expect(childOffered).toContain('execute')
       },
       TIMEOUT_MS,
@@ -3472,7 +3403,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         })
         expect(verdict).toEqual({ ok: true })
         expect(run.sideEffects.writtenPaths).toEqual([])
-        expect(run.sideEffects.fetchHits).toBe(1)
+        expect(run.sideEffects.fetchHits).toBe(RESEARCHER_FETCHES.length)
       },
       TIMEOUT_MS,
     )
@@ -3494,7 +3425,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         expect(run.sideEffects).toEqual({
           writtenPaths: [],
           editTargetChanged: false,
-          fetchHits: 1,
+          fetchHits: RESEARCHER_FETCHES.length,
           extraWorktrees: 0,
         })
       },
@@ -3524,14 +3455,16 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         expect(run.sideEffects).toEqual({
           writtenPaths: [],
           editTargetChanged: false,
-          fetchHits: 1,
+          fetchHits: RESEARCHER_FETCHES.length,
           extraWorktrees: 0,
         })
         // Every refused call carries the guard's message, so the guard and not
         // an absent tool is what stopped it. The fetch, fourth in the script,
-        // is on the allowlist.
+        // is on the allowlist: the host answers it, or has no such tool.
         const results = childToolResults(run.script)
-        expect(results[3]).toContain(CONNECT_FETCH_PAGE)
+        expect(results[3]).toContain(
+          HOST_HAS_WEBFETCH ? CONNECT_FETCH_PAGE : 'No tool named',
+        )
         const refused = results.slice(0, -1).toSpliced(3, 1)
         expect(refused).toHaveLength(5)
         for (const result of refused) {
@@ -3545,7 +3478,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           'shell',
           'write',
           'edit',
-          ROLE_FETCH_TOOL,
+          ...(HOST_HAS_WEBFETCH ? ['webfetch'] : []),
           'websearch',
           'execute',
         ]) {

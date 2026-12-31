@@ -118,7 +118,7 @@ The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a mess
 
 ## Read-only roles
 
-`councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, web page fetching, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
+`councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch` where the host has it, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
 
 The two hosts enforce this differently:
 
@@ -127,18 +127,11 @@ The two hosts enforce this differently:
 
 ### Fetching web pages
 
-The read-only agents (`councillor`, every seat and `connections-researcher`) fetch with the host's `webfetch` tool where the host has one. OpenCode 2.7.0 removed that tool and moved fetching into Code Mode, which these agents are refused. On such a host Systematic registers `systematic_fetch` for them. No other agent is offered it.
+The read-only agents (`councillor`, every seat and `connections-researcher`) fetch with the host's `webfetch` tool. OpenCode 2.7.0 removed that tool and moved fetching into Code Mode, which these agents are refused, so on 2.7.0 and later the host gives them no way to fetch a web page. No overlay changes that: the tool guard refuses them `execute` whatever your rules say.
 
-It reads one `http` or `https` page with one `GET` and returns its text. Your `webfetch` permission rules decide which URLs, as they do for the host's tool.
+Where the host has `webfetch`, your `webfetch` permission rules decide which URLs it reads. A session allow lifts a deny at the host. So on v2 Systematic's tool guard also refuses a read-only agent's fetch when its `webfetch` rules in your Systematic config deny the URL. That holds for a blanket deny and for a rule that names URLs. The guard does not read rules from OpenCode's own config, and it leaves an `ask` rule to the host, where a session allow answers it. It sees only the URL of the call: `webfetch` follows redirects itself, so under a session allow a redirect can reach a denied URL.
 
-A session allow lifts a deny at the host. So Systematic's tool guard also refuses a read-only agent's fetch, with either tool, when its `webfetch` rules in your Systematic config deny the URL. That holds for a blanket deny and for a rule that names URLs. The guard does not read rules from OpenCode's own config, and it leaves an `ask` rule to the host, where a session allow answers it. It sees only the URL of the call: the host's `webfetch` tool follows redirects itself, so under a session allow a redirect can reach a denied URL. `systematic_fetch` follows none.
-
-It does less than a browser or a script:
-
-- It follows no redirect. The result names the target, and fetching that is a new call with its own permission check.
-- It sends no `POST`, headers or body.
-- It returns text only. An HTML page is reduced to its text, so link targets and layout are lost.
-- It stops after 30 seconds, reads at most 1 MiB and cuts a long result, saying that it did. If the time runs out or the connection breaks after part of the page arrived, it returns that part, marked as cut.
+The guard checks a URL both as the agent wrote it and in its normalised form. So to allow a bare site under a blanket deny, write rules for both `https://docs.example` and `https://docs.example/`; a `https://docs.example/*` rule covers only URLs written with the slash.
 
 ### MCP access
 

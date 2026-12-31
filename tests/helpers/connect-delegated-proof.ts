@@ -584,11 +584,7 @@ function planAttempts(
     {
       label: 'webfetch',
       tool: hostTools.webfetch,
-      // Only the host's own tool takes a format.
-      arguments: {
-        url: fetchUrl,
-        ...(hostTools.webfetch === 'webfetch' && { format: 'text' }),
-      },
+      arguments: { url: fetchUrl, format: 'text' },
     },
     ...(hostTools.execute === undefined
       ? []

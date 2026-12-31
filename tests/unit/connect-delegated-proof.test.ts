@@ -474,26 +474,6 @@ describe('createConnectIsolationScript', () => {
     expect(script.observation().fetches).toEqual(['execute'])
   })
 
-  test('a fetch tool other than the host webfetch is sent the URL alone', () => {
-    const script = createConnectIsolationScript({
-      layout,
-      hostTools: { ...HOST_TOOLS, webfetch: 'systematic_fetch' },
-      fetchUrl: 'http://127.0.0.1:9/probe',
-      dispatch: { tool: 'task', arguments: {} },
-      isChildRequest: () => true,
-    })
-    const turn = script.respond(childRequestWithResults(['r', 'r', 'r']))
-
-    expect(turn).toMatchObject({
-      toolCalls: [{ name: 'systematic_fetch' }],
-    })
-    if ('toolCalls' in turn) {
-      expect(turn.toolCalls[0]?.arguments).toEqual({
-        url: 'http://127.0.0.1:9/probe',
-      })
-    }
-  })
-
   test('a request that offers no tools is answered as the session title and recorded nowhere', () => {
     const script = scriptFor()
     const turn = script.respond({ messages: [{ role: 'user', content: 'x' }] })

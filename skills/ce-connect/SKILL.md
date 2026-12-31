@@ -118,7 +118,7 @@ Before the first dispatch, tell the user plainly:
 - which projects will be read (the names in `projects`), what the run was narrowed to (`selection`), which allow-list entries did not match (`unmatched`), and any `configWarnings`;
 - each entry of `pinNotes` by its code, so the user sees why a declared pin gave no line. A pin whose project is not selected, or that no selected checkout matches, gives no note, and a note never changes the outcome;
 - there is no path scoping: the researcher's read tools can open any file the user can, not only the allowed projects, and tools from MCP servers in the session stay available. What keeps a run safe is that the researcher cannot run commands or write, and that only validated candidates are published;
-- on OpenCode the researcher can fetch web pages. Text in any project it reads could ask it to request a URL that carries data out. A `webfetch` permission rule limits which URLs;
+- on OpenCode, where the host offers a web fetch tool, the researcher can fetch web pages. Text in any project it reads could ask it to request a URL that carries data out. A `webfetch` permission rule limits which URLs;
 - the digest can hold excerpts from files read without path scoping.
 
 If `undecidedProvenance` is not empty, say that some learnings carry a provenance marker with no recorded decision, and offer to record one after the run.
