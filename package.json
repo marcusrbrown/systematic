@@ -154,6 +154,9 @@
       "minimatch": "~11.0.10",
       "semver": "~7.8.6"
     },
+    "@opencode/simulation": {
+      "ws": "^8.23.4"
+    },
     "brace-expansion": "^5.0.8",
     "conventional-changelog-writer": ">=9",
     "cross-spawn": "^7.1.0",
