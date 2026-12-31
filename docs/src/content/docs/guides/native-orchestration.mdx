@@ -136,7 +136,7 @@ It does less than a browser or a script:
 - It follows no redirect. The result names the target, and fetching that is a new call with its own permission check.
 - It sends no `POST`, headers or body.
 - It returns text only. An HTML page is reduced to its text, so link targets and layout are lost.
-- It stops after 30 seconds, reads at most 1 MiB and cuts a long result, saying that it did.
+- It stops after 30 seconds, reads at most 1 MiB and cuts a long result, saying that it did. If the time runs out or the connection breaks after part of the page arrived, it returns that part, marked as cut.
 
 ### MCP access
 

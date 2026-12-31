@@ -30,9 +30,15 @@ export const PAGE_FETCH_TIMEOUT_MS = 30_000
 /** How much of a response is read. An HTML page is mostly not text. */
 export const PAGE_FETCH_MAX_RESPONSE_BYTES = 1_048_576
 // The host cuts a tool result at 51,200 bytes or 2,000 lines, which would drop
-// the notice that says it was cut. These leave room for the header and notice.
+// the notice that says it was cut. The byte bound is on the whole result, the
+// line bound on the body, which leaves lines for the header and notice.
 export const PAGE_FETCH_MAX_OUTPUT_BYTES = 48_000
 export const PAGE_FETCH_MAX_LINES = 1900
+
+// How much of each of these the result shows; the metadata has a URL whole.
+const MAX_SHOWN_URL_BYTES = 2000
+const MAX_SHOWN_HEADER_BYTES = 200
+const MAX_SHOWN_TARGET_BYTES = 40_000
 
 const CUT_NOTICE = '[Content cut: only the start of the page is shown.]'
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
@@ -113,7 +119,8 @@ function tagEnd(html: string, from: number): number {
 
 /** The index past the closing tag of a `script` or `style` element. */
 function pastClosingTag(html: string, name: string, from: number): number {
-  const closing = new RegExp(`</${name}`, 'gi')
+  // `</script-widget>` in a string does not end a script.
+  const closing = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi')
   closing.lastIndex = from
   const found = closing.exec(html)
   if (found === null) return html.length
@@ -206,39 +213,64 @@ function decode(bytes: Uint8Array, contentType: string): string {
   return new TextDecoder().decode(bytes)
 }
 
-/** The first `maxBytes` of the body. A longer one is abandoned there. */
+/**
+ * The first `maxBytes` of the body; reading stops there. `cut` says the end of
+ * the body was not seen. A failure after some of the body arrived keeps that
+ * part, unless the call was cancelled.
+ */
 async function readStart(
   response: Response,
   maxBytes: number,
+  signal: AbortSignal | undefined,
 ): Promise<{ bytes: Uint8Array; cut: boolean }> {
   const reader = response.body?.getReader()
   const chunks: Uint8Array[] = []
   let length = 0
   let cut = false
   while (reader !== undefined && !cut) {
-    const { done, value } = await reader.read()
-    if (done) break
-    const chunk = value.subarray(0, maxBytes - length)
+    const next = await reader.read().catch((error: unknown) => {
+      if (length === 0 || signal?.aborted) throw error
+      return null
+    })
+    if (next === null || next.done) {
+      cut = next === null
+      break
+    }
+    const chunk = next.value.subarray(0, maxBytes - length)
     chunks.push(chunk)
     length += chunk.length
-    cut = chunk.length < value.length
+    cut = length >= maxBytes
   }
   if (cut) await reader?.cancel().catch(() => {})
   return { bytes: Buffer.concat(chunks), cut }
 }
 
-/** `text` under the output bounds, without half a character at the end. */
-function cutToOutput(text: string): { text: string; cut: boolean } {
+/** The first `maxBytes` of `text`, without half a character at the end. */
+function startOf(text: string, maxBytes: number): string {
+  const bytes = new TextEncoder().encode(text)
+  if (bytes.length <= maxBytes) return text
+  const start = new TextDecoder().decode(bytes.subarray(0, maxBytes))
+  return start.replace(/\uFFFD+$/, '')
+}
+
+/** `value` as a header shows it: whole, or its start and an ellipsis. */
+function shown(value: string, maxBytes: number): string {
+  const start = startOf(value, maxBytes)
+  return start === value ? value : `${start}…`
+}
+
+/** `text` under the line bound and `maxBytes`. */
+function cutToOutput(
+  text: string,
+  maxBytes: number,
+): { text: string; cut: boolean } {
   const lines = text.split('\n')
   const kept = lines.slice(0, PAGE_FETCH_MAX_LINES).join('\n')
-  const bytes = new TextEncoder().encode(kept)
-  if (bytes.length <= PAGE_FETCH_MAX_OUTPUT_BYTES) {
-    return { text: kept, cut: lines.length > PAGE_FETCH_MAX_LINES }
+  const start = startOf(kept, maxBytes)
+  return {
+    text: start,
+    cut: start !== kept || lines.length > PAGE_FETCH_MAX_LINES,
   }
-  const start = new TextDecoder().decode(
-    bytes.subarray(0, PAGE_FETCH_MAX_OUTPUT_BYTES),
-  )
-  return { text: start.replace(/\uFFFD+$/, ''), cut: true }
 }
 
 /** The result for a response: its status line, then what can be said of its body. */
@@ -246,21 +278,29 @@ async function describeResponse(
   url: URL,
   response: Response,
   maxBytes: number,
+  signal: AbortSignal | undefined,
 ): Promise<PageFetchResult> {
   const { status, statusText } = response
   const contentType = response.headers.get('content-type') ?? ''
   const head = [
-    `URL: ${url.href}`,
-    `Status: ${status} ${statusText}`.trim(),
-    ...(contentType === '' ? [] : [`Content-Type: ${contentType}`]),
+    `URL: ${shown(url.href, MAX_SHOWN_URL_BYTES)}`,
+    shown(`Status: ${status} ${statusText}`.trim(), MAX_SHOWN_HEADER_BYTES),
+    ...(contentType === ''
+      ? []
+      : [`Content-Type: ${shown(contentType, MAX_SHOWN_HEADER_BYTES)}`]),
   ].join('\n')
   const metadata = { url: url.href, status }
   const location = response.headers.get('location')
   if (REDIRECT_STATUSES.has(status) && location !== null) {
     await response.body?.cancel().catch(() => {})
     const target = URL.parse(location, url.href)?.href ?? location
+    const named = shown(target, MAX_SHOWN_TARGET_BYTES)
+    const next =
+      named === target
+        ? `To read it, call ${PAGE_FETCH_TOOL_NAME} with that URL.`
+        : 'The target is too long to show in full.'
     return {
-      content: `${head}\n\nRedirect not followed. Target: ${target}\nTo read it, call ${PAGE_FETCH_TOOL_NAME} with that URL.`,
+      content: `${head}\n\nRedirect not followed. Target: ${named}\n${next}`,
       metadata: { ...metadata, redirect: target },
     }
   }
@@ -273,20 +313,27 @@ async function describeResponse(
   }
   const kind = bodyKindOf(contentType)
   if (kind === 'other') return notText()
-  const { bytes, cut } = await readStart(response, maxBytes)
+  const { bytes, cut } = await readStart(response, maxBytes, signal)
   if (kind === 'untyped' && bytes.includes(0)) return notText()
   const decoded = decode(bytes, contentType)
-  const shown = cutToOutput(kind === 'html' ? htmlToText(decoded) : decoded)
-  const truncated = cut || shown.cut
+  const room =
+    PAGE_FETCH_MAX_OUTPUT_BYTES -
+    Buffer.byteLength(`${head}\n\n\n\n${CUT_NOTICE}`)
+  const body = cutToOutput(
+    kind === 'html' ? htmlToText(decoded) : decoded,
+    room,
+  )
+  const truncated = cut || body.cut
   return {
-    content: `${head}\n\n${shown.text}${truncated ? `\n\n${CUT_NOTICE}` : ''}`,
+    content: `${head}\n\n${body.text}${truncated ? `\n\n${CUT_NOTICE}` : ''}`,
     metadata: truncated ? { ...metadata, truncated } : metadata,
   }
 }
 
 /**
  * One `GET` of `url`, redirects left alone. Never throws: a failure, the time
- * bound and a cancelled turn are each a result that says so.
+ * bound and a cancelled turn are each a result that says so. After part of the
+ * body arrived, a failure or the time bound returns that part, marked as cut.
  */
 export async function fetchPage(
   url: URL,
@@ -301,7 +348,12 @@ export async function fetchPage(
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       headers: { accept: 'text/html,text/plain;q=0.9,*/*;q=0.5' },
     })
-    return await describeResponse(url, response, PAGE_FETCH_MAX_RESPONSE_BYTES)
+    return await describeResponse(
+      url,
+      response,
+      PAGE_FETCH_MAX_RESPONSE_BYTES,
+      signal,
+    )
   } catch (error) {
     if (signal?.aborted) return notFetched('the call was cancelled')
     if (timeout.aborted) {

@@ -16,6 +16,7 @@ import {
   test,
 } from 'bun:test'
 import {
+  fetchPage,
   htmlToText,
   PAGE_FETCH_MAX_LINES,
   PAGE_FETCH_MAX_OUTPUT_BYTES,
@@ -228,7 +229,124 @@ describe('the bounds', () => {
   })
 })
 
+/**
+ * A body that hands out one chunk each time it is read, then does `after`. It
+ * holds nothing back, so `reads` is how often the reader asked.
+ */
+function bodyOf(chunk: string, after: 'close' | 'error') {
+  const seen = { reads: 0, cancelled: false }
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        seen.reads += 1
+        if (seen.reads === 1) {
+          controller.enqueue(new TextEncoder().encode(chunk))
+        } else if (after === 'close') {
+          controller.close()
+        } else {
+          controller.error(new Error('connection reset'))
+        }
+      },
+      cancel() {
+        seen.cancelled = true
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  return { stream, seen }
+}
+
+/** Makes the next request answer with this response. */
+function answer(response: Response): void {
+  fetchSpy.mockImplementationOnce(
+    (async () => response) as unknown as typeof fetch,
+  )
+}
+
+const CUT = '[Content cut: only the start of the page is shown.]'
+
+describe('a body that is not read to its end', () => {
+  test('a chunk that fills the read budget ends the read, marked as cut', async () => {
+    const start = '<p>start</p><script>'
+    const { stream, seen } = bodyOf(
+      start + 's'.repeat(PAGE_FETCH_MAX_RESPONSE_BYTES - start.length),
+      'close',
+    )
+    answer(new Response(stream, { headers: { 'content-type': 'text/html' } }))
+    const result = await fetchPage(new URL(`${base}/full`))
+    expect(seen).toEqual({ reads: 1, cancelled: true })
+    expect(result.content).toEndWith(`\n\nstart\n\n${CUT}`)
+    expect(result.metadata.truncated).toBe(true)
+  })
+
+  test('an error after part of the body keeps that part, marked as cut', async () => {
+    const { stream } = bodyOf('partial', 'error')
+    answer(new Response(stream, { headers: { 'content-type': 'text/plain' } }))
+    const result = await fetchPage(new URL(`${base}/reset`))
+    expect(result.content).toEndWith(`\n\npartial\n\n${CUT}`)
+    expect(result.metadata).toEqual({
+      url: `${base}/reset`,
+      status: 200,
+      truncated: true,
+    })
+  })
+})
+
+describe('a body that fails before any of it arrives', () => {
+  test('is a failure, not an empty page', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error('connection reset'))
+      },
+    })
+    answer(new Response(stream, { headers: { 'content-type': 'text/plain' } }))
+    const result = await fetchPage(new URL(`${base}/reset`))
+    expect(result.content).toBe(
+      'The page was not fetched: the request failed (connection reset).',
+    )
+  })
+})
+
+describe('a long URL or header', () => {
+  test('the whole result stays under the output bound and ends with the cut notice', async () => {
+    const url = new URL(`${base}/${'a'.repeat(4000)}`)
+    answer(
+      new Response('é'.repeat(30_000), {
+        headers: { 'content-type': `text/plain; x=${'c'.repeat(4000)}` },
+      }),
+    )
+    const result = await fetchPage(url)
+    expect(Buffer.byteLength(result.content)).toBeLessThanOrEqual(
+      PAGE_FETCH_MAX_OUTPUT_BYTES,
+    )
+    expect(result.content).toStartWith(`URL: ${base}/aaaa`)
+    expect(result.content).toEndWith(`\n\n${CUT}`)
+    expect(result.content).not.toContain(url.href)
+    expect(result.content).not.toContain('c'.repeat(1000))
+    expect(result.metadata.url).toBe(url.href)
+  })
+
+  test('a redirect target too long to show is cut, and whole in the metadata', async () => {
+    const target = `${base}/${'b'.repeat(60_000)}`
+    answer(new Response(null, { status: 302, headers: { location: target } }))
+    const result = await fetchPage(new URL(`${base}/away`))
+    expect(Buffer.byteLength(result.content)).toBeLessThanOrEqual(
+      PAGE_FETCH_MAX_OUTPUT_BYTES,
+    )
+    expect(result.content).toContain('too long to show in full')
+    expect(result.metadata.redirect).toBe(target)
+  })
+})
+
 describe('htmlToText', () => {
+  test.each(['script', 'style'])(
+    'a longer tag name inside a %s does not end it',
+    (name) => {
+      const html = `<${name}>const a = "</${name}-widget>"; hidden()</${name.toUpperCase()}\n><p>Article</p>`
+      expect(htmlToText(html)).toBe('Article')
+    },
+  )
+
   test.each([
     ['<p>a</p><p>b</p>', 'a\nb'],
     ['<span>a</span><span>b</span>', 'ab'],

@@ -124,7 +124,8 @@ beforeAll(() => {
     },
   })
   base = `http://127.0.0.1:${server.port}`
-  // Announces more than it sends, then closes.
+  // Announces more than it sends, then closes, late enough that what it sent
+  // has reached the client first.
   halfServer = Bun.listen({
     port: 0,
     hostname: '127.0.0.1',
@@ -133,7 +134,7 @@ beforeAll(() => {
         socket.write(
           'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 1000\r\n\r\nshort',
         )
-        socket.end()
+        setTimeout(() => socket.end(), 50)
       },
     },
   })
@@ -239,18 +240,21 @@ describe('the bounds', () => {
     )
   })
 
-  test.each(['/never', '/stall'])(
-    '%s ends at the time bound',
-    async (route) => {
-      const result = await fetchPage(new URL(`${base}${route}`), {
-        timeoutMs: 200,
-      })
-      expect(result.content).toBe(
-        'The page was not fetched: no complete answer within 0.2 seconds.',
-      )
-      expect(result.metadata.error).toBe(true)
-    },
-  )
+  test('/never ends at the time bound', async () => {
+    const result = await fetchPage(new URL(`${base}/never`), { timeoutMs: 200 })
+    expect(result.content).toBe(
+      'The page was not fetched: no complete answer within 0.2 seconds.',
+    )
+    expect(result.metadata.error).toBe(true)
+  })
+
+  test('/stall ends at the time bound with what had arrived', async () => {
+    const result = await fetchPage(new URL(`${base}/stall`), { timeoutMs: 200 })
+    expect(result.content).toEndWith(
+      '\n\npartial\n\n[Content cut: only the start of the page is shown.]',
+    )
+    expect(result.metadata.truncated).toBe(true)
+  })
 
   test.each(['/never', '/stall'])(
     'a cancelled turn ends the call to %s',
@@ -271,12 +275,12 @@ describe('the bounds', () => {
 })
 
 describe('failures are results, never a throw', () => {
-  test('a connection that closes mid-response', async () => {
+  test('a connection that closes mid-response keeps what had arrived', async () => {
     const result = await (await install()).call(halfUrl)
-    expect(result.content).toStartWith(
-      'The page was not fetched: the request failed',
+    expect(result.content).toEndWith(
+      '\n\nshort\n\n[Content cut: only the start of the page is shown.]',
     )
-    expect(result.metadata.error).toBe(true)
+    expect(result.metadata.truncated).toBe(true)
   })
 
   test('a server that refuses the connection', async () => {
