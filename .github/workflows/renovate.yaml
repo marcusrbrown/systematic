@@ -41,7 +41,7 @@ jobs:
     secrets:
       APPLICATION_ID: ${{ secrets.APPLICATION_ID }}
       APPLICATION_PRIVATE_KEY: ${{ secrets.APPLICATION_PRIVATE_KEY }}
-    uses: bfra-me/.github/.github/workflows/renovate.yaml@e1c5ddb6833b848a8844b1e2422ad4660d74ba97 # v4.53.0
+    uses: bfra-me/.github/.github/workflows/renovate.yaml@e5b0f088702b24c24754f5ab7cd83ab6eb0ef10e # v4.54.0
     with:
       log-level: ${{ inputs.log-level || (github.event_name == 'pull_request' || github.ref_name != github.event.repository.default_branch) && 'debug' || 'info' }}
       print-config: ${{ inputs.print-config || false }}
