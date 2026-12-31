@@ -2795,89 +2795,96 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       const refusalOf = (agent: string) =>
         `is not available to the ${agent} agent. An operator can allow it with a Systematic permission rule for opencode_api; a session allow does not.`
 
-      describe.skipIf(!HOST_CHECKS_OPENCODE_API)(
-        'on a host that checks it as opencode_api',
-        () => {
-          test.each(['oracle', 'explorer', 'correctness-reviewer'])(
-            '%s is refused the session route and a read route under a session allow, and creates no session',
-            async (agent) => {
-              const run = await runApiScript(packedPlugin(), agent, {
-                sessionAllow: true,
-              })
+      // Where the host has the route, the refusal is Systematic's. Where it has
+      // it off, every agent is told so, and the emitted rule and the hook change
+      // nothing.
+      const ROUTE_OFF = 'opencode:// URLs are off'
 
-              expect(run.post).toContain(refusalOf(agent))
-              expect(run.post).toContain('POST /api/session')
-              expect(run.read).toContain(refusalOf(agent))
-              expect(run.read).toContain('GET /api/info')
-              expect(run.sessions).toBe(1)
-            },
-            TIMEOUT_MS,
-          )
+      test.each(['oracle', 'explorer', 'correctness-reviewer'])(
+        '%s gets neither the session route nor a read route under a session allow, and creates no session',
+        async (agent) => {
+          const run = await runApiScript(packedPlugin(), agent, {
+            sessionAllow: true,
+          })
 
-          test(
-            'with no session allow the emitted rule already refuses it',
-            async () => {
-              const run = await runApiScript(packedPlugin(), 'oracle')
-
-              expect(run.post).toContain('Permission denied: opencode_api')
-              expect(run.read).toContain('Permission denied: opencode_api')
-              expect(run.sessions).toBe(1)
-            },
-            TIMEOUT_MS,
-          )
-
-          test(
-            'an operator overlay that allows opencode_api for oracle leaves the request to the host rules',
-            async () => {
-              const run = await runApiScript(packedPlugin(), 'oracle', {
-                systematicConfig: {
-                  agents: { oracle: { permission: { opencode_api: 'allow' } } },
-                },
-              })
-
-              expect(run.post).toBe('status 200')
-              expect(run.read).toBe('status 200')
-              expect(run.sessions).toBe(2)
-            },
-            TIMEOUT_MS,
-          )
-
-          // The negative control: the route works for an agent that may dispatch.
-          test(
-            'the orchestrator reaches the route and creates a session',
-            async () => {
-              const run = await runApiScript(packedPlugin(), 'orchestrator')
-
-              expect(run.post).toBe('status 200')
-              expect(run.read).toBe('status 200')
-              expect(run.sessions).toBe(2)
-            },
-            TIMEOUT_MS,
-          )
+          if (HOST_CHECKS_OPENCODE_API) {
+            expect(run.post).toContain(refusalOf(agent))
+            expect(run.post).toContain('POST /api/session')
+            expect(run.read).toContain(refusalOf(agent))
+            expect(run.read).toContain('GET /api/info')
+          } else {
+            expect(run.post).toContain(ROUTE_OFF)
+            expect(run.read).toContain(ROUTE_OFF)
+          }
+          expect(run.sessions).toBe(1)
         },
+        TIMEOUT_MS,
       )
 
-      describe.skipIf(HOST_CHECKS_OPENCODE_API)(
-        'on a host that does not check opencode_api',
-        () => {
-          test(
-            'the emitted rule and the hook change nothing: oracle gets the same answer as the orchestrator',
-            async () => {
-              // One extraction: a fixture holds one copy of the package.
-              const pluginSpec = packedPlugin()
-              const control = await runApiScript(pluginSpec, 'orchestrator')
-              const run = await runApiScript(pluginSpec, 'oracle')
+      test(
+        'with no session allow oracle still gets neither route',
+        async () => {
+          // One extraction: a fixture holds one copy of the package.
+          const pluginSpec = packedPlugin()
+          const run = await runApiScript(pluginSpec, 'oracle')
 
-              expect(run.offered).toEqual(
-                expect.arrayContaining(['execute', 'shell']),
-              )
-              expect(control.post).toContain('opencode:// URLs are off')
-              expect(run.post).toBe(control.post)
-              expect(run.read).toBe(control.read)
-            },
-            TIMEOUT_MS,
-          )
+          expect(run.sessions).toBe(1)
+          if (HOST_CHECKS_OPENCODE_API) {
+            expect(run.post).toContain('Permission denied: opencode_api')
+            expect(run.read).toContain('Permission denied: opencode_api')
+          } else {
+            const control = await runApiScript(pluginSpec, 'orchestrator')
+            expect(run.offered).toEqual(
+              expect.arrayContaining(['execute', 'shell']),
+            )
+            expect(control.post).toContain(ROUTE_OFF)
+            expect(run.post).toBe(control.post)
+            expect(run.read).toBe(control.read)
+          }
         },
+        TIMEOUT_MS,
+      )
+
+      test(
+        'an operator overlay that allows opencode_api for oracle leaves the request to the host rules',
+        async () => {
+          const run = await runApiScript(packedPlugin(), 'oracle', {
+            systematicConfig: {
+              agents: { oracle: { permission: { opencode_api: 'allow' } } },
+            },
+          })
+
+          if (HOST_CHECKS_OPENCODE_API) {
+            expect(run.post).toBe('status 200')
+            expect(run.read).toBe('status 200')
+            expect(run.sessions).toBe(2)
+          } else {
+            expect(run.post).toContain(ROUTE_OFF)
+            expect(run.read).toContain(ROUTE_OFF)
+            expect(run.sessions).toBe(1)
+          }
+        },
+        TIMEOUT_MS,
+      )
+
+      // The negative control: where the route is on, an agent that may dispatch
+      // reaches it.
+      test(
+        'the orchestrator is not refused: the route answers it as the host does',
+        async () => {
+          const run = await runApiScript(packedPlugin(), 'orchestrator')
+
+          if (HOST_CHECKS_OPENCODE_API) {
+            expect(run.post).toBe('status 200')
+            expect(run.read).toBe('status 200')
+            expect(run.sessions).toBe(2)
+          } else {
+            expect(run.post).toContain(ROUTE_OFF)
+            expect(run.read).toContain(ROUTE_OFF)
+            expect(run.sessions).toBe(1)
+          }
+        },
+        TIMEOUT_MS,
       )
     })
 
@@ -3126,57 +3133,63 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         TIMEOUT_MS,
       )
 
-      describe.skipIf(HOST_HAS_WEBFETCH)('with systematic_fetch', () => {
-        // The host refuses a tool the request hook took out, so the tool's own
-        // caller check is not reached here (a unit test covers it).
-        test.each(['orchestrator', 'oracle'])(
-          '%s is not offered it and is refused when it names it',
-          async (agent) => {
-            const page = startPageServer()
-            try {
-              const run = await runCalls(packedPlugin(), agent, [
-                fetchOf(`${page.origin}/page`),
-              ])
+      // Where the host has `webfetch`, the tool is not registered. Elsewhere the
+      // request hook takes it out and the host refuses the call, so the tool's
+      // own caller check is not reached here (a unit test covers it).
+      test.each(['orchestrator', 'oracle'])(
+        '%s is not offered systematic_fetch and reaches no page when it names it',
+        async (agent) => {
+          const page = startPageServer()
+          try {
+            const run = await runCalls(packedPlugin(), agent, [
+              // Named outright: `fetchOf` would call the host's tool where it has one.
+              {
+                name: 'systematic_fetch',
+                arguments: { url: `${page.origin}/page` },
+              },
+            ])
 
-              expect(run.offered).not.toContain('systematic_fetch')
-              expect(run.results[0]).toContain(
-                'Tool is not available for this request: systematic_fetch',
-              )
-              expect(page.hits).toEqual([])
-            } finally {
-              page.stop()
-            }
-          },
-          TIMEOUT_MS,
-        )
+            expect(run.offered).not.toContain('systematic_fetch')
+            expect(run.results[0]).toContain('systematic_fetch')
+            expect(run.results[0]).toContain(
+              HOST_HAS_WEBFETCH
+                ? 'No tool named'
+                : 'Tool is not available for this request: systematic_fetch',
+            )
+            expect(page.hits).toEqual([])
+          } finally {
+            page.stop()
+          }
+        },
+        TIMEOUT_MS,
+      )
 
-        test(
-          'an ask rule raises a webfetch request for the URL, and a rejection fetches nothing',
-          async () => {
-            const page = startPageServer()
-            try {
-              const run = await runCalls(
-                packedPlugin(),
-                'councillor',
-                [fetchOf(`${page.origin}/page`)],
-                {
-                  agents: { councillor: { permission: { webfetch: 'ask' } } },
-                  answerAsk: true,
-                },
-              )
+      test(
+        'an ask rule raises a webfetch request for the URL, and a rejection fetches nothing',
+        async () => {
+          const page = startPageServer()
+          try {
+            const run = await runCalls(
+              packedPlugin(),
+              'councillor',
+              [fetchOf(`${page.origin}/page`)],
+              {
+                agents: { councillor: { permission: { webfetch: 'ask' } } },
+                answerAsk: true,
+              },
+            )
 
-              expect(run.asked).toEqual({
-                action: 'webfetch',
-                resources: [`${page.origin}/page`],
-              })
-              expect(page.hits).toEqual([])
-            } finally {
-              page.stop()
-            }
-          },
-          TIMEOUT_MS,
-        )
-      })
+            expect(run.asked).toEqual({
+              action: 'webfetch',
+              resources: [`${page.origin}/page`],
+            })
+            expect(page.hits).toEqual([])
+          } finally {
+            page.stop()
+          }
+        },
+        TIMEOUT_MS,
+      )
     })
 
     // Control for the test below: the category overlay alone changes the offer,
