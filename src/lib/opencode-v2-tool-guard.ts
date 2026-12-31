@@ -117,7 +117,7 @@ export type GuardEntry =
   | {
       readonly kind: 'read-only'
       readonly policy: ReadOnlyPolicy
-      /** The agent's planned permission rules, read for the MCP grant check. */
+      /** The agent's planned rules, read for the MCP and web fetch checks. */
       readonly rules: readonly PermissionRuleTriple[]
     }
   | {
@@ -199,6 +199,8 @@ export interface DecideOptions {
   readonly table?: GuardTable
   /** The host's namespace for the tool, when it has one. */
   readonly namespace?: unknown
+  /** The call's arguments, read for a fetch's URL. */
+  readonly input?: unknown
 }
 
 /** Pure decision: may `agent` call `tool`? Never throws. */
@@ -221,6 +223,7 @@ export function decideToolCall(
   return decideReadOnlyCall(agent, entry.policy, {
     tool,
     namespace: options.namespace,
+    input: options.input,
     rules: entry.rules,
   })
 }
@@ -229,6 +232,7 @@ interface ToolCallEvent {
   readonly agent?: unknown
   readonly tool?: unknown
   readonly info?: unknown
+  readonly input?: unknown
 }
 
 /** `event.info.options.namespace`, or `undefined` when the host gave none. */
@@ -256,6 +260,7 @@ function refuseOutsideAllowlist(
     const verdict = decideToolCall(event.agent, event.tool, {
       table,
       namespace: namespaceOf(event),
+      input: event.input,
     })
     if (!verdict.allowed) throw new Error(verdict.message)
   }

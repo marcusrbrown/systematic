@@ -3067,7 +3067,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
               },
             )
 
-            expect(run.results[0]).toContain('Permission denied: webfetch')
+            // The guard reads the same rule and refuses ahead of the host.
+            expect(run.results[0]).toContain(
+              `web fetch is denied for the ${agent} agent`,
+            )
             expect(run.results[1]).toContain(PAGE_MARKER)
             expect(page.hits.map((hit) => hit.path)).toEqual(['/page'])
           } finally {
@@ -3092,6 +3095,74 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             expect(run.offered).not.toContain(ROLE_FETCH_TOOL)
             expect(run.results[0]).not.toContain(PAGE_MARKER)
             expect(page.hits).toEqual([])
+          } finally {
+            page.stop()
+          }
+        },
+        TIMEOUT_MS,
+      )
+
+      // A session allow lifts an agent's own deny at the host, so the guard is
+      // what holds the operator's rule.
+      const ALLOW_EVERYTHING = [
+        { action: '*', resource: '*', effect: 'allow' },
+      ] as const
+
+      test.each(['councillor', 'connections-researcher'])(
+        '%s under a webfetch deny fetches nothing, with a session allow for everything',
+        async (agent) => {
+          const page = startPageServer()
+          try {
+            const run = await runCalls(
+              packedPlugin(),
+              agent,
+              [fetchOf(`${page.origin}/page`)],
+              {
+                agents: { [agent]: { permission: { webfetch: 'deny' } } },
+                sessionPermissions: ALLOW_EVERYTHING,
+              },
+            )
+
+            expect(page.hits).toEqual([])
+            expect(run.results[0]).toContain(
+              `web fetch is denied for the ${agent} agent`,
+            )
+          } finally {
+            page.stop()
+          }
+        },
+        TIMEOUT_MS,
+      )
+
+      test.each(['councillor', 'connections-researcher'])(
+        '%s under a URL webfetch deny is refused that URL and reads another, with a session allow for everything',
+        async (agent) => {
+          const page = startPageServer()
+          try {
+            const run = await runCalls(
+              packedPlugin(),
+              agent,
+              [
+                fetchOf(`${page.origin}/private`),
+                fetchOf(`${page.origin}/page`),
+              ],
+              {
+                agents: {
+                  [agent]: {
+                    permission: {
+                      webfetch: { [`${page.origin}/private*`]: 'deny' },
+                    },
+                  },
+                },
+                sessionPermissions: ALLOW_EVERYTHING,
+              },
+            )
+
+            expect(run.results[0]).toContain(
+              `web fetch is denied for the ${agent} agent`,
+            )
+            expect(run.results[1]).toContain(PAGE_MARKER)
+            expect(page.hits.map((hit) => hit.path)).toEqual(['/page'])
           } finally {
             page.stop()
           }

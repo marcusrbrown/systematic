@@ -286,6 +286,32 @@ describe('the host API refusal', () => {
     },
   )
 
+  test.each(['**', '***'])(
+    'a %s allow is a blanket too, so it does not lift the refusal',
+    async (blanket) => {
+      const host = await setup({
+        agents: { oracle: { permission: { [blanket]: 'allow' } } },
+        categories: { review: { permission: { [blanket]: 'allow' } } },
+      })
+      expect(host.ask('oracle', SESSION_ROUTE).effect).toBe('deny')
+      expect(host.ask('correctness-reviewer', SESSION_ROUTE).effect).toBe(
+        'deny',
+      )
+    },
+  )
+
+  test.each(['**', '***'])(
+    'a later %s deny takes back an overlay allow',
+    async (blanket) => {
+      const host = await setup({
+        agents: {
+          oracle: { permission: { opencode_api: 'allow', [blanket]: 'deny' } },
+        },
+      })
+      expect(host.ask('oracle', SESSION_ROUTE).effect).toBe('deny')
+    },
+  )
+
   test.each(['deny', 'ask'])(
     'a later blanket %s takes back an overlay allow',
     async (setting) => {

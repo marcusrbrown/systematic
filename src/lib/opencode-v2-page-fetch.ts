@@ -117,6 +117,9 @@ function tagEnd(html: string, from: number): number {
   return -1
 }
 
+/** The start of a `script` or `style` tag, after its `<`. */
+const OPENS_RAW_TEXT = /^(script|style)[\t\n\f\r />]/i
+
 /** The index past the closing tag of a `script` or `style` element. */
 function pastClosingTag(html: string, name: string, from: number): number {
   // `</script-widget>` in a string does not end a script.
@@ -144,13 +147,17 @@ function readMarkup(
   const end = tagEnd(html, open + 1)
   // An unterminated tag takes the rest of the page, as in a browser.
   if (end === -1) return rest
-  const [, closing, raw] =
-    /^(\/?)([a-zA-Z][a-zA-Z0-9]*)/.exec(html.slice(open + 1, open + 32)) ?? []
+  // `<style-guide>` is an element of its own, not the start of a style.
+  const rawText = OPENS_RAW_TEXT.exec(html.slice(open + 1, open + 8))?.[1]
+  if (rawText !== undefined) {
+    const next = pastClosingTag(html, rawText.toLowerCase(), end + 1)
+    return { text: '', next }
+  }
+  const raw = /^\/?([a-zA-Z][a-zA-Z0-9]*)/.exec(
+    html.slice(open + 1, open + 32),
+  )?.[1]
   const name = raw?.toLowerCase()
   if (name === undefined) return { text: '', next: end + 1 }
-  if (closing === '' && (name === 'script' || name === 'style')) {
-    return { text: '', next: pastClosingTag(html, name, end + 1) }
-  }
   if (BLOCK_ELEMENTS.has(name)) return { text: '\n', next: end + 1 }
   return { text: name === 'td' || name === 'th' ? ' ' : '', next: end + 1 }
 }

@@ -338,6 +338,22 @@ describe('grantsTool', () => {
     ).toBe(false)
   })
 
+  test.each(['**', '***'])(
+    'a %s rule is a blanket like *, not a grant of one tool',
+    (blanket) => {
+      expect(grantsTool([rule(blanket, 'allow')], 'mcp_x')).toBe(false)
+      expect(
+        grantsTool([rule('mcp_x', 'deny'), rule(blanket, 'allow')], 'mcp_x'),
+      ).toBe(false)
+      expect(
+        grantsTool([rule('mcp_x', 'allow'), rule(blanket, 'deny')], 'mcp_x'),
+      ).toBe(false)
+      expect(
+        grantsTool([rule('mcp_x', 'allow'), rule(blanket, 'allow')], 'mcp_x'),
+      ).toBe(true)
+    },
+  )
+
   test('regex characters in a written name are literal', () => {
     expect(grantsTool([rule('a.b', 'allow')], 'axb')).toBe(false)
     expect(grantsTool([rule('a.b', 'allow')], 'a.b')).toBe(true)
@@ -414,6 +430,107 @@ describe('decideReadOnlyCall', () => {
     for (const tool of ['Read', 'readx', 'read_file', 'WebFetch', '']) {
       expect(decideReadOnlyCall('oracle', oracle, { tool }).allowed).toBe(false)
     }
+  })
+
+  describe('a Systematic webfetch deny', () => {
+    const AGENT = 'connections-researcher'
+    const fetch = (
+      rules: readonly PermissionRuleTriple[],
+      url?: string,
+      tool = 'webfetch',
+    ) =>
+      decideReadOnlyCall(AGENT, researcher, {
+        tool,
+        rules,
+        ...(url !== undefined && { input: { url } }),
+      }).allowed
+    const URL_ = 'https://docs.example/page'
+
+    test.each(['webfetch', 'systematic_fetch'])(
+      'refuses %s, and says which rule did',
+      (tool) => {
+        expect(
+          decideReadOnlyCall(AGENT, researcher, {
+            tool,
+            rules: [rule('webfetch', 'deny')],
+            input: { url: URL_ },
+          }),
+        ).toEqual({
+          allowed: false,
+          message: `The tool "${tool}" is refused: web fetch is denied for the ${AGENT} agent by its Systematic permission rule for webfetch.`,
+        })
+      },
+    )
+
+    test.each(['*', '**', 'web*'])(
+      'is read from a %s rule too, and for the fallback tool',
+      (name) => {
+        expect(fetch([rule(name, 'deny')], URL_)).toBe(false)
+        expect(fetch([rule(name, 'deny')], URL_, 'systematic_fetch')).toBe(
+          false,
+        )
+      },
+    )
+
+    test.each(['allow', 'ask'] as const)(
+      'gives way to a later %s, which the host then decides',
+      (setting) => {
+        const rules = [rule('webfetch', 'deny'), rule('webfetch', setting)]
+        expect(fetch(rules, URL_)).toBe(true)
+        expect(fetch([rule('webfetch', setting)], URL_)).toBe(true)
+      },
+    )
+
+    test('a later deny wins over an earlier allow', () => {
+      expect(
+        fetch([rule('webfetch', 'allow'), rule('webfetch', 'deny')], URL_),
+      ).toBe(false)
+    })
+
+    test('a rule for another tool denies no fetch', () => {
+      expect(
+        fetch([rule('websearch', 'deny'), rule('web', 'deny')], URL_),
+      ).toBe(true)
+    })
+
+    const SCOPED = [
+      rule('webfetch', 'deny', 'https://docs.example/private*'),
+    ] as const
+
+    test.each([
+      'https://docs.example/private',
+      'https://docs.example/private/x?q=1#part',
+      // Another spelling of the same address.
+      'https://docs.example/a/../private',
+      'HTTPS://DOCS.EXAMPLE/private',
+    ])('a URL rule refuses %s', (url) => {
+      expect(fetch(SCOPED, url)).toBe(false)
+      expect(fetch(SCOPED, url, 'systematic_fetch')).toBe(false)
+    })
+
+    test('a URL rule leaves other addresses, and a call with no URL, to the host', () => {
+      expect(fetch(SCOPED, URL_)).toBe(true)
+      expect(fetch(SCOPED)).toBe(true)
+    })
+
+    test('an allow list under a blanket deny holds for every other address', () => {
+      const rules = [
+        rule('webfetch', 'deny'),
+        rule('webfetch', 'allow', 'https://docs.example/*'),
+      ]
+      expect(fetch(rules, URL_)).toBe(true)
+      expect(fetch(rules, 'https://other.example/')).toBe(false)
+      expect(fetch(rules)).toBe(false)
+    })
+
+    test('the fragment is not part of what a rule is matched against', () => {
+      expect(fetch([rule('webfetch', 'deny', URL_)], `${URL_}#top`)).toBe(false)
+    })
+
+    test('a value that is no URL is matched as written', () => {
+      expect(fetch(SCOPED, 'not a url')).toBe(true)
+      expect(fetch([rule('webfetch', 'deny')], 'not a url')).toBe(false)
+    })
   })
 
   describe('MCP passthrough', () => {

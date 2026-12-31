@@ -3,7 +3,7 @@ import type { PermissionRuleTriple, PlannedAgent } from './asset-plan.js'
 import { diagnosticNotice } from './diagnostics.js'
 import type { V2Installer } from './opencode-v2.js'
 import { permissionMapToTriples } from './opencode-v2-permissions.js'
-import { grantsTool } from './read-only-policy.js'
+import { grantsTool, resourceMatches } from './read-only-policy.js'
 
 /**
  * The host API refusal. A Code Mode script can `fetch("opencode:///api/...")`,
@@ -22,23 +22,10 @@ import { grantsTool } from './read-only-policy.js'
 
 const HOST_API_ACTION = 'opencode_api'
 
-/** The host's own resource match, so a rule means here what it means there. */
-function resourceMatches(pattern: string, resource: string): boolean {
-  let source = pattern
-    .replaceAll('\\', '/')
-    .replaceAll(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replaceAll('*', '.*')
-    .replaceAll('?', '.')
-  // `GET /api/info *` also matches with nothing after the path.
-  if (source.endsWith(' .*')) source = `${source.slice(0, -3)}( .*)?`
-  const flags = process.platform === 'win32' ? 'si' : 's'
-  return new RegExp(`^${source}$`, flags).test(resource.replaceAll('\\', '/'))
-}
-
 /**
  * Whether these rules name `opencode_api` and allow `resource` (`METHOD /path`).
  * Of the rules that match the resource, read as `grantsTool` reads them: the
- * last one that names the action must allow it, so a blanket `*` allow is not
+ * last one that names the action must allow it, so a blanket `*` or `**` allow is not
  * enough, and the last one of all must allow it, so a later blanket deny or ask
  * takes the allow back.
  */

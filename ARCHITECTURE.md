@@ -51,7 +51,8 @@ installer lives in its own module and registers through a native v2 domain, not 
 
 - **toolGuard** (`opencode-v2-tool-guard.ts`) — runs first. One `ctx.tool.hook('execute.before')` refuses every tool call
   from a read-only agent that is not on its allowlist: read, grep, glob, skill, `systematic_search` and
-  `systematic_skill`, plus a page fetch (`webfetch`, or `systematic_fetch` from pageFetch) and, for the roles and seats, an MCP tool the operator
+  `systematic_skill`, plus a page fetch (`webfetch`, or `systematic_fetch` from pageFetch) unless the agent's
+  planned `webfetch` rules deny the call's URL, and, for the roles and seats, an MCP tool the operator
   granted that agent in its planned permission rules (a namespaced tool, never `opencode_*`). Who is
   read-only, and with which allowlist, comes from `read-only-policy.ts`: `connections-researcher` always,
   and `councillor` and every seat the plan emits. For the roles and seats, an agent of one of those names that

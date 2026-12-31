@@ -353,6 +353,12 @@ describe('htmlToText', () => {
     ['<td>a</td><td>b</td>', 'a b'],
     ['a<br/>b', 'a\nb'],
     ['<SCRIPT type="x">no</SCRIPT >yes<Style>no</Style>', 'yes'],
+    // A longer element name is its own element, not a script or a style.
+    ['<style-guide>Intro</style-guide><p>Article</p>', 'Intro\nArticle'],
+    ['<script-widget>Intro</script-widget><p>Article</p>', 'Intro\nArticle'],
+    ['<style:x>Intro</style:x><p>Article</p>', 'Intro\nArticle'],
+    ['<script\ndefer>no</script>yes', 'yes'],
+    ['<style/x>no</style>yes', 'yes'],
     ['<a href="x>y" title=\'>\'>link</a>', 'link'],
     ["<a title=it's>apostrophe</a> after", 'apostrophe after'],
     ['2 < 3 and 4 > 1', '2 < 3 and 4 > 1'],

@@ -131,6 +131,8 @@ The read-only agents (`councillor`, every seat and `connections-researcher`) fet
 
 It reads one `http` or `https` page with one `GET` and returns its text. Your `webfetch` permission rules decide which URLs, as they do for the host's tool.
 
+A session allow lifts a deny at the host. So Systematic's tool guard also refuses a read-only agent's fetch, with either tool, when its `webfetch` rules in your Systematic config deny the URL. That holds for a blanket deny and for a rule that names URLs. The guard does not read rules from OpenCode's own config, and it leaves an `ask` rule to the host, where a session allow answers it. It sees only the URL of the call: the host's `webfetch` tool follows redirects itself, so under a session allow a redirect can reach a denied URL. `systematic_fetch` follows none.
+
 It does less than a browser or a script:
 
 - It follows no redirect. The result names the target, and fetching that is a new call with its own permission check.
