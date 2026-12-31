@@ -193,27 +193,37 @@ export function resourceMatches(pattern: string, resource: string): boolean {
   return new RegExp(`^${source}$`, flags).test(resource.replaceAll('\\', '/'))
 }
 
+/** A URL as `systematic_fetch` asserts and requests it: parsed, no fragment. */
+export function parseFetchUrl(raw: unknown): URL | null {
+  const url = typeof raw === 'string' ? URL.parse(raw) : null
+  if (url !== null) url.hash = ''
+  return url
+}
+
 /**
- * The URL of a fetch call as the host's `webfetch` matches it (as written, less
- * the fragment) and in its parsed form, which `systematic_fetch` asks about.
+ * The forms of a fetch call's URL that a rule is matched against.
+ * `systematic_fetch` asserts and requests the parsed one only. The host's
+ * `webfetch` matches it as written (less the fragment), so both are read there.
  */
-function fetchUrls(input: unknown): string[] {
+function fetchUrls(tool: string, input: unknown): string[] {
   if (typeof input !== 'object' || input === null || !('url' in input))
     return []
   const { url } = input
   if (typeof url !== 'string') return []
+  const parsed = parseFetchUrl(url)?.href
+  if (tool === PAGE_FETCH_TOOL_NAME) return parsed === undefined ? [] : [parsed]
   const [written = ''] = url.split('#')
-  const parsed = URL.parse(written)?.href
   return parsed === undefined ? [written] : [written, parsed]
 }
 
 /**
- * Whether these rules deny a web fetch of the call's URL: for either form of
- * it, the last rule that matches both `webfetch` and the URL is a deny. With no
- * URL only the rules that cover every resource are read.
+ * Whether these rules deny a web fetch of the call's URL: for any form of it
+ * from `fetchUrls`, the last rule that matches both `webfetch` and the URL is a
+ * deny. With no URL only the rules that cover every resource are read.
  */
 function deniesWebFetch(
   rules: readonly PermissionRuleTriple[],
+  tool: string,
   input: unknown,
 ): boolean {
   const forFetch = rules.filter((rule) =>
@@ -221,7 +231,7 @@ function deniesWebFetch(
   )
   const endsInDeny = (applies: (pattern: string) => boolean): boolean =>
     forFetch.findLast((rule) => applies(rule.pattern))?.setting === 'deny'
-  const urls = fetchUrls(input)
+  const urls = fetchUrls(tool, input)
   if (urls.length === 0) return endsInDeny((pattern) => pattern === '*')
   return urls.some((url) =>
     endsInDeny((pattern) => resourceMatches(pattern, url)),
@@ -305,7 +315,7 @@ export function decideReadOnlyCall(
   if (typeof tool === 'string') {
     if (READ_ONLY_BASE_TOOLS.includes(tool)) return { allowed: true }
     if (policy.webfetch && PAGE_FETCH_TOOLS.includes(tool)) {
-      if (!deniesWebFetch(call.rules ?? [], call.input)) {
+      if (!deniesWebFetch(call.rules ?? [], tool, call.input)) {
         return { allowed: true }
       }
       return {

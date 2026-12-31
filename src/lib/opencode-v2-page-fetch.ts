@@ -4,6 +4,7 @@ import { diagnosticNotice } from './diagnostics.js'
 import type { V2Installer, V2Snapshot } from './opencode-v2.js'
 import {
   PAGE_FETCH_TOOL_NAME,
+  parseFetchUrl,
   readOnlyAgentNames,
   readOnlyPolicyOf,
 } from './read-only-policy.js'
@@ -120,14 +121,20 @@ function tagEnd(html: string, from: number): number {
 /** The start of a `script` or `style` tag, after its `<`. */
 const OPENS_RAW_TEXT = /^(script|style)[\t\n\f\r />]/i
 
-/** The index past the closing tag of a `script` or `style` element. */
-function pastClosingTag(html: string, name: string, from: number): number {
+/** The start of a `textarea` or `title` tag, after its `<`: it holds only text. */
+const OPENS_TEXT_ONLY = /^(textarea|title)[\t\n\f\r />]/i
+
+/** The index of the closing tag of a `name` element, or the end of the page. */
+function closingTagAt(html: string, name: string, from: number): number {
   // `</script-widget>` in a string does not end a script.
   const closing = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi')
   closing.lastIndex = from
-  const found = closing.exec(html)
-  if (found === null) return html.length
-  const end = html.indexOf('>', found.index)
+  return closing.exec(html)?.index ?? html.length
+}
+
+/** The index past the closing tag of a `script` or `style` element. */
+function pastClosingTag(html: string, name: string, from: number): number {
+  const end = html.indexOf('>', closingTagAt(html, name, from))
   return end === -1 ? html.length : end + 1
 }
 
@@ -153,6 +160,13 @@ function readMarkup(
     const next = pastClosingTag(html, rawText.toLowerCase(), end + 1)
     return { text: '', next }
   }
+  const textOnly = OPENS_TEXT_ONLY.exec(html.slice(open + 1, open + 10))?.[1]
+  if (textOnly !== undefined) {
+    const element = textOnly.toLowerCase()
+    const next = closingTagAt(html, element, end + 1)
+    const text = htmlSegment(html.slice(end + 1, next))
+    return { text: BLOCK_ELEMENTS.has(element) ? `\n${text}` : text, next }
+  }
   const raw = /^\/?([a-zA-Z][a-zA-Z0-9]*)/.exec(
     html.slice(open + 1, open + 32),
   )?.[1]
@@ -164,7 +178,8 @@ function readMarkup(
 
 /**
  * The text of an HTML page, one line for each block element. Script and style
- * content, comments and tags are dropped. It is not a browser: it drops link
+ * content, comments and tags are dropped; what `textarea` and `title` hold is
+ * text, markup included. It is not a browser: it drops link
  * targets and `pre` layout, keeps text a stylesheet would hide, and decodes
  * only numeric entities and `amp`, `apos`, `gt`, `lt`, `nbsp` and `quot`. It
  * reads the page once, so a hostile page cannot make it slow.
@@ -381,8 +396,7 @@ type Target = { url: URL } | { refused: string }
  * `https://allowed@other` would match a rule for the first name.
  */
 function targetOf(input: unknown): Target {
-  const raw = isRecord(input) ? input.url : undefined
-  const url = typeof raw === 'string' ? URL.parse(raw) : null
+  const url = parseFetchUrl(isRecord(input) ? input.url : undefined)
   if (url === null) return { refused: 'the URL is not a complete URL' }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return { refused: 'only http and https URLs can be fetched' }
@@ -390,7 +404,6 @@ function targetOf(input: unknown): Target {
   if (url.username !== '' || url.password !== '') {
     return { refused: 'a URL with credentials in it cannot be fetched' }
   }
-  url.hash = ''
   return { url }
 }
 

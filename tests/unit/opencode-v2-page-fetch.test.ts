@@ -339,6 +339,23 @@ describe('a long URL or header', () => {
 })
 
 describe('htmlToText', () => {
+  test.each(['textarea', 'title', 'TextArea'])(
+    'a script tag inside a %s is text, and the rest of the page stays',
+    (name) => {
+      const html = `<${name}><script src="example.js"></${name.toLowerCase()}><h1>Install</h1>`
+      expect(htmlToText(html)).toBe('<script src="example.js">\nInstall')
+    },
+  )
+
+  test('a textarea or title ends only at its own closing tag', () => {
+    expect(
+      htmlToText('<title>a</titles><style>b</title><p>c &amp; d</p>'),
+    ).toBe('a</titles><style>b\nc & d')
+    expect(htmlToText('<textarea></title><script>kept')).toBe(
+      '</title><script>kept',
+    )
+  })
+
   test.each(['script', 'style'])(
     'a longer tag name inside a %s does not end it',
     (name) => {

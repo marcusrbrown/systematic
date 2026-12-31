@@ -523,6 +523,27 @@ describe('decideReadOnlyCall', () => {
       expect(fetch(rules)).toBe(false)
     })
 
+    const ONE_SITE = [
+      rule('webfetch', 'deny'),
+      rule('webfetch', 'allow', 'https://docs.example/*'),
+    ] as const
+
+    test.each(['https://docs.example', 'https://docs.example/'])(
+      'the fallback tool is matched as the URL it requests, so %s is allowed',
+      (url) => {
+        expect(fetch(ONE_SITE, url, 'systematic_fetch')).toBe(true)
+        expect(
+          fetch(ONE_SITE, url.replace('docs', 'other'), 'systematic_fetch'),
+        ).toBe(false)
+      },
+    )
+
+    test("the host's tool is still matched as written too", () => {
+      expect(fetch(ONE_SITE, 'https://docs.example/')).toBe(true)
+      expect(fetch(ONE_SITE, 'https://docs.example')).toBe(false)
+      expect(fetch(ONE_SITE, 'https://other.example/')).toBe(false)
+    })
+
     test('the fragment is not part of what a rule is matched against', () => {
       expect(fetch([rule('webfetch', 'deny', URL_)], `${URL_}#top`)).toBe(false)
     })
