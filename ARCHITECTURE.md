@@ -609,7 +609,7 @@ Skill discovery is harness-owned and does not depend on the bootstrap prompt car
 - **OpenCode v2** — `ctx.skill.transform` adds each enabled bundled skill (id, path, body) to the
   host, so the native `skill` tool and its `<available_skills>` list see them, with the agent's
   permission rules applied. Disabled skills are never added. A user or on-disk skill with the same id
-  replaces the bundled one silently for the native tool. `systematic_skill` stays registered because
+  replaces the bundled one for the native tool. `systematic_skill` stays registered because
   it passes arguments.
 - **Pi** — the `systematic_skill` tool description is the only discovery surface. Pi has no
   equivalent `registerSkillsPaths()` call or host-rendered catalog. If `systematic_skill` is
