@@ -1,6 +1,7 @@
 ---
 title: OKLCH Color Migration for Starlight Docs Sites
 date: 2026-05-21
+last_updated: 2027-01-01
 module: docs/src/styles/custom.css + docs/astro.config.mjs
 problem_type: best_practice
 component: documentation
@@ -56,7 +57,7 @@ Starlight's `--sl-font-heading` variable applies to `.sl-markdown-content` headi
 
 ### Deployment Pipeline
 
-The docs site deploys only on `release: published` events or manual `workflow_dispatch`. Non-releasing commits (`docs:` without a release-triggering scope) do NOT trigger deployment. After docs-only changes, either dispatch the workflow manually or wait for the next releasing commit to flush them.
+The docs site deploys only on `release: published` events or manual `workflow_dispatch`. Non-releasing commits (`docs:` without a release-triggering scope) do NOT trigger deployment. Docs-only changes reach the site with the next release. A manual dispatch does not publish them sooner: it builds an existing release tag, and only the latest release is accepted.
 
 ## Why This Matters
 

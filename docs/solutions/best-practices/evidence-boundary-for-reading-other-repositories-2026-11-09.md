@@ -1,7 +1,7 @@
 ---
 title: Reading other people's repositories needs an evidence boundary, a modest citation claim, and a user-only allow list
 date: 2026-11-09
-last_updated: 2026-11-21
+last_updated: 2027-01-01
 category: best-practices
 module: ce-connect
 problem_type: architecture_pattern
@@ -78,7 +78,7 @@ Finally, a test per edit: the path is in the shared list (`tests/unit/config.tes
 Everything above governs what the helper reads and what it accepts as evidence. It does not confine the researcher model:
 
 - The researcher's read, grep and glob tools are not path-scoped. They can open any file the user can, inside the allow list or not.
-- Session MCP tools are not denied.
+- On OpenCode v1, Systematic has no deny rule for session MCP tools. On OpenCode v2 the tool guard refuses them to the researcher, even with an operator grant, because its policy in `src/lib/read-only-policy.ts` turns MCP off (`decideReadOnlyCall`). Grants apply only to the councillor and council seats (`grantsTool`), where a blanket key such as `*`, `**` or `* *` is never a grant.
 - The candidate title and summary are written by the researcher and are not checked against evidence, so text from those reads can reach chat replies and run records, and so the model provider.
 - Coverage is the researcher's own report. The helper does not count a rule as covered when the complete batch that names it omits its learning from `files`: the run degrades with `uncovered-rules` and the rule is offered again (`coverageReasons`, `src/ce-connect-helper.ts:1973-1979`). A listed file is not proof the file was read.
 
