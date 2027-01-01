@@ -255,7 +255,7 @@ env:
     declined one; report it as declined instead, with the PR link.
 
     ACCEPTED RISKS
-    The maintainer accepted these High advisories after confirming that none
+    The maintainer accepted these advisories after confirming that none
     ships in the published package (not in `dependencies`, the `npm pack` file
     list, `dist/`, or the bundled skill scripts) or in the docs deploy. All of
     them live only in the dev toolchain or in host-supplied optional peers:
@@ -273,7 +273,11 @@ env:
       GHSA-3wwj-8j6r-q339, GHSA-98v3-7xjr-fg83, GHSA-ffhw-4r4q-5cwv,
       GHSA-7c32-79xj-j3jp, GHSA-72fp-85cc-g945, GHSA-xm6h-2993-3ch9,
       GHSA-9hmx-4f52-v64x, GHSA-9239-v992-p74f, GHSA-5qxq-cgm8-6j7r,
-      GHSA-343g-5v7x-x325 (tar 7.5.22 and 7.5.24): two copies in two dev chains.
+      GHSA-343g-5v7x-x325, GHSA-2h56-6pjq-xv8m, GHSA-5mp5-f8vr-fwgg,
+      GHSA-5vw7-xqq4-x9hg, GHSA-8282-h5g3-523j, GHSA-844h-fxvq-x544,
+      GHSA-9pfw-68pj-348w, GHSA-fv35-hr65-fh5c, GHSA-hjrx-998g-jwmr,
+      GHSA-p4w4-63wp-74wq, GHSA-q375-c72j-q2hj,
+      GHSA-qm2x-gh7j-rqqf (tar 7.5.22 and 7.5.24): two copies in two dev chains.
       One is tar 7.5.22, bundled inside npm 12.2.3 and used by its tooling (npm,
       libnpmdiff, `node-gyp` and `pacote`), which semantic-release uses on the
       release runner. The other is tar 7.5.24, the top-level copy, reached by
@@ -283,11 +287,6 @@ env:
       exactly. Dev-only toolchain, not shipped. The fix is tar 8.x, a major that
       the `^7` ranges of node-gyp, pacote, libnpmdiff and npm's own tar
       dependency block.
-    - GHSA-37g9-w4hg-h9qr (ws 8.21.0): only the copies under
-      `@opencode/simulation` (exact pin) and gitlab-ai-provider
-      (engine.io-client `~8.21.0`), both beneath the dev `@opencode/sdk`;
-      dev-only toolchain, not shipped. The other ws copies are 8.23.1, outside
-      the range. The fix is ws 8.23.0 or later, which those pins block.
     - GHSA-3g3m-2fjr-6pw4 (glob below 13.0.7): two copies in two dev chains. One
       is 13.0.5 under `@opencode/util`, reached through the dev `@opencode/sdk` and
       the optional `@opencode/plugin` host peer, which pin it exactly. The other is
@@ -297,10 +296,19 @@ env:
       ranges of `@npmcli/*` and `cacache` allow, so any other copy gets normal
       triage and moves with a lockfile refresh.
     - GHSA-qxr8-q827-836c (glob 13.0.5 to 14.0.5): the fix is glob 14.0.6. The
-      affected copies are 13.0.5 under `@opencode/util` (exact pin), 13.0.7 under
+      affected copies are 13.0.5 under `@opencode/util` (exact pin) and under
       `@npmcli/map-workspaces`, `@npmcli/package-json` and `cacache` (`^13`
       ranges), and 13.0.6 bundled inside npm 12.2.3 (`^13.0.6`), all dev chains.
       Glob 14 is a major that those ranges and the pin block.
+    - GHSA-ph72-6qx5-m2gq (glob 10.4.0 to below 15.0.5) and GHSA-w4g8-mp59-hhc3
+      (glob 9.2.0 to below 15.0.14): the installed copies are 13.0.5, under
+      `@opencode/util` (exact pin) and its `@npmcli/map-workspaces`,
+      `@npmcli/package-json` and `cacache`, reached through the dev
+      `@opencode/sdk` and the optional `@opencode/plugin` host peer; and 13.0.6,
+      bundled inside npm 12.2.3, which semantic-release uses on the release
+      runner. `bun.lock` lists npm's bundled copies as 13.0.7 and 14.0.9, also
+      in range. Dev-only toolchain, not shipped. The fix is glob 15.x, which the
+      pin, the `^13` ranges and npm's bundle block.
     - GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (minimatch 10.2.5 and
       10.2.6): only the copies under two dev chains. One is npm 12.2.3 and its
       tooling (`npm`, `glob`, `@npmcli/arborist`, `libnpmdiff`), which

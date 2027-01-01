@@ -1289,11 +1289,22 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-9239-v992-p74f',
       'GHSA-5qxq-cgm8-6j7r',
       'GHSA-343g-5v7x-x325',
-      // ws 8.21.0 (@opencode/simulation and gitlab-ai-provider copies)
-      'GHSA-37g9-w4hg-h9qr',
+      'GHSA-2h56-6pjq-xv8m',
+      'GHSA-5mp5-f8vr-fwgg',
+      'GHSA-5vw7-xqq4-x9hg',
+      'GHSA-8282-h5g3-523j',
+      'GHSA-844h-fxvq-x544',
+      'GHSA-9pfw-68pj-348w',
+      'GHSA-fv35-hr65-fh5c',
+      'GHSA-hjrx-998g-jwmr',
+      'GHSA-p4w4-63wp-74wq',
+      'GHSA-q375-c72j-q2hj',
+      'GHSA-qm2x-gh7j-rqqf',
       // npm-bundled glob and minimatch
       'GHSA-3g3m-2fjr-6pw4',
       'GHSA-qxr8-q827-836c',
+      'GHSA-ph72-6qx5-m2gq',
+      'GHSA-w4g8-mp59-hhc3',
       'GHSA-g3hv-75wg-m249',
       'GHSA-c859-jr93-m5j4',
       // docs-build css-what
@@ -1327,12 +1338,13 @@ describe('Fro Bot autoheal strategies', () => {
       'GHSA-rj75-hqrm-r3gf',
       // no js-yaml copy is in range any more
       'GHSA-r3ph-w7gj-g6xm',
+      // no ws copy is in range any more
+      'GHSA-37g9-w4hg-h9qr',
     ]) {
       expect(block).not.toContain(id)
     }
     expect(block).toContain('tar 7.5.24')
-    expect(block).toContain('ws 8.21.0')
-    // The tar and ws entries accept only the dependency paths they name.
+    // The tar entry accepts only the dependency paths it names.
     const entry = (id: string): string =>
       block.split('\n- ').find((item) => item.includes(id)) ?? ''
     expectPromptFragments(entry('GHSA-343g-5v7x-x325'), [
@@ -1352,10 +1364,11 @@ describe('Fro Bot autoheal strategies', () => {
     expectPromptFragments(entry('GHSA-qxr8-q827-836c'), [
       '13.0.6 bundled inside npm 12.2.3',
     ])
-    expectPromptFragments(entry('GHSA-37g9-w4hg-h9qr'), [
-      'ws 8.21.0',
-      '@opencode/simulation',
-      'gitlab-ai-provider',
+    expectPromptFragments(entry('GHSA-w4g8-mp59-hhc3'), [
+      'GHSA-ph72-6qx5-m2gq',
+      '13.0.5, under `@opencode/util`',
+      '13.0.6, bundled inside npm 12.2.3',
+      '13.0.7 and 14.0.9',
     ])
     expectPromptFragments(block, [
       'dev-only toolchain, not shipped',

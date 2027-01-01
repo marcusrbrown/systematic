@@ -5,6 +5,11 @@ reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reac
 effectiveUntil = 2027-03-13
 
 [[IgnoredVulns]]
+id = "GHSA-2h56-6pjq-xv8m"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
 id = "GHSA-343g-5v7x-x325"
 reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
 effectiveUntil = 2027-03-13
@@ -20,7 +25,17 @@ reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reac
 effectiveUntil = 2027-03-13
 
 [[IgnoredVulns]]
+id = "GHSA-5mp5-f8vr-fwgg"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
 id = "GHSA-5qxq-cgm8-6j7r"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-5vw7-xqq4-x9hg"
 reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
 effectiveUntil = 2027-03-13
 
@@ -40,6 +55,16 @@ reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reac
 effectiveUntil = 2027-03-13
 
 [[IgnoredVulns]]
+id = "GHSA-8282-h5g3-523j"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-844h-fxvq-x544"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
 id = "GHSA-9239-v992-p74f"
 reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
 effectiveUntil = 2027-03-13
@@ -55,12 +80,27 @@ reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reac
 effectiveUntil = 2027-03-13
 
 [[IgnoredVulns]]
+id = "GHSA-9pfw-68pj-348w"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
 id = "GHSA-ffhw-4r4q-5cwv"
 reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
 effectiveUntil = 2027-03-13
 
 [[IgnoredVulns]]
+id = "GHSA-fv35-hr65-fh5c"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
 id = "GHSA-gvrf-jx37-rjv5"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-hjrx-998g-jwmr"
 reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
 effectiveUntil = 2027-03-13
 
@@ -85,7 +125,22 @@ reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reac
 effectiveUntil = 2027-03-13
 
 [[IgnoredVulns]]
+id = "GHSA-p4w4-63wp-74wq"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
 id = "GHSA-p96f-8xj2-g85p"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-q375-c72j-q2hj"
+reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-qm2x-gh7j-rqqf"
 reason = "tar 7.5.22 (bundled in npm 12.2.3) and tar 7.5.24 (top level) are reached only through npm, node-gyp and pacote in dev tooling (semantic-release, @opencode/util), so neither ships; the fix is tar 8, which their ^7 ranges block."
 effectiveUntil = 2027-03-13
 
@@ -142,12 +197,6 @@ id = "GHSA-mrhx-c7xc-m3w5"
 reason = "zod 4.1.8 and 3.25.76 are nested copies under @opencode-ai/plugin and gitlab-ai-provider; the shipped zod is 4.6.7, which is patched."
 effectiveUntil = 2027-03-13
 
-# ws 8.21.0: copies under @opencode/simulation and engine.io-client
-[[IgnoredVulns]]
-id = "GHSA-37g9-w4hg-h9qr"
-reason = "ws 8.21.0 is a nested copy under @opencode/simulation and engine.io-client beneath the dev @opencode/sdk, so it does not ship; the top-level ws is 8.23.1."
-effectiveUntil = 2027-03-13
-
 # glob 13.0.5 and 13.0.6: @opencode/util exact pin and npm 12.2.3 bundle
 [[IgnoredVulns]]
 id = "GHSA-3g3m-2fjr-6pw4"
@@ -157,7 +206,18 @@ effectiveUntil = 2027-03-13
 # glob 13.x: fixed only in 14.0.6, blocked by ^13 ranges and the @opencode/util exact pin
 [[IgnoredVulns]]
 id = "GHSA-qxr8-q827-836c"
-reason = "glob 13.0.5 through 14.0.5 is affected and the fix is glob 14.0.6: the copies are 13.0.5 under @opencode/util (exact pin), 13.0.7 under @npmcli/map-workspaces, @npmcli/package-json and cacache (^13 ranges), and 13.0.6 bundled in npm 12.2.3 (^13.0.6), all in dev chains, so none ships."
+reason = "glob 13.0.5 through 14.0.5 is affected and the fix is glob 14.0.6: the copies are 13.0.5 under @opencode/util (exact pin) and under @npmcli/map-workspaces, @npmcli/package-json and cacache (^13 ranges), and 13.0.6 bundled in npm 12.2.3 (^13.0.6), all in dev chains, so none ships."
+effectiveUntil = 2027-03-13
+
+# glob below 15: @opencode/util chain and npm 12.2.3 bundle; fixed only in 15.x
+[[IgnoredVulns]]
+id = "GHSA-ph72-6qx5-m2gq"
+reason = "glob 13.0.5 (under @opencode/util's exact pin and its @npmcli/map-workspaces, @npmcli/package-json and cacache, via the dev @opencode/sdk) and glob 13.0.6 (bundled in npm 12.2.3, via semantic-release) are affected and neither ships; bun.lock also lists npm's bundled copies as 13.0.7 and 14.0.9. The fix is glob 15.0.5, which the pin, the ^13 ranges and npm's bundle block."
+effectiveUntil = 2027-03-13
+
+[[IgnoredVulns]]
+id = "GHSA-w4g8-mp59-hhc3"
+reason = "glob 13.0.5 (under @opencode/util's exact pin and its @npmcli/map-workspaces, @npmcli/package-json and cacache, via the dev @opencode/sdk) and glob 13.0.6 (bundled in npm 12.2.3, via semantic-release) are affected and neither ships; bun.lock also lists npm's bundled copies as 13.0.7 and 14.0.9. The fix is glob 15.0.14, which the pin, the ^13 ranges and npm's bundle block."
 effectiveUntil = 2027-03-13
 
 # minimatch 10.2.5 and 10.2.6: npm tooling and @opencode/util dev copies
