@@ -108,17 +108,23 @@ The relaxed form to avoid:
 expect(childAnswer).toMatch(/GRANDCHILD-9 ran|^ERR /)
 ```
 
-Running the guard as CI does, with a real host binary and a built `dist/`:
+Running the guard as CI does, with a built `dist/` and the host binary for the pin. The launcher has no `PATH` fallback, so the binary must be named:
 
 ```bash
+set -o pipefail
 export SYSTEMATIC_OPENCODE_HOST=v2 SYSTEMATIC_REQUIRE_OPENCODE_V2=1
+export SYSTEMATIC_OPENCODE_V2_BIN=/absolute/path/to/opencode
+failed=0
 for s in 1 2 3 4; do
   bun test $(bun scripts/host-contract-guard.ts files --profile v2) \
-    --shard=$s/4 --reporter=junit --reporter-outfile=junit-$s.xml 2>&1 | tee log-$s.txt
+    --shard=$s/4 --reporter=junit --reporter-outfile=junit-$s.xml 2>&1 | tee log-$s.txt || failed=1
 done
 bun scripts/host-contract-guard.ts --profile v2 \
-  junit-1.xml log-1.txt junit-2.xml log-2.txt junit-3.xml log-3.txt junit-4.xml log-4.txt
+  junit-1.xml log-1.txt junit-2.xml log-2.txt junit-3.xml log-3.txt junit-4.xml log-4.txt || failed=1
+exit $failed
 ```
+
+The guard checks file coverage, skips and the pass floor. It does not check for failed assertions, so each shard's own exit status has to be kept, as CI keeps it. Without `pipefail` the loop reports the status of `tee`.
 
 Success prints `host-contract skip/pass guard passed for v2.`
 
