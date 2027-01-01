@@ -4,6 +4,27 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.48.1](https://github.com/marcusrbrown/systematic/compare/v3.48.0...v3.48.1) (2027-01-01)
+
+### Bug Fixes
+
+* **orchestration:** refuse the host API route to non-dispatching agents on OpenCode 2.7.0 ([#1885](https://github.com/marcusrbrown/systematic/issues/1885)) ([4101b2f](https://github.com/marcusrbrown/systematic/commit/4101b2f4d5754c884c6229e3952f047b693c8c83))
+* **skills:** stop the PR skill asking about evidence nobody requested ([#1890](https://github.com/marcusrbrown/systematic/issues/1890)) ([8c6f32b](https://github.com/marcusrbrown/systematic/commit/8c6f32bf747ebc7ec787f750ce94eb80612f4171))
+
+### Build System
+
+* **deps:** update Pi to v1.12.0 ([#1872](https://github.com/marcusrbrown/systematic/issues/1872)) ([7fc9c36](https://github.com/marcusrbrown/systematic/commit/7fc9c366eb143cfedaba249036bcb10ae1ca3b7b))
+* **dev:** resolve ws under @opencode/simulation to a patched version ([#1886](https://github.com/marcusrbrown/systematic/issues/1886)) ([3639c10](https://github.com/marcusrbrown/systematic/commit/3639c10f19f8a90406cea8a3371def8951f2cc79))
+
+### Documentation
+
+* **orchestration:** record that OpenCode v1 can run a child cancelled before its run starts ([#1883](https://github.com/marcusrbrown/systematic/issues/1883)) ([ca07194](https://github.com/marcusrbrown/systematic/commit/ca07194efdaf4ebe13b85b5ff5060148fb60d783))
+
+### Miscellaneous Chores
+
+* **deps:** update fro-bot/agent to v0.173.0 ([#1864](https://github.com/marcusrbrown/systematic/issues/1864)) ([a72b316](https://github.com/marcusrbrown/systematic/commit/a72b316bb53e91878cccb3a91a64152729bc4ff3))
+* **dev:** update dependency typebox to v1.4.13 ([#1884](https://github.com/marcusrbrown/systematic/issues/1884)) ([e4dc5df](https://github.com/marcusrbrown/systematic/commit/e4dc5df59996f555e188691904f8dd5161ff28dd))
+
 ## [3.48.0](https://github.com/marcusrbrown/systematic/compare/v3.47.0...v3.48.0) (2026-12-30)
 
 ### Features
