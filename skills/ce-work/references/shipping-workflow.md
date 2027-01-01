@@ -69,11 +69,9 @@ This file contains the shipping workflow (Phase 3-4). Load it only when all Phas
 
 ## Phase 4: Ship It
 
-1. **Prepare Evidence Context**
+1. **Evidence**
 
-   Do not capture evidence directly in this step. Evidence capture belongs to the PR creation or PR description update flow, where the final PR diff and description context are available.
-
-   Note whether the completed work has observable behavior (UI rendering, CLI output, API/library behavior with a runnable example, generated artifacts, or workflow output). The `systematic:git-commit-push-pr` skill will ask whether to capture evidence only when evidence is possible.
+   Do not capture evidence. Leave attachment questions and the upload confirmation to `systematic:git-commit-push-pr`.
 
 2. **Update Plan Status**
 
@@ -89,7 +87,7 @@ This file contains the shipping workflow (Phase 3-4). Load it only when all Phas
    When providing context for the PR description, include:
    - The plan's summary and key decisions
    - Testing notes (tests added/modified, manual testing performed)
-   - Evidence context from step 1, so `systematic:git-commit-push-pr` can decide whether to ask about capturing evidence
+   - The user's evidence request, if any, with the paths, URLs or Markdown embeds supplied
    - Figma design link (if applicable)
    - The Post-Deploy Monitoring & Validation section (see Phase 3 Step 5)
    - Any "Known Residuals" accepted in the Phase 3 Residual Work Gate, rendered as a dedicated section in the PR body with severity, file:line, and title per finding
@@ -112,11 +110,10 @@ Before creating PR, verify:
 - [ ] Linting passes (use linting-agent)
 - [ ] Code follows existing patterns
 - [ ] Figma designs match implementation (if applicable)
-- [ ] Evidence decision handled by `systematic:git-commit-push-pr` when the change has observable behavior
 - [ ] Commit messages follow conventional format
 - [ ] PR description includes Post-Deploy Monitoring & Validation section (or explicit no-impact rationale)
 - [ ] Code review completed (inline self-review or full `ce:review`)
-- [ ] PR description includes summary, testing notes, and evidence when captured
+- [ ] PR description includes summary, testing notes, and any demo link or embed the user supplied; only approved files are uploaded
 - [ ] PR description includes Compound Engineered badge with accurate model and harness
 
 ## Code Review Tiers
