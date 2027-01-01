@@ -28,7 +28,7 @@ on:
         type: string
         required: true
       parent-model:
-        description: The provider/model the parent agent runs on.
+        description: The provider/model, or provider/model#variant, that the parent agent runs on.
         type: string
         required: true
       researcher-model:
@@ -148,13 +148,18 @@ jobs:
           model_re='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}/[A-Za-z0-9][A-Za-z0-9._:/+@-]{0,159}$'
           variant_re='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
           [ -n "$RESEARCHER_MODEL" ] || fail "The researcher-model input is empty."
-          # Only this input may name the variant, as a `#<variant>` suffix.
+          # Either model may name its variant, as a `#<variant>` suffix.
           model="${RESEARCHER_MODEL%%#*}"
           [[ "$model" =~ $model_re ]] ||
             fail "The researcher-model input is not a provider/model name."
           [ -n "$PARENT_MODEL" ] || fail "The parent-model input is empty."
-          [[ "$PARENT_MODEL" =~ $model_re ]] ||
+          [[ "${PARENT_MODEL%%#*}" =~ $model_re ]] ||
             fail "The parent-model input is not a provider/model name."
+          # Only checked here: the agent action takes the whole string and splits it.
+          if [[ "$PARENT_MODEL" == *"#"* ]]; then
+            [[ "${PARENT_MODEL#*#}" =~ $variant_re ]] ||
+              fail "The parent-model input's #variant suffix is not a variant name."
+          fi
           [ -n "$PROJECTS_RAW" ] || fail "The projects input is empty."
           variant="$VARIANT"
           if [ "$model" != "$RESEARCHER_MODEL" ]; then

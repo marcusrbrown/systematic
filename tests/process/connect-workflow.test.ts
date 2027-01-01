@@ -1843,6 +1843,21 @@ describe('prepare: date and configuration', () => {
     },
   )
 
+  it.each(['', 'high'])(
+    'accepts a suffix on the parent model and leaves the researcher alone, with the variant input %j',
+    (variant) => {
+      const result = runStep(makeBox(), 'prepare', 'Validate configuration', {
+        ...CONFIG_ENV,
+        PARENT_MODEL: 'a/b/c@d#x.high',
+        RESEARCHER_MODEL: 'e/f',
+        VARIANT: variant,
+      })
+      expect(result.exitCode).toBe(0)
+      expect(result.outputs.get('model')).toBe('e/f')
+      expect(result.outputs.get('variant')).toBe(variant)
+    },
+  )
+
   it('reports a researcher-model suffix beside a variant input before checking how either variant is spelled', () => {
     for (const [researcher, variant] of [
       ['a/b#high', 'very high'],
@@ -1884,7 +1899,14 @@ describe('prepare: date and configuration', () => {
       { RESEARCHER_MODEL: `a/b#${'v'.repeat(65)}` },
     ],
     ['a suffix with no model', { RESEARCHER_MODEL: '#high' }],
-    ['a suffix on the parent model', { PARENT_MODEL: 'a/b#high' }],
+    ['an empty suffix on the parent model', { PARENT_MODEL: 'a/b#' }],
+    ['a second # on the parent model', { PARENT_MODEL: 'a/b#x#y' }],
+    ['a parent model suffix with a space', { PARENT_MODEL: 'a/b#hi gh' }],
+    [
+      'a parent model suffix with a second line',
+      { PARENT_MODEL: 'a/b#high\nx=1' },
+    ],
+    ['a parent model suffix with no model', { PARENT_MODEL: '#high' }],
   ])('refuses %s', (_, env) => {
     const box = makeBox()
     const result = runStep(box, 'prepare', 'Validate configuration', {
