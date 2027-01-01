@@ -143,20 +143,19 @@ const HOST_HAS_SESSION_CREATE =
 const HOST_HAS_AUTOMATION_UPDATE =
   Bun.semver.order(resolveTargetOpencodePin(HOST), '2.6.0') >= 0
 
-// From 2.7.0 the host checks a script's `opencode:///api/` request as
-// `opencode_api` and has the route on. The pinned release before it asks `shell`
-// and then answers that the route is off. Joined from parts because this version
-// can also be a pin, and `opencode-pin.test.ts` rejects a pinned version written
-// out in a test.
+// From 2.7 the host checks a script's `opencode:///api/` request as
+// `opencode_api` and has the route on. The earlier hosts observed ask `shell`
+// and then answer that the route is off. Joined from parts because this version can also be a
+// pin, and `opencode-pin.test.ts` rejects a pinned version written out in a test.
 const HOST_CHECKS_OPENCODE_API =
   Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) >= 0
 
-// 2.7.0 removed the `webfetch` tool. From there the read-only roles cannot fetch
+// 2.7 removed the `webfetch` tool. From there the read-only roles cannot fetch
 // a page, and every other agent fetches from a Code Mode script.
 const HOST_HAS_WEBFETCH =
   Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) < 0
 
-// From 2.7.0 `opencode.worktree_create` is under the `edit` permission, so an
+// From 2.7 `opencode.worktree_create` is under the `edit` permission, so an
 // agent that denies `edit`, as the researcher does, is not offered it.
 const HOST_PUTS_WORKTREE_CREATE_UNDER_EDIT =
   Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) >= 0
@@ -3696,7 +3695,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           })
 
           // The user's copy is what the native tool loads, and replacing the
-          // bundled one is silent: the host drops it unseen before 2.7.0, and
+          // bundled one is silent: the host drops it unseen before 2.7, and
           // from there the plugin finds the user's file and leaves it.
           expect(native).toContain('USER-SKILL-BODY')
           const output = host.server.output()
