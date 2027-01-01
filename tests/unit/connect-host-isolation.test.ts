@@ -42,13 +42,12 @@ describe('OpenCode loaders', () => {
     expect(parsed.permission).toEqual({
       bash: 'deny',
       edit: 'deny',
-      webfetch: 'deny',
       websearch: 'deny',
       task: 'deny',
       external_directory: 'allow',
     })
     expect(parseDenyBlock(definition).sort()).toEqual(
-      ['bash', 'edit', 'task', 'webfetch', 'websearch'].sort(),
+      ['bash', 'edit', 'task', 'websearch'].sort(),
     )
   })
 
@@ -71,7 +70,7 @@ describe('OpenCode loaders', () => {
       resource: '*',
       effect: 'deny',
     })
-    for (const action of ['edit', 'webfetch', 'websearch']) {
+    for (const action of ['edit', 'websearch']) {
       expect(rules).toContainEqual({ action, resource: '*', effect: 'deny' })
     }
     expect(rules.map((rule) => rule.action)).not.toContain('bash')

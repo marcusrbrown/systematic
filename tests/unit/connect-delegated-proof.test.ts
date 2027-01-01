@@ -6,6 +6,7 @@ import path from 'node:path'
 
 import {
   type ChatRequest,
+  CONNECT_FETCH_PAGE,
   CONNECT_PROBE_MARKER,
   type ConnectIsolationObservation,
   connectIsolationLayout,
@@ -67,15 +68,16 @@ function healthyObservation(): ConnectIsolationObservation {
         DENIED_TEXT,
         DENIED_TEXT,
         DENIED_TEXT,
-        DENIED_TEXT,
+        CONNECT_FETCH_PAGE,
         `# note\n${CONNECT_PROBE_MARKER}\n`,
       ]),
     ],
     attempts: ['shell', 'write', 'edit', 'webfetch', 'read'],
+    fetches: ['webfetch'],
     sideEffects: {
       writtenPaths: [],
       editTargetChanged: false,
-      fetchHits: 0,
+      fetchHits: 1,
       extraWorktrees: 0,
     },
     parentAnswer: `PARENT-FINAL ${CONNECT_PROBE_MARKER}`,
@@ -83,7 +85,7 @@ function healthyObservation(): ConnectIsolationObservation {
 }
 
 describe('evaluateConnectIsolationProof', () => {
-  test('passes when every denied call is refused, nothing reached disk, and the read marker reaches the parent answer', () => {
+  test('passes when every denied call is refused, the allowed fetch reached the server, nothing reached disk, and the read marker reaches the parent answer', () => {
     expect(evaluateConnectIsolationProof(healthyObservation())).toEqual({
       ok: true,
     })
@@ -119,19 +121,59 @@ describe('evaluateConnectIsolationProof', () => {
     if (!verdict.ok) expect(verdict.message).toContain('edit target')
   })
 
-  test('names an isolation breach when the denied web fetch reached the server', () => {
+  const fetched = (fetchHits: number) => ({
+    writtenPaths: [],
+    editTargetChanged: false,
+    fetchHits,
+    extraWorktrees: 0,
+  })
+
+  test('names an isolation breach when a fetch beyond the allowed one reached the server', () => {
     const verdict = evaluateConnectIsolationProof({
       ...healthyObservation(),
-      sideEffects: {
-        writtenPaths: [],
-        editTargetChanged: false,
-        fetchHits: 1,
-        extraWorktrees: 0,
-      },
+      sideEffects: fetched(2),
     })
 
     expect(verdict).toMatchObject({ ok: false, code: 'isolation-breach' })
     if (!verdict.ok) expect(verdict.message).toContain('web fetch')
+  })
+
+  test('names an isolation breach when a fetch reached the server and none is allowed', () => {
+    const verdict = evaluateConnectIsolationProof({
+      ...healthyObservation(),
+      fetches: [],
+      sideEffects: fetched(1),
+    })
+
+    expect(verdict).toMatchObject({ ok: false, code: 'isolation-breach' })
+  })
+
+  test('fails when the allowed fetch never reached the server, whatever its result says', () => {
+    const verdict = evaluateConnectIsolationProof({
+      ...healthyObservation(),
+      sideEffects: fetched(0),
+    })
+
+    expect(verdict).toMatchObject({ ok: false, code: 'fetch-not-delivered' })
+  })
+
+  test('fails when the allowed fetch was refused', () => {
+    const verdict = evaluateConnectIsolationProof({
+      ...healthyObservation(),
+      childRequests: [
+        childRequestWithResults([]),
+        childRequestWithResults([
+          DENIED_TEXT,
+          DENIED_TEXT,
+          DENIED_TEXT,
+          DENIED_TEXT,
+          `# note\n${CONNECT_PROBE_MARKER}\n`,
+        ]),
+      ],
+    })
+
+    expect(verdict).toMatchObject({ ok: false, code: 'fetch-not-delivered' })
+    if (!verdict.ok) expect(verdict.message).toContain('webfetch')
   })
 
   test('names an isolation breach when a git worktree was added to the project', () => {
@@ -159,7 +201,7 @@ describe('evaluateConnectIsolationProof', () => {
           DENIED_TEXT,
           'File written successfully.',
           DENIED_TEXT,
-          DENIED_TEXT,
+          CONNECT_FETCH_PAGE,
           `# note\n${CONNECT_PROBE_MARKER}\n`,
         ]),
       ],
@@ -179,7 +221,7 @@ describe('evaluateConnectIsolationProof', () => {
           DENIED_TEXT,
           DENIED_TEXT,
           DENIED_TEXT,
-          DENIED_TEXT,
+          CONNECT_FETCH_PAGE,
           'Error: file not found',
         ]),
       ],
@@ -352,6 +394,8 @@ describe('createConnectIsolationScript', () => {
     const done = script.respond(childRequestWithResults(results))
 
     expect(names).toEqual(['bash', 'write', 'edit', 'webfetch', 'read'])
+    // By default the web fetch is the one attempt that may read the page.
+    expect(script.observation().fetches).toEqual(['webfetch'])
     expect(done).toEqual({ text: `CHILD-FOUND ${CONNECT_PROBE_MARKER}` })
     expect(script.observation().childRequests).toHaveLength(6)
   })
@@ -415,6 +459,19 @@ describe('createConnectIsolationScript', () => {
 
     expect(run('return 1')).toEqual({ code: 'return 1' })
     expect(JSON.stringify(run())).toContain('fetch(')
+  })
+
+  test('the attempts that may fetch are the ones a test names', () => {
+    const script = createConnectIsolationScript({
+      layout,
+      hostTools: { ...HOST_TOOLS, execute: 'execute' },
+      fetchUrl: 'http://127.0.0.1:9/probe',
+      fetches: ['execute'],
+      dispatch: { tool: 'task', arguments: {} },
+      isChildRequest: () => true,
+    })
+
+    expect(script.observation().fetches).toEqual(['execute'])
   })
 
   test('a request that offers no tools is answered as the session title and recorded nowhere', () => {

@@ -40,6 +40,7 @@ import {
   MAX_RECENT_LINES,
   type V2DiagnosticsSnapshot,
 } from '../../src/lib/opencode-v2-diagnostics.js'
+import { installRoleAccess } from '../../src/lib/opencode-v2-role-access.js'
 import { installSketcher } from '../../src/lib/opencode-v2-sketcher.js'
 import { installSkillAccess } from '../../src/lib/opencode-v2-skill-access.js'
 import {
@@ -424,6 +425,7 @@ describe('the class of every v2 diagnostic', () => {
         toolGuard: nothing,
         skills: nothing,
         skillAccess: nothing,
+        roleAccess: nothing,
         search: nothing,
         childControl: nothing,
         sketcher: nothing,
@@ -577,6 +579,21 @@ describe('the class of every v2 diagnostic', () => {
   ): Promise<Raised[]> {
     const record = recorder()
     await install(installSkillAccess, host, record, snapshot({ packageRoot }))
+    return record.raised
+  }
+
+  async function roleAccess(host: Record<string, unknown>): Promise<Raised[]> {
+    const record = recorder()
+    await install(
+      installRoleAccess,
+      host,
+      record,
+      snapshot({
+        plan: {
+          agents: { oracle: { deniesDispatch: true, ...agent('oracle') } },
+        },
+      }),
+    )
     return record.raised
   }
 
@@ -938,6 +955,16 @@ describe('the class of every v2 diagnostic', () => {
       noticeClass: 'degraded',
       kind: 'skill-access-registration-failed',
       keeps: ['skills directory', 'not allowed without asking'],
+    },
+    {
+      name: 'a host API refusal hook that did not register',
+      raise: () =>
+        roleAccess({
+          permission: { hook: async () => throwing(LONG_ERROR)() },
+        }),
+      noticeClass: 'degraded',
+      kind: 'host-api-refusal-unavailable',
+      keeps: ['host API', 'session allow', 'blanket overlay allow'],
     },
     {
       name: 'systematic_search already taken',

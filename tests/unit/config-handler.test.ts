@@ -3561,7 +3561,12 @@ Discovered body for hidden.`,
         const agent = config.agent?.[RESEARCHER]
         expect(agent?.permission?.bash).toBe('deny')
         expect(agent?.permission?.edit).toBe('deny')
-        expect(agent?.permission?.webfetch).toBe('deny')
+        // The definition no longer names web fetch, and the other entry's allow
+        // is not merged in: the host default applies.
+        expect(agent?.permission?.webfetch).toBeUndefined()
+        expect(
+          (agent?.permission as Record<string, unknown> | undefined)?.websearch,
+        ).toBe('deny')
         expect(agent?.tools).toBeUndefined()
         expect(agent?.prompt).toStartWith('You are a read-only research agent.')
       } finally {

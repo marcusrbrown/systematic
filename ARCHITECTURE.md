@@ -51,7 +51,8 @@ installer lives in its own module and registers through a native v2 domain, not 
 
 - **toolGuard** (`opencode-v2-tool-guard.ts`) — runs first. One `ctx.tool.hook('execute.before')` refuses every tool call
   from a read-only agent that is not on its allowlist: read, grep, glob, skill, `systematic_search` and
-  `systematic_skill`, plus `webfetch` for the roles and seats and an MCP tool the operator
+  `systematic_skill`, plus the host's `webfetch` (where the host has it) unless the agent's
+  planned `webfetch` rules deny the call's URL, and, for the roles and seats, an MCP tool the operator
   granted that agent in its planned permission rules (a namespaced tool, never `opencode_*`). Who is
   read-only, and with which allowlist, comes from `read-only-policy.ts`: `connections-researcher` always,
   and `councillor` and every seat the plan emits. For the roles and seats, an agent of one of those names that
@@ -70,7 +71,9 @@ installer lives in its own module and registers through a native v2 domain, not 
   host's own `skill` tool lists and loads them. `systematic_skill` is ported through `ctx.tool.transform`
   because the host tool takes only an id and cannot pass `$ARGUMENTS`. The host cuts tool output at 2000
   lines or 50 KiB after the plugin returns it, so the full text is kept by call id and put back in the
-  `context` hook.
+  `context` hook. A bundled skill whose id is already registered is not added. From OpenCode 2.7.0 the
+  user's own disk skills are registered by then, so a copy in a project, home or user config skill folder
+  is left alone without a notice; anything else raises `skill-name-taken`.
 - **search** (`search-tool.ts`) — `ctx.tool.transform` registers `systematic_search` with
   `codemode:false`, unless `search.enabled` is false or another plugin already holds the name. A second
   definition, `search` in the `systematic.code` namespace, is the Code Mode catalog copy that a script
@@ -95,6 +98,14 @@ installer lives in its own module and registers through a native v2 domain, not 
   cannot identify and every other tool (`write`, `edit`, `shell`, a plugin's own) keep their result. It exists because a
   rule published on an agent is evaluated before the user's top-level rules and loses to a user rule that asks for every
   external directory. A path the file system will not resolve (other than a missing one) is never inside, a location with a workspace id registers nothing, and a host without the hook registries is reported and the directory asks as before.
+- **roleAccess** (`opencode-v2-role-access.ts`) — one `ctx.permission.hook('evaluate')` for the host API route. A Code
+  Mode script's `fetch("opencode:///api/...")` is not a tool call, so the tool guard never sees it; the host checks it as
+  `opencode_api` on `METHOD /api/path` (from 2.7.0). For every bundled agent whose own definition denies dispatch the
+  hook turns that request into a deny, unless the agent's Systematic rules name `opencode_api` and allow it (a bare `*`
+  allow does not). The plan also emits an `opencode_api` deny before the overlays; a session allow lifts that rule and
+  not the hook. It registers for workspace locations too, never throws (a fault refuses the request it was deciding),
+  and a hook that does not
+  register is reported, with the deny rule left in place. A host with no permission hook is left alone, silently.
 - **sketcher** (`opencode-v2-sketcher.ts`) — one `context` hook that acts only on a request whose agent is
   `sketcher` and whose system text holds the bundled agent's composed prompt. It keeps the tool keys the
   `sketcher.tools` setting selects and the offered ids `sketcher.extra_tools` lists, cuts the bootstrap entry
@@ -204,6 +215,7 @@ OpenCode v2 adapter
   src/lib/read-only-policy.ts — the one source of who is read-only (researcher, `councillor`, every seat) and what each may call; v1 turns it into explicit denies after overlays for the orchestration roles and seats only (the researcher's v1 permissions are its own frontmatter plus the operator's overlays, as before), v2 into the guard's allowlist and MCP grant rule; imports nothing at runtime
   src/lib/opencode-v2-skills.ts — installSkills: registers the enabled bundled skills via ctx.skill.transform, ports systematic_skill through ctx.tool.transform, and restores the host-truncated skill output in the context hook (from memory, and after a restart from loads kept, best effort, in the plugin's `ctx.storage`)
   src/lib/opencode-v2-skill-access.ts — installSkillAccess: the `evaluate` permission hook and the tool tracker behind it; `allowsSkillAccess` is the pure decision (action `external_directory`, effect `ask`, every resource a wildcard-free directory glob whose real path is inside the skills root, source call a `READ_CLASS_TOOLS` tool, and for `read` an absolute input path whose real path is inside it), `skillsRootOf` resolves the skills root and refuses one that leaves the package, `isInsideSkillsRoot` compares real paths, `createToolTracker` maps session, message and call id to the tool name and, for `read`, its path
+  src/lib/opencode-v2-role-access.ts — installRoleAccess: the `evaluate` permission hook that refuses a script's host API request (`opencode_api`) to a bundled agent barred from dispatch; `allowsHostApiRequest` is the pure decision over the agent's Systematic rules (the last matching rule that names `opencode_api` must allow, and no later blanket deny or ask)
   src/lib/opencode-v2-commands.ts — installCommands: registers the planned commands through ctx.command.transform; expands arguments and submits one prompt on the invoking session; refuses a command that declares agent, model or subtask, which v2 plugin commands cannot route; never runs !-backtick blocks
   src/lib/opencode-v2-bootstrap.ts — installBootstrap: puts the composed bootstrap as one keyed instruction entry per session from the prompt hook; OPENCODE_V2_USAGE_TEMPLATE names only tools registered on v2; an entry over 256 KiB is skipped with a diagnostic
   src/lib/opencode-v2-sketcher.ts — installSketcher: the `context` hook for a bundled `sketcher` request (agent `sketcher` and its composed system text); decideSketcherRequest is the pure choice of tool keys kept (the `sketcher.tools` selection plus the offered `sketcher.extra_tools` ids) and instruction entries cut, the hook reports missing ids and removed direct-only MCP servers, cutInstructionEntries removes an entry by its exact text, and the same hook inserts the meter lines; fails closed, so a hook that does not register withholds the agent
@@ -288,6 +300,7 @@ Key symbols:
 | `readOnlyPolicyOf` | `src/lib/read-only-policy.ts` | Shared read-only policy: which agents are read-only and what each may call; feeds the v1 deny list and the v2 guard |
 | `installSkills` | `src/lib/opencode-v2-skills.ts` | OpenCode v2 skills: native skill registration, the `systematic_skill` port, and full-output restoration, loads kept across a restart in the host's plugin storage by session, calling message and call, best effort (newest 32, 7 days, one deadline per write, writes stop after a failed cleanup or a timed-out write) |
 | `installSkillAccess` | `src/lib/opencode-v2-skill-access.ts` | OpenCode v2 skill access: `external_directory` asks for the packaged skills directory are allowed for `read`, `grep`, `glob` and four read-only code tools only (a `read` also by its file), by an `evaluate` permission hook backed by a call-to-tool tracker |
+| `installRoleAccess` | `src/lib/opencode-v2-role-access.ts` | OpenCode v2 host API refusal: an `evaluate` permission hook that denies a script's `opencode_api` request for agents barred from dispatch, whatever the session allows, unless an operator overlay names `opencode_api` and allows it |
 | `installCommands` | `src/lib/opencode-v2-commands.ts` | OpenCode v2 commands: argument expansion, one prompt per invocation, refusal of routing fields |
 | `installBootstrap` | `src/lib/opencode-v2-bootstrap.ts` | OpenCode v2 bootstrap: one instruction entry per session, put from the prompt hook |
 | `installSketcher` | `src/lib/opencode-v2-sketcher.ts` | OpenCode v2 `sketcher` request limits: only the selected tools and the `sketcher.extra_tools` ids, no bootstrap text and one meter line per finished step, for a bundled `sketcher` request only; fails closed |
@@ -493,12 +506,12 @@ The report issue is the one unattended write. A job downloads a hand-off by the 
 
 ### What enforces the researcher's tool limits
 
-The researcher may not run commands, write, edit or fetch. Each host enforces that its own way, and a host is listed in `HOST_SUPPORT_TABLE` only at a version where a deny was observed on it, and that version is the floor (evidence: `HARNESSES.md`, CN-1 to CN-5).
+The researcher may not run commands, write or edit. On OpenCode it may fetch web pages; on Pi and Claude Code its tool allowlist has no fetch. Each host enforces that its own way, and a host is listed in `HOST_SUPPORT_TABLE` only at a version where a deny was observed on it, and that version is the floor (evidence: `HARNESSES.md`, CN-1 to CN-5).
 
 | Host | Enforcement |
 |---|---|
-| OpenCode v1 | The agent's frontmatter `permission:` denies `bash`, `edit`, `webfetch`, `websearch` and `task`; `external_directory: allow` lets it read allowed projects outside the working directory. A host-config allow does not lift the agent's deny. Another entry of the same name (user config or an earlier plugin) does not replace the definition either: the config hook applies Systematic's definition over it and keeps only that entry's `model` and `variant`. |
-| OpenCode v2 | The same denies, plus `installToolGuard`'s `execute.before` hook, which refuses every call from `connections-researcher` outside `read`, `grep`, `glob`, `skill`, `systematic_search` and `systematic_skill`, direct or from Code Mode. The guard carries the enforcement, because a session-level allow overrides an agent's own deny on v2. An earlier plugin's definition of the same name does not replace Systematic's either: the agents transform removes it and creates the agent again from the plan, keeping only that entry's `model`, with one `systematic:`-prefixed diagnostic that never prints the other entry. A definition in the user's own config applies after every plugin transform and is not replaced; the guard still limits its tools. |
+| OpenCode v1 | The agent's frontmatter `permission:` denies `bash`, `edit`, `websearch` and `task`; `external_directory: allow` lets it read allowed projects outside the working directory. A host-config allow does not lift the agent's deny. Another entry of the same name (user config or an earlier plugin) does not replace the definition either: the config hook applies Systematic's definition over it and keeps only that entry's `model` and `variant`. |
+| OpenCode v2 | The same denies, plus `installToolGuard`'s `execute.before` hook, which refuses every call from `connections-researcher` outside `read`, `grep`, `glob`, `skill`, `systematic_search`, `systematic_skill` and `webfetch`, direct or from Code Mode. The guard carries the enforcement, because a session-level allow overrides an agent's own deny on v2. An earlier plugin's definition of the same name does not replace Systematic's either: the agents transform removes it and creates the agent again from the plan, keeping only that entry's `model`, with one `systematic:`-prefixed diagnostic that never prints the other entry. A definition in the user's own config applies after every plugin transform and is not replaced; the guard still limits its tools. |
 | Pi | The agent's `tools: Read, Grep, Glob` allowlist reaches the delegate session as read, grep and find. The agent is outside the curated pi-subagents personas, which carry no tool allowlist. |
 | Claude Code | Listed in `HOST_SUPPORT_TABLE` on a recorded manual tool-list observation (`HARNESSES.md`, CN-5), not a tested refusal. The positive `tools: Read, Grep, Glob` allowlist leads; `disallowedTools` is a second layer. Build metadata and a leading `v` are dropped, so a same-numbered fork build matches; a version below the floor, a prerelease and another major version are not supported. |
 

@@ -109,7 +109,6 @@ describe('decideToolCall', () => {
     'shell',
     'edit',
     'write',
-    'webfetch',
     'websearch',
     'subagent',
     'question',
@@ -126,6 +125,10 @@ describe('decideToolCall', () => {
       expect(verdict.message).toContain(tool)
       expect(verdict.message).toContain('read-only')
     }
+  })
+
+  test('lets the researcher fetch with webfetch', () => {
+    expect(decideToolCall(RESEARCHER, 'webfetch')).toEqual({ allowed: true })
   })
 
   test('matches tool names exactly, not by prefix or case', () => {
@@ -214,6 +217,75 @@ describe('installToolGuard', () => {
     const { ctx } = createFakeContext({ hookRejects: true })
 
     await expect(install(ctx)).rejects.toThrow('hook registry unavailable')
+  })
+})
+
+describe('a Systematic webfetch deny at the hook', () => {
+  const managed = (
+    name: string,
+    ...rules: [string, string, 'allow' | 'ask' | 'deny'][]
+  ) =>
+    planned(name, {
+      kind: 'managed',
+      rules: rules.map(([permission, pattern, setting]) => ({
+        permission,
+        pattern,
+        setting,
+      })),
+    })
+
+  async function hookFor(...agents: PlannedAgent[]) {
+    const { ctx, hooks } = createFakeContext()
+    await install(ctx, undefined, snapshotOf({}, agents))
+    return (agent: string, tool: string, url: string) => () =>
+      hooks[0]?.callback({ agent, tool, input: { url } })
+  }
+
+  test('refuses webfetch for a role whose own definition or overlay denies it', async () => {
+    const tool = 'webfetch'
+    const call = await hookFor(
+      planned(RESEARCHER, { kind: 'unmanaged' }, {
+        webfetch: 'deny',
+      } as never),
+      managed('councillor', ['webfetch', '*', 'deny']),
+    )
+
+    for (const agent of [RESEARCHER, 'councillor']) {
+      expect(call(agent, tool, 'https://docs.example/')).toThrow(
+        `web fetch is denied for the ${agent} agent`,
+      )
+    }
+  })
+
+  test('reads the URL from the call, and leaves an ask to the host', async () => {
+    const call = await hookFor(
+      managed(RESEARCHER, [
+        'webfetch',
+        'https://docs.example/private*',
+        'deny',
+      ]),
+      managed(
+        'councillor',
+        ['webfetch', '*', 'deny'],
+        ['webfetch', '*', 'ask'],
+      ),
+    )
+
+    expect(
+      call(RESEARCHER, 'webfetch', 'https://docs.example/private'),
+    ).toThrow('web fetch is denied')
+    expect(
+      call(RESEARCHER, 'webfetch', 'https://docs.example/open'),
+    ).not.toThrow()
+    expect(
+      call('councillor', 'webfetch', 'https://docs.example/'),
+    ).not.toThrow()
+  })
+
+  test('leaves an agent that is not a read-only role alone', async () => {
+    const call = await hookFor(managed('explorer', ['webfetch', '*', 'deny']))
+
+    expect(call('explorer', 'webfetch', 'https://docs.example/')).not.toThrow()
   })
 })
 
@@ -327,8 +399,11 @@ describe('the guard table', () => {
       },
     )
 
-    test('the researcher keeps its verdicts: no web fetch, no passthrough', () => {
+    test('the researcher fetches, and gets no passthrough and no Code Mode', () => {
       expect(decideToolCall(RESEARCHER, 'webfetch', { table }).allowed).toBe(
+        true,
+      )
+      expect(decideToolCall(RESEARCHER, 'execute', { table }).allowed).toBe(
         false,
       )
       expect(
@@ -408,10 +483,14 @@ describe('the guard table', () => {
     test('a refusal message lists the tools this agent may call', () => {
       const verdict = decideToolCall('councillor', 'shell', { table })
       expect(verdict.allowed).toBe(false)
-      if (!verdict.allowed) expect(verdict.message).toContain('webfetch')
+      if (!verdict.allowed) {
+        expect(verdict.message).toContain('systematic_skill, webfetch')
+      }
       const researcher = decideToolCall(RESEARCHER, 'shell', { table })
+      expect(researcher.allowed).toBe(false)
       if (!researcher.allowed) {
-        expect(researcher.message).not.toContain('webfetch')
+        expect(researcher.message).toContain('systematic_skill, webfetch')
+        expect(researcher.message).not.toContain('MCP')
       }
     })
   })

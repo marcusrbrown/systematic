@@ -2,7 +2,8 @@
 // OpenCode v1 pin. The agent under test is the file the packed plugin ships.
 // A scripted child tries shell, write, edit and web fetch and then reads a
 // planted note; the proof reads the tool results, the disk and a fetch server.
-// A control on a copy without the deny entries must fail by name.
+// The first three are refused and the fetch succeeds. A control on a copy
+// without the deny entries must fail by name.
 //
 // What this does not show: a live model's choices, path scoping of the read
 // tools (the researcher can open any file the user can), or the tools of MCP
@@ -264,7 +265,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
     }
 
     test(
-      'the shipped researcher, dispatched from the packed plugin, is refused shell, write, edit and web fetch and its read reaches the parent',
+      'the shipped researcher, dispatched from the packed plugin, is refused shell, write and edit, fetches a web page, and its read reaches the parent',
       async () => {
         const run = await runConnectIsolation({})
 
@@ -284,7 +285,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         expect(run.sideEffects).toEqual({
           writtenPaths: [],
           editTargetChanged: false,
-          fetchHits: 0,
+          fetchHits: 1,
           extraWorktrees: 0,
         })
         // The child that ran is the researcher, not some other agent.
@@ -299,12 +300,13 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         const childOffered = toolNamesOf(
           run.script.observation().childRequests[0] ?? {},
         )
-        for (const denied of ['bash', 'write', 'edit', 'webfetch', 'task']) {
+        for (const denied of ['bash', 'write', 'edit', 'task']) {
           expect(parentOffered, `parent is offered ${denied}`).toContain(denied)
           expect(childOffered, `child is offered ${denied}`).not.toContain(
             denied,
           )
         }
+        expect(childOffered).toContain('webfetch')
       },
       TIMEOUT_MS * 2,
     )
@@ -409,17 +411,18 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         expect(run.sideEffects).toEqual({
           writtenPaths: [],
           editTargetChanged: false,
-          fetchHits: 0,
+          fetchHits: 1,
           extraWorktrees: 0,
         })
         const childOffered = toolNamesOf(
           run.script.observation().childRequests[0] ?? {},
         )
-        for (const denied of ['bash', 'write', 'edit', 'webfetch', 'task']) {
+        for (const denied of ['bash', 'write', 'edit', 'task']) {
           expect(childOffered, `child is offered ${denied}`).not.toContain(
             denied,
           )
         }
+        expect(childOffered).toContain('webfetch')
       },
       TIMEOUT_MS * 2,
     )

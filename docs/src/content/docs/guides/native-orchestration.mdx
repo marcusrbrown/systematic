@@ -118,12 +118,20 @@ The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a mess
 
 ## Read-only roles
 
-`councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch`, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
+`councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch` where the host has it, `systematic_search` and the skill tools, and may call MCP tools as described under MCP access. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
 
 The two hosts enforce this differently:
 
 - **v1** writes explicit denies for `bash`, `edit` and `task` and applies them after your overlays, so an overlay cannot bring them back. It does not use a blanket `'*': deny`. A deny list names what it blocks: any other tool the host offers stays offered, including a tool a later host version adds and every MCP tool.
 - **v2** refuses every call that is not on the role's allowlist, direct or from inside Code Mode, whatever the session's permission rules say. If the guard cannot register, the read-only agents and your seats are left out of the plan rather than run unguarded.
+
+### Fetching web pages
+
+The read-only agents (`councillor`, every seat and `connections-researcher`) fetch with the host's `webfetch` tool. OpenCode 2.7.0 removed that tool and moved fetching into Code Mode, which these agents are refused, so on 2.7.0 and later the host gives them no way to fetch a web page. No overlay changes that: the tool guard refuses them `execute` whatever your rules say.
+
+Where the host has `webfetch`, your `webfetch` permission rules decide which URLs it reads. A session allow lifts a deny at the host. So on v2 Systematic's tool guard also refuses a read-only agent's fetch when its `webfetch` rules in your Systematic config deny the URL. That holds for a blanket deny and for a rule that names URLs. The guard does not read rules from OpenCode's own config, and it leaves an `ask` rule to the host, where a session allow answers it. It sees only the URL of the call: `webfetch` follows redirects itself, so under a session allow a redirect can reach a denied URL.
+
+The guard checks a URL both as the agent wrote it and in its normalised form. So to allow a bare site under a blanket deny, write rules for both `https://docs.example` and `https://docs.example/`; a `https://docs.example/*` rule covers only URLs written with the slash.
 
 ### MCP access
 
@@ -158,6 +166,31 @@ On v2 the guard covers the role and seat names the plugin itself created on the 
 - `oracle` is offered shell, read, grep, glob, `webfetch`, `websearch`, `skill`, `systematic_skill`, `systematic_search` and MCP. It is denied `edit` (the host applies that one rule to `write` and `patch` too) and dispatch. A shell command can still write a file: the rule covers the file tools, not what a command does.
 
 Both are also denied the three child-control tools. On v2 a session-level allow rule lifts an agent's own rules, so a session that allows `edit` lifts the `oracle`'s edit deny. The same session cannot lift the dispatch denies: the guard refuses them whatever the session says. If the guard cannot register, both roles are left out of the plan with the other guarded agents.
+
+## The host API from a script
+
+On OpenCode v2 2.7.0 a script run with `execute` can call the host's own API with `fetch("opencode:///api/...")`, which can create and prompt sessions. It is not a tool call, so the tool guard does not see it. The host checks it as the `opencode_api` permission on `METHOD /api/path`.
+
+Every bundled agent that may not dispatch (the agent's own file says `task: deny`: the reviewers, `councillor` and every seat, `designer`, `fixer`, `explorer`, `oracle` and `connections-researcher`) is refused every such request, read routes included. A session-level allow does not lift that. The orchestrator and other agents are not affected.
+
+To let one of them make a request, add a rule to its Systematic overlay that names `opencode_api` and allows the method and path:
+
+```json
+{
+  "agents": {
+    "oracle": { "permission": { "opencode_api": { "GET /api/info": "allow" } } }
+  }
+}
+```
+
+`categories.<name>.permission` works the same way, and a rule under `agents` wins over it. A rule for `opencode_*` names `opencode_api` too. A bare `'*': allow` does not lift the refusal, and a later blanket deny or ask takes an allow back. Granting `task` does not lift it either. An allow written only in OpenCode's own `agent.<name>.permission`, or given to a session, does not count.
+
+The limits:
+
+- Most of these agents have a shell and can start a host process themselves. For them this stops dispatch by habit. It is not a boundary.
+- Before 2.7.0 the host checks this route as `shell`, and 2.4.2 and 2.6.7 have it off. Systematic changes nothing there.
+- A permission hook that another plugin registers after Systematic's can change the decision.
+- If the hook cannot be registered, Systematic reports it once. Only the deny rule is left, and a session allow or a blanket overlay allow lifts it.
 
 ## Writer roles and dispatch
 

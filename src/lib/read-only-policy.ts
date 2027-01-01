@@ -9,7 +9,8 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * researcher too). Neither host restates the tool lists.
  *
  * Who is read-only:
- * - `connections-researcher`, always. No web access and no MCP passthrough.
+ * - `connections-researcher`, always. It may fetch web pages. No web search and
+ *   no MCP passthrough.
  * - `councillor`, when the plan emits it. A caller narrows to the emitted
  *   agents (`readOnlyAgentNames` takes the plan's agents), so a role the user
  *   disabled, or a host agent of the same name the plan did not replace, is
@@ -20,8 +21,18 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * - every `council_seats` name, with the councillor's policy: a seat is a copy
  *   of the councillor on another model.
  *
- * No read-only agent gets a shell. They keep read, grep, glob, skill lookup,
- * `systematic_search`, and (roles and seats) `webfetch`.
+ * No read-only agent gets a shell or Code Mode. They keep read, grep, glob,
+ * skill lookup, `systematic_search`, and the host's `webfetch`, whose
+ * permission decides which URLs it reads. A host without that tool (OpenCode
+ * 2.7.0 and later) leaves them no way to fetch a page: the tool is not offered,
+ * and Code Mode, which fetches there, is refused.
+ *
+ * On v2 a session allow lifts an agent's own deny, so the guard also refuses
+ * `webfetch` when the agent's planned Systematic rules end in a deny for it at
+ * the call's URL (`deniesWebFetch`). An `ask` is left to the
+ * host, which asks, and which a session allow answers. The guard sees the URL
+ * of the call only: the host's `webfetch` follows redirects itself, so a URL
+ * rule does not hold there against a redirect under a session allow.
  *
  * MCP passthrough rule (v2). The guard cannot tell an MCP tool from a host
  * tool by name, so it takes three facts together and refuses on any miss:
@@ -40,10 +51,11 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  *      a category overlay).
  *   3. the policy has `mcp: true` (the researcher's does not).
  *
- * A blanket `*` rule is not a per-tool grant. A grant written only in
- * OpenCode's own config (`agent.<name>.permission`) is applied by the host
- * after this plugin and is not seen here, so it is refused: grant MCP access
- * through a Systematic overlay.
+ * A blanket `*` rule (or `**`, any run of `*`, or `* *`) is not a per-tool
+ * grant. A grant written only in OpenCode's own config
+ * (`agent.<name>.permission`) is applied by the host after this plugin and is
+ * not seen here, so it is refused: grant MCP access through a Systematic
+ * overlay.
  *
  * On v1 there is no MCP rule: the deny list names only `bash`, `edit` and
  * `task`, so every MCP tool the host
@@ -75,14 +87,24 @@ const RESEARCHER = RESEARCHER_AGENT
 const HOST_NATIVE_NAMESPACE = 'opencode'
 
 export interface ReadOnlyPolicy {
-  /** The agent may call `webfetch`. */
+  /** The agent may fetch a web page. */
   readonly webfetch: boolean
+  /** The v1 definition denies web search outright. */
+  readonly websearchDenied: boolean
   /** The agent may call a namespaced tool the operator granted it. */
   readonly mcp: boolean
 }
 
-const RESEARCHER_POLICY: ReadOnlyPolicy = { webfetch: false, mcp: false }
-const ROLE_POLICY: ReadOnlyPolicy = { webfetch: true, mcp: true }
+const RESEARCHER_POLICY: ReadOnlyPolicy = {
+  webfetch: true,
+  websearchDenied: true,
+  mcp: false,
+}
+const ROLE_POLICY: ReadOnlyPolicy = {
+  webfetch: true,
+  websearchDenied: false,
+  mcp: true,
+}
 
 /** The part of the loaded config this module reads. */
 export interface ReadOnlyConfigView {
@@ -130,19 +152,74 @@ export function readOnlyAgentNames(
  * which HARNESSES.md rules out for bundled agents.
  */
 export function finalDeniesFor(policy: ReadOnlyPolicy): readonly string[] {
-  return policy.webfetch
-    ? ['bash', 'edit', 'task']
-    : ['bash', 'edit', 'task', 'webfetch', 'websearch']
+  return [
+    'bash',
+    'edit',
+    'task',
+    ...(policy.webfetch ? [] : ['webfetch']),
+    ...(policy.websearchDenied ? ['websearch'] : []),
+  ]
 }
 
-/** `*` any run, `?` one character, everything else literal. */
-function nameMatches(pattern: string, tool: string): boolean {
-  if (!pattern.includes('*') && !pattern.includes('?')) return pattern === tool
-  const escaped = pattern.replaceAll(/[.+^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(
-    `^${escaped.replaceAll('*', '.*').replaceAll('?', '.')}$`,
-    's',
-  ).test(tool)
+/**
+ * A name of `*` characters, with or without a trailing ` *`, matches every
+ * tool, so it names none (the host's `isUniversalPattern`).
+ */
+function isBlanketName(pattern: string): boolean {
+  return /^\*+(?: \*)?$/.test(pattern)
+}
+
+/**
+ * The host's own wildcard match, for actions and resources alike, so a rule
+ * means here what it means there (`Wildcard.match` in the host's
+ * `packages/core/src/util/wildcard.ts`).
+ */
+export function wildcardMatches(pattern: string, value: string): boolean {
+  let source = pattern
+    .replaceAll('\\', '/')
+    .replaceAll(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replaceAll('*', '.*')
+    .replaceAll('?', '.')
+  // `webfetch *` also matches `webfetch`, with nothing after it.
+  if (source.endsWith(' .*')) source = `${source.slice(0, -3)}( .*)?`
+  const flags = process.platform === 'win32' ? 'si' : 's'
+  return new RegExp(`^${source}$`, flags).test(value.replaceAll('\\', '/'))
+}
+
+/**
+ * The forms of a fetch call's URL that a rule is matched against: as written,
+ * which is what the host's `webfetch` matches, and parsed, so another spelling
+ * of a denied address is refused too. Neither keeps the fragment.
+ */
+function fetchUrls(input: unknown): string[] {
+  if (typeof input !== 'object' || input === null || !('url' in input))
+    return []
+  const { url } = input
+  if (typeof url !== 'string') return []
+  const [written = ''] = url.split('#')
+  const parsed = URL.parse(written)?.href
+  return parsed === undefined ? [written] : [written, parsed]
+}
+
+/**
+ * Whether these rules deny a web fetch of the call's URL: for either form of
+ * it, the last rule that matches both `webfetch` and the URL is a deny. With no
+ * URL only the rules that cover every resource are read.
+ */
+function deniesWebFetch(
+  rules: readonly PermissionRuleTriple[],
+  input: unknown,
+): boolean {
+  const forFetch = rules.filter((rule) =>
+    wildcardMatches(rule.permission, 'webfetch'),
+  )
+  const endsInDeny = (applies: (pattern: string) => boolean): boolean =>
+    forFetch.findLast((rule) => applies(rule.pattern))?.setting === 'deny'
+  const urls = fetchUrls(input)
+  if (urls.length === 0) return endsInDeny((pattern) => pattern === '*')
+  return urls.some((url) =>
+    endsInDeny((pattern) => wildcardMatches(pattern, url)),
+  )
 }
 
 /**
@@ -152,8 +229,8 @@ function nameMatches(pattern: string, tool: string): boolean {
  *
  * - the last rule that matches at all, a bare `*` blanket included, so a later
  *   blanket deny revokes an earlier grant;
- * - the last rule that names the tool (exactly or by wildcard, never the bare
- *   `*`), so a specific grant that a later wildcard deny revoked stays revoked
+ * - the last rule that names the tool (exactly or by wildcard, never a blanket
+ *   of `*` characters alone), so a specific grant that a later wildcard deny revoked stays revoked
  *   even when a blanket allow follows. A blanket allow alone is not a grant of
  *   one tool.
  *
@@ -166,9 +243,11 @@ export function grantsTool(
 ): boolean {
   const covers = (rule: PermissionRuleTriple | undefined): boolean =>
     rule !== undefined && rule.pattern === '*' && rule.setting === 'allow'
-  const matching = rules.filter((rule) => nameMatches(rule.permission, tool))
+  const matching = rules.filter((rule) =>
+    wildcardMatches(rule.permission, tool),
+  )
   const last = matching.at(-1)
-  const lastNamed = matching.findLast((rule) => rule.permission !== '*')
+  const lastNamed = matching.findLast((rule) => !isBlanketName(rule.permission))
   return covers(last) && covers(lastNamed)
 }
 
@@ -176,8 +255,10 @@ export interface ReadOnlyCall {
   readonly tool: unknown
   /** The host's namespace for the tool (`event.info.options.namespace`). */
   readonly namespace?: unknown
-  /** The agent's planned permission rules, for the MCP grant check. */
+  /** The agent's planned permission rules, for the MCP and web fetch checks. */
   readonly rules?: readonly PermissionRuleTriple[]
+  /** The call's arguments; a fetch's URL is read from them. */
+  readonly input?: unknown
 }
 
 export type ReadOnlyVerdict =
@@ -219,7 +300,15 @@ export function decideReadOnlyCall(
   const { tool } = call
   if (typeof tool === 'string') {
     if (READ_ONLY_BASE_TOOLS.includes(tool)) return { allowed: true }
-    if (policy.webfetch && tool === 'webfetch') return { allowed: true }
+    if (policy.webfetch && tool === 'webfetch') {
+      if (!deniesWebFetch(call.rules ?? [], call.input)) {
+        return { allowed: true }
+      }
+      return {
+        allowed: false,
+        message: `The tool "${tool}" is refused: web fetch is denied for the ${agent} agent by its Systematic permission rule for webfetch.`,
+      }
+    }
     if (isGrantedMcpCall(policy, tool, call)) return { allowed: true }
   }
   const name = typeof tool === 'string' ? tool : 'unknown'

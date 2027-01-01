@@ -114,6 +114,11 @@ export interface PlannedAgent {
   /** Agent config with every overlay applied except a managed permission. */
   config: AgentConfig
   permission: PlannedAgentPermission
+  /**
+   * Set on an OpenCode v2 plan when the bundled definition denies dispatch,
+   * whatever the overlays say. The host API refusal covers these agents.
+   */
+  deniesDispatch?: true
 }
 
 export interface PlannedCommand {
@@ -471,6 +476,38 @@ function withChildControlDenies(planned: PlannedAgent): PlannedAgent {
   }
 }
 
+/**
+ * The overlays applied to a bundled definition. On OpenCode v2 a Code Mode
+ * script can call the host API, which the host checks as `opencode_api`. An
+ * agent whose own definition denies dispatch gets a deny for it, written before
+ * the overlays so an operator's overlay can name it and lift it. A session allow
+ * lifts the rule, so the v2 adapter also refuses the request in a permission
+ * hook (`opencode-v2-role-access.ts`). Other hosts have no such action.
+ */
+function overlayDefinition(
+  definition: AgentConfig,
+  agentInfo: { name: string; category?: string },
+  overlays: ResolvedAgentOverlaySet,
+  rawOverlays: SourcedOverlayConfigMap,
+  host: OrchestratorHost,
+): PlannedAgent {
+  const own = definition.permission
+  if (
+    host !== 'opencode-v2' ||
+    !deniesEverything(permissionMapToTriples(own), 'task')
+  ) {
+    return applyAgentOverlays(definition, agentInfo, overlays, rawOverlays)
+  }
+  const barred: AgentConfig = {
+    ...definition,
+    permission: { ...own, opencode_api: 'deny' } as AgentConfig['permission'],
+  }
+  return {
+    ...applyAgentOverlays(barred, agentInfo, overlays, rawOverlays),
+    deniesDispatch: true,
+  }
+}
+
 function collectAgents(
   dir: string,
   disabledAgents: string[],
@@ -479,6 +516,7 @@ function collectAgents(
   rawOverlays: SourcedOverlayConfigMap,
   readOnlyConfig: ReadOnlyConfigView,
   emitSketcher: boolean,
+  host: OrchestratorHost,
 ): Record<string, PlannedAgent> {
   const agents: Record<string, PlannedAgent> = {}
   const agentList = findAgentsInDir(dir)
@@ -499,7 +537,7 @@ function collectAgents(
     if (config) {
       agents[agentInfo.name] = withChildControlDenies(
         withReadOnlyDenies(
-          applyAgentOverlays(config, agentInfo, overlays, rawOverlays),
+          overlayDefinition(config, agentInfo, overlays, rawOverlays, host),
           readOnlyConfig,
         ),
       )
@@ -887,6 +925,7 @@ function collectSeatAgents(
   rawOverlays: SourcedOverlayConfigMap,
   readOnlyConfig: ReadOnlyConfigView,
   emitSketcher: boolean,
+  host: OrchestratorHost,
 ): Record<string, PlannedAgent> {
   const names = Object.keys(seats).sort()
   const planned: Record<string, PlannedAgent> = {}
@@ -922,19 +961,19 @@ function collectSeatAgents(
         `council_seats."${name}" could not be built from the bundled "${COUNCILLOR_AGENT}" agent`,
       )
     }
-    const copy = applyAgentOverlays(config, info, overlays, rawOverlays)
+    const copy = overlayDefinition(config, info, overlays, rawOverlays, host)
     // The seat's own routing replaces whatever the councillor's overlays said.
     const { variant: _inherited, ...rest } = copy.config
     planned[name] = withChildControlDenies(
       withReadOnlyDenies(
         {
+          ...copy,
           name,
           config: {
             ...rest,
             model: seat.model,
             ...(seat.variant !== undefined && { variant: seat.variant }),
           },
-          permission: copy.permission,
         },
         readOnlyConfig,
       ),
@@ -1216,7 +1255,8 @@ function isNominatableDefault(planned: PlannedAgent | undefined): boolean {
 export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
   const { config, overlays, bundledSkillsDir, bundledAgentsDir } = input
   const nativeAgentNames = new Set(input.nativeAgentNames)
-  const emitSketcher = input.host === 'opencode-v2' && config.sketcher.enabled
+  const host = input.host ?? 'opencode-v1'
+  const emitSketcher = host === 'opencode-v2' && config.sketcher.enabled
 
   const skillCommands = collectSkillsAsCommands(
     bundledSkillsDir,
@@ -1248,6 +1288,7 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
     overlays,
     config,
     emitSketcher,
+    host,
   )
   Object.assign(
     agents,
@@ -1259,6 +1300,7 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
       overlays,
       config,
       emitSketcher,
+      host,
     ),
   )
   // The orchestrator's prompt, and the routing file it appends, exist only
@@ -1273,7 +1315,7 @@ export function buildAssetPlan(input: AssetPlanInput): AssetPlan {
         : readRoutingAppend(config.orchestrator_routing_file, input.homeDir)
     orchestratorBase = composeOrchestrator(agents, {
       seats: config.council_seats,
-      host: input.host ?? 'opencode-v1',
+      host,
       routingAppend,
     })
   }

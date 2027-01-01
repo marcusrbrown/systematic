@@ -1,8 +1,10 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import type { Plugin } from '@opencode/plugin'
 import { type DiagnosticReporter, diagnosticNotice } from './diagnostics.js'
 import { parseFrontmatter } from './frontmatter.js'
+import { opencodeUserConfigDir } from './opencode-config-dir.js'
 import type { SafeGuard, V2Installer } from './opencode-v2.js'
 import {
   createSkillOutputStore,
@@ -441,23 +443,91 @@ export function readBundledSkills(
   return records
 }
 
+/** A skill folder of a project or home, wherever the project is. */
+const USER_SKILL_FOLDER =
+  /[\\/]\.(opencode[\\/]skills?|claude[\\/]skills|agents[\\/]skills)[\\/]/
+
+/** The skill folders under a project or home directory that the host reads. */
+const PROJECT_SKILL_FOLDERS = [
+  path.join('.opencode', 'skill'),
+  path.join('.opencode', 'skills'),
+  path.join('.claude', 'skills'),
+  path.join('.agents', 'skills'),
+]
+
+function realPathOf(directory: string): string {
+  try {
+    return fs.realpathSync(directory)
+  } catch {
+    return directory
+  }
+}
+
+/** `directory` and every directory above it. */
+function withAncestors(directory: string): string[] {
+  const parent = path.dirname(directory)
+  return parent === directory
+    ? [directory]
+    : [directory, ...withAncestors(parent)]
+}
+
 /**
- * Add one skill to a transform editor. An id that already exists belongs to an
- * earlier plugin and is left alone. A user or on-disk skill of the same id
- * replaces this one after every plugin transform has run, and that cannot be
- * seen from here, so it is silent.
+ * The folders a user's own skills sit in, each as written and by its real path,
+ * which is how the host reports a symlinked one.
+ */
+export function userSkillFolders(
+  projectDirectory: string,
+  homeDir: string,
+  configDirs: readonly string[],
+): string[] {
+  return [
+    ...[...withAncestors(projectDirectory), homeDir].flatMap((root) =>
+      PROJECT_SKILL_FOLDERS.map((folder) => path.join(root, folder)),
+    ),
+    ...configDirs.flatMap((directory) => [
+      path.join(directory, 'skill'),
+      path.join(directory, 'skills'),
+    ]),
+  ].flatMap((folder) => [folder, realPathOf(folder)])
+}
+
+/**
+ * Whether an existing skill's file is one of the user's own. A skill has no
+ * other mark of where it came from, so one from a folder added through the
+ * host's `skills` setting is not recognised.
+ */
+function isUserSkillFile(
+  skillPath: unknown,
+  folders: readonly string[],
+): boolean {
+  if (typeof skillPath !== 'string') return false
+  return (
+    USER_SKILL_FOLDER.test(skillPath) ||
+    folders.some((folder) => skillPath.startsWith(`${folder}${path.sep}`))
+  )
+}
+
+/**
+ * Add one skill to a transform editor. An id that already exists is left alone:
+ * adding over it would replace it. When it is the user's own skill file (from
+ * OpenCode 2.7.0 the host loads those before plugin transforms) that is silent,
+ * as when the host replaces this one afterwards. Anything else is reported.
  */
 export function addBundledSkill(
   editor: V2SkillEditor,
   skill: V2SkillRecord,
   reported: Set<string>,
   report: DiagnosticReporter,
+  userFolders: readonly string[] = [],
 ): void {
-  if (editor.get(skill.id) !== undefined) {
+  const existing = editor.get(skill.id)
+  if (existing !== undefined) {
+    const file = isRecord(existing) ? existing.path : undefined
+    if (isUserSkillFile(file, userFolders)) return
     if (reported.has(skill.id)) return
     reported.add(skill.id)
     report(
-      `skill "${skill.id}" is already defined by another plugin; skipping the bundled skill`,
+      `skill "${skill.id}" is already defined elsewhere (another plugin, or a skills path or MCP server of yours); skipping the bundled skill`,
       diagnosticNotice('fixable', 'skill-name-taken', skill.id),
     )
     return
@@ -684,6 +754,11 @@ export const installSkills: V2Installer = async ({
       ? undefined
       : createDurableSkillOutputs(storage, { report })
   const reported = new Set<string>()
+  const configDirOverride = process.env.OPENCODE_CONFIG_DIR?.trim()
+  const userFolders = userSkillFolders(snapshot.directory, os.homedir(), [
+    opencodeUserConfigDir(os.homedir()),
+    ...(configDirOverride ? [configDirOverride] : []),
+  ])
 
   const skillTransform = guard.sync(
     'skill transform',
@@ -695,7 +770,7 @@ export const installSkills: V2Installer = async ({
           'degraded',
           addBundledSkill,
         )
-        add(editor, skill, reported, report)
+        add(editor, skill, reported, report, userFolders)
       }
     },
   )
