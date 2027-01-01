@@ -352,7 +352,7 @@ describe('bundled skill registration', () => {
     expect(editor.skills.get('x')?.content).toBe('')
   })
 
-  // From OpenCode 2.7.0 the host loads skills from disk before plugin
+  // From OpenCode 2.7 the host loads skills from disk before plugin
   // transforms run, so a user's own copy of a bundled skill is already there.
   const CONFIG_DIR = path.join(os.tmpdir(), 'xdg', 'opencode')
 
