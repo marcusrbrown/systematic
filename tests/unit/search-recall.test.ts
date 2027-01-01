@@ -227,6 +227,9 @@ function count(outcomes: readonly Outcome[], split?: Split) {
   }
 }
 
+// The test here with a 30 s timeout takes 1.5 to 2 seconds of CPU-bound work
+// when run alone, and a loaded machine pushes that past Bun's 5 second default.
+
 describe('lexical recall over the live docs/solutions', () => {
   it('meets the aggregate floor, finds #820 in the top 5, and reports per-split counts', async () => {
     const outcomes = await Promise.all(queries.map(measure))
@@ -251,5 +254,5 @@ describe('lexical recall over the live docs/solutions', () => {
     const issue820 = outcomes.find((o) => o.entry.id === ISSUE_820)
     expect(issue820?.rank).toBeDefined()
     expect(issue820?.found).toBe(true)
-  })
+  }, 30_000)
 })
