@@ -63,7 +63,7 @@ if (!isOpencodeAvailable(HOST)) {
   )
 }
 
-// 2.7.0 removed the `webfetch` tool: from there a read-only role cannot fetch a
+// 2.7 removed the `webfetch` tool: from there a read-only role cannot fetch a
 // page, and every other agent fetches from a Code Mode script. v1 keeps its
 // `webfetch`. Joined from parts because this version can also be a pin.
 const HOST_HAS_WEBFETCH =
