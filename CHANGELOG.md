@@ -4,6 +4,21 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.48.2](https://github.com/marcusrbrown/systematic/compare/v3.48.1...v3.48.2) (2027-01-01)
+
+### Bug Fixes
+
+* **connect:** accept a model variant on the parent model ([#1895](https://github.com/marcusrbrown/systematic/issues/1895)) ([9c17bac](https://github.com/marcusrbrown/systematic/commit/9c17bac664b477c408e6aaa409b51ddc8c7e46c6))
+
+### Tests
+
+* **search:** give the live-docs recall test an explicit time limit ([#1891](https://github.com/marcusrbrown/systematic/issues/1891)) ([b6a4554](https://github.com/marcusrbrown/systematic/commit/b6a455426045c2935b04327ce08607a6ecd71043))
+* **v2:** stop writing a possible pin version in test comments ([#1892](https://github.com/marcusrbrown/systematic/issues/1892)) ([ac8aef2](https://github.com/marcusrbrown/systematic/commit/ac8aef2af5976218b46c1e4962c6516799e58262))
+
+### Miscellaneous Chores
+
+* **security:** accept the new dev-only tar and glob advisories and drop the resolved ws one ([#1894](https://github.com/marcusrbrown/systematic/issues/1894)) ([6ccbcec](https://github.com/marcusrbrown/systematic/commit/6ccbcecc43b8e4744f01c4dd7851636ea71045f9))
+
 ## [3.48.1](https://github.com/marcusrbrown/systematic/compare/v3.48.0...v3.48.1) (2027-01-01)
 
 ### Bug Fixes
