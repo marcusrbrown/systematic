@@ -14,9 +14,9 @@ Go from working changes to an open pull request, or rewrite an existing PR descr
 
 If the user is asking to update, refresh, or rewrite an existing PR description (with no mention of committing or pushing), this is a **description-only update**. The user may also provide a focus (e.g., "update the PR description and add the benchmarking results"). Note any focus for DU-3.
 
-If the user only asks to add local screenshots, images or video to an open pull request, follow the attach-only route under Attaching files, not Step 1, whose clean-tree stop would drop the request.
+If the user only asks to add local screenshots, images or video to an open pull request, follow the attach-only route under Attaching files.
 
-For description-only updates, follow the Description Update workflow below. Otherwise, follow the full workflow.
+Apply **Evidence comes from the user** (under Attaching files) on every route. For description-only updates, follow the Description Update workflow below. Otherwise, follow the full workflow.
 
 ## Context
 
@@ -56,7 +56,7 @@ printf '=== STATUS ===\n'; git status; printf '\n=== DIFF ===\n'; git diff HEAD;
 
 ### DU-1: Confirm intent
 
-Ask the user: "Update the PR description for this branch?" If declined, skip the evidence prompt and stop; files the user asked to attach still go through the attach-only route first.
+Ask the user: "Update the PR description for this branch?" If declined, stop; files the user asked to attach still go through the attach-only route first.
 
 ### DU-2: Find the PR
 
@@ -78,7 +78,7 @@ When the command does not print `saved` and the path, the temp file could not be
 
 If the PR is not open or the commit range cannot be resolved, report the issue, including any files left unattached, and stop.
 
-**Files to attach:** Do not offer to attach any here. Files the user asked to attach are confirmed as in Attaching files and go on the edit below as `--attach` flags (Passing the files).
+**Attachments:** Follow **Evidence comes from the user**. Approved files go on the edit below as `--attach` flags (Passing the files).
 
 **Compare and confirm** — briefly explain what the new description covers differently from the old one. This helps the user decide whether to apply; the description itself does not narrate these differences. Summarize from the body already in context (from the bash call that wrote `body_file`); do not `cat` the temp file, which would re-emit the body.
 
@@ -125,7 +125,7 @@ Decision tree:
 - **Feature branch, no upstream** -- skip Step 4, continue from Step 5.
 - **Feature branch, unpushed commits** -- skip Step 4, continue from Step 5.
 - **Feature branch, all pushed, no open PR** -- skip Steps 4-5, continue from Step 6.
-- **Feature branch, all pushed, open PR** -- report up to date and stop, but first take any files the user named through the attach-only route.
+- **Feature branch, all pushed, open PR** -- take any requested attachments through the attach-only route, then report up to date and stop.
 
 ### Step 2: Determine conventions
 
@@ -145,7 +145,7 @@ If the PR check returned `state: OPEN`, note the URL -- this is the existing-PR 
 
 1. If on the default branch, create a feature branch first with `git checkout -b <branch-name>`. A PR that Step 3 or the existing PR check found belongs to the branch the run started on: once this run creates a branch, here or in Step 1, it has no existing PR, so continue as with no open PR.
 2. Scan changed files for naturally distinct concerns. If files clearly group into separate logical changes, create separate commits (2-3 max). Group at the file level only (no `git add -p`). When ambiguous, one commit is fine.
-3. Never stage an untracked image or video file without asking: PNG, JPEG, GIF, WebP, SVG, MP4, MOV or WebM. A screenshot or recording meant for the PR description is evidence, not part of the change, so it stays out of the feature commit. When such files exist and the user named none to attach, ask what to do with them before staging: leave them out, attach them to the PR (Attaching files), or commit them as part of the change. Do not ask the evidence question again in Step 6. Stage one only when the user says it is part of the change.
+3. Never stage an untracked image or video file without asking: PNG, JPEG, GIF, WebP, SVG, MP4, MOV or WebM. If any exist and the user named none to attach, ask once before staging what to do with them: leave them out, attach them to the PR (Attaching files), or commit them as part of the change. Stage only the files the user says are part of the change. With no answer, leave them out.
 4. A commit takes everything already staged, not only the files added here. Before committing, run `git diff --cached --name-only`. If it lists a file the user named to attach, or any image or video file, stop and ask whether it is part of the change; do not unstage it without an answer. If it is not, unstage it with `git restore --staged <file>` before committing. With no user to answer, do not commit while it is staged.
 5. Stage and commit each group in a single call. Avoid `git add -A` or `git add .`. Follow conventions from Step 2:
    ```bash
@@ -186,25 +186,15 @@ The working-tree diff from Step 1 only shows uncommitted changes at invocation t
 
 If none resolve, ask the user to specify the target branch.
 
-**Files the user named (before the evidence decision).** Always attach them, whatever the change is: docs-only, test-only, or an empty branch diff. Confirm them as in Attaching files. If the stop at the end of this step applies, use the attach-only route for an open PR; with no open PR, say they were not attached.
+**Attachments:** Follow **Evidence comes from the user**, whatever the change is: docs-only, test-only, or an empty branch diff.
 
-**Gather the full branch diff (before evidence decision).** The working-tree diff from Step 1 only reflects uncommitted changes at invocation time — on the common "feature branch, all pushed, open PR" path, Step 1 skips the commit/push steps and the working-tree diff is empty. The evidence decision below needs the real branch diff to judge whether behavior is observable, so compute it explicitly against the base resolved above. Only fetch when the local ref isn't available — if `<base-remote>/<base-branch>` already resolves locally, run the diff from local state so offline / restricted-network / expired-auth environments don't hard-fail:
+**Gather the full branch diff.** Use the base resolved above. Fetch only if its local ref is missing:
 
 ```bash
 git rev-parse --verify <base-remote>/<base-branch> >/dev/null 2>&1 \
   || git fetch --no-tags <base-remote> <base-branch>
 git diff <base-remote>/<base-branch>...HEAD
 ```
-
-Use this branch diff (not the working-tree diff) for the evidence decision. If the branch diff is empty (e.g., HEAD is already merged into the base or the branch has no unique commits), skip the evidence prompt and continue to delegation.
-
-**Evidence decision (before delegation).** This decides only whether to offer evidence when the user named no files. If the branch diff changes observable behavior (UI, CLI output, API behavior with runnable code, generated artifacts, workflow output) and evidence is not otherwise blocked (unavailable credentials, paid services, deploy-only infrastructure, hardware), ask: "This PR has observable behavior. Capture evidence for the PR description?"
-
-- **Use existing evidence** -- ask for the URL or markdown embed, then splice it into the PR body as a `## Demo` section before applying.
-- **Attach local files** -- images or video from this machine, under the rules in Attaching files.
-- **Skip** -- proceed with no evidence section.
-
-When evidence is not possible (docs-only, markdown-only, changelog-only, release metadata, CI/config-only, test-only, or pure internal refactors), skip without asking.
 
 **Generate title and body.** Using the branch diff and commit log, write a PR title and body directly:
 
@@ -216,7 +206,6 @@ When evidence is not possible (docs-only, markdown-only, changelog-only, release
   EOF
   ```
   When the command does not print `saved` and the path, the temp file could not be created or written. Stop, and do not create or edit the PR, because there is no body to apply. Use the printed path as `<body_file>` below.
-- Splice any evidence from **Use existing evidence** as a `## Demo` section into the body file before applying, or into the `## Demo` block kept from the old description.
 
 **Narrative range after publishing.** An evidence commit on the branch is housekeeping, not part of the change. Use these two commands on every run. Both leave `docs/evidence/**` out by path, so a commit that touches only evidence files drops out of the log on its own, and later feature commits stay in:
 
@@ -227,7 +216,7 @@ git diff <base-remote>/<base-branch>...HEAD -- . ':(exclude)docs/evidence/**'
 
 Fill in the real values each time. No shell variable carries values from one call to the next.
 
-If the branch diff is empty or the base ref is unresolved, report the issue and stop — do not create or edit the PR.
+If the branch diff is empty or the base ref is unresolved, report the issue. Do not create a PR or rewrite a description. Take requested attachments through the attach-only route for an open PR; with no open PR, say they were not attached. Stop.
 
 ### Step 7: Create or update the PR
 
@@ -263,7 +252,7 @@ The new commits are already on the PR from Step 5. Report the PR URL, then ask w
   gh pr edit "<PR URL>" --title "<title>" --body-file "<body_file>"
   ```
 
-- If **no** -- skip Step 6 entirely, evidence prompt included. Files the user asked to attach still go through the attach-only route.
+- If **no** -- skip Step 6 entirely. Files the user asked to attach still go through the attach-only route.
 
 ### Step 8: Report
 
@@ -273,7 +262,16 @@ Output the PR URL first. Then, if files were named or approved, say which were a
 
 ## Attaching files
 
-Every upload, at creation or on an open PR, follows these rules. With no paths named, ask for them; untracked media in the tree are only suggestions.
+Every upload, at creation or on an open PR, follows these rules.
+
+### Evidence comes from the user
+
+Never offer to capture, record or add evidence because of what the change does. Never suggest or make a demo. The Step 4 staging questions still apply.
+
+- **The user named files:** attach them after Confirm before any upload. Approval to open or rewrite a PR is not upload consent.
+- **The user asked for a demo, screenshot or attachment and supplied nothing:** ask once for the paths. When Step 4 item 3 applies, make it part of that question. Untracked files are suggestions, not approval. With no user to answer, say nothing was added and continue.
+- **The user supplied a URL or Markdown embed:** when drafting a body, put it under `## Demo`, reusing a block kept from the old description. Nothing is uploaded, so it needs no confirmation. The attach-only route drafts no body.
+- **The user asked for none of these:** ask nothing about evidence outside Step 4.
 
 ### Confirm before any upload
 
@@ -299,7 +297,7 @@ Single-quote each path (double quotes let the shell expand `$` and backticks), w
 
 ### Attach-only route
 
-For adding files to an open PR without a commit, push or rewrite. Use the PR the user named, or the one from the existing PR check; with no open PR, say so and ask whether to create one. Confirm and check `gh pr edit --help` (Passing the files); without the flag there is no command to run, so stop and say the files were not attached. Otherwise run the edit with no `--title`, `--body` or `--body-file`, so `gh` re-reads the description and appends:
+For adding files to an open PR without a commit, push or rewrite. Use the PR the user named, or the one from the existing PR check; with no open PR, say so and ask whether to create one. Follow **Evidence comes from the user**. Reuse any upload decision, yes or no, made for these files and this PR in this run. With no approved files, say so and stop. Check `gh pr edit --help` (Passing the files); without the flag there is no command to run, so stop and say the files were not attached. Otherwise run the edit with no `--title`, `--body` or `--body-file`, so `gh` re-reads the description and appends:
 
 ```bash
 gh pr edit "<PR URL>" --attach '<path>'
