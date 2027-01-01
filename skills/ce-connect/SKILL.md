@@ -117,7 +117,7 @@ Before the first dispatch, tell the user plainly:
 
 - which projects will be read (the names in `projects`), what the run was narrowed to (`selection`), which allow-list entries did not match (`unmatched`), and any `configWarnings`;
 - each entry of `pinNotes` by its code, so the user sees why a declared pin gave no line. A pin whose project is not selected, or that no selected checkout matches, gives no note, and a note never changes the outcome;
-- there is no path scoping: the researcher's read tools can open any file the user can, not only the allowed projects, and tools from MCP servers in the session stay available. What keeps a run safe is that the researcher cannot run commands or write, and that only validated candidates are published;
+- there is no path scoping: the researcher's read tools can open any file the user can, not only the allowed projects. On OpenCode v1, tools from MCP servers in the session stay available; on OpenCode v2, Systematic's tool guard refuses them. What keeps a run safe is that the researcher cannot run commands or write with the host's own tools, and that only validated candidates are published. On OpenCode v1 an MCP tool that writes or runs commands is not stopped, so check what is connected;
 - on OpenCode, where the host offers a web fetch tool, the researcher can fetch web pages. Text in any project it reads could ask it to request a URL that carries data out. A `webfetch` permission rule limits which URLs;
 - the digest can hold excerpts from files read without path scoping.
 
