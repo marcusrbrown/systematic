@@ -1,7 +1,7 @@
 ---
 title: Entry-point scope decides what a plugin bundle can ship
 date: 2026-08-24
-last_updated: 2026-10-29
+last_updated: 2027-01-01
 category: best-practices
 module: claude-code-harness
 problem_type: tooling_decision
@@ -105,7 +105,10 @@ The search bin does need `jsonc-parser`, so it applies the fix above at the depe
 The UMD entry crashes with `Cannot find module './impl/format'` once bundled and run from a
 directory with no `node_modules`; the ESM build has no runtime `require`. The test for this is a
 run of the built bin under real `node` from a foreign directory, with stdin closed and a timeout.
-That run is also the guard that the bin did not pull in `config.ts`, whose UMD copy would crash it.
+That run does not show that the bin left out `config.ts`: the alias in `buildSearchBundle`
+(`scripts/build-claude-code-plugin.ts`) covers every bare `jsonc-parser` import, including the one in
+`config.ts`. The guard for that is the test `bundles the external readers and contains neither config.ts
+nor config-schema.ts` in `tests/unit/claude-code-search.test.ts`, which reads the build metafile.
 
 Two limits to know about:
 
