@@ -250,7 +250,7 @@ describe('Fro Bot workflow contracts', () => {
     expect(checkoutSteps).toContain('fro-bot.yaml:fro-bot')
   })
 
-  test('serializes schedule and dispatch agent runs without cancelling them', () => {
+  test('serializes schedule and dispatch agent runs in one group', () => {
     const { workflow } = readWorkflow()
     const concurrency = asRecord(workflow.concurrency, 'concurrency')
     const group = asString(concurrency.group, 'concurrency.group')
@@ -258,23 +258,26 @@ describe('Fro Bot workflow contracts', () => {
     expect(group).toContain("github.event_name == 'schedule'")
     expect(group).toContain("github.event_name == 'workflow_dispatch'")
     expect(group).toContain("&& 'scheduled-agent'")
-    expect(concurrency['cancel-in-progress']).toBe(false)
   })
 
   describe('concurrency group routing', () => {
     interface GroupEvent {
       readonly name: string
       readonly payload?: Record<string, unknown>
+      readonly runAttempt?: string
     }
 
-    // Evaluates the group expression against a minimal github context. Event
+    // Evaluates a concurrency expression against a minimal github context. Event
     // payload paths resolve to null when absent, as in Actions expressions.
-    function groupFor({ name, payload = {} }: GroupEvent): string {
+    function evaluateConcurrency(
+      key: 'group' | 'cancel-in-progress' | 'queue',
+      { name, payload = {}, runAttempt = '1' }: GroupEvent,
+    ): unknown {
       const { workflow } = readWorkflow()
       const concurrency = asRecord(workflow.concurrency, 'concurrency')
-      const body = asString(concurrency.group, 'concurrency.group')
+      const body = asString(concurrency[key], `concurrency.${key}`)
         .trim()
-        .replace(/^fro-bot-\$\{\{/, '')
+        .replace(/^(?:fro-bot-)?\$\{\{/, '')
         .replace(/\}\}$/, '')
         .replace(/github\.event\.([\w.]+)/g, "ev('$1')")
         .replace(/([=!])=/g, '$1==')
@@ -283,6 +286,7 @@ describe('Fro Bot workflow contracts', () => {
         'ev',
         'contains',
         'endsWith',
+        'format',
         `return (${body});`,
       )
       const lookup = (path: string): unknown =>
@@ -292,14 +296,49 @@ describe('Fro Bot workflow contracts', () => {
             (node, key) => (isRecord(node) ? node[key] : undefined),
             payload,
           ) ?? null
-      const result: unknown = evaluate(
-        { event_name: name, run_id: 987654 },
+      return evaluate(
+        { event_name: name, run_id: 987654, run_attempt: runAttempt },
         lookup,
         (haystack: string, needle: string) => haystack.includes(needle),
         (value: string, suffix: string) => value.endsWith(suffix),
+        (template: string, ...values: unknown[]) =>
+          template.replace(/\{(\d+)\}/g, (_match, index) =>
+            String(values[Number(index)]),
+          ),
       )
-      return `fro-bot-${String(result)}`
     }
+
+    // The whole group as GitHub builds it: the literal text of the YAML
+    // followed by the expression's value.
+    const groupFor = (event: GroupEvent): string => {
+      const { workflow } = readWorkflow()
+      const template = asString(
+        asRecord(workflow.concurrency, 'concurrency').group,
+        'concurrency.group',
+      )
+      const prefix = template.slice(
+        0,
+        template.indexOf(`${EXPRESSION_PREFIX}{{`),
+      )
+      return `${prefix}${String(evaluateConcurrency('group', event))}`
+    }
+    const queueFor = (event: GroupEvent): unknown =>
+      evaluateConcurrency('queue', event)
+    const cancels = (event: GroupEvent): unknown =>
+      evaluateConcurrency('cancel-in-progress', event)
+
+    const pullRequest = (
+      action: string,
+      extra: Record<string, unknown> = {},
+      number = 7,
+    ): GroupEvent => ({
+      name: 'pull_request',
+      payload: {
+        action,
+        pull_request: { number, user: { login: 'marcusrbrown' } },
+        ...extra,
+      },
+    })
 
     const issue = { number: 1658 }
     const mention = '@fro-bot please look'
@@ -362,12 +401,13 @@ describe('Fro Bot workflow contracts', () => {
       ).toBe('fro-bot-1658')
     })
 
-    test('shares the pull request and discussion groups for human events', () => {
+    test('shares the thread group between a review comment mention and a discussion mention', () => {
       expect(
         groupFor({
-          name: 'pull_request',
+          name: 'pull_request_review_comment',
           payload: {
             pull_request: { number: 7, user: { login: 'marcusrbrown' } },
+            comment: { body: mention, user: { login: 'marcusrbrown' } },
           },
         }),
       ).toBe('fro-bot-7')
@@ -388,6 +428,159 @@ describe('Fro Bot workflow contracts', () => {
         'fro-bot-scheduled-agent',
       )
     })
+
+    test('gives every pull request event that reviews its own group per pull request', () => {
+      for (const action of [
+        'opened',
+        'synchronize',
+        'reopened',
+        'ready_for_review',
+      ]) {
+        expect(groupFor(pullRequest(action))).toBe('fro-bot-review-7')
+        expect(groupFor(pullRequest(action, {}, 12))).toBe('fro-bot-review-12')
+      }
+      expect(
+        groupFor(
+          pullRequest('review_requested', {
+            requested_reviewer: { login: 'fro-bot' },
+          }),
+        ),
+      ).toBe('fro-bot-review-7')
+    })
+
+    test('keeps a review request for someone else out of the review group', () => {
+      for (const extra of [
+        { requested_reviewer: { login: 'marcusrbrown' } },
+        { requested_team: { slug: 'maintainers' } },
+      ]) {
+        expect(groupFor(pullRequest('review_requested', extra))).toBe(
+          'fro-bot-987654',
+        )
+      }
+    })
+
+    test('cancels the outdated review on a push', () => {
+      expect(cancels(pullRequest('synchronize'))).toBe(true)
+    })
+
+    test('does not cancel for another pull request action or for a re-run', () => {
+      for (const action of [
+        'opened',
+        'reopened',
+        'ready_for_review',
+        'review_requested',
+      ]) {
+        expect(cancels(pullRequest(action))).toBe(false)
+      }
+      expect(cancels({ ...pullRequest('synchronize'), runAttempt: '2' })).toBe(
+        false,
+      )
+    })
+
+    // A run is cancelled only by a newer run of its own group that cancels. A
+    // push is the one run that cancels, so its group must hold no other kind.
+    test('never lets a push cancel a mention, an issue event, a schedule or a dispatch', () => {
+      const comment = { body: mention, user: { login: 'marcusrbrown' } }
+      const others: readonly GroupEvent[] = [
+        {
+          name: 'issue_comment',
+          payload: { action: 'created', issue: { number: 7 }, comment },
+        },
+        {
+          name: 'pull_request_review_comment',
+          payload: {
+            action: 'created',
+            pull_request: { number: 7, user: { login: 'marcusrbrown' } },
+            comment,
+          },
+        },
+        {
+          name: 'discussion_comment',
+          payload: { action: 'created', discussion: { number: 7 }, comment },
+        },
+        {
+          name: 'issues',
+          payload: {
+            action: 'edited',
+            issue: { number: 7, user: { login: 'marcusrbrown' } },
+          },
+        },
+        { name: 'schedule' },
+        { name: 'workflow_dispatch' },
+      ]
+      for (const event of others) {
+        expect(groupFor(event)).not.toBe(groupFor(pullRequest('synchronize')))
+        expect(cancels(event)).toBe(false)
+        expect(queueFor(event)).toBe('single')
+      }
+    })
+
+    test('gives a re-run a group apart from a fresh push on the same pull request', () => {
+      const rerun = { ...pullRequest('synchronize'), runAttempt: '2' }
+
+      expect(groupFor(rerun)).toBe('fro-bot-987654')
+      expect(groupFor(rerun)).not.toBe(groupFor(pullRequest('synchronize')))
+    })
+
+    interface Run {
+      readonly head: string
+      readonly event: GroupEvent
+    }
+
+    // GitHub's rules for one group, applied by the arriving run: `single` takes
+    // the one waiting slot from whatever holds it, and `max` joins the queue. A
+    // cancelled run keeps the running slot while it winds down, so a push waits
+    // behind it. That the arriving run's `queue` decides in a group that mixes
+    // both is assumed; the documentation does not say.
+    function waiting(arrivals: readonly Run[]): Map<string, string[]> {
+      const groups = new Map<string, string[]>()
+      for (const { head, event } of arrivals) {
+        const group = groupFor(event)
+        const earlier = queueFor(event) === 'max' ? groups.get(group) : []
+        groups.set(group, [...(earlier ?? []), head])
+      }
+      return groups
+    }
+
+    const push = (head: string): Run => ({
+      head,
+      event: pullRequest('synchronize'),
+    })
+    const request = (head: string): Run => ({
+      head,
+      event: pullRequest('review_requested', {
+        requested_reviewer: { login: 'fro-bot' },
+      }),
+    })
+    const rerun = (head: string): Run => ({
+      head,
+      event: { ...pullRequest('synchronize'), runAttempt: '2' },
+    })
+
+    test.each([
+      ['a re-run of the old head', [push('B'), rerun('A')], ['B']],
+      [
+        'a late request for the old head',
+        [push('B'), request('A')],
+        ['B', 'A'],
+      ],
+      [
+        'a late reopen of the old head',
+        [push('B'), { head: 'A', event: pullRequest('reopened') }],
+        ['B', 'A'],
+      ],
+      ['a request for the same head', [push('B'), request('B')], ['B', 'B']],
+      [
+        'a newer push, then a request for its head',
+        [push('B'), push('C'), request('C')],
+        ['C', 'C'],
+      ],
+    ] as const)(
+      'keeps the newest push waiting after %s',
+      (_name, arrivals, heads) => {
+        expect(waiting(arrivals).get('fro-bot-review-7')).toEqual([...heads])
+      },
+    )
   })
 
   test('queues every run that uses the session store on one job group without cancelling', () => {
@@ -1108,6 +1301,46 @@ describe('Fro Bot approval rule (R23)', () => {
       for (const other of ['schedule', 'workflow_dispatch', 'workflow_call']) {
         expect(condition).not.toContain(other)
       }
+    })
+
+    function backstopRuns(result: string, allowed: string): unknown {
+      const body = asString(backstopJob().if, 'backstop if')
+        .replace(/always\(\)/g, 'true')
+        .replace(/needs\.fro-bot\.result/g, 'result')
+        .replace(/needs\.fro-bot\.outputs\.allowed/g, 'allowed')
+        .replace(/github\.event\.issue\.pull_request/g, 'true')
+        .replace(/([=!])=/g, '$1==')
+      return new Function('result', 'allowed', 'github', `return (${body});`)(
+        result,
+        allowed,
+        { event_name: 'pull_request' },
+      )
+    }
+
+    test.each([
+      ['success', 'false', true],
+      ['failure', 'false', true],
+      ['failure', '', true],
+      ['success', 'true', false],
+      ['skipped', '', false],
+      ['cancelled', 'false', true],
+      ['cancelled', 'true', false],
+      ['cancelled', '', false],
+    ])(
+      'with the agent job %s and allowed "%s", runs: %s',
+      (result, allowed, runs) => {
+        expect(backstopRuns(result, allowed)).toBe(runs)
+      },
+    )
+
+    // What makes an empty `allowed` on a cancelled run safe to ignore.
+    test('the approval rule is decided before the agent can run', () => {
+      const names = froBotSteps().map((step) => asRecord(step, 'step').name)
+
+      expect(names.indexOf(APPROVAL_RULE_STEP)).toBeGreaterThanOrEqual(0)
+      expect(names.indexOf(APPROVAL_RULE_STEP)).toBeLessThan(
+        names.indexOf('Run Fro Bot'),
+      )
     })
 
     test('the agent job exposes the approval decision as the job output it reads', () => {
