@@ -1,7 +1,7 @@
 ---
 title: "feat: Let the councillor and seats use other plugins' read tools on OpenCode v2"
 type: feat
-status: active
+status: completed
 date: 2027-01-01
 ---
 
