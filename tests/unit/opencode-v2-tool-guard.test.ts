@@ -932,6 +932,18 @@ describe('the guard over a plan built from the bundled agents', () => {
     expect(allowed('ctx_search')).toEqual([true, true])
   })
 
+  test.each(['deny', 'ask'])(
+    'a councillor %s takes back a category exact allow from both',
+    (setting) => {
+      const allowed = verdicts({
+        categories: { review: { permission: { ctx_search: 'allow' } } },
+        agents: { councillor: { permission: { ctx_search: setting } } },
+      })
+
+      expect(allowed('ctx_search')).toEqual([false, false])
+    },
+  )
+
   test('a category-level shell allow grants nothing', () => {
     const allowed = verdicts({
       categories: { review: { permission: { shell: 'allow' } } },

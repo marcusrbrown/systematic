@@ -175,7 +175,7 @@ On **v1** no grant is needed. A read-only role is offered every tool the deny li
 
 ### Full Code Mode
 
-OpenCode v2 has a setting, `experimental.full_codemode`, that is off by default. With it on, the host moves the file tools into `execute`, and these roles are refused `execute`. So `councillor` and your seats are not offered `grep` or `glob`. Without AFT they cannot search files, and `read` is not offered directly either, though the host still runs a `read` call that a role makes anyway. With AFT installed, `aft_search`, `ast_grep_search`, `aft_outline`, `aft_zoom` and AFT's `read` stay available to them. A `webfetch` that the host would otherwise offer them is gone too. For granted tools, see [Granting a tool](#granting-a-tool).
+OpenCode v2 has a setting, `experimental.full_codemode`, that is off by default. With it on, the host moves the file tools into `execute`, and these roles are refused `execute`. So `councillor` and your seats are not offered `grep` or `glob`. Without AFT or a search tool that you granted and the host offers them directly, they cannot search files, and `read` is not offered directly either, though the host still runs a `read` call that a role makes anyway. With AFT installed, `aft_search`, `ast_grep_search`, `aft_outline`, `aft_zoom` and AFT's `read` stay available to them. A `webfetch` that the host would otherwise offer them is gone too. For granted tools, see [Granting a tool](#granting-a-tool).
 
 To get the file tools back, add this overlay to your user-level `systematic.json`:
 
