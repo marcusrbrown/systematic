@@ -1,8 +1,19 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import type { Plugin } from '@opencode/plugin'
 
-import type { AssetPlan, PlannedAgent } from '../../src/lib/asset-plan.js'
-import { DEFAULT_CONFIG, type SystematicConfig } from '../../src/lib/config.js'
+import {
+  type AssetPlan,
+  buildAssetPlan,
+  type PlannedAgent,
+} from '../../src/lib/asset-plan.js'
+import {
+  DEFAULT_CONFIG,
+  loadConfigWithSources,
+  type SystematicConfig,
+} from '../../src/lib/config.js'
 import { createSafeGuard, type V2Snapshot } from '../../src/lib/opencode-v2.js'
 import {
   buildGuardTable,
@@ -675,28 +686,35 @@ describe('the guard table', () => {
       ).toEqual({ allowed: true })
     })
 
-    test('an allow for a core tool never lets it through', () => {
+    test('an allow for a core tool never lets it through, on a direct call too', () => {
       const table = buildGuardTable(
         snapshotOf(ON, [
           planned('councillor', {
             kind: 'managed',
-            rules: [
-              { permission: 'bash', pattern: '*', setting: 'allow' },
-              { permission: '*', pattern: '*', setting: 'allow' },
-            ],
+            rules: ['bash', 'shell', 'edit', 'write', 'execute', '*'].map(
+              (permission) => ({
+                permission,
+                pattern: '*',
+                setting: 'allow' as const,
+              }),
+            ),
           }),
         ]),
       )
       for (const tool of ['shell', 'edit', 'write', 'execute']) {
-        expect(decideToolCall('councillor', tool, { table }).allowed).toBe(
-          false,
-        )
+        expect(
+          decideToolCall('councillor', tool, {
+            table,
+            hasInfo: true,
+            codemode: false,
+          }).allowed,
+        ).toBe(false)
       }
     })
   })
 
   describe('the hook', () => {
-    test('guards a seat by its name and reads the tool namespace from the event info', async () => {
+    test('guards a seat by its name and reads the namespace, registration info and Code Mode marker from the event', async () => {
       const { ctx, hooks } = createFakeContext()
       await install(
         ctx,
@@ -725,16 +743,28 @@ describe('the guard table', () => {
           info: { options: { namespace: 'github' } },
         }),
       ).not.toThrow()
-      expect(() => hook?.({ agent: 'seat-a', tool: 'github_search' })).toThrow(
-        /github_search/,
-      )
-      expect(() =>
-        hook?.({
-          agent: 'seat-a',
-          tool: 'github_search',
-          info: { options: {} },
-        }),
-      ).toThrow(/github_search/)
+      // With no namespace, a granted tool and an AFT read tool need a direct
+      // call: registration info, and a Code Mode marker that says false.
+      for (const tool of ['github_search', 'aft_outline']) {
+        const call = { agent: 'seat-a', tool }
+        for (const direct of [
+          { info: {}, codemode: false },
+          { info: { options: {} }, codemode: false },
+        ]) {
+          expect(() => hook?.({ ...call, ...direct })).not.toThrow()
+        }
+        for (const other of [
+          {},
+          { codemode: false },
+          { info: 'info', codemode: false },
+          { info: null, codemode: false },
+          { info: {} },
+          { info: {}, codemode: true },
+          { info: {}, codemode: 0 },
+        ]) {
+          expect(() => hook?.({ ...call, ...other })).toThrow(tool)
+        }
+      }
     })
 
     test('refuses a writer role, the explorer and the oracle a dispatch under a permissive session, and lets their write tools run', async () => {
@@ -785,5 +815,117 @@ describe('the guard table', () => {
         hooks[0]?.callback({ agent: 'seat-a', tool: 'shell' }),
       ).toThrow(/shell/)
     })
+  })
+})
+
+describe('the guard over a plan built from the bundled agents', () => {
+  const PACKAGE_ROOT = path.resolve(import.meta.dir, '../..')
+  const SEAT = 'seat-a'
+  const roots: string[] = []
+  const originalHomedir = os.homedir
+  const originalConfigDir = process.env.OPENCODE_CONFIG_DIR
+
+  afterEach(() => {
+    os.homedir = originalHomedir
+    if (originalConfigDir === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = originalConfigDir
+    for (const root of roots.splice(0)) {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  /** Whether the councillor and the seat may each make a direct call to `tool`. */
+  function verdicts(overlay: Record<string, unknown>) {
+    const root = fs.realpathSync(
+      fs.mkdtempSync(path.join(os.tmpdir(), 'tool-guard-plan-')),
+    )
+    roots.push(root)
+    const project = path.join(root, 'project')
+    const home = path.join(root, 'home')
+    const configDir = path.join(root, 'config')
+    for (const dir of [project, home, configDir]) fs.mkdirSync(dir)
+    fs.writeFileSync(
+      path.join(configDir, 'systematic.json'),
+      JSON.stringify({
+        council_seats: { [SEAT]: { model: 'a/b' } },
+        ...overlay,
+      }),
+    )
+    os.homedir = () => home
+    process.env.OPENCODE_CONFIG_DIR = configDir
+
+    const { config, overlays } = loadConfigWithSources(project)
+    const plan = buildAssetPlan({
+      config,
+      overlays,
+      nativeAgentNames: [],
+      directory: project,
+      homeDir: home,
+      opencodeConfigDir: path.join(home, '.config/opencode'),
+      opencodeConfigDirOverride: configDir,
+      bundledSkillsDir: path.join(PACKAGE_ROOT, 'skills'),
+      bundledAgentsDir: path.join(PACKAGE_ROOT, 'agents'),
+      bundledCommandsDir: path.join(PACKAGE_ROOT, 'commands'),
+    })
+    const table = buildGuardTable({
+      ...snapshotOf({}, []),
+      config,
+      plan,
+    })
+    return (tool: string) =>
+      ['councillor', SEAT].map(
+        (agent) =>
+          decideToolCall(agent, tool, {
+            table,
+            hasInfo: true,
+            codemode: false,
+          }).allowed,
+      )
+  }
+
+  test('the bundled rules refuse skill and systematic_skill, and keep the other built-ins', () => {
+    const allowed = verdicts({})
+
+    expect(allowed('skill')).toEqual([false, false])
+    expect(allowed('systematic_skill')).toEqual([false, false])
+    for (const tool of [
+      'read',
+      'grep',
+      'glob',
+      'systematic_search',
+      'aft_outline',
+      'aft_zoom',
+      'aft_search',
+      'ast_grep_search',
+    ]) {
+      expect(allowed(tool), tool).toEqual([true, true])
+    }
+  })
+
+  test('a councillor with a skills list keeps skill, and its seat follows', () => {
+    const allowed = verdicts({
+      agents: { councillor: { skills: ['ce:review'] } },
+    })
+
+    expect(allowed('skill')).toEqual([true, true])
+    expect(allowed('systematic_skill')).toEqual([false, false])
+  })
+
+  test('an exact allow on the category or the councillor grants the tool to both', () => {
+    expect(verdicts({})('ctx_search')).toEqual([false, false])
+    for (const overlay of [
+      { categories: { review: { permission: { ctx_search: 'allow' } } } },
+      { agents: { councillor: { permission: { ctx_search: 'allow' } } } },
+    ]) {
+      expect(verdicts(overlay)('ctx_search')).toEqual([true, true])
+    }
+  })
+
+  test('a category-level shell allow grants nothing', () => {
+    const allowed = verdicts({
+      categories: { review: { permission: { shell: 'allow' } } },
+    })
+
+    expect(allowed('shell')).toEqual([false, false])
   })
 })

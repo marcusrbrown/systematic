@@ -38,7 +38,7 @@ The namespace requirement is also what keeps an overlay from granting the host's
 
 **Denies**
 
-- R6. The guard refuses a built-in tool for `councillor` and the seats when the last rule in the role's planned rules that names the tool denies it for every resource. A rule names a tool when its action equals the tool name or is a pattern that matches it and is not a blanket. A later allow that names the tool, resource-scoped or not, lifts the refusal. "Built-in" means a tool the policy allows without a grant: the base tools and the four AFT tools. `webfetch` keeps its own URL decision.
+- R6. The guard refuses a built-in tool for `councillor` and the seats when the last rule in the role's planned rules that names the tool denies it for every resource. A rule names a tool when its action equals the tool name or is a pattern that matches it and is not a blanket. A later allow or ask that names the tool, resource-scoped or not, lifts the refusal. A later deny of only some resources does not. "Built-in" means a tool the policy allows without a grant: the base tools and the four AFT tools. `webfetch` keeps its own URL decision.
 
 **Unchanged**
 
@@ -288,7 +288,7 @@ Steps 5 to 8 apply only to a tool with no namespace. For the researcher, steps 1
 
 ### U2. Admit built-in and granted plugin tools in the policy
 
-- [ ] U2
+- [x] U2
 
 **Goal:** Change the read-only decision to the order in the design table.
 

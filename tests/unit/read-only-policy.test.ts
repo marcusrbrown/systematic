@@ -625,31 +625,46 @@ describe('decideReadOnlyCall', () => {
       ).toBe(false)
     })
 
-    test('refuses a granted tool that is not namespaced, whatever its name', () => {
+    test('refuses a granted host tool that is not namespaced, on a direct call too', () => {
       for (const tool of ['shell', 'edit', 'write', 'execute', 'subagent']) {
         const verdict = decideReadOnlyCall('oracle', oracle, {
           tool,
+          hasInfo: true,
+          codemode: false,
           rules: [rule(tool, 'allow'), rule('*', 'allow')],
         })
         expect(verdict.allowed).toBe(false)
       }
     })
 
-    test('refuses a granted tool when the host gave no namespace or a malformed one', () => {
-      for (const namespace of [undefined, null, '', 7, {}]) {
-        expect(
-          decideReadOnlyCall('oracle', oracle, { ...call, namespace }).allowed,
-        ).toBe(false)
-      }
-      // A Code Mode server's tool called by name arrives like this, so the
+    test('a granted tool with no namespace runs only on a direct call', () => {
+      const bare = { ...call, namespace: undefined }
+      expect(
+        decideReadOnlyCall('councillor', oracle, {
+          ...bare,
+          hasInfo: true,
+          codemode: false,
+        }),
+      ).toEqual({ allowed: true })
+      // A Code Mode server's tool called by name arrives with no info, so the
       // refusal must not read as if the grant alone were enough.
-      const verdict = decideReadOnlyCall('councillor', oracle, {
-        ...call,
-        namespace: undefined,
-      })
+      const verdict = decideReadOnlyCall('councillor', oracle, bare)
       expect(verdict.allowed ? '' : verdict.message).toContain(
         'that the host offers to it directly',
       )
+    })
+
+    test('refuses a granted tool when the host gave a malformed namespace', () => {
+      for (const namespace of [null, '', 7, {}]) {
+        expect(
+          decideReadOnlyCall('oracle', oracle, {
+            ...call,
+            namespace,
+            hasInfo: true,
+            codemode: false,
+          }).allowed,
+        ).toBe(false)
+      }
     })
 
     test.each([
@@ -698,6 +713,303 @@ describe('decideReadOnlyCall', () => {
           rules: [...granted, rule('github_search', 'deny')],
         }).allowed,
       ).toBe(false)
+    })
+  })
+})
+
+describe('decideReadOnlyCall beyond the base list', () => {
+  const role = { webfetch: true, websearchDenied: false, mcp: true }
+  const researcher = { webfetch: true, websearchDenied: true, mcp: false }
+  const AFT_TOOLS = ['aft_outline', 'aft_zoom', 'aft_search', 'ast_grep_search']
+  const DIRECT = { hasInfo: true, codemode: false }
+  const direct = (tool: string, ...rules: PermissionRuleTriple[]) =>
+    decideReadOnlyCall('councillor', role, { tool, rules, ...DIRECT }).allowed
+
+  test.each(AFT_TOOLS)('lets a role call %s directly with no rules', (tool) => {
+    for (const agent of ['councillor', 'seat-a']) {
+      expect(decideReadOnlyCall(agent, role, { tool, ...DIRECT })).toEqual({
+        allowed: true,
+      })
+    }
+  })
+
+  test('lets a role call a tool granted by its exact name, and refuses it without the grant', () => {
+    expect(direct('ctx_search')).toBe(false)
+    expect(direct('ctx_search', rule('ctx_search', 'allow'))).toBe(true)
+  })
+
+  test.each(['ctx_*', 'ctx_?earch', '?*', '*_*', '*', '**', '* *'])(
+    'a %s allow grants no tool without a namespace',
+    (pattern) => {
+      expect(direct('ctx_search', rule(pattern, 'allow'))).toBe(false)
+    },
+  )
+
+  test('an aft_* allow does not grant aft_safety', () => {
+    expect(direct('aft_safety', rule('aft_*', 'allow'))).toBe(false)
+  })
+
+  const allow = rule('ctx_search', 'allow')
+  test.each([
+    ['an exact deny', [allow, rule('ctx_search', 'deny')]],
+    ['a blanket deny', [allow, rule('*', 'deny')]],
+    ['a pattern deny', [allow, rule('ctx_*', 'deny')]],
+    [
+      'a pattern deny and a pattern allow',
+      [allow, rule('ctx_*', 'deny'), rule('ctx_*', 'allow')],
+    ],
+    ['a narrower deny', [allow, rule('ctx_search', 'deny', 'repo/*')]],
+    ['an ask', [allow, rule('*', 'ask')]],
+  ] as const)(
+    'an exact allow followed by %s grants nothing',
+    (_name, rules) => {
+      expect(direct('ctx_search', ...rules)).toBe(false)
+    },
+  )
+
+  test.each([
+    ['an ask', rule('ctx_search', 'ask')],
+    ['a resource-scoped allow', rule('ctx_search', 'allow', 'repo/*')],
+    ['a deny', rule('ctx_search', 'deny')],
+  ] as const)('%s grants nothing', (_name, only) => {
+    expect(direct('ctx_search', only)).toBe(false)
+  })
+
+  test('an exact allow survives an earlier deny and a later pattern or blanket allow', () => {
+    expect(direct('ctx_search', rule('*', 'deny'), allow)).toBe(true)
+    expect(direct('ctx_search', allow, rule('ctx_*', 'allow'))).toBe(true)
+    expect(direct('ctx_search', allow, rule('*', 'allow'))).toBe(true)
+  })
+
+  test.each([
+    'shell',
+    'bash',
+    'write',
+    'edit',
+    'patch',
+    'apply_patch',
+    'multiedit',
+    'execute',
+    'subagent',
+    'task',
+    'question',
+    'todowrite',
+    'todoread',
+    'websearch',
+    'codesearch',
+    'list',
+    'invalid',
+    'lsp',
+    'plan_enter',
+    'plan_exit',
+    'cd',
+    'classify',
+    'cancel',
+    'handoff',
+    'structured_output',
+    'generate_image',
+    'generate_video',
+    'opencode_session_create',
+    'automation_create',
+    'machine_copy',
+    'browser_tabs_open',
+    'console_watch_watch',
+    'systematic_task_message',
+  ])('an exact allow never grants the reserved name %s', (tool) => {
+    expect(direct(tool, rule(tool, 'allow'))).toBe(false)
+  })
+
+  test('a reserved prefix reserves only names that start with it', () => {
+    for (const tool of ['opencodex_run', 'my_automation_run', 'machinery']) {
+      expect(direct(tool, rule(tool, 'allow'))).toBe(true)
+    }
+  })
+
+  test.each([
+    ['no registration info', { hasInfo: false, codemode: false }],
+    ['the Code Mode marker', { hasInfo: true, codemode: true }],
+    ['neither fact', {}],
+    ['no marker', { hasInfo: true }],
+    ['a marker that is not a boolean', { hasInfo: true, codemode: 'false' }],
+    ['info that is not a boolean', { hasInfo: 'yes', codemode: false }],
+  ])(
+    'refuses a built-in and a granted tool on a call with %s',
+    (_name, facts) => {
+      for (const tool of ['aft_search', 'ctx_search']) {
+        expect(
+          decideReadOnlyCall('councillor', role, {
+            tool,
+            rules: [rule('ctx_search', 'allow')],
+            ...(facts as { hasInfo?: boolean; codemode?: unknown }),
+          }).allowed,
+        ).toBe(false)
+      }
+    },
+  )
+
+  test('a namespaced tool with a built-in name is an MCP tool, granted or refused as one', () => {
+    const call = { tool: 'aft_search', namespace: 'aft', ...DIRECT }
+    expect(decideReadOnlyCall('councillor', role, call).allowed).toBe(false)
+    expect(
+      decideReadOnlyCall('councillor', role, {
+        ...call,
+        rules: [rule('aft_*', 'allow')],
+      }),
+    ).toEqual({ allowed: true })
+  })
+
+  test('an exact allow grants nothing in a host namespace, for a name no list reserves', () => {
+    expect(
+      decideReadOnlyCall('councillor', role, {
+        tool: 'host_widget',
+        namespace: 'browser',
+        rules: [rule('host_widget', 'allow')],
+        ...DIRECT,
+      }).allowed,
+    ).toBe(false)
+  })
+
+  describe('a deny that names a built-in', () => {
+    test('refuses that tool only', () => {
+      const deny = rule('aft_search', 'deny')
+      expect(direct('aft_search', deny)).toBe(false)
+      expect(direct('aft_outline', deny)).toBe(true)
+    })
+
+    test('by pattern refuses all four AFT tools', () => {
+      for (const tool of AFT_TOOLS) {
+        expect(direct(tool, rule('aft_*', 'deny'))).toBe(
+          tool.startsWith('ast_'),
+        )
+      }
+      for (const tool of AFT_TOOLS) {
+        expect(direct(tool, rule('a?t_*', 'deny'))).toBe(false)
+      }
+    })
+
+    test('refuses a base tool', () => {
+      expect(direct('read', rule('read', 'deny'))).toBe(false)
+      expect(direct('grep', rule('read', 'deny'))).toBe(true)
+    })
+
+    test('is not a blanket deny, which removes no built-in', () => {
+      for (const tool of [...READ_ONLY_BASE_TOOLS, ...AFT_TOOLS]) {
+        expect(direct(tool, rule('*', 'deny')), tool).toBe(true)
+        expect(direct(tool, rule('**', 'deny')), tool).toBe(true)
+      }
+    })
+
+    test.each([
+      ['allow', rule('aft_search', 'allow')],
+      ['resource-scoped allow', rule('aft_search', 'allow', 'src/*')],
+      ['pattern allow', rule('aft_*', 'allow')],
+      ['ask', rule('aft_search', 'ask')],
+    ] as const)('is lifted by a later %s that names it', (_name, later) => {
+      expect(direct('aft_search', rule('aft_search', 'deny'), later)).toBe(true)
+    })
+
+    test('is not lifted by a later blanket allow', () => {
+      expect(
+        direct('aft_search', rule('aft_search', 'deny'), rule('*', 'allow')),
+      ).toBe(false)
+    })
+
+    test('is not lifted by a later narrower deny', () => {
+      expect(
+        direct(
+          'aft_search',
+          rule('aft_search', 'deny'),
+          rule('aft_search', 'deny', 'secret/*'),
+        ),
+      ).toBe(false)
+    })
+
+    test('for some resources only leaves the tool callable', () => {
+      expect(direct('read', rule('read', 'deny', '*.env'))).toBe(true)
+    })
+
+    test('followed by an allow per skill leaves skill callable', () => {
+      expect(
+        direct(
+          'skill',
+          rule('skill', 'deny'),
+          rule('skill', 'allow', 'ce:review'),
+        ),
+      ).toBe(true)
+    })
+  })
+
+  describe('the researcher', () => {
+    const call = (tool: string, ...rules: PermissionRuleTriple[]) =>
+      decideReadOnlyCall('connections-researcher', researcher, {
+        tool,
+        rules,
+        ...DIRECT,
+      }).allowed
+
+    test.each(AFT_TOOLS)('is refused %s', (tool) => {
+      expect(call(tool)).toBe(false)
+      expect(call(tool, rule(tool, 'allow'))).toBe(false)
+    })
+
+    test('gets nothing from an exact allow', () => {
+      expect(call('ctx_search', rule('ctx_search', 'allow'))).toBe(false)
+    })
+
+    test('keeps a base tool its rules deny', () => {
+      expect(call('read', rule('read', 'deny'))).toBe(true)
+    })
+  })
+
+  describe('the refusal', () => {
+    const message = (
+      agent: string,
+      policy: typeof role,
+      call: Parameters<typeof decideReadOnlyCall>[2],
+    ) => {
+      const verdict = decideReadOnlyCall(agent, policy, call)
+      return verdict.allowed ? '' : verdict.message
+    }
+
+    test('of the researcher reads as it did, whatever its rules and the namespace', () => {
+      expect(
+        message('connections-researcher', researcher, {
+          tool: 'browser_run',
+          namespace: 'browser',
+          rules: [rule('read', 'deny')],
+        }),
+      ).toBe(
+        'The tool "browser_run" is not available to the read-only connections-researcher agent. It may call only: read, grep, glob, skill, systematic_search, systematic_skill, webfetch.',
+      )
+    })
+
+    test('of a tool in a host namespace says the namespace is reserved', () => {
+      expect(
+        message('councillor', role, {
+          tool: 'browser_run',
+          namespace: 'browser',
+          rules: [rule('browser_run', 'allow')],
+          ...DIRECT,
+        }),
+      ).toContain(
+        'The "browser" namespace is reserved for the host: an MCP server with that name must be renamed to be granted.',
+      )
+    })
+
+    test('names no built-in the rules deny', () => {
+      const text = message('councillor', role, {
+        tool: 'shell',
+        rules: [
+          rule('skill', 'deny'),
+          rule('systematic_skill', 'deny'),
+          rule('aft_*', 'deny'),
+          rule('webfetch', 'deny'),
+        ],
+      })
+      for (const denied of ['skill', 'webfetch', 'aft_outline', 'aft_search']) {
+        expect(text).not.toContain(denied)
+      }
+      expect(text).toContain('ast_grep_search')
     })
   })
 })

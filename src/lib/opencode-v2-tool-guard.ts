@@ -18,8 +18,8 @@ import {
  *
  * A v2 agent's own `permission:` rules are evaluated before a session's rules,
  * so a session-level allow lifts them, and `execute` (Code Mode) reaches
- * host-native tools no frontmatter key can name. This guard does not use rules.
- * It registers one `execute.before` hook. The host triggers that hook for every
+ * host-native tools no frontmatter key can name. This guard does not depend on
+ * the host's rules. It registers one `execute.before` hook. The host triggers that hook for every
  * tool call a session makes, before the call is looked up or run: a call the
  * model makes directly, a call to a tool the agent was never offered, and each
  * call made from inside Code Mode, which arrives under the host-native tool
@@ -28,10 +28,11 @@ import {
  * tool's error, leaving the session running.
  *
  * The rule is an allowlist keyed on the agent's name. A listed agent may call
- * only the tools its policy in `read-only-policy.ts` names (the base tools,
- * `webfetch`, and an MCP tool the operator granted the
- * agent in its planned permission rules); anything else, including a tool this
- * code has never heard of, is refused. Every other agent is left alone. The
+ * only what `read-only-policy.ts` admits under its policy, read with the
+ * agent's planned Systematic rules and what the event says of the call: the
+ * tool's registration info (`event.info`), its namespace and the Code Mode
+ * marker (`event.codemode`). Anything else, including a tool nothing there
+ * admits, is refused. Every other agent is left alone. The
  * listed agents are the researcher and the roles and seats the plan emits. An
  * agent of a bundled name that another plugin defined first is not one the
  * plan created: the agent transform records it, and the hook leaves it alone.
@@ -117,7 +118,7 @@ export type GuardEntry =
   | {
       readonly kind: 'read-only'
       readonly policy: ReadOnlyPolicy
-      /** The agent's planned rules, read for the MCP and web fetch checks. */
+      /** The agent's planned rules: grants, and denies of what it may call. */
       readonly rules: readonly PermissionRuleTriple[]
     }
   | {
@@ -199,6 +200,10 @@ export interface DecideOptions {
   readonly table?: GuardTable
   /** The host's namespace for the tool, when it has one. */
   readonly namespace?: unknown
+  /** The event carries the tool's registration info. */
+  readonly hasInfo?: boolean
+  /** The host's Code Mode marker. */
+  readonly codemode?: unknown
   /** The call's arguments, read for a fetch's URL. */
   readonly input?: unknown
 }
@@ -223,6 +228,8 @@ export function decideToolCall(
   return decideReadOnlyCall(agent, entry.policy, {
     tool,
     namespace: options.namespace,
+    hasInfo: options.hasInfo,
+    codemode: options.codemode,
     input: options.input,
     rules: entry.rules,
   })
@@ -232,6 +239,7 @@ interface ToolCallEvent {
   readonly agent?: unknown
   readonly tool?: unknown
   readonly info?: unknown
+  readonly codemode?: unknown
   readonly input?: unknown
 }
 
@@ -260,6 +268,8 @@ function refuseOutsideAllowlist(
     const verdict = decideToolCall(event.agent, event.tool, {
       table,
       namespace: namespaceOf(event),
+      hasInfo: typeof event.info === 'object' && event.info !== null,
+      codemode: event.codemode,
       input: event.input,
     })
     if (!verdict.allowed) throw new Error(verdict.message)
