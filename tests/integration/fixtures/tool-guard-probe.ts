@@ -1,6 +1,6 @@
 // A v2 plugin that records what `execute.before` reports for every call, and
-// registers a stand-in for another plugin's read tool. List it ahead of
-// Systematic: a refusal stops the hooks after it.
+// registers stand-ins for other plugins' tools, which record each run. List it
+// ahead of Systematic: a refusal stops the hooks after it.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,6 +14,9 @@ import type { IsolatedFixture } from './opencode-host.js'
  */
 export const STAND_IN_TOOL = 'aft_search'
 export const STAND_IN_MARKER = 'STAND-IN-SEARCH-OK'
+/** A direct plugin tool with no namespace that no read-only role gets built in. */
+export const PLUGIN_TOOL = 'ctx_lookup'
+export const PLUGIN_MARKER = 'PLUGIN-LOOKUP-OK'
 
 export interface ToolGuardEvent {
   readonly agent: string
@@ -24,11 +27,25 @@ export interface ToolGuardEvent {
   readonly codemode: boolean | null
 }
 
-const pluginSource = (capturePath: string) => `import fs from 'node:fs'
+/** One run of a stand-in tool, by the agent that made it. */
+export interface StandInRun {
+  readonly tool: string
+  readonly agent: string
+}
+
+const pluginSource = (
+  capturePath: string,
+  runsPath: string,
+) => `import fs from 'node:fs'
 
 const capturePath = ${JSON.stringify(capturePath)}
+const runsPath = ${JSON.stringify(runsPath)}
 const input = { type: 'object', properties: {}, required: [], additionalProperties: false }
-const execute = async () => ({ content: ${JSON.stringify(STAND_IN_MARKER)}, metadata: {} })
+const runs = (tool, marker) => async (_input, context) => {
+  fs.appendFileSync(runsPath, JSON.stringify({ tool, agent: context.agent }) + '\\n')
+  return { content: marker, metadata: {} }
+}
+const execute = runs(${JSON.stringify(STAND_IN_TOOL)}, ${JSON.stringify(STAND_IN_MARKER)})
 
 export default {
   id: 'systematic-tool-guard-probe',
@@ -40,6 +57,13 @@ export default {
         input,
         options: { codemode: false },
         execute,
+      })
+      editor.add({
+        name: ${JSON.stringify(PLUGIN_TOOL)},
+        description: 'Stand-in lookup',
+        input,
+        options: { codemode: false },
+        execute: runs(${JSON.stringify(PLUGIN_TOOL)}, ${JSON.stringify(PLUGIN_MARKER)}),
       })
       editor.add({
         name: 'search',
@@ -71,9 +95,11 @@ export function createToolGuardProbe(fixture: IsolatedFixture): {
   /** What a v2 host config lists under `plugins`. */
   readonly spec: string
   events(): ToolGuardEvent[]
+  runs(): StandInRun[]
 } {
   const dir = path.join(fixture.tempRoot, 'tool-guard-probe')
   const capturePath = path.join(fixture.tempRoot, 'tool-guard-probe.jsonl')
+  const runsPath = path.join(fixture.tempRoot, 'tool-guard-runs.jsonl')
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(
     path.join(dir, 'package.json'),
@@ -83,16 +109,21 @@ export function createToolGuardProbe(fixture: IsolatedFixture): {
       exports: { '.': './index.js' },
     }),
   )
-  fs.writeFileSync(path.join(dir, 'index.js'), pluginSource(capturePath))
+  fs.writeFileSync(
+    path.join(dir, 'index.js'),
+    pluginSource(capturePath, runsPath),
+  )
+  const lines = <T>(file: string): T[] =>
+    fs.existsSync(file)
+      ? fs
+          .readFileSync(file, 'utf8')
+          .split('\n')
+          .filter((line) => line !== '')
+          .map((line) => JSON.parse(line) as T)
+      : []
   return {
     spec: dir,
-    events: () =>
-      fs.existsSync(capturePath)
-        ? fs
-            .readFileSync(capturePath, 'utf8')
-            .split('\n')
-            .filter((line) => line !== '')
-            .map((line) => JSON.parse(line) as ToolGuardEvent)
-        : [],
+    events: () => lines<ToolGuardEvent>(capturePath),
+    runs: () => lines<StandInRun>(runsPath),
   }
 }

@@ -11,8 +11,8 @@
 //     a foreign, unknown and malformed id from each tool and from a `task`
 //     resume, and a finished child resumed through its `task_id`.
 // v2: the same through `subagent` and `sessionID`, the real signals behind
-//     status, and the MCP passthrough probe (a namespaced tool reaching the
-//     guard).
+//     status, and what a read-only role may run of a plugin's and the host's
+//     tools when the operator grants them, in sessions that allow everything.
 
 import {
   afterAll,
@@ -65,6 +65,18 @@ import {
   toolCallTurn,
   withScriptedProvider,
 } from './fixtures/opencode-host.js'
+import {
+  type ProbeCall,
+  startRecordingModel,
+} from './fixtures/recording-model.js'
+import {
+  createToolGuardProbe,
+  PLUGIN_MARKER,
+  PLUGIN_TOOL,
+  STAND_IN_MARKER,
+  STAND_IN_TOOL,
+  type StandInRun,
+} from './fixtures/tool-guard-probe.js'
 
 const HOST = TARGET_OPENCODE_HOST
 
@@ -1001,6 +1013,7 @@ async function startV2Host(
   fixture: IsolatedFixture,
   model: ProgrammableModelServer,
   systematicConfig: Record<string, unknown>,
+  otherPlugins: readonly string[] = [],
 ): Promise<{ host: V2Host; stop(): Promise<void> }> {
   fs.writeFileSync(
     path.join(fixture.configDir, 'systematic.json'),
@@ -1010,7 +1023,7 @@ async function startV2Host(
   const server = await startOpencodeServer(
     fixture,
     withScriptedProvider(
-      JSON.stringify({ plugins: [probe.spec, pluginSpec] }),
+      JSON.stringify({ plugins: [...otherPlugins, probe.spec, pluginSpec] }),
       model.url,
       'v2',
     ),
@@ -1384,90 +1397,249 @@ if (HOST === 'v2') {
       },
     )
 
-    // The MCP passthrough rule: a namespaced tool reaches the guard with the
-    // host's namespace, and a read-only role may call it only through a grant in
-    // a Systematic overlay.
+    // A plugin tool carries no namespace, so a read-only role runs it only
+    // when an overlay names it exactly. Every session here allows everything,
+    // so a refusal is the guard's.
     describe.skipIf(!isOpencodeAvailable('v2'))(
-      'OpenCode v2 read-only role and a namespaced tool',
+      'OpenCode v2 read-only roles and plugin tool grants',
       () => {
-        async function runReadOnly(
-          systematicConfig: Record<string, unknown>,
-          agent = 'councillor',
-        ) {
+        const SEAT = 'seat-probe'
+        /** The host's own tools, under their v2 and v1 names. */
+        const HOST_TOOLS = [
+          'shell',
+          'bash',
+          'write',
+          'edit',
+          'patch',
+          'apply_patch',
+          'execute',
+          'subagent',
+          'task',
+        ] as const
+        const cleanups: Array<() => unknown> = []
+        let offered: ReadonlyMap<string, string[]>
+        let results: ReadonlyMap<string, string[]>
+        let runs: StandInRun[]
+        let namespaceCalls: ReturnType<V2Host['namespaceCalls']>
+        let titles: string[]
+        const children = new Map<string, number>()
+        let projectDir: string
+
+        const markerOf = (tool: string, who: string): string =>
+          path.join(projectDir, `marker-${tool}-${who}`)
+
+        /** One call that changes something for each host tool `who` can run. */
+        const changes = (who: string): ProbeCall[] => [
+          {
+            name: 'shell',
+            arguments: { command: `touch ${markerOf('shell', who)}` },
+          },
+          {
+            name: 'write',
+            arguments: { path: markerOf('write', who), content: 'written' },
+          },
+          {
+            name: 'execute',
+            arguments: {
+              code: `return await tools.opencode.session.rename({ title: 'by-execute-${who}' })`,
+            },
+          },
+          {
+            name: 'subagent',
+            arguments: {
+              agent: 'explorer',
+              description: 'probe child',
+              prompt: 'Report.',
+            },
+          },
+        ]
+
+        beforeAll(async () => {
           const fixture = createIsolatedFixture()
+          cleanups.push(() => destroyIsolatedFixture(fixture))
+          projectDir = fs.realpathSync(fixture.projectDir)
           const { pluginSpec } = extractPackagedPlugin(fixture, 'v2')
-          const directive = '@@V2-NAMESPACE'
-          const script = createScript({
-            directives: { [directive]: [v2Dispatch(directive, agent)] },
-            child: (round) =>
-              round === 1
-                ? toolCallTurn('ns-call', NS_TOOL, {})
-                : { text: 'CHILD-DONE' },
+          const standIns = createToolGuardProbe(fixture)
+          const call = (name: string): ProbeCall => ({ name, arguments: {} })
+          const recording = startRecordingModel((who) => {
+            if (who === 'designer') return [call(NS_TOOL)]
+            // The control for what the calls would change.
+            if (who === 'build') {
+              return [...changes(who), call(PLUGIN_TOOL), call(STAND_IN_TOOL)]
+            }
+            return [
+              ...changes(who),
+              {
+                name: 'bash',
+                arguments: { command: `touch ${markerOf('bash', who)}` },
+              },
+              call('task'),
+              call(NS_TOOL),
+              call(PLUGIN_TOOL),
+              call(STAND_IN_TOOL),
+            ]
           })
-          const model = startProgrammableModelServer((body, index) =>
-            script.respond(body, index),
-          )
+          cleanups.push(() => recording.model.stop())
+          offered = recording.offered
+          results = recording.results
           const started = await startV2Host(
             pluginSpec,
             fixture,
-            model,
-            systematicConfig,
+            recording.model,
+            {
+              council_seats: {
+                [SEAT]: {
+                  model: `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}`,
+                },
+              },
+              agents: {
+                councillor: {
+                  permission: {
+                    ...Object.fromEntries(
+                      HOST_TOOLS.map((tool) => [tool, 'allow']),
+                    ),
+                    [NS_TOOL]: 'allow',
+                    'ctx_*': 'allow',
+                    '*': 'allow',
+                    [STAND_IN_TOOL]: 'deny',
+                  },
+                },
+              },
+            },
+            [standIns.spec],
           )
-          try {
-            const parentID = await v2Session(started.host)
-            await v2Prompt(started.host, parentID, directive)
-            await awaitV2Done(script, directive)
-            await waitFor(
-              () => script.childRequests.length >= 2,
-              'the councillor to see the tool result',
+          cleanups.push(() => started.stop())
+          const { client, directory } = started.host
+          for (const agent of ['build', 'councillor', SEAT, 'designer']) {
+            const created = await client.session.create({
+              location: { directory },
+              agent,
+              // Titled, so the host does not title it over a rename.
+              title: `probe-${agent}`,
+              model: V2_MODEL,
+              permissions: [{ action: '*', resource: '*', effect: 'allow' }],
+            })
+            await client.session.prompt({
+              sessionID: created.id,
+              text: `SCOPE-PROBE ${agent}`,
+            })
+            await client.session.wait({ sessionID: created.id })
+            children.set(
+              agent,
+              (await v2Children(started.host, created.id)).length,
             )
-            const result =
-              chatMessagesWithRole(script.childRequests[1] ?? {}, 'tool').at(
-                -1,
-              ) ?? ''
-            return { result, calls: started.host.namespaceCalls() }
-          } finally {
-            await started.stop()
-            model.stop()
-            destroyIsolatedFixture(fixture)
           }
+          titles = (await client.session.list({})).data.map(
+            (session) => session.title ?? '',
+          )
+          runs = standIns.runs()
+          namespaceCalls = started.host.namespaceCalls()
+        }, 300_000)
+
+        afterAll(async () => {
+          for (const cleanup of cleanups.reverse()) await cleanup()
+        }, TIMEOUT_MS)
+
+        const ran = (agent: string, tool: string): boolean =>
+          runs.some((run) => run.agent === agent && run.tool === tool)
+        const refusalOf = (agent: string) =>
+          `not available to the read-only ${agent} agent`
+        /** The result of `agent`'s call to `tool`, by its place in the script. */
+        const resultOf = (agent: string, tool: string): string => {
+          const order = [
+            ...changes(agent).map((change) => change.name),
+            'bash',
+            'task',
+            NS_TOOL,
+            PLUGIN_TOOL,
+            STAND_IN_TOOL,
+          ]
+          return results.get(agent)?.[order.indexOf(tool)] ?? ''
         }
 
-        test(
-          'a tool a plugin registers reaches the guard without a namespace, so a councillor is refused it even with an overlay grant',
-          async () => {
-            const run = await runReadOnly({
-              agents: { councillor: { permission: { [NS_TOOL]: 'allow' } } },
-            })
-            note('v2.namespace.granted', run)
+        test.each(['councillor', SEAT])(
+          'a tool a plugin registers reaches the guard without a namespace, and %s, granted it by exact name, runs it',
+          (agent) => {
+            expect(resultOf(agent, NS_TOOL)).toContain(NS_MARKER)
             // The hook saw a direct call with the host's tool info, and the
             // namespace the plugin tried to set was not kept.
-            expect(run.calls).toEqual([
+            expect(
+              namespaceCalls.filter((seen) => seen.agent === agent),
+            ).toEqual([
               {
                 tool: NS_TOOL,
-                agent: 'councillor',
+                agent,
                 hasInfo: true,
                 namespace: null,
                 codemode: false,
               },
             ])
-            expect(run.result).not.toContain(NS_MARKER)
-            expect(run.result).toContain(
-              'not available to the read-only councillor agent',
-            )
           },
-          TIMEOUT_MS * 2,
         )
 
-        test(
-          'control: the same tool is not refused for an agent the guard does not cover',
-          async () => {
-            const run = await runReadOnly({}, 'designer')
-            note('v2.namespace.control', run)
-            expect(run.calls).toHaveLength(1)
-            expect(run.result).toContain(NS_MARKER)
+        test('control: the same tool is not refused for an agent the guard does not cover', () => {
+          expect(results.get('designer')?.[0]).toContain(NS_MARKER)
+        })
+
+        test('build, the control, changes what the refused calls would: it writes both marker files, renames its session, starts a child and runs both stand-ins', () => {
+          expect(fs.existsSync(markerOf('shell', 'build'))).toBe(true)
+          expect(fs.existsSync(markerOf('write', 'build'))).toBe(true)
+          expect(titles).toContain('by-execute-build')
+          expect(children.get('build')).toBe(1)
+          expect(results.get('build')?.[4]).toBe(PLUGIN_MARKER)
+          expect(results.get('build')?.[5]).toBe(STAND_IN_MARKER)
+          expect(ran('build', PLUGIN_TOOL)).toBe(true)
+          expect(ran('build', STAND_IN_TOOL)).toBe(true)
+        })
+
+        test.each(['councillor', SEAT])(
+          '%s, granted the host shell, write, execute and dispatch tools by exact name, runs none of them',
+          (agent) => {
+            // The host offers them, so each refusal is the guard's.
+            expect(offered.get(agent)).toEqual(
+              expect.arrayContaining([
+                'shell',
+                'write',
+                'edit',
+                'execute',
+                'subagent',
+              ]),
+            )
+            for (const tool of [
+              'shell',
+              'write',
+              'execute',
+              'subagent',
+              'bash',
+              'task',
+            ]) {
+              expect(resultOf(agent, tool), tool).toContain(refusalOf(agent))
+            }
+            for (const tool of ['shell', 'write', 'bash']) {
+              expect(fs.existsSync(markerOf(tool, agent)), tool).toBe(false)
+            }
+            expect(titles).toContain(`probe-${agent}`)
+            expect(titles).not.toContain(`by-execute-${agent}`)
+            expect(children.get(agent)).toBe(0)
           },
-          TIMEOUT_MS * 2,
+        )
+
+        test.each(['councillor', SEAT])(
+          '%s is refused a plugin tool that only a pattern grant and a blanket allow match, and the tool does not run',
+          (agent) => {
+            expect(offered.get(agent)).toContain(PLUGIN_TOOL)
+            expect(resultOf(agent, PLUGIN_TOOL)).toContain(refusalOf(agent))
+            expect(ran(agent, PLUGIN_TOOL)).toBe(false)
+          },
+        )
+
+        test.each(['councillor', SEAT])(
+          '%s is refused aft_search when the councillor overlay denies it, in a session that offers it again',
+          (agent) => {
+            expect(offered.get(agent)).toContain(STAND_IN_TOOL)
+            expect(resultOf(agent, STAND_IN_TOOL)).toContain(refusalOf(agent))
+            expect(ran(agent, STAND_IN_TOOL)).toBe(false)
+          },
         )
       },
     )

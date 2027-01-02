@@ -344,7 +344,7 @@ Steps 5 to 8 apply only to a tool with no namespace. For the researcher, steps 1
 
 ### U3. Prove the new rules on real hosts
 
-- [ ] U3
+- [x] U3
 
 **Goal:** Show on the pin and the floor that the guard admits and refuses as R1 to R7 say, under a session that allows everything.
 
