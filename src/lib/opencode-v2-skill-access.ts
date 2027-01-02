@@ -4,6 +4,7 @@ import type { Plugin } from '@opencode/plugin'
 import { diagnosticNotice } from './diagnostics.js'
 import type { V2Installer } from './opencode-v2.js'
 import { bundledSkillsDirOf } from './opencode-v2-skills.js'
+import { AFT_READ_TOOLS } from './read-only-policy.js'
 
 /**
  * OpenCode v2 read access to the plugin's own packaged skills.
@@ -47,10 +48,7 @@ export const READ_CLASS_TOOLS: ReadonlySet<string> = new Set([
   'read',
   'grep',
   'glob',
-  'aft_outline',
-  'aft_zoom',
-  'aft_search',
-  'ast_grep_search',
+  ...AFT_READ_TOOLS,
 ])
 
 /** The `realpath` the predicate uses; tests inject another. */

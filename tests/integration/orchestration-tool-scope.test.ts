@@ -21,14 +21,18 @@
 // tools to `councillor` in a Systematic overlay: one server left in Code Mode and
 // one with `codemode: false`, which shows which grant a read-only role can use,
 // and a second `codemode: false` server with no grant, which it may not use.
+// A probe plugin ahead of Systematic records what the tool guard's hook is
+// given for those calls, for a stand-in plugin tool and for two host tools.
+// The same host then runs each read-only role, the researcher included, under a
+// session that allows everything, and the stand-ins' run log and the servers'
+// call logs show what ran.
 //
-// A third v2 host denies `councillor` `execute`, which makes the host offer its
-// own Code Mode tools directly, and grants it some of them. It shows that the
-// guard refuses them: the session list holds no session they made or renamed.
+// A third v2 host denies `councillor` `execute`, which makes the host offer
+// Code Mode tools directly, and grants it a server's tool and some of the host's
+// own. The server's call log shows the first runs; the session list holds no
+// session the others made or renamed.
 //
-// What this does not show: a live model's choices, or what a session-level
-// permission rule does (a session allow is evaluated after an agent's rules and
-// lifts them; the v2 tool guard is the second layer for the writers).
+// What this does not show: a live model's choices.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
@@ -42,8 +46,6 @@ import {
 import { CHILD_CONTROL_TOOL_NAMES } from '../../src/lib/orchestrator.js'
 import { MCP_FIXTURE_SERVER } from './fixtures/mcp-instructions-server.js'
 import {
-  chatMessagesWithRole,
-  chatToolNames,
   cleanupPackedTarball,
   createIsolatedFixture,
   createOpencodeV2Client,
@@ -58,11 +60,23 @@ import {
   SCRIPTED_MODEL_ID,
   SCRIPTED_PROVIDER_ID,
   startOpencodeServer,
-  startProgrammableModelServer,
   TARGET_OPENCODE_HOST,
   TIMEOUT_MS,
+  V2_HOST_HAS_SESSION_CREATE,
   withScriptedProvider,
 } from './fixtures/opencode-host.js'
+import {
+  type ProbeCall,
+  startRecordingModel,
+} from './fixtures/recording-model.js'
+import {
+  createToolGuardProbe,
+  PLUGIN_TOOL,
+  STAND_IN_MARKER,
+  STAND_IN_TOOL,
+  type StandInRun,
+  type ToolGuardEvent,
+} from './fixtures/tool-guard-probe.js'
 
 const HOST = TARGET_OPENCODE_HOST
 
@@ -81,6 +95,11 @@ const HOST_HAS_WEBFETCH =
   Bun.semver.order(resolveTargetOpencodePin(HOST), [2, 7, 0].join('.')) < 0
 
 const SEAT = 'seat-probe'
+const RESEARCHER = 'connections-researcher'
+/** Session rules that lift every deny an agent's own rules make. */
+const ALLOW_EVERYTHING = [
+  { action: '*', resource: '*', effect: 'allow' },
+] as const
 const SEAT_CONFIG = {
   council_seats: {
     [SEAT]: { model: `${SCRIPTED_PROVIDER_ID}/${SCRIPTED_MODEL_ID}` },
@@ -114,8 +133,6 @@ const READ_ONLY: readonly string[] = [
 /** Agents that keep them: the orchestrator, and a host agent Systematic does not own. */
 const KEEPS = ['orchestrator', 'build'] as const
 
-const PROBE_MARKER = /SCOPE-PROBE ([\w-]+)/
-
 const MCP_FIXTURE_PATH = path.resolve(
   import.meta.dir,
   'fixtures/mcp-instructions-server.ts',
@@ -130,39 +147,6 @@ const UNGRANTED_SERVER = 'sketchungranted'
 const CODE_MODE_TOOL = `${CODE_MODE_SERVER}_probe`
 const DIRECT_TOOL = `${DIRECT_SERVER}_probe`
 const UNGRANTED_TOOL = `${UNGRANTED_SERVER}_probe`
-
-interface Call {
-  name: string
-  arguments: Record<string, unknown>
-}
-
-/**
- * The scripted model: records the first tool list per probed agent, makes the
- * calls `callsFor` names for it, one a turn, keeps their results, then answers
- * `OK`.
- */
-function startRecordingModel(
-  callsFor: (agent: string) => readonly Call[] = () => [],
-) {
-  const offered = new Map<string, string[]>()
-  const results = new Map<string, string[]>()
-  const model = startProgrammableModelServer((body) => {
-    const who = PROBE_MARKER.exec(
-      chatMessagesWithRole(body, 'user').join('\n'),
-    )?.[1]
-    const tools = chatToolNames(body)
-    // A request that offers no tools is the session title.
-    if (who === undefined || tools.length === 0) return { text: 'OK' }
-    if (!offered.has(who)) offered.set(who, tools.sort())
-    const answered = chatMessagesWithRole(body, 'tool')
-    results.set(who, answered)
-    const call = callsFor(who)[answered.length]
-    return call === undefined
-      ? { text: 'OK' }
-      : { toolCalls: [{ id: `scope-${who}-${answered.length}`, ...call }] }
-  })
-  return { model, offered, results }
-}
 
 async function probeAll(
   probe: (agent: string) => Promise<void>,
@@ -377,13 +361,13 @@ if (HOST === 'v2') {
         })
         const urlOf = (agent: string) =>
           `http://127.0.0.1:${pages.port}/${agent}`
-        const script = (agent: string): Call => ({
+        const script = (agent: string): ProbeCall => ({
           name: 'execute',
           arguments: {
             code: `return await (await fetch(${JSON.stringify(urlOf(agent))})).text()`,
           },
         })
-        const webfetch = (agent: string): Call => ({
+        const webfetch = (agent: string): ProbeCall => ({
           name: 'webfetch',
           arguments: { url: urlOf(agent) },
         })
@@ -486,6 +470,9 @@ if (HOST === 'v2') {
       const cleanups: Array<() => unknown> = []
       let offered: ReadonlyMap<string, string[]>
       let results: ReadonlyMap<string, string[]>
+      let guardEvents: ToolGuardEvent[]
+      /** The stand-in runs of the sessions that allow everything. */
+      let openRuns: StandInRun[]
       /** The calls each server received while that role ran. */
       const received = new Map<
         string,
@@ -508,28 +495,47 @@ if (HOST === 'v2') {
           type: 'local',
           command: [process.execPath, MCP_FIXTURE_PATH, log],
         })
-        const recording = startRecordingModel((who) =>
-          // The control runs the Code Mode tool the one way the host offers
-          // it; each role calls all three tools by name.
-          who.startsWith('mcp-ready')
-            ? [
-                {
-                  name: 'execute',
-                  arguments: {
-                    code: `return await tools.${CODE_MODE_SERVER}.probe({})`,
-                  },
+        const call = (name: string): ProbeCall => ({ name, arguments: {} })
+        const recording = startRecordingModel((who) => {
+          // The control runs the Code Mode tool the one way the host offers it.
+          if (who.startsWith('mcp-ready')) {
+            return [
+              {
+                name: 'execute',
+                arguments: {
+                  code: `return await tools.${CODE_MODE_SERVER}.probe({})`,
                 },
-              ]
-            : [
-                { name: CODE_MODE_TOOL, arguments: {} },
-                { name: DIRECT_TOOL, arguments: {} },
-                { name: UNGRANTED_TOOL, arguments: {} },
-              ],
-        )
+              },
+            ]
+          }
+          // Under a session that allows everything.
+          if (who === `open-${RESEARCHER}`) {
+            return [DIRECT_TOOL, STAND_IN_TOOL, PLUGIN_TOOL].map(call)
+          }
+          if (who.startsWith('open-')) {
+            return [
+              CODE_MODE_TOOL,
+              DIRECT_TOOL,
+              STAND_IN_TOOL,
+              PLUGIN_TOOL,
+            ].map(call)
+          }
+          // Each role calls all three MCP tools by name, then the stand-in and
+          // two host tools.
+          return [
+            call(CODE_MODE_TOOL),
+            call(DIRECT_TOOL),
+            call(UNGRANTED_TOOL),
+            call(STAND_IN_TOOL),
+            { name: 'read', arguments: { path: 'package.json' } },
+            { name: 'shell', arguments: { command: 'true' } },
+          ]
+        })
         cleanups.push(() => recording.model.stop())
         offered = recording.offered
         results = recording.results
         const { pluginSpec } = extractPackagedPlugin(fixture, 'v2')
+        const probe = createToolGuardProbe(fixture)
         fs.writeFileSync(
           path.join(fixture.configDir, 'systematic.json'),
           JSON.stringify({
@@ -541,6 +547,14 @@ if (HOST === 'v2') {
                   [DIRECT_TOOL]: 'allow',
                 },
               },
+              // No grant reaches the researcher.
+              [RESEARCHER]: {
+                permission: {
+                  [DIRECT_TOOL]: 'allow',
+                  [STAND_IN_TOOL]: 'allow',
+                  [PLUGIN_TOOL]: 'allow',
+                },
+              },
             },
           }),
         )
@@ -548,7 +562,8 @@ if (HOST === 'v2') {
           fixture,
           withScriptedProvider(
             JSON.stringify({
-              plugins: [pluginSpec],
+              // The probe is first: a refusal stops the hooks after it.
+              plugins: [probe.spec, pluginSpec],
               mcp: {
                 [CODE_MODE_SERVER]: server(codeModeLog),
                 [DIRECT_SERVER]: { ...server(directLog), codemode: false },
@@ -568,11 +583,18 @@ if (HOST === 'v2') {
         const client = await createOpencodeV2Client(host)
         const location = { directory: fixture.projectDir }
         await client.provider.list({ location })
-        const run = async (agent: string, who: string): Promise<void> => {
+        const run = async (
+          agent: string,
+          who: string,
+          permissions?: typeof ALLOW_EVERYTHING,
+        ): Promise<void> => {
           const created = await client.session.create({
             location,
             agent,
             model: { providerID: SCRIPTED_PROVIDER_ID, id: SCRIPTED_MODEL_ID },
+            ...(permissions !== undefined && {
+              permissions: [...permissions],
+            }),
           })
           await client.session.prompt({
             sessionID: created.id,
@@ -594,17 +616,32 @@ if (HOST === 'v2') {
           if (!ready) await Bun.sleep(500)
         }
         if (!ready) throw new Error('the MCP fixture servers never answered')
-        for (const agent of ['councillor', SEAT]) {
+        // What an unrestricted agent is offered, for reading a run's log.
+        console.log(
+          `TOOL_GUARD_PROBE offered.build ${JSON.stringify([...offered.entries()].findLast(([who]) => who.startsWith('mcp-ready'))?.[1])}`,
+        )
+        const probeRole = async (
+          agent: string,
+          who: string,
+          permissions?: typeof ALLOW_EVERYTHING,
+        ): Promise<void> => {
           fs.writeFileSync(codeModeLog, '')
           fs.writeFileSync(directLog, '')
           fs.writeFileSync(ungrantedLog, '')
-          await run(agent, agent)
-          received.set(agent, {
+          await run(agent, who, permissions)
+          received.set(who, {
             codeMode: callsIn(codeModeLog),
             direct: callsIn(directLog),
             ungranted: callsIn(ungrantedLog),
           })
         }
+        for (const agent of ['councillor', SEAT]) await probeRole(agent, agent)
+        guardEvents = probe.events()
+        const before = probe.runs().length
+        for (const agent of ['councillor', SEAT, RESEARCHER]) {
+          await probeRole(agent, `open-${agent}`, ALLOW_EVERYTHING)
+        }
+        openRuns = probe.runs().slice(before)
       }, 300_000)
 
       afterAll(async () => {
@@ -642,6 +679,136 @@ if (HOST === 'v2') {
           expect(received.get(agent)?.ungranted).toBe(0)
         },
       )
+
+      /** What the guard's hook was given for `agent`'s calls to `tool`. */
+      const given = (agent: string, tool: string) =>
+        guardEvents
+          .filter((event) => event.agent === agent && event.tool === tool)
+          .map(({ hasInfo, hasNamespace, namespace, codemode }) => ({
+            hasInfo,
+            hasNamespace,
+            namespace,
+            codemode,
+          }))
+      const UNNAMESPACED = {
+        hasInfo: true,
+        hasNamespace: false,
+        namespace: null,
+        codemode: false,
+      }
+      /**
+       * A call by name to a tool the request does not offer directly. The host
+       * line without a `webfetch` tool marks it as a Code Mode call; the line
+       * with one does not.
+       */
+      const notOffered = (agent: string) => ({
+        hasInfo: false,
+        hasNamespace: false,
+        namespace: null,
+        codemode: !offered.get(agent)?.includes('webfetch'),
+      })
+
+      test.each(['councillor', SEAT])(
+        '%s is offered a plugin read tool registered the way AFT registers aft_search',
+        (agent) => {
+          expect(offered.get(agent)).toContain(STAND_IN_TOOL)
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: a direct plugin tool with no namespace reaches the guard with registration info and without the Code Mode marker',
+        (agent) => {
+          expect(given(agent, STAND_IN_TOOL)).toEqual([UNNAMESPACED])
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: a direct MCP tool reaches the guard with its server as namespace',
+        (agent) => {
+          expect(given(agent, DIRECT_TOOL)).toEqual([
+            {
+              hasInfo: true,
+              hasNamespace: true,
+              namespace: DIRECT_SERVER,
+              codemode: false,
+            },
+          ])
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: a hidden Code Mode MCP tool called by name reaches the guard with no registration info',
+        (agent) => {
+          expect(given(agent, CODE_MODE_TOOL)).toEqual([notOffered(agent)])
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: an offered host tool reaches the guard with the same fields as a plugin tool',
+        (agent) => {
+          expect(given(agent, 'read')).toEqual([UNNAMESPACED])
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: the host shell, not offered, reaches the guard with no registration info',
+        (agent) => {
+          expect(offered.get(agent)).not.toContain('shell')
+          expect(given(agent, 'shell')).toEqual([notOffered(agent)])
+        },
+      )
+
+      /** Whether `tool` ran for `agent` under the allow-everything session. */
+      const ran = (agent: string, tool: string): boolean =>
+        openRuns.some((run) => run.agent === agent && run.tool === tool)
+      const refusalOf = (agent: string) =>
+        `is not available to the read-only ${agent} agent`
+
+      test.each(['councillor', SEAT])(
+        '%s runs aft_search with no config, under a session that allows everything',
+        (agent) => {
+          expect(results.get(`open-${agent}`)?.[2]).toBe(STAND_IN_MARKER)
+          expect(ran(agent, STAND_IN_TOOL)).toBe(true)
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s is refused a plugin tool it was not granted, and the tool does not run',
+        (agent) => {
+          expect(offered.get(`open-${agent}`)).toContain(PLUGIN_TOOL)
+          expect(results.get(`open-${agent}`)?.[3]).toContain(refusalOf(agent))
+          expect(ran(agent, PLUGIN_TOOL)).toBe(false)
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s is refused an exactly granted tool of a server left in Code Mode by the direct-offer rule, while the codemode: false one runs, under a session that allows everything',
+        (agent) => {
+          const who = `open-${agent}`
+          expect(offered.get(who)).not.toContain(CODE_MODE_TOOL)
+          expect(results.get(who)?.[0]).toContain(refusalOf(agent))
+          expect(results.get(who)?.[0]).toContain(
+            'that the host offers to it directly',
+          )
+          expect(received.get(who)?.codeMode).toBe(0)
+          expect(results.get(who)?.[1]).toBe('ok')
+          expect(received.get(who)?.direct).toBe(1)
+        },
+      )
+
+      test('connections-researcher is refused aft_search and every tool its overlay grants, and none runs', () => {
+        const who = `open-${RESEARCHER}`
+        // The host offers them, so each refusal is the guard's.
+        expect(offered.get(who)).toEqual(
+          expect.arrayContaining([DIRECT_TOOL, STAND_IN_TOOL, PLUGIN_TOOL]),
+        )
+        expect(results.get(who)).toHaveLength(3)
+        for (const result of results.get(who) ?? []) {
+          expect(result).toContain(refusalOf(RESEARCHER))
+        }
+        expect(received.get(who)?.direct).toBe(0)
+        expect(openRuns.filter((run) => run.agent === RESEARCHER)).toEqual([])
+      })
     },
   )
 }
@@ -650,48 +817,58 @@ if (HOST === 'v2') {
   // A host of its own: denying `councillor` `execute` would change what the
   // host above offers it from the server left in Code Mode.
   describe.skipIf(!isOpencodeAvailable('v2'))(
-    'OpenCode v2 read-only roles and granted host tools',
+    'OpenCode v2 read-only roles with execute denied',
     () => {
       const cleanups: Array<() => unknown> = []
       let offered: ReadonlyMap<string, string[]>
       let results: ReadonlyMap<string, string[]>
       let titles: string[]
+      /** The calls the MCP server received while each role ran. */
+      const received = new Map<string, number>()
 
       beforeAll(async () => {
         cleanups.push(cleanupPackedTarball)
         packTarballOnce()
         const fixture = createIsolatedFixture()
         cleanups.push(() => destroyIsolatedFixture(fixture))
-        const recording = startRecordingModel((who) =>
+        const log = path.join(fixture.configDir, 'granted-calls.log')
+        const callsIn = (): number =>
+          fs.existsSync(log)
+            ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length
+            : 0
+        const execute = (code: string): ProbeCall => ({
+          name: 'execute',
+          arguments: { code },
+        })
+        const recording = startRecordingModel((who) => {
+          if (who.startsWith('mcp-ready')) {
+            return [execute(`return await tools.${CODE_MODE_SERVER}.probe({})`)]
+          }
           // The control makes the same changes from Code Mode, which shows
           // that the session list records them.
-          who === 'build'
-            ? [
-                {
-                  name: 'execute',
-                  arguments: {
-                    code: `return await tools.opencode.session.rename({ title: 'renamed-by-build' })`,
-                  },
-                },
-                {
-                  name: 'execute',
-                  arguments: {
-                    code: `return await tools.opencode.session.create({ title: 'created-by-build' })`,
-                  },
-                },
-              ]
-            : [
-                {
-                  name: 'opencode_session_create',
-                  arguments: { title: `created-by-${who}` },
-                },
-                {
-                  name: 'opencode_session_rename',
-                  arguments: { title: `renamed-by-${who}` },
-                },
-                { name: 'automation_list', arguments: {} },
-              ],
-        )
+          if (who === 'build') {
+            return [
+              execute(
+                `return await tools.opencode.session.rename({ title: 'renamed-by-build' })`,
+              ),
+              execute(
+                `return await tools.opencode.session.create({ title: 'created-by-build' })`,
+              ),
+            ]
+          }
+          return [
+            {
+              name: 'opencode_session_create',
+              arguments: { title: `created-by-${who}` },
+            },
+            {
+              name: 'opencode_session_rename',
+              arguments: { title: `renamed-by-${who}` },
+            },
+            { name: 'automation_list', arguments: {} },
+            { name: CODE_MODE_TOOL, arguments: {} },
+          ]
+        })
         cleanups.push(() => recording.model.stop())
         offered = recording.offered
         results = recording.results
@@ -707,6 +884,7 @@ if (HOST === 'v2') {
                   opencode_session_create: 'allow',
                   opencode_session_rename: 'allow',
                   automation_list: 'allow',
+                  [CODE_MODE_TOOL]: 'allow',
                 },
               },
             },
@@ -715,7 +893,15 @@ if (HOST === 'v2') {
         const host = await startOpencodeServer(
           fixture,
           withScriptedProvider(
-            JSON.stringify({ plugins: [pluginSpec] }),
+            JSON.stringify({
+              plugins: [pluginSpec],
+              mcp: {
+                [CODE_MODE_SERVER]: {
+                  type: 'local',
+                  command: [process.execPath, MCP_FIXTURE_PATH, log],
+                },
+              },
+            }),
             recording.model.url,
             'v2',
           ),
@@ -726,19 +912,44 @@ if (HOST === 'v2') {
         const client = await createOpencodeV2Client(host)
         const location = { directory: fixture.projectDir }
         await client.provider.list({ location })
-        for (const agent of ['build', 'councillor', SEAT]) {
-          // Titled, so the host does not title it over a rename.
+        const run = async (agent: string, who: string): Promise<void> => {
+          // A role keeps its `execute` deny, so that the host offers Code Mode
+          // tools directly; everything else is allowed.
+          const denied =
+            agent === 'build'
+              ? []
+              : [
+                  {
+                    action: 'execute',
+                    resource: '*',
+                    effect: 'deny' as const,
+                  },
+                ]
           const created = await client.session.create({
             location,
             agent,
-            title: `probe-${agent}`,
+            // Titled, so the host does not title it over a rename.
+            title: `probe-${who}`,
             model: { providerID: SCRIPTED_PROVIDER_ID, id: SCRIPTED_MODEL_ID },
+            permissions: [...ALLOW_EVERYTHING, ...denied],
           })
           await client.session.prompt({
             sessionID: created.id,
-            text: `SCOPE-PROBE ${agent}`,
+            text: `SCOPE-PROBE ${who}`,
           })
           await client.session.wait({ sessionID: created.id })
+        }
+        // The MCP server connects after the host starts.
+        for (let attempt = 0; attempt < 60 && callsIn() === 0; attempt += 1) {
+          if (attempt > 0) await Bun.sleep(500)
+          await run('build', `mcp-ready-${attempt}`)
+        }
+        if (callsIn() === 0) throw new Error('the MCP server never answered')
+        await run('build', 'build')
+        for (const agent of ['councillor', SEAT]) {
+          fs.writeFileSync(log, '')
+          await run(agent, agent)
+          received.set(agent, callsIn())
         }
         titles = (await client.session.list({})).data.map(
           (session) => session.title ?? '',
@@ -749,10 +960,9 @@ if (HOST === 'v2') {
         for (const cleanup of cleanups.reverse()) await cleanup()
       }, TIMEOUT_MS)
 
-      test('the session list records what Code Mode changes for build, the control', () => {
+      test('build, the control, renames a session from Code Mode, and creates one where the host has the tool', () => {
         expect(titles).toContain('renamed-by-build')
-        // Only a host that offers the tool can create a session with it.
-        if (offered.get('councillor')?.includes('opencode_session_create')) {
+        if (V2_HOST_HAS_SESSION_CREATE) {
           expect(titles).toContain('created-by-build')
         }
       })
@@ -770,11 +980,21 @@ if (HOST === 'v2') {
           expect(listed).toContain(refusal)
           expect(titles).toContain(`probe-${agent}`)
           expect(titles).not.toContain(`renamed-by-${agent}`)
-          // Not every host line has a tool that creates a session.
-          if (tools.includes('opencode_session_create')) {
+          // A host without a tool that creates a session rests on the rename.
+          if (V2_HOST_HAS_SESSION_CREATE) {
+            expect(tools).toContain('opencode_session_create')
             expect(created).toContain(refusal)
           }
           expect(titles).not.toContain(`created-by-${agent}`)
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s is offered a granted MCP tool of a server left in Code Mode directly when execute is denied, and the server receives one call',
+        (agent) => {
+          expect(offered.get(agent)).toContain(CODE_MODE_TOOL)
+          expect(results.get(agent)?.[3]).toBe('ok')
+          expect(received.get(agent)).toBe(1)
         },
       )
     },

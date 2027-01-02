@@ -21,11 +21,13 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * - every `council_seats` name, with the councillor's policy: a seat is a copy
  *   of the councillor on another model.
  *
- * No read-only agent gets a shell or Code Mode. They keep read, grep, glob,
- * skill lookup, `systematic_search`, and the host's `webfetch`, whose
+ * No read-only agent is given a shell or Code Mode. Each keeps read, grep,
+ * glob, skill lookup, `systematic_search`, and the host's `webfetch`, whose
  * permission decides which URLs it reads. A host without that tool (OpenCode
- * 2.7.0 and later) leaves them no way to fetch a page: the tool is not offered,
- * and Code Mode, which fetches there, is refused.
+ * 2.7.0 and later) does not offer it, and Code Mode, which fetches there, is
+ * refused. The councillor and the seats may also call AFT's four read tools
+ * (`AFT_READ_TOOLS`), and AFT's outline and zoom read URLs under no `webfetch`
+ * rule.
  *
  * On v2 a session allow lifts an agent's own deny, so the guard also refuses
  * `webfetch` when the agent's planned Systematic rules end in a deny for it at
@@ -34,35 +36,34 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * of the call only: the host's `webfetch` follows redirects itself, so a URL
  * rule does not hold there against a redirect under a session allow.
  *
- * MCP passthrough rule (v2). The guard cannot tell an MCP tool from a host
- * tool by name, so it takes three facts together and refuses on any miss:
+ * Past the base list and `webfetch` (v2), a policy with `grantable: true` (the
+ * researcher's is not) admits:
  *
- *   1. the host marks the tool as namespaced (`event.info.options.namespace`
- *      is a non-empty string) with a namespace that is not one of the host's
- *      own (`HOST_NAMESPACES`, and any namespace under one). MCP tools and
- *      other plugins' namespaced tools carry one; `shell`, `edit`, `write`,
- *      `execute` and `subagent` never do.
- *   2. the agent's own planned permission rules, read in order with the last
- *      match winning, end on a rule for the tool that covers every resource
- *      and is not a deny, and a rule naming the tool (exactly, or with a
- *      `*`/`?` wildcard that is not the bare `*`) allowed it with a resource
- *      of `*`. Every rule that matches the tool counts for the last match, a
- *      bare `*` blanket included, so a later blanket deny revokes an earlier
- *      grant. The operator wrote those rules in `agents.<name>.permission` (or
- *      a category overlay).
- *   3. the policy has `mcp: true` (the researcher's does not).
+ * - A namespaced tool (`event.info.options.namespace` is a non-empty string,
+ *   as MCP tools and some plugins' tools carry) that the operator granted, by
+ *   name or pattern (`grantsTool`). The host's own namespaces
+ *   (`HOST_NAMESPACES`, and any namespace under one) are never granted.
+ * - A tool with no namespace, on a direct call only: the event carries the
+ *   tool's registration info and is not marked as a Code Mode call. The host
+ *   gives no origin with a call, and runs the hook before it resolves a hidden
+ *   tool called by name, which arrives with no info. Admitted are AFT's read
+ *   tools, and a tool a rule names exactly and allows for every resource with
+ *   no later matching deny or ask, except a reserved name (the host's own tool
+ *   ids and Systematic's).
+ *
+ * A built-in (a base tool or an AFT read tool) is refused when the last rule
+ * that names it denies it for every resource; a blanket deny names no tool.
  *
  * A blanket `*` rule (or `**`, any run of `*`, or `* *`) is not a per-tool
  * grant. A grant written only in OpenCode's own config
  * (`agent.<name>.permission`) is applied by the host after this plugin and is
- * not seen here, so it is refused: grant MCP access through a Systematic
- * overlay.
+ * not seen here, so it is refused: grant tools through a Systematic overlay
+ * (`agents.<name>.permission` or a category's).
  *
- * On v1 there is no MCP rule: the deny list names only `bash`, `edit` and
- * `task`, so every MCP tool the host
- * exposes stays offered and only v2 needs an operator grant. "Read-only"
- * covers the host's own shell and local file mutation. What an MCP tool does
- * is the operator's choice on both hosts; nothing here enforces it.
+ * On v1 there is no grant rule: the deny list names only `bash`, `edit` and
+ * `task`, so every other tool the host exposes stays offered. "Read-only"
+ * covers the host's own shell and local file mutation. What a granted tool
+ * does is the operator's choice on both hosts; nothing here enforces it.
  *
  * This module imports nothing at runtime.
  */
@@ -76,6 +77,74 @@ export const READ_ONLY_BASE_TOOLS: readonly string[] = [
   'systematic_search',
   'systematic_skill',
 ]
+
+/**
+ * AFT's read tools, which the councillor and the seats may call with no grant.
+ * Not in the base list, which the researcher shares.
+ */
+export const AFT_READ_TOOLS: readonly string[] = [
+  'aft_outline',
+  'aft_zoom',
+  'aft_search',
+  'ast_grep_search',
+]
+
+/**
+ * Names no grant of a tool without a namespace reaches: the host's own tool
+ * ids under their v1 and v2 names. A base tool or `webfetch` is admitted by
+ * its own rule and needs no grant.
+ */
+const RESERVED_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'read',
+  'grep',
+  'glob',
+  'list',
+  'edit',
+  'write',
+  'patch',
+  'apply_patch',
+  'multiedit',
+  'shell',
+  'bash',
+  'execute',
+  'cd',
+  'subagent',
+  'task',
+  'cancel',
+  'handoff',
+  'structured_output',
+  'skill',
+  'question',
+  'todowrite',
+  'todoread',
+  'plan_enter',
+  'plan_exit',
+  'invalid',
+  'lsp',
+  'webfetch',
+  'websearch',
+  'codesearch',
+  'classify',
+  'generate_image',
+  'generate_video',
+])
+
+/** The flattened ids of the host's namespaced tools, and Systematic's own. */
+const RESERVED_TOOL_PREFIXES: readonly string[] = [
+  'systematic_',
+  'opencode_',
+  'automation_',
+  'machine_',
+  'browser_',
+  'console_watch_',
+]
+
+function isReservedTool(tool: string): boolean {
+  return (
+    RESERVED_TOOL_NAMES.has(tool) ||
+    RESERVED_TOOL_PREFIXES.some((prefix) => tool.startsWith(prefix))
+  )
+}
 
 /** The bundled roles that are read-only. */
 export const READ_ONLY_ROLE_NAMES: readonly string[] = ['councillor']
@@ -108,19 +177,19 @@ export interface ReadOnlyPolicy {
   readonly webfetch: boolean
   /** The v1 definition denies web search outright. */
   readonly websearchDenied: boolean
-  /** The agent may call a namespaced tool the operator granted it. */
-  readonly mcp: boolean
+  /** Switches on AFT's read tools, tool grants (plugin or MCP) and built-in denies. */
+  readonly grantable: boolean
 }
 
 const RESEARCHER_POLICY: ReadOnlyPolicy = {
   webfetch: true,
   websearchDenied: true,
-  mcp: false,
+  grantable: false,
 }
 const ROLE_POLICY: ReadOnlyPolicy = {
   webfetch: true,
   websearchDenied: false,
-  mcp: true,
+  grantable: true,
 }
 
 /** The part of the loaded config this module reads. */
@@ -268,11 +337,67 @@ export function grantsTool(
   return covers(last) && covers(lastNamed)
 }
 
+/**
+ * Whether these rules, all for one tool, end by refusing it outright. A deny
+ * of some resources neither refuses it nor lifts an earlier refusal.
+ */
+function endsDenied(rules: readonly PermissionRuleTriple[]): boolean {
+  const decisive = rules.findLast(
+    (rule) => rule.setting !== 'deny' || isBlanketName(rule.pattern),
+  )
+  return decisive?.setting === 'deny'
+}
+
+/** Whether the rules that name `tool`, blankets aside, deny it. */
+function deniesByName(
+  rules: readonly PermissionRuleTriple[],
+  tool: string,
+): boolean {
+  return endsDenied(
+    rules.filter(
+      (rule) =>
+        !isBlanketName(rule.permission) &&
+        wildcardMatches(rule.permission, tool),
+    ),
+  )
+}
+
+/**
+ * Whether the operator granted a tool with no namespace: a rule whose action is
+ * the tool's name allows every resource, and no later rule that matches the
+ * tool is a deny or an ask. A later allow, of some resources too, revokes
+ * nothing.
+ */
+function grantsToolByName(
+  rules: readonly PermissionRuleTriple[],
+  tool: string,
+): boolean {
+  const grantedAt = rules.findLastIndex(
+    (rule) =>
+      rule.permission === tool &&
+      rule.pattern === '*' &&
+      rule.setting === 'allow',
+  )
+  return (
+    grantedAt !== -1 &&
+    !rules
+      .slice(grantedAt + 1)
+      .some(
+        (rule) =>
+          rule.setting !== 'allow' && wildcardMatches(rule.permission, tool),
+      )
+  )
+}
+
 export interface ReadOnlyCall {
   readonly tool: unknown
   /** The host's namespace for the tool (`event.info.options.namespace`). */
   readonly namespace?: unknown
-  /** The agent's planned permission rules, for the MCP and web fetch checks. */
+  /** The event carries the tool's registration info (`event.info`). */
+  readonly hasInfo?: boolean
+  /** The host's Code Mode marker (`event.codemode`). */
+  readonly codemode?: unknown
+  /** The agent's planned permission rules. */
   readonly rules?: readonly PermissionRuleTriple[]
   /** The call's arguments; a fetch's URL is read from them. */
   readonly input?: unknown
@@ -282,21 +407,32 @@ export type ReadOnlyVerdict =
   | { readonly allowed: true }
   | { readonly allowed: false; readonly message: string }
 
-function allowedList(policy: ReadOnlyPolicy): string {
-  const tools = policy.webfetch
-    ? [...READ_ONLY_BASE_TOOLS, 'webfetch']
-    : [...READ_ONLY_BASE_TOOLS]
-  return policy.mcp
-    ? `${tools.join(', ')}, and MCP tools the operator granted it that the host offers to it directly`
-    : tools.join(', ')
+/** What a refusal says the agent may call, less what its rules deny it. */
+function allowedList(
+  policy: ReadOnlyPolicy,
+  rules: readonly PermissionRuleTriple[],
+): string {
+  const kept = (tool: string): boolean =>
+    !policy.grantable || !deniesByName(rules, tool)
+  // A blanket deny reaches `webfetch`, unlike a built-in.
+  const fetches =
+    policy.webfetch &&
+    (!policy.grantable ||
+      !endsDenied(
+        rules.filter((rule) => wildcardMatches(rule.permission, 'webfetch')),
+      ))
+  const tools = [
+    ...READ_ONLY_BASE_TOOLS.filter(kept),
+    ...(fetches ? ['webfetch'] : []),
+  ].join(', ')
+  if (!policy.grantable) return tools
+  const aft = AFT_READ_TOOLS.filter(kept).join(', ')
+  const plugins = "other plugins' tools the operator granted it by exact name"
+  const direct = aft === '' ? plugins : `${aft} and ${plugins}`
+  return `${tools}; ${direct}, where the host offers them to it directly; and MCP tools the operator granted it that the host offers to it directly`
 }
 
-function isGrantedMcpCall(
-  policy: ReadOnlyPolicy,
-  tool: string,
-  call: ReadOnlyCall,
-): boolean {
-  if (!policy.mcp) return false
+function isGrantedMcpCall(tool: string, call: ReadOnlyCall): boolean {
   const { namespace } = call
   if (
     typeof namespace !== 'string' ||
@@ -308,6 +444,41 @@ function isGrantedMcpCall(
   return grantsTool(call.rules ?? [], tool)
 }
 
+/** A call past the base list and `webfetch`, for a policy that allows one. */
+function isAdmittedBeyondBase(tool: string, call: ReadOnlyCall): boolean {
+  if (call.namespace !== undefined) return isGrantedMcpCall(tool, call)
+  if (call.hasInfo !== true || call.codemode !== false) return false
+  if (AFT_READ_TOOLS.includes(tool)) return true
+  return !isReservedTool(tool) && grantsToolByName(call.rules ?? [], tool)
+}
+
+function reservedNamespaceNote(
+  policy: ReadOnlyPolicy,
+  { namespace }: ReadOnlyCall,
+): string {
+  return policy.grantable &&
+    typeof namespace === 'string' &&
+    isHostNamespace(namespace)
+    ? ` The "${namespace}" namespace is reserved for the host: an MCP server with that name must be renamed to be granted.`
+    : ''
+}
+
+/**
+ * Whether the rules take a built-in, a base tool or an AFT read tool, from an
+ * agent whose policy reads them for that.
+ */
+function deniesBuiltIn(
+  policy: ReadOnlyPolicy,
+  tool: string,
+  rules: readonly PermissionRuleTriple[],
+): boolean {
+  return (
+    policy.grantable &&
+    (READ_ONLY_BASE_TOOLS.includes(tool) || AFT_READ_TOOLS.includes(tool)) &&
+    deniesByName(rules, tool)
+  )
+}
+
 /** Pure decision: may a read-only `agent` with this `policy` make this call? Never throws. */
 export function decideReadOnlyCall(
   agent: string,
@@ -315,10 +486,11 @@ export function decideReadOnlyCall(
   call: ReadOnlyCall,
 ): ReadOnlyVerdict {
   const { tool } = call
-  if (typeof tool === 'string') {
+  const rules = call.rules ?? []
+  if (typeof tool === 'string' && !deniesBuiltIn(policy, tool, rules)) {
     if (READ_ONLY_BASE_TOOLS.includes(tool)) return { allowed: true }
     if (policy.webfetch && tool === 'webfetch') {
-      if (!deniesWebFetch(call.rules ?? [], call.input)) {
+      if (!deniesWebFetch(rules, call.input)) {
         return { allowed: true }
       }
       return {
@@ -326,11 +498,13 @@ export function decideReadOnlyCall(
         message: `The tool "${tool}" is refused: web fetch is denied for the ${agent} agent by its Systematic permission rule for webfetch.`,
       }
     }
-    if (isGrantedMcpCall(policy, tool, call)) return { allowed: true }
+    if (policy.grantable && isAdmittedBeyondBase(tool, call)) {
+      return { allowed: true }
+    }
   }
   const name = typeof tool === 'string' ? tool : 'unknown'
   return {
     allowed: false,
-    message: `The tool "${name}" is not available to the read-only ${agent} agent. It may call only: ${allowedList(policy)}.`,
+    message: `The tool "${name}" is not available to the read-only ${agent} agent. It may call only: ${allowedList(policy, rules)}.${reservedNamespaceNote(policy, call)}`,
   }
 }

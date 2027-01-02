@@ -32,6 +32,10 @@ export const TARGET_OPENCODE_HOST: OpencodeHost = resolveOpencodeHost()
 // A v1 run targets the current v1 pin, or the v1 floor when `SYSTEMATIC_OPENCODE_V1_LINE=floor`.
 export const EXACT_OPENCODE_VERSION =
   resolveTargetOpencodePin(TARGET_OPENCODE_HOST)
+// The v2 host has `opencode.session.create` (and `prompt`) from this release,
+// read from each host version's own tool list.
+export const V2_HOST_HAS_SESSION_CREATE =
+  Bun.semver.order(resolveTargetOpencodePin('v2'), '2.6.0') >= 0
 export const MAX_RETRIES = 1
 export const RETRY_DELAY_MS = 3_000
 export const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')

@@ -68,7 +68,9 @@ The replacement carried ongoing costs: parser edge cases, a second place to enfo
 
 **After:** the host removed `webfetch`. Measure each affected role's calls, then show the owner the count beside the cost of a replacement. Decide whether to build, grant another route or accept the limit.
 
-The shipped result accepts the limit. On OpenCode 2.7.0 and later, read-only roles cannot fetch web pages, and no overlay changes that. `docs/src/content/docs/guides/native-orchestration.mdx` and `docs/src/content/docs/guides/cross-project-connections.mdx` say so. Issue #1777 records the open choice for a later major: a host tool if OpenCode adds one, an MCP grant, or a documented limit.
+The shipped result accepted the limit: Systematic added no fetch tool, and on OpenCode 2.7.0 and later the read-only roles had no web fetch. Issue #1777 records the open choice for a later major: a host tool if OpenCode adds one, an MCP grant, or a documented limit.
+
+*Update 2027-01-02:* Systematic still ships no fetch tool of its own, and `execute` stays refused. `connections-researcher` cannot fetch web pages there. `councillor` and the seats can through AFT's `aft_outline` and `aft_zoom` where AFT is installed (outside `webfetch` rules), or through a tool the operator grants. `docs/src/content/docs/guides/native-orchestration.mdx` describes this.
 
 ## Related
 

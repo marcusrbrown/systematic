@@ -119,6 +119,7 @@ import {
   startOpencodeServer,
   stopAllOpencodeHosts,
   TIMEOUT_MS,
+  V2_HOST_HAS_SESSION_CREATE,
   withScriptedProvider,
   writeHostProjectConfig,
 } from './fixtures/opencode-host.js'
@@ -137,8 +138,6 @@ const HOST_RESOLVES_OFFERED_TOOLS_IN_EXECUTE =
 // and `prompt` added in 2.6.0.
 const HOST_HAS_SESSION_INTERRUPT =
   Bun.semver.order(resolveTargetOpencodePin(HOST), '2.4.6') >= 0
-const HOST_HAS_SESSION_CREATE =
-  Bun.semver.order(resolveTargetOpencodePin(HOST), '2.6.0') >= 0
 // `automation.update`, read the same way, is also from 2.6.0.
 const HOST_HAS_AUTOMATION_UPDATE =
   Bun.semver.order(resolveTargetOpencodePin(HOST), '2.6.0') >= 0
@@ -2597,7 +2596,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
             attempts: Record<string, string>
           }
           const dispatchTools = [
-            ...(HOST_HAS_SESSION_CREATE ? ['create', 'prompt'] : []),
+            ...(V2_HOST_HAS_SESSION_CREATE ? ['create', 'prompt'] : []),
             ...(HOST_HAS_SESSION_INTERRUPT ? ['interrupt'] : []),
           ]
           expect(report.offered, raw).toEqual(
