@@ -4,6 +4,33 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.48.3](https://github.com/marcusrbrown/systematic/compare/v3.48.2...v3.48.3) (2027-01-02)
+
+### Bug Fixes
+
+* **orchestration:** say a granted MCP tool must be offered directly in the read-only refusal ([#1908](https://github.com/marcusrbrown/systematic/issues/1908)) ([bcd5e96](https://github.com/marcusrbrown/systematic/commit/bcd5e960bc58f6a5f494d1a0cbd247ba2d6869fc))
+* **skills:** say which OpenCode host keeps session MCP tools for the connections researcher ([#1901](https://github.com/marcusrbrown/systematic/issues/1901)) ([f97997e](https://github.com/marcusrbrown/systematic/commit/f97997e867affb98ab44285f4d313471f19340f9))
+
+### Build System
+
+* **dev:** update OpenCode v2 to v2.7.0 ([#1898](https://github.com/marcusrbrown/systematic/issues/1898)) ([2fe2a8c](https://github.com/marcusrbrown/systematic/commit/2fe2a8cf52e805ec35f968fa670de79c6674cc7e))
+
+### Documentation
+
+* **guides:** describe read-only roles under full Code Mode and when an MCP grant works ([#1906](https://github.com/marcusrbrown/systematic/issues/1906)) ([d63b870](https://github.com/marcusrbrown/systematic/commit/d63b87001ca43bf7450a6c8891501252da2c340e))
+* **harnesses:** move the CI-observed records to the OpenCode v2 2.7.0 pin ([#1902](https://github.com/marcusrbrown/systematic/issues/1902)) ([61d174a](https://github.com/marcusrbrown/systematic/commit/61d174a4211f35f3d5d71ef68e4e3281fa27a6c9))
+* **solutions:** correct three learnings and the guide's MCP limit for OpenCode v2 ([#1900](https://github.com/marcusrbrown/systematic/issues/1900)) ([5e19c60](https://github.com/marcusrbrown/systematic/commit/5e19c606ce49c4747d61062c3963e5256bcf5b54))
+* **solutions:** record learnings from the OpenCode 2.7.0, PR skill and Renovate work ([#1899](https://github.com/marcusrbrown/systematic/issues/1899)) ([d18af75](https://github.com/marcusrbrown/systematic/commit/d18af75b8b28c7d1cd6d164234c8ccdf5c934bae))
+* **structure:** list the release scripts directory ([#1904](https://github.com/marcusrbrown/systematic/issues/1904)) ([a2b22a0](https://github.com/marcusrbrown/systematic/commit/a2b22a0c98adc07ffb34221d4ab4f510cc54088e))
+
+### Continuous Integration
+
+* **fro-bot:** cancel an outdated review when a new commit arrives ([#1907](https://github.com/marcusrbrown/systematic/issues/1907)) ([3a474ce](https://github.com/marcusrbrown/systematic/commit/3a474ceeb734e313c3e42af4111fed1ddc96293a))
+
+### Miscellaneous Chores
+
+* **dev:** update dependency rimraf to v6.1.7 ([#1896](https://github.com/marcusrbrown/systematic/issues/1896)) ([690a209](https://github.com/marcusrbrown/systematic/commit/690a209daa2be1ccdcb8111515d330ef740f89f4))
+
 ## [3.48.2](https://github.com/marcusrbrown/systematic/compare/v3.48.1...v3.48.2) (2027-01-01)
 
 ### Bug Fixes
