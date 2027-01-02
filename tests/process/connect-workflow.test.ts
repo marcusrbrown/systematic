@@ -19,6 +19,7 @@ import {
   type LedgerEntry,
   prepareStateRoot,
   readCiRunMarker,
+  readInvocationRecord,
   revisionOf,
 } from '../../src/lib/connect-state.js'
 
@@ -114,6 +115,15 @@ const RESOLVED_OUTPUT = '${{ steps.systematic.outputs.systematic-version }}'
 const RESOLVED_NEEDS = '${{ needs.prepare.outputs.systematic-version }}'
 const STEP_TIMEOUT_EXPRESSION = '${{ fromJSON(steps.budget.outputs.minutes) }}'
 const BUDGET_STEP = 'Bound the agent step'
+const AGENT_STEP_IF =
+  "steps.due.outputs.idle != 'true' && steps.budget.outputs.start == 'true'"
+/** The steps between the agent and the next job. */
+const HANDOFF_STEPS = [
+  'Read run record',
+  'Drop symlinks from state',
+  'Name hand-off',
+  'Upload hand-off',
+]
 /** The inputs a caller supplies, and which of them it must. */
 const REQUIRED_INPUTS = ['parent-model', 'projects', 'researcher-model']
 const OPTIONAL_INPUTS = ['step-timeout-minutes', 'trace-endpoint', 'variant']
@@ -1188,8 +1198,8 @@ describe('connect workflow injection and artifacts', () => {
     expect(uploads[0]?.id).toBe('render')
     expect(withOf('render', 'Upload run record')).toMatchObject({
       path: '${{ runner.temp }}/public/run.json',
-      // As long as the recheck window, and what the report counts from.
-      'retention-days': RUN_RECORD_RETENTION_DAYS,
+      // What the render step counted the report's fetch links against.
+      'retention-days': '${{ steps.render.outputs.retention-days }}',
       'if-no-files-found': 'error',
     })
   })
@@ -1666,7 +1676,13 @@ function handoffFromState(box: Box, invocation: Json): void {
 function renderDay(
   box: Box,
   date: string,
-  options: { cacheRestored?: boolean; run?: string; repo?: string } = {},
+  options: {
+    cacheRestored?: boolean
+    run?: string
+    repo?: string
+    /** The repository's artifact retention limit, in days. */
+    limit?: string
+  } = {},
 ): { render: StepResult; body: string } {
   const env = {
     GITHUB_RUN_ID: options.run ?? '555',
@@ -1680,6 +1696,9 @@ function renderDay(
     ...env,
     DATE: date,
     CACHE_RESTORED: String(options.cacheRestored ?? true),
+    ...(options.limit === undefined
+      ? {}
+      : { REPOSITORY_RETENTION_DAYS: options.limit }),
   })
   const bodyFile = path.join(box.tmp, 'report', 'body.md')
   return {
@@ -6081,9 +6100,7 @@ describe('run job: the agent is started only when a rule is due', () => {
     const due = stepIndex('run', DUE_STEP)
     expect(due).toBeGreaterThan(stepIndex('run', 'Write run marker'))
     expect(due).toBeLessThan(stepIndex('run', AGENT_STEP))
-    expect(stepNamed('run', AGENT_STEP).if).toBe(
-      "steps.due.outputs.idle != 'true'",
-    )
+    expect(stepNamed('run', AGENT_STEP).if).toBe(AGENT_STEP_IF)
     const step = stepNamed('run', DUE_STEP)
     expect(step.id).toBe('due')
     expect(step['continue-on-error']).toBe(true)
@@ -6122,6 +6139,28 @@ describe('run job: the agent is started only when a rule is due', () => {
     expect(read.outputs.get('accepted')).toBe('true')
   })
 
+  it('keeps the idle record when the job has no time left for an agent', () => {
+    const { box, checkout, env } = dueBox()
+    seedCoverage(box, checkout)
+    expect(runStep(box, 'run', DUE_STEP, env).outputs.get('idle')).toBe('true')
+    const record = path.join(RUN_ROOT(box), 'invocation.json')
+    const idle = fs.readFileSync(record, 'utf8')
+
+    const budget = runStep(box, 'run', BUDGET_STEP, {
+      STEP_TIMEOUT: '40',
+      RUN_JOB_STARTED: String(Math.floor(Date.now() / 1000) - 49 * 60),
+    })
+
+    expect(budget.outputs.get('start')).toBe('false')
+    expect(fs.readFileSync(record, 'utf8')).toBe(idle)
+    const read = runStep(box, 'run', 'Read run record', {
+      PROJECTS: 'acme/target',
+      AGENT_OUTCOME: 'skipped',
+    })
+    expect(read.stdout).toContain('ce:connect ended: complete')
+    expect(read.outputs.get('accepted')).toBe('true')
+  })
+
   it('leaves the run to the agent when the installed helper has no such operation', () => {
     const { box, checkout, env } = dueBox()
     seedCoverage(box, checkout)
@@ -6151,16 +6190,25 @@ describe('run job: the agent is started only when a rule is due', () => {
 // ── run: the agent step fits in what is left of the job ─────────────────────
 
 describe('run job: the time the agent step gets', () => {
-  /** The minutes the step allows after `seconds` of the job are used. */
-  function allowed(seconds: number, asked: string): number {
-    const box = makeBox()
+  /** The step, run after `seconds` of the job are used. */
+  function budgetAfter(box: Box, seconds: number, asked: string): StepResult {
     const result = runStep(box, 'run', BUDGET_STEP, {
       STEP_TIMEOUT: asked,
       RUN_JOB_STARTED: String(Math.floor(Date.now() / 1000) - seconds),
     })
     expect(result.exitCode).toBe(0)
+    return result
+  }
+
+  /** The minutes an agent that does start is given. */
+  function allowed(seconds: number, asked: string): number {
+    const result = budgetAfter(layoutBox(), seconds, asked)
+    expect(result.outputs.get('start')).toBe('true')
     return Number(result.outputs.get('minutes'))
   }
+
+  const recordOf = (box: Box): string =>
+    path.join(RUN_ROOT(box), 'invocation.json')
 
   it('is worked out after the due check, in a step of its own, before the agent', () => {
     const budget = stepIndex('run', BUDGET_STEP)
@@ -6188,8 +6236,101 @@ describe('run job: the time the agent step gets', () => {
     expect(allowed(330, '2')).toBe(2)
   })
 
-  it('still gives the step a minute when the job is nearly used up', () => {
-    expect(allowed(49 * 60, '40')).toBe(1)
+  it('gives the agent the last minute outside the reserve', () => {
+    expect(allowed(44 * 60 - 30, '40')).toBe(1)
+  })
+
+  // Each is a job with no whole minute left outside the reserve: 45 used leaves
+  // none, and 50 used is five past it.
+  for (const [left, seconds] of [
+    ['none', 44 * 60 + 30],
+    ['less than none', 49 * 60 + 15],
+  ] as const) {
+    it(`starts no agent with ${left} left, and hands on a failed record of this run`, () => {
+      const box = layoutBox()
+
+      const result = budgetAfter(box, seconds, '40')
+
+      expect(result.outputs.get('start')).toBe('false')
+      expect(readInvocationRecord(RUN_ROOT(box))).toEqual({
+        version: 1,
+        marker: '555-1',
+        phase: 'terminal',
+        outcome: 'failed',
+        finalLine: 'Connect failed',
+        reason: 'job-time-exhausted',
+      })
+      const read = runStep(box, 'run', 'Read run record', {
+        PROJECTS: 'acme/target',
+        AGENT_OUTCOME: 'skipped',
+      })
+      expect(read.exitCode).toBe(0)
+      expect(read.stdout).toContain(
+        'ce:connect ended: failed (agent step: skipped).',
+      )
+      expect(read.outputs.get('accepted')).toBe('true')
+    })
+  }
+
+  it('runs the hand-off whether or not the agent started', () => {
+    expect(stepNamed('run', AGENT_STEP).if).toBe(AGENT_STEP_IF)
+    for (const name of HANDOFF_STEPS) {
+      expect(stepNamed('run', name)).not.toHaveProperty('if')
+    }
+    expect(String(withOf('run', 'Upload hand-off').path)).toContain(
+      '/invocation.json',
+    )
+  })
+
+  it('posts a report that says the run failed for want of time, not that nothing was due', () => {
+    const run = layoutBox()
+    budgetAfter(run, 49 * 60, '40')
+    const box = makeBox()
+    const handoff = seedHandoff(box, { invocation: null })
+    fs.copyFileSync(recordOf(run), path.join(handoff, 'invocation.json'))
+
+    const { render, body } = renderDay(box, DATE_ONE)
+
+    expect(render.exitCode).toBe(0)
+    expect(render.outputs.get('red')).toBe('true')
+    expect(body).toContain('Reason: job-time-exhausted')
+    expect(body).not.toContain('nothing was due')
+  })
+
+  it('replaces the record a due check left unfinished', () => {
+    const box = layoutBox()
+    writeJson(recordOf(box), {
+      version: 1,
+      marker: '555-1',
+      phase: 'begun',
+      runId: CONNECT_RUN,
+      projects: [],
+    })
+
+    budgetAfter(box, 49 * 60, '40')
+
+    expect(readInvocationRecord(RUN_ROOT(box))).toMatchObject({
+      outcome: 'failed',
+      reason: 'job-time-exhausted',
+    })
+  })
+
+  it('starts the agent as the fallback when the due check ended with no answer', () => {
+    const box = layoutBox()
+
+    // A due check cut off at its own five minutes sets no output at all.
+    const result = budgetAfter(box, 6 * 60 - 30, '40')
+
+    expect(result.outputs.get('start')).toBe('true')
+    expect(result.outputs.get('minutes')).toBe('39')
+    expect(fs.existsSync(recordOf(box))).toBe(false)
+    expect(stepNamed('run', 'Check what is due')['continue-on-error']).toBe(
+      true,
+    )
+    // An output that was never set is not 'true'.
+    expect(stepNamed('run', AGENT_STEP).if).toContain(
+      "steps.due.outputs.idle != 'true'",
+    )
   })
 
   it('fails when the job start time is unknown', () => {
@@ -6200,5 +6341,54 @@ describe('run job: the time the agent step gets', () => {
     })
 
     expect(result.exitCode).not.toBe(0)
+  })
+})
+
+// ── render: how long the run record is kept ─────────────────────────────────
+
+describe('render: the run record retention', () => {
+  const dayAfter = (days: number): string =>
+    new Date(Date.parse(`${DATE_ONE}T00:00:00Z`) + days * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+
+  it("reads the repository's limit from the runner's context", () => {
+    const step = stepNamed('render', 'Render report')
+    expect(asRecord(step.env, 'render env').REPOSITORY_RETENTION_DAYS).toBe(
+      '${{ github.retention_days }}',
+    )
+    expect(asString(step.run, 'render script')).toContain(
+      `retention=${RUN_RECORD_RETENTION_DAYS}\n`,
+    )
+  })
+
+  it("keeps the record for the workflow's days, or the repository's where that is fewer", () => {
+    for (const [limit, days] of [
+      [undefined, '90'],
+      ['', '90'],
+      ['400', '90'],
+      ['90', '90'],
+      ['30', '30'],
+    ] as const) {
+      const box = makeBox()
+      seedHandoff(box)
+      const { render } = renderDay(box, DATE_ONE, { limit })
+      expect(render.outputs.get('retention-days')).toBe(days)
+    }
+  })
+
+  it('marks a carried fetch link on day 31 under a 30-day limit', () => {
+    const box = makeBox()
+    seedHandoff(box)
+    renderDay(box, DATE_ONE, { limit: '30' })
+
+    const later = (days: number): string => {
+      // A later run that proposes nothing, so the candidates are carried.
+      handoffFromState(box, { marker: '556-1', runId: undefined })
+      return renderDay(box, dayAfter(days), { run: '556', limit: '30' }).body
+    }
+
+    expect(later(30)).not.toContain('Expired:')
+    expect(later(31)).toContain('Expired:')
   })
 })

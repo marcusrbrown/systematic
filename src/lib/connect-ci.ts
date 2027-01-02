@@ -952,6 +952,12 @@ export interface RenderRequest {
    * Systematic. Any other repository is named in every fetch word.
    */
   readonly repo?: string
+  /**
+   * How many days the workflow keeps this run's record: fewer than
+   * `RUN_RECORD_RETENTION_DAYS` where the repository's artifact limit is lower.
+   * Absent, that many.
+   */
+  readonly retentionDays?: number
 }
 
 export type RenderResult =
@@ -1031,7 +1037,18 @@ function validRequest(request: RenderRequest): boolean {
     validDate(request.date) &&
     isDigits(request.runId) &&
     isDigits(request.attempt) &&
-    (request.repo === undefined || isGithubOwnerRepo(request.repo))
+    (request.repo === undefined || isGithubOwnerRepo(request.repo)) &&
+    (request.retentionDays === undefined ||
+      (Number.isSafeInteger(request.retentionDays) &&
+        request.retentionDays >= 1))
+  )
+}
+
+/** The days this run's record is kept. */
+function retentionOf(request: RenderRequest): number {
+  return Math.min(
+    request.retentionDays ?? RUN_RECORD_RETENTION_DAYS,
+    RUN_RECORD_RETENTION_DAYS,
   )
 }
 
@@ -1088,8 +1105,9 @@ function fetchWord(payload: Payload, repo: string | undefined): string {
 }
 
 /**
- * How long the workflow keeps a run record, its `retention-days`, which a test
- * holds equal. A repository with a lower artifact limit keeps it for less.
+ * How long the workflow asks to keep a run record, which a test holds equal. A
+ * repository with a lower artifact limit keeps it for less, and the request
+ * then says so.
  */
 export const RUN_RECORD_RETENTION_DAYS = 90
 
@@ -1342,7 +1360,7 @@ function proposed(
       ...(repo === undefined ? {} : { repo }),
       runId: request.runId,
       attempt: request.attempt,
-      expiresOn: daysAfter(request.date, RUN_RECORD_RETENTION_DAYS),
+      expiresOn: daysAfter(request.date, retentionOf(request)),
       ...revisionField(raw.revision),
     })
   }
@@ -1450,9 +1468,12 @@ interface Stores {
  */
 function withExpiry(
   payloads: ReadonlyMap<string, Payload>,
-  date: string,
+  request: RenderRequest,
 ): Map<string, Payload> {
-  const latest = daysAfter(date, EARLIER_RETENTION_DAYS)
+  const latest = daysAfter(
+    request.date,
+    Math.min(EARLIER_RETENTION_DAYS, retentionOf(request)),
+  )
   return new Map(
     [...payloads].map(([id, payload]) => [
       id,
@@ -1525,7 +1546,7 @@ function renderState(
       loaded.stores.payloads,
       proposed(run, new Set(open.map((entry) => entry.id)), request),
     ),
-    request.date,
+    request,
   )
   const outcome = outcomeOf(invocation)
   const fetchRepo = fetchRepoOf(request)

@@ -681,7 +681,11 @@ jobs:
       # agent runs. Prepare keeps the input below the job, but cannot know what the
       # steps before the agent will use, so the agent gets the smaller of the
       # input and what is left, less a reserve. This is a step of its own because
-      # the due check above can end at its timeout.
+      # the due check above can end at its timeout. With no whole minute left the
+      # agent is not started, and a failed record of this run takes the place of
+      # the one it would have written, unless the due check already recorded an
+      # idle run. It is written here: the due check may have been cut off before
+      # it installed a helper.
       - name: Bound the agent step
         id: budget
         env:
@@ -698,18 +702,30 @@ jobs:
           fi
           used=$(( ($(date +%s) - RUN_JOB_STARTED + 59) / 60 ))
           left=$(( job_limit - reserve - used ))
+          start=true
           minutes=$STEP_TIMEOUT
-          if [ "$left" -lt "$minutes" ]; then
-            minutes=$(( left > 1 ? left : 1 ))
+          if [ "$left" -lt 1 ]; then
+            start=false
+            echo "::warning::The agent is not started: ${used} of the job's ${job_limit} minutes are used."
+            record="$GITHUB_WORKSPACE/connect/state/systematic/connect/invocation.json"
+            marker="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            if ! jq -e --arg marker "$marker" '.marker == $marker and .outcome == "complete"' "$record" > /dev/null 2>&1; then
+              umask 077
+              mkdir -p "$(dirname "$record")"
+              jq -n --arg marker "$marker" '{version: 1, marker: $marker, phase: "terminal", outcome: "failed", finalLine: "Connect failed", reason: "job-time-exhausted"}' > "$record"
+            fi
+          elif [ "$left" -lt "$minutes" ]; then
+            minutes=$left
             echo "The agent step gets ${minutes} minute(s), not ${STEP_TIMEOUT}: ${used} of the job's ${job_limit} are used."
           fi
+          echo "start=${start}" >> "$GITHUB_OUTPUT"
           echo "minutes=${minutes}" >> "$GITHUB_OUTPUT"
 
       # Only this step references the provider credentials. A failed step is
       # judged from the helper's invocation record in the next step, not here.
       - name: Run ce:connect
         id: agent
-        if: steps.due.outputs.idle != 'true'
+        if: steps.due.outputs.idle != 'true' && steps.budget.outputs.start == 'true'
         # The run record, not this step's exit, decides the outcome. A step that
         # hits its timeout ends as a failed step and the job goes on, so the next
         # step reads the record and a begun run is still handed on and posted.
@@ -1024,6 +1040,7 @@ jobs:
         env:
           DATE: ${{ needs.prepare.outputs.date }}
           CACHE_RESTORED: ${{ needs.prepare.outputs.cache-restored }}
+          REPOSITORY_RETENTION_DAYS: ${{ github.retention_days }}
         run: |
           fail() {
             echo "::error::$1"
@@ -1037,13 +1054,22 @@ jobs:
             *) fail "The cache status has an unexpected value." ;;
           esac
 
+          # How long the run record is kept: what the report counts the age of a
+          # fetch link against, and what the upload below asks for. An unchanged
+          # rule waits 90 days for its next check, so that is what is wanted, and
+          # a repository with a lower artifact limit gets its limit.
+          retention=90
+          if [[ "${REPOSITORY_RETENTION_DAYS:-}" =~ ^[1-9][0-9]{0,3}$ ]] && [ "$REPOSITORY_RETENTION_DAYS" -lt "$retention" ]; then
+            retention=$REPOSITORY_RETENTION_DAYS
+          fi
+
           export XDG_STATE_HOME="$RUNNER_TEMP/connect-state"
           helper="$RUNNER_TEMP/connect-helper/node_modules/@fro.bot/systematic/skills/ce-connect/scripts/connect.mjs"
           # The calling repository, so a report names it in its fetch words when it
           # is not Systematic. A helper that predates the field ignores it.
           request=$(jq -cn --arg date "$DATE" --arg runId "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            --argjson cacheRestored "$CACHE_RESTORED" --arg repo "$GITHUB_REPOSITORY" \
-            '{date: $date, runId: $runId, attempt: $attempt, cacheRestored: $cacheRestored, repo: $repo}') ||
+            --argjson cacheRestored "$CACHE_RESTORED" --arg repo "$GITHUB_REPOSITORY" --argjson retentionDays "$retention" \
+            '{date: $date, runId: $runId, attempt: $attempt, cacheRestored: $cacheRestored, repo: $repo, retentionDays: $retentionDays}') ||
             fail "Could not build the render-report request."
 
           rc=0
@@ -1096,6 +1122,7 @@ jobs:
             echo "red=${red}"
             echo "manifest=${manifest}"
             echo "outcome=${outcome}"
+            echo "retention-days=${retention}"
           } >> "$GITHUB_OUTPUT"
 
       # Visibility is checked again before the ledger cache is saved or anything
@@ -1332,9 +1359,8 @@ jobs:
         with:
           name: connect-run-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/public/run.json
-          # An unchanged rule waits 90 days for its next check, so a listed
-          # candidate's evidence has to be fetchable that long.
-          retention-days: 90
+          # Set by the render step, so the report's expiry marks agree with it.
+          retention-days: ${{ steps.render.outputs.retention-days }}
           if-no-files-found: error
 
   # Holds the only write credential, runs no repository code and has no

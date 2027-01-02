@@ -3633,13 +3633,14 @@ function parseTicksRequest(request: unknown): TicksRequest | undefined {
  */
 function parseRenderRequest(request: unknown): RenderRequest | undefined {
   if (!isRecord(request)) return undefined
-  const { date, runId, attempt, cacheRestored, repo } = request
+  const { date, runId, attempt, cacheRestored, repo, retentionDays } = request
   if (
     typeof date !== 'string' ||
     typeof runId !== 'string' ||
     typeof attempt !== 'string' ||
     typeof cacheRestored !== 'boolean' ||
-    (repo !== undefined && typeof repo !== 'string')
+    (repo !== undefined && typeof repo !== 'string') ||
+    (retentionDays !== undefined && typeof retentionDays !== 'number')
   ) {
     return undefined
   }
@@ -3649,6 +3650,7 @@ function parseRenderRequest(request: unknown): RenderRequest | undefined {
     attempt,
     cacheRestored,
     ...(repo === undefined ? {} : { repo }),
+    ...(retentionDays === undefined ? {} : { retentionDays }),
   }
 }
 

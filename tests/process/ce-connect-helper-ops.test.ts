@@ -5960,11 +5960,16 @@ describe('a scheduled report after a run with nothing due', () => {
     )
   }
 
-  function report(world: World, runId: string, date: string): string {
+  function report(
+    world: World,
+    runId: string,
+    date: string,
+    over: Json = {},
+  ): string {
     const body = ok(
       runHelperOp(
         'render-report',
-        { date, runId, attempt: '1', cacheRestored: true },
+        { date, runId, attempt: '1', cacheRestored: true, ...over },
         world.deps,
       ),
     )
@@ -6062,5 +6067,66 @@ describe('a scheduled report after a run with nothing due', () => {
     expect(payloads(world)[0]?.expiresOn).toBe('2027-07-01')
     expect(report(world, '901', '2027-07-01')).not.toContain('Expired')
     expect(report(world, '901', '2027-07-02')).toContain(EXPIRED)
+  })
+
+  it('marks a carried candidate on day 31 where the repository keeps artifacts 30 days', () => {
+    const limit = { retentionDays: 30 }
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [lessonCandidate(world)])
+    report(world, '900', DAY_ONE, limit)
+    expect(payloads(world)[0]?.expiresOn).toBe('2026-12-12')
+    arm(world, '901-1')
+    ok(runHelperOp('idle-run', {}, world.deps))
+
+    expect(report(world, '901', '2026-12-12', limit)).not.toContain('Expired')
+    expect(report(world, '901', '2026-12-13', limit)).toContain(EXPIRED)
+  })
+
+  it('never counts more days than the workflow asks for, nor more than a limit below the earlier 30', () => {
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [lessonCandidate(world)])
+    report(world, '900', DAY_ONE, { retentionDays: 400 })
+    expect(payloads(world)[0]?.expiresOn).toBe('2027-02-10')
+
+    const stored = payloads(world).map(({ expiresOn: _, ...item }) => item)
+    fs.writeFileSync(
+      payloadFile(world),
+      JSON.stringify({ version: 1, payloads: stored }),
+    )
+    arm(world, '901-1')
+    ok(runHelperOp('idle-run', {}, world.deps))
+    report(world, '901', '2027-06-01', { retentionDays: 7 })
+
+    expect(payloads(world)[0]?.expiresOn).toBe('2027-06-08')
+  })
+
+  it('accepts a candidate whose own rule the scheduled run was not due to cover', () => {
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [])
+    const changed = path.join(world.target, 'docs/solutions/lock-now.md')
+    fs.appendFileSync(changed, '\nOne more line.\n')
+    git(world.target, ['commit', '-qam', 'edit', '--no-verify'])
+    arm(world, '901-1')
+    const run = start(world)
+    expect(run.body.offeredCount).toBe(1)
+    const due = ruleIdFor(world.target, 'docs/solutions/lock-now.md')
+
+    // The candidate's primary rule is the source's, which is not due.
+    const file = writeBatch(
+      run.workDir,
+      'batch-1.json',
+      batchJson(world, run.runId, {
+        ruleIds: [due],
+        candidates: [lessonCandidate(world)],
+      }),
+    )
+    const validated = ok(validate(world, run, [file]))
+
+    expect(accepted(validated)).toHaveLength(1)
+    expect(validated.dropped).toEqual({})
+    ok(publish(world, run))
   })
 })
