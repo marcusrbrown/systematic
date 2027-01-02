@@ -517,9 +517,10 @@ interface Payload {
   readonly runId: string
   readonly attempt: string
   /**
-   * The UTC date after which that run record is past its retention. Absent in a
-   * store written before it was kept, and such a link is never marked expired:
-   * how long its record lasts is not known.
+   * The UTC date after which that run record is about past its retention,
+   * estimated from the date of the report that first held it. Absent in a store
+   * written before it was kept, and such a link is never marked: how long its
+   * record lasts is not known.
    */
   readonly expiresOn?: string
   /**
@@ -1003,7 +1004,7 @@ export interface Row {
   readonly id: string
   readonly payload: Payload
   readonly isNew: boolean
-  /** Set when the run record its fetch word names is past its retention. */
+  /** Set when, by date, the run record its fetch word names may have expired. */
   readonly expired?: true
   readonly block: string
 }
@@ -1113,7 +1114,7 @@ function fetchWord(payload: Payload, repo: string | undefined): string {
 export const RUN_RECORD_RETENTION_DAYS = 90
 
 const EXPIRED_NOTE =
-  'Expired: the run record is past its retention, so this command can no longer fetch it.'
+  'May have expired: by this report’s date the run record is past its retention, so this command may no longer fetch it.'
 
 function blockOf(
   position: number,

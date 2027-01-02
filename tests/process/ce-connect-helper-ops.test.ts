@@ -5999,7 +5999,7 @@ describe('a scheduled report after a run with nothing due', () => {
   }
 
   const EXPIRED =
-    'Expired: the run record is past its retention, so this command can no longer fetch it.'
+    'May have expired: by this report’s date the run record is past its retention, so this command may no longer fetch it.'
   const FETCH_LINE = '- `/ce:connect fetch:900.1` for candidates 1'
 
   it('records a tick applied before the run, as Prepare does, and drops the candidate', () => {
@@ -6041,10 +6041,10 @@ describe('a scheduled report after a run with nothing due', () => {
 
   it('marks a fetch link once its run record is past the 90 days it is kept', () => {
     const { world, first } = proposedThenIdle()
-    expect(first).not.toContain('Expired')
+    expect(first).not.toContain('expired:')
     expect(payloads(world)[0]?.expiresOn).toBe('2027-02-10')
 
-    expect(report(world, '901', '2027-02-10')).not.toContain('Expired')
+    expect(report(world, '901', '2027-02-10')).not.toContain('expired:')
     const late = report(world, '901', '2027-02-11')
 
     // The generated lines the workflow reads keep their form; the mark follows.
@@ -6065,7 +6065,7 @@ describe('a scheduled report after a run with nothing due', () => {
     for (const date of ['2027-06-01', '2027-07-02', '2036-01-01']) {
       const body = report(world, '901', date)
       expect(body).toContain(FETCH_LINE)
-      expect(body).not.toContain('Expired')
+      expect(body).not.toContain('expired:')
     }
     expect(payloads(world)[0]).not.toHaveProperty('expiresOn')
   })
@@ -6080,7 +6080,7 @@ describe('a scheduled report after a run with nothing due', () => {
     arm(world, '901-1')
     ok(runHelperOp('idle-run', {}, world.deps))
 
-    expect(report(world, '901', '2026-12-12', limit)).not.toContain('Expired')
+    expect(report(world, '901', '2026-12-12', limit)).not.toContain('expired:')
     expect(report(world, '901', '2026-12-13', limit)).toContain(EXPIRED)
   })
 
