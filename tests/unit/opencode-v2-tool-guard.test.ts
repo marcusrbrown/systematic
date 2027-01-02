@@ -921,6 +921,17 @@ describe('the guard over a plan built from the bundled agents', () => {
     }
   })
 
+  test('a category exact allow is not lifted by a councillor allow limited to some resources', () => {
+    const allowed = verdicts({
+      categories: { review: { permission: { ctx_search: 'allow' } } },
+      agents: {
+        councillor: { permission: { ctx_search: { 'repo/*': 'allow' } } },
+      },
+    })
+
+    expect(allowed('ctx_search')).toEqual([true, true])
+  })
+
   test('a category-level shell allow grants nothing', () => {
     const allowed = verdicts({
       categories: { review: { permission: { shell: 'allow' } } },

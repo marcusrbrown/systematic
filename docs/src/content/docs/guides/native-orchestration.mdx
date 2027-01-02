@@ -131,7 +131,7 @@ The two hosts enforce this differently:
 
 ### Fetching web pages
 
-The read-only agents (`councillor`, every seat and `connections-researcher`) fetch with the host's `webfetch` tool. OpenCode 2.7.0 removed that tool and moved fetching into Code Mode, which these agents are refused. So on 2.7.0 and later they have no `webfetch`, and no overlay changes that: the tool guard refuses them `execute` whatever your rules say. `connections-researcher` then has no way to fetch a web page. `councillor` and the seats have one only through AFT.
+The read-only agents (`councillor`, every seat and `connections-researcher`) fetch with the host's `webfetch` tool. OpenCode 2.7.0 removed that tool and moved fetching into Code Mode, which these agents are refused. So on 2.7.0 and later they have no `webfetch`, and no overlay changes that: the tool guard refuses them `execute` whatever your rules say. `connections-researcher` then has no way to fetch a web page. With no grant, `councillor` and the seats can fetch pages only through AFT's `aft_outline` and `aft_zoom`, where AFT is installed. A plugin or MCP tool you grant them may fetch pages too, and your `webfetch` rules do not cover it.
 
 Where AFT is installed, `aft_outline` and `aft_zoom` also read URLs, and your `webfetch` rules do not cover them. To close that route for `councillor` and the seats, deny both tools:
 
@@ -157,7 +157,7 @@ On OpenCode v2 you can grant `councillor` more tools, both other plugins' tools 
 
 - **A plugin tool** with no namespace, like Magic Context's `ctx_search`: name it exactly and allow it for every resource. A pattern (`ctx_*`), a blanket `*`, an `ask` and a rule limited to some resources grant nothing.
 - **An MCP tool**, or any tool with a namespace: name it, or use a pattern such as `context7_*`, and allow it for every resource. A blanket `*` and an `ask` grant nothing.
-- **Taking a grant back:** a later `deny` or `ask` that matches the tool, a blanket one included, revokes it.
+- **Taking a grant back:** a later `deny` or `ask` that matches the tool, a blanket one included, revokes it. For an MCP tool, a later `allow` limited to some resources revokes it too.
 
 A grant works only for a tool the host offers the role directly. An MCP server uses Code Mode by default, and its tools are then refused, by a direct call and through `execute` alike. Set the server to `codemode: false` in `opencode.json`, or add the [Full Code Mode](#full-code-mode) overlay, which denies the role `execute`. A grant written only in OpenCode's own `agent.<name>.permission` does nothing, because the guard never sees it.
 

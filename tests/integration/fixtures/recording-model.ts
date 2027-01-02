@@ -4,6 +4,7 @@
 import {
   chatMessagesWithRole,
   chatToolNames,
+  type ProgrammableModelServer,
   startProgrammableModelServer,
 } from './opencode-host.js'
 
@@ -14,13 +15,21 @@ export interface ProbeCall {
   arguments: Record<string, unknown>
 }
 
+export interface RecordingModel {
+  model: ProgrammableModelServer
+  /** The first tool list offered, per probe. */
+  offered: Map<string, string[]>
+  /** The tool results the model has been sent, per probe. */
+  results: Map<string, string[]>
+}
+
 /**
  * Records the first tool list per probe, makes the calls `callsFor` names for
  * it, one a turn, keeps their results, then answers `OK`.
  */
 export function startRecordingModel(
   callsFor: (who: string) => readonly ProbeCall[] = () => [],
-) {
+): RecordingModel {
   const offered = new Map<string, string[]>()
   const results = new Map<string, string[]>()
   const model = startProgrammableModelServer((body) => {

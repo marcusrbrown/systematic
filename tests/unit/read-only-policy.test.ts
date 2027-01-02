@@ -108,7 +108,7 @@ describe('the policy per agent', () => {
     expect(readOnlyPolicyOf('connections-researcher', OFF)).toEqual({
       webfetch: true,
       websearchDenied: true,
-      mcp: false,
+      grantable: false,
     })
   })
 
@@ -118,7 +118,7 @@ describe('the policy per agent', () => {
       expect(readOnlyPolicyOf(name, ON)).toEqual({
         webfetch: true,
         websearchDenied: false,
-        mcp: true,
+        grantable: true,
       })
     },
   )
@@ -144,14 +144,18 @@ describe('finalDeniesFor', () => {
 
   test('a policy without web fetch denies it', () => {
     expect(
-      finalDeniesFor({ webfetch: false, websearchDenied: false, mcp: false }),
+      finalDeniesFor({
+        webfetch: false,
+        websearchDenied: false,
+        grantable: false,
+      }),
     ).toContain('webfetch')
   })
 
   test('never denies every tool with a wildcard', () => {
     for (const policy of [
-      { webfetch: true, websearchDenied: false, mcp: true },
-      { webfetch: false, websearchDenied: true, mcp: false },
+      { webfetch: true, websearchDenied: false, grantable: true },
+      { webfetch: false, websearchDenied: true, grantable: false },
     ]) {
       expect(finalDeniesFor(policy)).not.toContain('*')
     }
@@ -361,8 +365,8 @@ describe('grantsTool', () => {
 })
 
 describe('decideReadOnlyCall', () => {
-  const oracle = { webfetch: true, websearchDenied: false, mcp: true }
-  const researcher = { webfetch: true, websearchDenied: true, mcp: false }
+  const oracle = { webfetch: true, websearchDenied: false, grantable: true }
+  const researcher = { webfetch: true, websearchDenied: true, grantable: false }
 
   test.each([...READ_ONLY_BASE_TOOLS])('lets a role call %s', (tool) => {
     expect(decideReadOnlyCall('oracle', oracle, { tool })).toEqual({
@@ -384,7 +388,7 @@ describe('decideReadOnlyCall', () => {
     const tool = 'webfetch'
     const verdict = decideReadOnlyCall(
       'oracle',
-      { webfetch: false, websearchDenied: false, mcp: false },
+      { webfetch: false, websearchDenied: false, grantable: false },
       { tool },
     )
     expect(verdict.allowed).toBe(false)
@@ -718,8 +722,8 @@ describe('decideReadOnlyCall', () => {
 })
 
 describe('decideReadOnlyCall beyond the base list', () => {
-  const role = { webfetch: true, websearchDenied: false, mcp: true }
-  const researcher = { webfetch: true, websearchDenied: true, mcp: false }
+  const role = { webfetch: true, websearchDenied: false, grantable: true }
+  const researcher = { webfetch: true, websearchDenied: true, grantable: false }
   const AFT_TOOLS = ['aft_outline', 'aft_zoom', 'aft_search', 'ast_grep_search']
   const DIRECT = { hasInfo: true, codemode: false }
   const direct = (tool: string, ...rules: PermissionRuleTriple[]) =>
@@ -760,6 +764,7 @@ describe('decideReadOnlyCall beyond the base list', () => {
     ],
     ['a narrower deny', [allow, rule('ctx_search', 'deny', 'repo/*')]],
     ['an ask', [allow, rule('*', 'ask')]],
+    ['a narrower ask', [allow, rule('ctx_search', 'ask', 'repo/*')]],
   ] as const)(
     'an exact allow followed by %s grants nothing',
     (_name, rules) => {
@@ -779,6 +784,14 @@ describe('decideReadOnlyCall beyond the base list', () => {
     expect(direct('ctx_search', rule('*', 'deny'), allow)).toBe(true)
     expect(direct('ctx_search', allow, rule('ctx_*', 'allow'))).toBe(true)
     expect(direct('ctx_search', allow, rule('*', 'allow'))).toBe(true)
+  })
+
+  test('an exact allow survives a later allow limited to some resources', () => {
+    const scoped = rule('ctx_search', 'allow', 'repo/*')
+    expect(direct('ctx_search', allow, scoped)).toBe(true)
+    expect(direct('ctx_search', allow, rule('ctx_*', 'allow', 'repo/*'))).toBe(
+      true,
+    )
   })
 
   test.each([
