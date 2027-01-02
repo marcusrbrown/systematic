@@ -1590,9 +1590,11 @@ describe('Fro Bot autoheal strategies', () => {
     ])
     // The glob accepts name the copy npm ships, not the one bun.lock records.
     expectPromptFragments(entry('GHSA-3g3m-2fjr-6pw4'), [
-      '13.0.5 under `@opencode/util`',
+      '13.0.5, under `@opencode/util`',
+      '`@npmcli/map-workspaces`, `@npmcli/package-json` and `cacache`',
       '13.0.6, bundled inside npm 12.2.3',
       'inside the range',
+      'not new evidence for these copies',
     ])
     expectPromptFragments(entry('GHSA-qxr8-q827-836c'), [
       '13.0.6 bundled inside npm 12.2.3',

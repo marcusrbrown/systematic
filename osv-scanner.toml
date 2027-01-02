@@ -197,10 +197,10 @@ id = "GHSA-mrhx-c7xc-m3w5"
 reason = "zod 4.1.8 and 3.25.76 are nested copies under @opencode-ai/plugin and gitlab-ai-provider; the shipped zod is 4.6.7, which is patched."
 effectiveUntil = 2027-03-13
 
-# glob 13.0.5 and 13.0.6: @opencode/util exact pin and npm 12.2.3 bundle
+# glob 13.0.5 and 13.0.6: @opencode/util chain and npm 12.2.3 bundle
 [[IgnoredVulns]]
 id = "GHSA-3g3m-2fjr-6pw4"
-reason = "glob 13.0.5 under @opencode/util 2.7.0 (exact pin, via the dev @opencode/sdk) and glob 13.0.6 bundled in npm 12.2.3 are affected and neither ships; the pin holds the first and only a new npm release replaces the second. The fix is glob 13.0.7."
+reason = "glob 13.0.5 (under @opencode/util 2.7.0's exact pin and its @npmcli/map-workspaces, @npmcli/package-json and cacache, via the dev @opencode/sdk) and glob 13.0.6 (bundled in npm 12.2.3, via semantic-release) are affected and neither ships; the pin holds the @opencode/util copy, a fresh lockfile resolve keeps the other three at 13.0.5, and only a new npm release replaces the bundled one. The fix is glob 13.0.7."
 effectiveUntil = 2027-03-13
 
 # glob 13.x: fixed only in 14.0.6, blocked by ^13 ranges and the @opencode/util exact pin
