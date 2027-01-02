@@ -305,14 +305,16 @@ env:
       exactly. Dev-only toolchain, not shipped. The fix is tar 8.x, a major that
       the `^7` ranges of node-gyp, pacote, libnpmdiff and npm's own tar
       dependency block.
-    - GHSA-3g3m-2fjr-6pw4 (glob below 13.0.7): two copies in two dev chains. One
-      is 13.0.5 under `@opencode/util`, reached through the dev `@opencode/sdk` and
-      the optional `@opencode/plugin` host peer, which pin it exactly. The other is
-      13.0.6, bundled inside npm 12.2.3, which semantic-release uses on the release
-      runner; it is inside the range and only a new npm release replaces it.
-      Dev-only toolchain, not shipped. The fix is glob 13.0.7, which the `^13`
-      ranges of `@npmcli/*` and `cacache` allow, so any other copy gets normal
-      triage and moves with a lockfile refresh.
+    - GHSA-3g3m-2fjr-6pw4 (glob below 13.0.7): five copies in two dev chains.
+      Four are 13.0.5, under `@opencode/util` (exact pin) and under its
+      `@npmcli/map-workspaces`, `@npmcli/package-json` and `cacache`, reached
+      through the dev `@opencode/sdk` and the optional `@opencode/plugin` host
+      peer. The fifth is 13.0.6, bundled inside npm 12.2.3, which
+      semantic-release uses on the release runner; it is inside the range and
+      only a new npm release replaces it. Dev-only toolchain, not shipped. The
+      fix is glob 13.0.7. The `^13` ranges of `@npmcli/*` and `cacache` allow it,
+      but a fresh lockfile resolve still selects 13.0.5 there, so that is not
+      new evidence for these copies.
     - GHSA-qxr8-q827-836c (glob 13.0.5 to 14.0.5): the fix is glob 14.0.6. The
       affected copies are 13.0.5 under `@opencode/util` (exact pin) and under
       `@npmcli/map-workspaces`, `@npmcli/package-json` and `cacache` (`^13`
