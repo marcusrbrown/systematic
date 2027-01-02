@@ -53,7 +53,7 @@ installer lives in its own module and registers through a native v2 domain, not 
   from a read-only agent that is not on its allowlist: read, grep, glob, skill, `systematic_search` and
   `systematic_skill`, plus the host's `webfetch` (where the host has it) unless the agent's
   planned `webfetch` rules deny the call's URL, and, for the roles and seats, an MCP tool the operator
-  granted that agent in its planned permission rules (a namespaced tool, never `opencode_*`). Who is
+  granted that agent in its planned permission rules (a namespaced tool, never one in a host namespace: `opencode`, `automation`, `machine`, `browser` or `console_watch`, or any under one). Who is
   read-only, and with which allowlist, comes from `read-only-policy.ts`: `connections-researcher` always,
   and `councillor` and every seat the plan emits. For the roles and seats, an agent of one of those names that
   another plugin defined first is the other plugin's: the agent transform records it and the hook leaves it alone.

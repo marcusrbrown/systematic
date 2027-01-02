@@ -652,15 +652,38 @@ describe('decideReadOnlyCall', () => {
       )
     })
 
-    test('refuses a granted namespaced tool whose name is a host-native opencode_ call', () => {
+    test.each([
+      ['opencode', 'opencode_worktree_create'],
+      ['opencode.session', 'opencode_session_create'],
+      ['opencode.other', 'opencode_other_run'],
+      ['automation', 'automation_create'],
+      ['machine', 'machine_copy'],
+      ['browser', 'browser_screenshot'],
+      ['browser.tabs', 'browser_tabs_open'],
+      ['console_watch', 'console_watch_watch'],
+    ])('refuses a granted tool in the host namespace %s', (namespace, tool) => {
       expect(
-        decideReadOnlyCall('oracle', oracle, {
-          tool: 'opencode_worktree_create',
-          namespace: 'opencode',
-          rules: [rule('opencode_*', 'allow')],
+        decideReadOnlyCall('councillor', oracle, {
+          tool,
+          namespace,
+          rules: [rule(tool, 'allow')],
         }).allowed,
       ).toBe(false)
     })
+
+    test.each(['github', 'opencodex', 'browserbase', 'my.automation'])(
+      'allows a granted tool in the namespace %s, which is not the host’s',
+      (namespace) => {
+        const tool = `${namespace.replaceAll('.', '_')}_run`
+        expect(
+          decideReadOnlyCall('councillor', oracle, {
+            tool,
+            namespace,
+            rules: [rule(tool, 'allow')],
+          }),
+        ).toEqual({ allowed: true })
+      },
+    )
 
     test('the researcher gets no passthrough', () => {
       expect(
