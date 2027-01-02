@@ -641,6 +641,15 @@ describe('decideReadOnlyCall', () => {
           decideReadOnlyCall('oracle', oracle, { ...call, namespace }).allowed,
         ).toBe(false)
       }
+      // A Code Mode server's tool called by name arrives like this, so the
+      // refusal must not read as if the grant alone were enough.
+      const verdict = decideReadOnlyCall('councillor', oracle, {
+        ...call,
+        namespace: undefined,
+      })
+      expect(verdict.allowed ? '' : verdict.message).toContain(
+        'that the host offers to it directly',
+      )
     })
 
     test('refuses a granted namespaced tool whose name is a host-native opencode_ call', () => {
