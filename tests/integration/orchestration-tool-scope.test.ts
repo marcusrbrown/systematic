@@ -17,9 +17,10 @@
 // read-only ones are refused `execute`, and that on a host with no `webfetch`
 // they reach no page at all.
 //
-// A second v2 host runs one stdio MCP server twice, once left in Code Mode and
-// once with `codemode: false`, and grants both tools to `councillor` in a
-// Systematic overlay: which of the two grants a read-only role can use.
+// A second v2 host runs one stdio MCP server three times and grants two of the
+// tools to `councillor` in a Systematic overlay: one server left in Code Mode and
+// one with `codemode: false`, which shows which grant a read-only role can use,
+// and a second `codemode: false` server with no grant, which it may not use.
 //
 // What this does not show: a live model's choices, or what a session-level
 // permission rule does (a session allow is evaluated after an agent's rules and
@@ -115,11 +116,16 @@ const MCP_FIXTURE_PATH = path.resolve(
   import.meta.dir,
   'fixtures/mcp-instructions-server.ts',
 )
-/** The server left in Code Mode, and the same script kept out of it. */
+/**
+ * The server left in Code Mode, the same script kept out of it, and another
+ * kept out of it whose tool no role is granted.
+ */
 const CODE_MODE_SERVER = MCP_FIXTURE_SERVER
 const DIRECT_SERVER = 'sketchdirect'
+const UNGRANTED_SERVER = 'sketchungranted'
 const CODE_MODE_TOOL = `${CODE_MODE_SERVER}_probe`
 const DIRECT_TOOL = `${DIRECT_SERVER}_probe`
+const UNGRANTED_TOOL = `${UNGRANTED_SERVER}_probe`
 
 interface Call {
   name: string
@@ -471,17 +477,25 @@ if (HOST === 'v2') {
   describe.skipIf(!isOpencodeAvailable('v2'))(
     'OpenCode v2 read-only roles and granted MCP tools',
     () => {
-      let stop: () => Promise<void>
+      // One per resource, added as soon as it exists, so a setup that fails
+      // part way still releases what it made.
+      const cleanups: Array<() => unknown> = []
       let offered: ReadonlyMap<string, string[]>
       let results: ReadonlyMap<string, string[]>
       /** The calls each server received while that role ran. */
-      const received = new Map<string, { codeMode: number; direct: number }>()
+      const received = new Map<
+        string,
+        { codeMode: number; direct: number; ungranted: number }
+      >()
 
       beforeAll(async () => {
+        cleanups.push(cleanupPackedTarball)
         packTarballOnce()
         const fixture = createIsolatedFixture()
+        cleanups.push(() => destroyIsolatedFixture(fixture))
         const codeModeLog = path.join(fixture.configDir, 'code-mode-calls.log')
         const directLog = path.join(fixture.configDir, 'direct-calls.log')
+        const ungrantedLog = path.join(fixture.configDir, 'ungranted-calls.log')
         const callsIn = (log: string): number =>
           fs.existsSync(log)
             ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length
@@ -492,7 +506,7 @@ if (HOST === 'v2') {
         })
         const recording = startRecordingModel((who) =>
           // The control runs the Code Mode tool the one way the host offers
-          // it; each role calls both tools by name.
+          // it; each role calls all three tools by name.
           who.startsWith('mcp-ready')
             ? [
                 {
@@ -505,8 +519,10 @@ if (HOST === 'v2') {
             : [
                 { name: CODE_MODE_TOOL, arguments: {} },
                 { name: DIRECT_TOOL, arguments: {} },
+                { name: UNGRANTED_TOOL, arguments: {} },
               ],
         )
+        cleanups.push(() => recording.model.stop())
         offered = recording.offered
         results = recording.results
         const { pluginSpec } = extractPackagedPlugin(fixture, 'v2')
@@ -532,6 +548,10 @@ if (HOST === 'v2') {
               mcp: {
                 [CODE_MODE_SERVER]: server(codeModeLog),
                 [DIRECT_SERVER]: { ...server(directLog), codemode: false },
+                [UNGRANTED_SERVER]: {
+                  ...server(ungrantedLog),
+                  codemode: false,
+                },
               },
             }),
             recording.model.url,
@@ -540,12 +560,7 @@ if (HOST === 'v2') {
           undefined,
           'v2',
         )
-        stop = async () => {
-          await host.stop()
-          recording.model.stop()
-          destroyIsolatedFixture(fixture)
-          cleanupPackedTarball()
-        }
+        cleanups.push(() => host.stop())
         const client = await createOpencodeV2Client(host)
         const location = { directory: fixture.projectDir }
         await client.provider.list({ location })
@@ -562,13 +577,15 @@ if (HOST === 'v2') {
           await client.session.wait({ sessionID: created.id })
         }
         // MCP servers connect after the host starts. A refused call from a
-        // role proves nothing until both tools are there to be called.
+        // role proves nothing until the tools are there to be called.
         let ready = false
         for (let attempt = 0; attempt < 60 && !ready; attempt += 1) {
           const who = `mcp-ready-${attempt}`
           await run('build', who)
+          const tools = offered.get(who) ?? []
           ready =
-            (offered.get(who)?.includes(DIRECT_TOOL) ?? false) &&
+            tools.includes(DIRECT_TOOL) &&
+            tools.includes(UNGRANTED_TOOL) &&
             callsIn(codeModeLog) > 0
           if (!ready) await Bun.sleep(500)
         }
@@ -576,16 +593,18 @@ if (HOST === 'v2') {
         for (const agent of ['councillor', SEAT]) {
           fs.writeFileSync(codeModeLog, '')
           fs.writeFileSync(directLog, '')
+          fs.writeFileSync(ungrantedLog, '')
           await run(agent, agent)
           received.set(agent, {
             codeMode: callsIn(codeModeLog),
             direct: callsIn(directLog),
+            ungranted: callsIn(ungrantedLog),
           })
         }
       }, 300_000)
 
       afterAll(async () => {
-        await stop?.()
+        for (const cleanup of cleanups.reverse()) await cleanup()
       }, TIMEOUT_MS)
 
       test.each(['councillor', SEAT])(
@@ -606,6 +625,17 @@ if (HOST === 'v2') {
           expect(offered.get(agent)).toContain(DIRECT_TOOL)
           expect(results.get(agent)?.[1]).toBe('ok')
           expect(received.get(agent)?.direct).toBe(1)
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s is offered an MCP tool it was not granted, and the call is refused without reaching the server',
+        (agent) => {
+          expect(offered.get(agent)).toContain(UNGRANTED_TOOL)
+          expect(results.get(agent)?.[2]).toContain(
+            `is not available to the read-only ${agent} agent`,
+          )
+          expect(received.get(agent)?.ungranted).toBe(0)
         },
       )
     },
