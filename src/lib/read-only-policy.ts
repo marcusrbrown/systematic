@@ -270,7 +270,7 @@ function allowedList(policy: ReadOnlyPolicy): string {
     ? [...READ_ONLY_BASE_TOOLS, 'webfetch']
     : [...READ_ONLY_BASE_TOOLS]
   return policy.mcp
-    ? `${tools.join(', ')}, and the MCP tools the operator granted it`
+    ? `${tools.join(', ')}, and MCP tools the operator granted it that the host offers to it directly`
     : tools.join(', ')
 }
 

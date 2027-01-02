@@ -140,7 +140,7 @@ MCP access differs by host:
 - **v1** offers a read-only role every MCP tool the host exposes. The deny list names only `bash`, `edit` and `task`, so no grant is needed and nothing narrows the set.
 - **v2** needs an operator grant. The tool guard refuses a read-only role's call to an MCP tool unless you set the tool to `allow`. An `ask` rule is not a grant, because a read-only child has no one to answer the prompt.
 
-On v2 a grant works only for a tool the role is offered directly. So set the MCP server to `codemode: false` in `opencode.json`, or add the [Full Code Mode](#full-code-mode) overlay, which denies the role `execute`. A granted tool on a server left in Code Mode (the host default) is refused, whether the role calls it directly or through `execute`.
+On v2 a grant works only for a tool the role is offered directly. So set the MCP server to `codemode: false` in `opencode.json`, or add the [Full Code Mode](#full-code-mode) overlay, which denies the role `execute`. If the server uses Code Mode (the host default) and the host still offers the role `execute`, a granted tool is refused, whether the role calls it directly or through `execute`.
 
 On v2 a grant must go through a Systematic overlay. Name the tool and allow it with a resource of `*`:
 
@@ -152,7 +152,7 @@ On v2 a grant must go through a Systematic overlay. Name the tool and allow it w
 }
 ```
 
-A grant written only in OpenCode's own `agent.<name>.permission` is refused on v2: the host applies it after this plugin, so the guard never sees it. A bare `'*': allow` is not a grant either, and a later blanket deny revokes an earlier grant: the last rule that matches the tool decides. The test suite does not run the v2 rule that recognizes an MCP tool against a real MCP server. In a check by hand with one small test server, a granted tool that the role was offered directly ran. The rule fails closed, so the worst case is a tool you granted being refused. If a granted tool that the role is offered directly is refused on v2, tell us.
+A grant written only in OpenCode's own `agent.<name>.permission` is refused on v2: the host applies it after this plugin, so the guard never sees it. A bare `'*': allow` is not a grant either, and a later blanket deny revokes an earlier grant: the last rule that matches the tool decides. The test suite runs this v2 rule against one small MCP test server: a granted tool offered directly runs, an ungranted one is refused, and a granted tool on a server left in Code Mode is refused. The rule fails closed, so the worst case is a tool you granted being refused. If a granted tool that the role is offered directly is refused on v2, tell us.
 
 MCP side effects are outside the read-only guarantee on both hosts. A role that can call a server's tools (every one on v1, the ones you grant on v2) can use whatever those tools do, including writes. The guarantee covers the host's own shell, edit and write tools, and nothing else. What an MCP tool may do is your choice.
 
@@ -266,4 +266,4 @@ If you come from Slim, these behaviors have no counterpart here:
 
 The role tool limits, the child-control behavior and the Slim warning are proven against real OpenCode hosts, with a scripted model that makes the calls. They show what the host offers a role, what the tools do with the host's answers and what a refusal looks like. They do not show what a live model chooses to do with them.
 
-The council is checked only at the prompt-contract level: the tests pin the procedure's wording and the roster text, and they do not show that a live model synthesizes well. The test suite does not run the v2 MCP passthrough against a real MCP tool, and it does not cover these roles under full Code Mode. Both were checked by hand. Evidence for each host is in [HARNESSES](https://github.com/marcusrbrown/systematic/blob/main/HARNESSES.md).
+The council is checked only at the prompt-contract level: the tests pin the procedure's wording and the roster text, and they do not show that a live model synthesizes well. The test suite does not cover these roles under full Code Mode; that was checked by hand. Evidence for each host is in [HARNESSES](https://github.com/marcusrbrown/systematic/blob/main/HARNESSES.md).

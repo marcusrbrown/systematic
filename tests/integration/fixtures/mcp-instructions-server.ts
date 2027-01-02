@@ -1,10 +1,13 @@
-// A minimal MCP server over stdio for the sketcher host tests: it answers the
+// A minimal MCP server over stdio for the host tests: it answers the
 // handshake with an `instructions` text and offers one tool. The host renders
 // that text in an `<mcp_instructions>` block, so a request that carries the
 // text shows the host's MCP guidance reached it. Messages are one JSON object
 // per line.
 //
-// Run as `bun mcp-instructions-server.ts`.
+// Run as `bun mcp-instructions-server.ts [call-log]`. With a path, each tool
+// call it receives appends a line to that file.
+
+import { appendFileSync } from 'node:fs'
 
 export const MCP_FIXTURE_SERVER = 'sketchprobe'
 export const MCP_FIXTURE_INSTRUCTIONS =
@@ -36,6 +39,9 @@ function reply(message: Message): Record<string, unknown> | undefined {
         ],
       }
     case 'tools/call':
+      if (process.argv[2] !== undefined) {
+        appendFileSync(process.argv[2], 'call\n')
+      }
       return { content: [{ type: 'text', text: 'ok' }] }
     case 'ping':
       return {}
