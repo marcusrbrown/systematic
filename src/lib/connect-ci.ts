@@ -139,6 +139,14 @@ function isDigits(value: unknown): value is string {
   return typeof value === 'string' && DIGITS.test(value)
 }
 
+/** The date `days` after the valid date `date`, both `YYYY-MM-DD` in UTC. */
+function daysAfter(date: string, days: number): string {
+  const day = 24 * 60 * 60 * 1000
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * day)
+    .toISOString()
+    .slice(0, 10)
+}
+
 function validDate(text: string): boolean {
   if (!DATE.test(text)) return false
   const parsed = new Date(`${text}T00:00:00Z`)
@@ -509,6 +517,11 @@ interface Payload {
   readonly runId: string
   readonly attempt: string
   /**
+   * The UTC date after which that run record is past its retention. Absent in a
+   * store written before it was kept, until a render gives it one.
+   */
+  readonly expiresOn?: string
+  /**
    * The revision this text describes: what the run that proposed it recorded.
    * Absent in a store from before revisions, and then no box is rendered for
    * it until a run stores text with a revision. A box is rendered only when it
@@ -655,13 +668,16 @@ function payloadFromStore(raw: unknown): Payload | undefined {
   const text = payloadText(raw, new Map(), new Map())
   if (text === undefined) return undefined
   if (!isDigits(raw.runId) || !isDigits(raw.attempt)) return undefined
-  const { repo, firstShown } = raw
+  const { repo, firstShown, expiresOn } = raw
   return {
     id: raw.id,
     ...text,
     ...(typeof repo === 'string' && REPO.test(repo) ? { repo } : {}),
     ...(typeof firstShown === 'string' && validDate(firstShown)
       ? { firstShown }
+      : {}),
+    ...(typeof expiresOn === 'string' && validDate(expiresOn)
+      ? { expiresOn }
       : {}),
     runId: raw.runId,
     attempt: raw.attempt,
@@ -703,6 +719,9 @@ function payloadStoreText(payloads: readonly Payload[]): string {
       : { firstShown: payload.firstShown }),
     runId: payload.runId,
     attempt: payload.attempt,
+    ...(payload.expiresOn === undefined
+      ? {}
+      : { expiresOn: payload.expiresOn }),
     ...(payload.revision === undefined ? {} : { revision: payload.revision }),
   }))
   return `${JSON.stringify({ version: 1, payloads: stored }, null, 2)}\n`
@@ -977,6 +996,8 @@ export interface Row {
   readonly id: string
   readonly payload: Payload
   readonly isNew: boolean
+  /** Set when the run record its fetch word names is past its retention. */
+  readonly expired?: true
   readonly block: string
 }
 
@@ -1066,6 +1087,18 @@ function fetchWord(payload: Payload, repo: string | undefined): string {
   return repo === undefined ? run : `${repo}:${run}`
 }
 
+/**
+ * How long the workflow keeps a run record, its `retention-days`, which a test
+ * holds equal. A repository with a lower artifact limit keeps it for less.
+ */
+export const RUN_RECORD_RETENTION_DAYS = 90
+
+/** How long run records were kept by the releases that stored no expiry date. */
+const EARLIER_RETENTION_DAYS = 30
+
+const EXPIRED_NOTE =
+  'Expired: the run record is past its retention, so this command can no longer fetch it.'
+
 function blockOf(
   position: number,
   entry: LedgerEntry,
@@ -1073,6 +1106,7 @@ function blockOf(
   payload: Payload,
   isNew: boolean,
   fetchRepo: string | undefined,
+  expired: boolean,
 ): string {
   const { id } = entry
   const marks = [
@@ -1085,6 +1119,8 @@ function blockOf(
   ]
   lines.push(
     `- Fetch: \`/ce:connect fetch:${fetchWord(payload, fetchRepo)}\` (run ${payload.runId}, attempt ${payload.attempt})`,
+    // The workflow reads the fetch line by its exact form, so the note follows.
+    ...(expired ? [`- ${EXPIRED_NOTE}`] : []),
     '',
     fenceText(factsOf(id, payload)),
   )
@@ -1118,16 +1154,18 @@ function fetchLines(
   lines: string[]
 } {
   const byFetch = new Map<string, number[]>()
+  const expired = new Set<string>()
   rows.forEach((row, index) => {
     const word = fetchWord(row.payload, repo)
     const list = byFetch.get(word) ?? []
     list.push(index + 1)
     byFetch.set(word, list)
+    if (row.expired === true) expired.add(word)
   })
-  const lines = [...byFetch].map(
-    ([word, positions]) =>
-      `- \`/ce:connect fetch:${word}\` for candidates ${ranges(positions)}`,
-  )
+  const lines = [...byFetch].flatMap(([word, positions]) => [
+    `- \`/ce:connect fetch:${word}\` for candidates ${ranges(positions)}`,
+    ...(expired.has(word) ? [`  - ${EXPIRED_NOTE}`] : []),
+  ])
   return { fetches: [...byFetch.keys()], lines }
 }
 
@@ -1304,6 +1342,7 @@ function proposed(
       ...(repo === undefined ? {} : { repo }),
       runId: request.runId,
       attempt: request.attempt,
+      expiresOn: daysAfter(request.date, RUN_RECORD_RETENTION_DAYS),
       ...revisionField(raw.revision),
     })
   }
@@ -1377,11 +1416,21 @@ function rowsOf(
       continue
     }
     const isNew = (held.firstShown ?? date) === date
+    const expired = held.expiresOn !== undefined && date > held.expiresOn
     rows.push({
       id: entry.id,
       payload: held,
       isNew,
-      block: blockOf(rows.length + 1, entry, revision, held, isNew, fetchRepo),
+      ...(expired ? { expired: true as const } : {}),
+      block: blockOf(
+        rows.length + 1,
+        entry,
+        revision,
+        held,
+        isNew,
+        fetchRepo,
+        expired,
+      ),
     })
   }
   return { rows, unverified }
@@ -1391,6 +1440,27 @@ interface Stores {
   readonly payloads: ReadonlyMap<string, Payload>
   /** The stored manifests; absent when the render records nothing. */
   readonly manifests: readonly Manifest[] | undefined
+}
+
+/**
+ * Give a bundle stored with no expiry date the latest one it can have. Its run
+ * is not dated, but it ran before today under the earlier retention, so its
+ * record is certainly gone that many days from now: a link is marked late
+ * rather than while it still works.
+ */
+function withExpiry(
+  payloads: ReadonlyMap<string, Payload>,
+  date: string,
+): Map<string, Payload> {
+  const latest = daysAfter(date, EARLIER_RETENTION_DAYS)
+  return new Map(
+    [...payloads].map(([id, payload]) => [
+      id,
+      payload.expiresOn === undefined
+        ? { ...payload, expiresOn: latest }
+        : payload,
+    ]),
+  )
 }
 
 /**
@@ -1449,10 +1519,13 @@ function renderState(
   const loaded = loadStores(root, recordState)
   if (loaded.status === 'failed') return loaded
   const open = openOldestFirst(read.ledger.entries)
-  const payloads = mergedPayloads(
-    open,
-    loaded.stores.payloads,
-    proposed(run, new Set(open.map((entry) => entry.id)), request),
+  const payloads = withExpiry(
+    mergedPayloads(
+      open,
+      loaded.stores.payloads,
+      proposed(run, new Set(open.map((entry) => entry.id)), request),
+    ),
+    request.date,
   )
   const outcome = outcomeOf(invocation)
   const fetchRepo = fetchRepoOf(request)

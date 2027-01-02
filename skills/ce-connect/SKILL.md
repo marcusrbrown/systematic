@@ -210,7 +210,7 @@ To stop a run that has begun but cannot go on (the user declines, the host fails
 
 - the reason, when the outcome is `degraded` or `failed`: the `degradeReasons`, in words;
 - the artifact path: `digestPath`;
-- when nothing was found and the run is `complete`, the digest labels it "no candidate in searched scope". Keep that label.
+- when nothing was found and the run is `complete`, the digest labels it "no candidate in searched scope". Keep that label. A run offered no rule because none was due is labeled "nothing was due, so nothing was searched" instead: keep that one, and never label such a run as searched.
 
 Save the kept replies of Step 5 now, before the `finalLine`, in headless mode too. For each, write the reply text to `family-<n>.reply.txt` with the file-writing tool, in the records directory: the directory that holds `runRecordPath`. `<n>` is the family's number, the same one its batch file has. Work files do not survive `publish`, and a run directory can only be created by `publish`, so this is the first moment the file has a place that is kept. When every source still reads as public, the scheduled workflow uploads these files as their own artifact, and a run record is pruned with its directory. The file is not a batch. Its text is untrusted model output, saved only so a degraded run can be diagnosed:
 

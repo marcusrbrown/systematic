@@ -1110,3 +1110,121 @@ describe('the idle-run operation', () => {
     expect(invocationOf(world)).toBeUndefined()
   })
 })
+
+describe('the overview of a scheduled run', () => {
+  it('lists the offered rule first, whatever its coverage time sorts after', () => {
+    const world = coveredCiWorld()
+    const ledger = ledgerFile(world) as { coverage: Array<{ at: string }> }
+    const odd = ledger.coverage[0]
+    if (odd === undefined) throw new Error('no coverage')
+    odd.at = 'z'
+    fs.writeFileSync(
+      path.join(world.stateRoot, 'ledger.json'),
+      JSON.stringify(ledger),
+    )
+
+    const run = start(world)
+    const first = fs
+      .readFileSync(run.body.rulesOverview as string, 'utf8')
+      .split('\n')[0]
+      ?.split('\t')
+
+    expect(run.offered).toHaveLength(1)
+    expect(first?.[0]).toBe(run.offered[0])
+    expect(first?.[5]).toBe('offered')
+  })
+})
+
+describe('an idle-run that cannot finish', () => {
+  /** `idle-run` in a process of its own, killed while it holds the lock. */
+  function dieHoldingTheLock(world: World): void {
+    const script = path.join(realTemp('connect-sweep-dies-'), 'dies.ts')
+    const helper = path.resolve('src/ce-connect-helper.ts')
+    const { env, homeDir, config, hostTable, bounds } = world.deps
+    fs.writeFileSync(
+      script,
+      [
+        `import { runHelperOp } from ${JSON.stringify(helper)}`,
+        `const deps = ${JSON.stringify({ env, homeDir, config, hostTable, bounds })}`,
+        `runHelperOp('idle-run', {}, { ...deps, publishHooks: { beforeCommit: () => { process.kill(process.pid, 'SIGKILL') } } })`,
+      ].join('\n'),
+    )
+    const result = Bun.spawnSync([process.execPath, script])
+    expect(result.signalCode).toBe('SIGKILL')
+  }
+
+  it('leaves a lock the fallback begin can take, though the runner that started it lives', () => {
+    const world = coveredCiWorld()
+
+    dieHoldingTheLock(world)
+
+    expect(fs.existsSync(path.join(world.stateRoot, 'lock'))).toBe(true)
+    expect(start(world).offered).toEqual([])
+  })
+
+  it('says which stage stopped it and why, when another run holds the lock', () => {
+    const world = coveredCiWorld()
+    start(world)
+
+    const again = runHelperOp(
+      'begin',
+      { host: 'opencode-v2', version: '9999.0.0', mode: 'headless' },
+      world.deps,
+    )
+    const body = runHelperOp('idle-run', {}, world.deps).body
+
+    expect(body).toMatchObject({ ok: false, stage: 'begin' })
+    expect(body.reason).toBe(again.body.reason as string)
+  })
+
+  it('keeps the reason and the lock status of a publish that failed', () => {
+    const world = coveredCiWorld()
+    const deps: HelperDeps = {
+      ...world.deps,
+      publishHooks: {
+        beforeCommit: () => {
+          throw new Error('disk')
+        },
+      },
+    }
+
+    const body = runHelperOp('idle-run', {}, deps).body
+
+    expect(body).toMatchObject({
+      ok: false,
+      stage: 'publish',
+      reason: 'internal-error',
+      lockReleased: true,
+    })
+  })
+
+  it('hands the run to the agent when a rule becomes due between its two reads', () => {
+    const world = coveredCiWorld()
+    const clock = world.deps.now ?? Date.now
+    let added = false
+    const deps: HelperDeps = {
+      ...world.deps,
+      // The clock is first read between the two scans.
+      now: () => {
+        if (!added) {
+          added = true
+          fs.writeFileSync(
+            path.join(world.alpha, 'docs', 'solutions', 'five.md'),
+            learning('alpha', 'five'),
+          )
+          commit(world.alpha, 'add five')
+        }
+        return clock()
+      },
+    }
+
+    const body = ok(runHelperOp('idle-run', {}, deps))
+
+    expect(body).toMatchObject({
+      idle: false,
+      offeredCount: 1,
+      lockReleased: true,
+    })
+    expect(start(world).offered).toHaveLength(1)
+  })
+})

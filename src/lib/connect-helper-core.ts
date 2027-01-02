@@ -668,8 +668,11 @@ export function planOffer(input: OfferInput): Offer {
   const ordered = [...groups.entries()]
     .sort(([a], [b]) => compareText(a, b))
     .flatMap(([, rules]) => roundRobin(rules))
-  const order = ordered.map((rule) => rule.id)
-  const due = order.filter((id) => !waiting.has(id))
+  const ids = ordered.map((rule) => rule.id)
+  // The rules overview is read from the top in `order`, so every due rule goes
+  // ahead of every waiting one, whatever their coverage times sort as.
+  const due = ids.filter((id) => !waiting.has(id))
+  const order = [...due, ...ids.filter((id) => waiting.has(id))]
   const offered = due.slice(0, size)
   return {
     order,
@@ -773,7 +776,12 @@ export function sweepProgress(
 
 /** The one-line progress report of the digest header and the publish summary. */
 export function renderSweepLine(progress: SweepProgress): string {
-  if (progress.total === 0) return ''
+  if (progress.total === 0) {
+    // A scheduled run over no rule at all still says why no agent ran.
+    return progress.nothingDue === true
+      ? 'Sweep: no rule is indexed, so nothing was due this run.'
+      : ''
+  }
   const covered = `Sweep: covered ${progress.covered} of ${progress.total} rules (current hashes);`
   const head = `${covered} this run covered ${progress.coveredThisRun};`
   const runs = progress.runsLeft === 1 ? 'run' : 'runs'

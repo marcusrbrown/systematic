@@ -5,7 +5,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as yaml from 'js-yaml'
-import { decisionLine, manifestMarker } from '../../src/lib/connect-ci.js'
+import {
+  decisionLine,
+  manifestMarker,
+  RUN_RECORD_RETENTION_DAYS,
+} from '../../src/lib/connect-ci.js'
 import {
   projectKey,
   projectName,
@@ -108,8 +112,8 @@ const VALIDATE_VERSION_STEP = 'Validate Systematic version'
 /** The resolver's job output, and the same value as a later job reads it. */
 const RESOLVED_OUTPUT = '${{ steps.systematic.outputs.systematic-version }}'
 const RESOLVED_NEEDS = '${{ needs.prepare.outputs.systematic-version }}'
-const STEP_TIMEOUT_EXPRESSION =
-  "${{ fromJSON(inputs.step-timeout-minutes || '40') }}"
+const STEP_TIMEOUT_EXPRESSION = '${{ fromJSON(steps.budget.outputs.minutes) }}'
+const BUDGET_STEP = 'Bound the agent step'
 /** The inputs a caller supplies, and which of them it must. */
 const REQUIRED_INPUTS = ['parent-model', 'projects', 'researcher-model']
 const OPTIONAL_INPUTS = ['step-timeout-minutes', 'trace-endpoint', 'variant']
@@ -221,9 +225,10 @@ describe('connect workflow structure', () => {
   it('bounds the agent step below the job so the steps after it still run', () => {
     const bound = stepNamed('run', 'Run ce:connect')['timeout-minutes']
     expect(bound).toBe(STEP_TIMEOUT_EXPRESSION)
-    const fallback = Number(/\|\| '(\d+)'/.exec(String(bound))?.[1])
-    expect(fallback).toBeGreaterThan(0)
-    expect(fallback).toBeLessThan(Number(job('run')['timeout-minutes']))
+    expect(stepNamed('run', BUDGET_STEP).id).toBe('budget')
+    expect(asString(stepNamed('run', BUDGET_STEP).run, 'budget')).toContain(
+      `job_limit=${job('run')['timeout-minutes']}\n`,
+    )
   })
 
   it('checks out this repository in the run job only, for the shared agent action', () => {
@@ -284,7 +289,7 @@ describe('connect workflow structure', () => {
     expect(SOURCE).not.toMatch(/\bvars\./)
   })
 
-  it('reads each caller input in prepare, and only the timeout and the parent model again for the agent step', () => {
+  it('reads each caller input in prepare, and only the parent model and the trace endpoint again for the agent step', () => {
     const declared = [...REQUIRED_INPUTS, ...OPTIONAL_INPUTS]
     const reads = [...SOURCE.matchAll(/\binputs\.([a-z-]+)/g)].map(
       (match) => match[1],
@@ -890,9 +895,10 @@ describe('connect workflow injection and artifacts', () => {
       const diagnostics =
         Number(recheck['timeout-minutes']) +
         Number(stepNamed('run', NAME)['timeout-minutes'])
-      const agent = stepNamed('run', 'Run ce:connect')
-      expect(String(agent['timeout-minutes'])).toContain("'40'")
-      expect(40 + diagnostics).toBeLessThan(
+      const config = String(stepNamed('prepare', 'Validate configuration').run)
+      const fallback = Number(/STEP_TIMEOUT:-(\d+)/.exec(config)?.[1])
+      expect(fallback).toBe(40)
+      expect(fallback + diagnostics).toBeLessThan(
         Number(job('run')['timeout-minutes']),
       )
     })
@@ -1182,8 +1188,8 @@ describe('connect workflow injection and artifacts', () => {
     expect(uploads[0]?.id).toBe('render')
     expect(withOf('render', 'Upload run record')).toMatchObject({
       path: '${{ runner.temp }}/public/run.json',
-      // As long as the recheck window, so a listed candidate stays fetchable.
-      'retention-days': 90,
+      // As long as the recheck window, and what the report counts from.
+      'retention-days': RUN_RECORD_RETENTION_DAYS,
       'if-no-files-found': 'error',
     })
   })
@@ -1936,15 +1942,20 @@ describe('prepare: date and configuration', () => {
       'config script',
     )
     const given = /STEP_TIMEOUT:-(\d+)/.exec(script)?.[1]
-    const applied = /\|\| '(\d+)'/.exec(STEP_TIMEOUT_EXPRESSION)?.[1]
     expect(given).toBeDefined()
-    expect(given).toBe(applied)
+    expect(asRecord(job('prepare').outputs, 'outputs')['step-timeout']).toBe(
+      '${{ steps.config.outputs.step-timeout }}',
+    )
+    expect(stepNamed('run', BUDGET_STEP).env).toEqual({
+      STEP_TIMEOUT: '${{ needs.prepare.outputs.step-timeout }}',
+    })
     const box = makeBox()
     const result = runStep(box, 'prepare', 'Validate configuration', {
       ...CONFIG_ENV,
       STEP_TIMEOUT: '',
     })
     expect(result.exitCode).toBe(0)
+    expect(result.outputs.get('step-timeout')).toBe(given as string)
     expect(Number(given)).toBeLessThan(Number(job('run')['timeout-minutes']))
   })
 
@@ -6134,5 +6145,60 @@ describe('run job: the agent is started only when a rule is due', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.outputs.get('idle')).toBe('false')
+  })
+})
+
+// ── run: the agent step fits in what is left of the job ─────────────────────
+
+describe('run job: the time the agent step gets', () => {
+  /** The minutes the step allows after `seconds` of the job are used. */
+  function allowed(seconds: number, asked: string): number {
+    const box = makeBox()
+    const result = runStep(box, 'run', BUDGET_STEP, {
+      STEP_TIMEOUT: asked,
+      RUN_JOB_STARTED: String(Math.floor(Date.now() / 1000) - seconds),
+    })
+    expect(result.exitCode).toBe(0)
+    return Number(result.outputs.get('minutes'))
+  }
+
+  it('is worked out after the due check, in a step of its own, before the agent', () => {
+    const budget = stepIndex('run', BUDGET_STEP)
+    expect(budget).toBeGreaterThan(stepIndex('run', 'Check what is due'))
+    expect(budget).toBeLessThan(stepIndex('run', AGENT_STEP))
+    // The due check may end at its own timeout, and the bound is still needed.
+    expect(stepNamed('run', BUDGET_STEP)).not.toHaveProperty('if')
+    expect(stepNamed('run', BUDGET_STEP)).not.toHaveProperty(
+      'continue-on-error',
+    )
+  })
+
+  it('shortens a near-limit timeout after a slow due check, leaving time for the handoff', () => {
+    // Half a minute of setup and five minutes of due check: six used, rounded up.
+    const minutes = allowed(330, '47')
+
+    expect(minutes).toBe(39)
+    expect(6 + minutes + 5).toBeLessThanOrEqual(
+      Number(job('run')['timeout-minutes']),
+    )
+  })
+
+  it('leaves a timeout that fits as it is', () => {
+    expect(allowed(60, '40')).toBe(40)
+    expect(allowed(330, '2')).toBe(2)
+  })
+
+  it('still gives the step a minute when the job is nearly used up', () => {
+    expect(allowed(49 * 60, '40')).toBe(1)
+  })
+
+  it('fails when the job start time is unknown', () => {
+    const box = makeBox()
+    const result = runStep(box, 'run', BUDGET_STEP, {
+      STEP_TIMEOUT: '40',
+      RUN_JOB_STARTED: '',
+    })
+
+    expect(result.exitCode).not.toBe(0)
   })
 })

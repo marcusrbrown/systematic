@@ -1291,6 +1291,12 @@ describe('planOffer for a scheduled run', () => {
     const offer = planOffer({ rules, coverage, size: 48, recheck: RECHECK })
 
     expect(offer.offered).toEqual([ruleId(4)])
+    // The overview is written in `order`, so what is offered has to lead it,
+    // even though this coverage time sorts after every date.
+    expect(offer.order.slice(0, offer.offered.length)).toEqual([
+      ...offer.offered,
+    ])
+    expect(offer.order).toHaveLength(rules.length)
   })
 
   it('keeps new and changed rules ahead of a backlog that fell due together', () => {
@@ -1356,6 +1362,19 @@ describe('sweep progress of a scheduled run', () => {
     expect(progress.nothingDue).toBe(true)
     expect(renderSweepLine(progress)).toBe(
       `Sweep: covered 12 of 12 rules (current hashes); nothing was due this run. ${AGAIN}`,
+    )
+  })
+
+  it('says nothing was due when a scheduled run has no rule at all', () => {
+    const offer = planOffer({
+      rules: [],
+      coverage: [],
+      size: 48,
+      recheck: RECHECK,
+    })
+
+    expect(renderSweepLine(sweepProgress(offer, []))).toBe(
+      'Sweep: no rule is indexed, so nothing was due this run.',
     )
   })
 

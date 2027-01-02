@@ -40,7 +40,7 @@ on:
         type: string
         required: false
       step-timeout-minutes:
-        description: Whole minutes the agent step may run, below the run job's 50. Empty means 40.
+        description: Whole minutes the agent step may run, below the run job's 50. Empty means 40. A run that has used much of the job before the agent starts gives it less.
         type: string
         required: false
       trace-endpoint:
@@ -103,6 +103,7 @@ jobs:
       projects: ${{ steps.config.outputs.projects }}
       model: ${{ steps.config.outputs.model }}
       variant: ${{ steps.config.outputs.variant }}
+      step-timeout: ${{ steps.config.outputs.step-timeout }}
       cache-restored: ${{ steps.state.outputs.cache-restored }}
       report: ${{ steps.report.outputs.report }}
       handoff: ${{ steps.artifact.outputs.name }}
@@ -175,7 +176,7 @@ jobs:
           # The agent step's timeout, in whole minutes. It must stay below the run
           # job's own timeout (`job_limit`), or a hung agent would end the job and
           # skip the steps that read the record and hand the state on. The run job
-          # applies the same default (40) to the same input for the step.
+          # takes it from this step and shortens it to fit the time it has left.
           job_limit=50
           STEP_TIMEOUT="${STEP_TIMEOUT:-40}"
           [[ "$STEP_TIMEOUT" =~ ^[1-9][0-9]{0,2}$ ]] ||
@@ -220,6 +221,7 @@ jobs:
             echo "projects=${projects[*]}"
             echo "model=${model}"
             echo "variant=${variant}"
+            echo "step-timeout=${STEP_TIMEOUT}"
           } >> "$GITHUB_OUTPUT"
 
       # The release this callee commit names: the first heading after the marker
@@ -544,8 +546,8 @@ jobs:
         env:
           RESOLVED_VERSION: ${{ needs.prepare.outputs.systematic-version }}
         run: |
-          # The failed-reply diagnostics at the end of this job skip themselves
-          # when too little of the job's time is left; they measure from here.
+          # The agent step's bound and the failed-reply diagnostics at the end of
+          # this job measure the job's time from here.
           echo "RUN_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
           if ! [[ "$RESOLVED_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "::error::Prepare handed on no exact x.y.z Systematic version, so the agent would run its own default release."
@@ -675,6 +677,34 @@ jobs:
           fi
           echo "idle=${idle}" >> "$GITHUB_OUTPUT"
 
+      # The job's own timeout is the backstop, and when it fires nothing after the
+      # agent runs. Prepare keeps the input below the job, but cannot know what the
+      # steps before the agent will use, so the agent gets the smaller of the
+      # input and what is left, less a reserve. This is a step of its own because
+      # the due check above can end at its timeout.
+      - name: Bound the agent step
+        id: budget
+        env:
+          STEP_TIMEOUT: ${{ needs.prepare.outputs.step-timeout }}
+        run: |
+          # `job_limit` is this job's `timeout-minutes`. The reserve is for
+          # reading the record and handing it on, and also covers the runner's
+          # setup before the clock here started and the action's post steps.
+          job_limit=50
+          reserve=5
+          if ! [[ "$STEP_TIMEOUT" =~ ^[1-9][0-9]{0,2}$ && "${RUN_JOB_STARTED:-}" =~ ^[0-9]+$ ]]; then
+            echo "::error::The agent step timeout or the job start time is missing."
+            exit 1
+          fi
+          used=$(( ($(date +%s) - RUN_JOB_STARTED + 59) / 60 ))
+          left=$(( job_limit - reserve - used ))
+          minutes=$STEP_TIMEOUT
+          if [ "$left" -lt "$minutes" ]; then
+            minutes=$(( left > 1 ? left : 1 ))
+            echo "The agent step gets ${minutes} minute(s), not ${STEP_TIMEOUT}: ${used} of the job's ${job_limit} are used."
+          fi
+          echo "minutes=${minutes}" >> "$GITHUB_OUTPUT"
+
       # Only this step references the provider credentials. A failed step is
       # judged from the helper's invocation record in the next step, not here.
       - name: Run ce:connect
@@ -684,9 +714,8 @@ jobs:
         # hits its timeout ends as a failed step and the job goes on, so the next
         # step reads the record and a begun run is still handed on and posted.
         continue-on-error: true
-        # Minutes. Prepare checked that the input is a whole number below the job
-        # timeout, and applies the same default (40) to an empty one.
-        timeout-minutes: ${{ fromJSON(inputs.step-timeout-minutes || '40') }}
+        # Minutes: the input, or less when the job has less left.
+        timeout-minutes: ${{ fromJSON(steps.budget.outputs.minutes) }}
         uses: ./.fro-bot-actions/.github/actions/fro-bot-agent
         # The shared action sets the rest. Each input below that the Fro Bot
         # workflow does not set the same way has a reason.

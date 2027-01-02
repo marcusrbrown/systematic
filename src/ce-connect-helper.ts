@@ -3749,23 +3749,44 @@ const NO_AGENT_REQUEST: BeginRequest = {
   selection: [],
 }
 
-/** Record a run that was offered nothing: index it, validate no batch and publish. */
+/** An `idle-run` answer for a stage that failed: its reason and what became of the lock. */
+function idleStageFailure(
+  stage: 'begin' | 'validate' | 'publish',
+  result: HelperResult,
+): HelperResult {
+  const { reason, lockReleased } = result.body
+  return failure(
+    'idle-run',
+    typeof reason === 'string' ? reason : `${stage}-failed`,
+    { stage, ...(lockReleased === undefined ? {} : { lockReleased }) },
+  )
+}
+
+/**
+ * Record a run that was offered nothing: index it, validate no batch and
+ * publish. The whole run is this one process, so the lock is held under its
+ * own pid: if it dies, the agent's `begin` can take the lock at once. The
+ * nearest non-shell ancestor, which holds a lock across the turns of an agent
+ * run, is here the runner, and stays alive.
+ */
 function recordIdleRun(
   setup: Parameters<typeof lockAndIndex>[0],
   deps: HelperDeps,
 ): HelperResult {
-  const begun = lockAndIndex(setup, deps)
-  if (!begun.ok) return failure('idle-run', 'begin-failed')
+  const begun = lockAndIndex(setup, { ...deps, holderPid: process.pid })
+  if (!begun.ok) return idleStageFailure('begin', begun)
   const { runId, lock, offeredCount } = begun.body
   if (offeredCount !== 0) {
     // The index moved between the two reads, so the agent has work after all.
-    publish({ runId, lock, abort: true }, deps)
-    return success('idle-run', { idle: false, offeredCount })
+    const aborted = publish({ runId, lock, abort: true }, deps)
+    if (!aborted.ok) return idleStageFailure('publish', aborted)
+    const { lockReleased } = aborted.body
+    return success('idle-run', { idle: false, offeredCount, lockReleased })
   }
   const validated = validate({ runId, lock, batches: [] }, deps)
-  if (!validated.ok) return failure('idle-run', 'validate-failed')
+  if (!validated.ok) return idleStageFailure('validate', validated)
   const published = publish({ runId, lock }, deps)
-  if (!published.ok) return failure('idle-run', 'publish-failed')
+  if (!published.ok) return idleStageFailure('publish', published)
   const { outcome, finalLine, runRecordPath } = published.body
   return success('idle-run', {
     idle: true,
