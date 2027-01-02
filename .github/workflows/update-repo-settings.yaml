@@ -20,4 +20,4 @@ jobs:
     secrets:
       APPLICATION_ID: ${{ secrets.APPLICATION_ID }}
       APPLICATION_PRIVATE_KEY: ${{ secrets.APPLICATION_PRIVATE_KEY }}
-    uses: bfra-me/.github/.github/workflows/update-repo-settings.yaml@a9aac2eff5a0e194d594288445c36b18ab1bab6d # v6.0.0
+    uses: bfra-me/.github/.github/workflows/update-repo-settings.yaml@0fc69e6d799a74cd48022066d91077c30e3db36c # v6.0.1
