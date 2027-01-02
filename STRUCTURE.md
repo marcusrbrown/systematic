@@ -211,6 +211,10 @@ bundled assets before editing or building the docs site.
   two-job narration run in `.github/workflows/fro-bot.yaml`
 - `scripts/validate-release-target.sh` — validates the release tag, author, and (for docs)
   latest-release status before `docs.yaml` or `release-notes.yaml` acts on a release
+- `scripts/release/` — gated release pipeline: `render.ts` renders the pending release and its `CHANGELOG.md`
+  entry (`release.yaml`; `main.yaml` as a check), `gate-decide.ts` decides the gate's approval
+  (`release-gate.yaml`), and `verify-merge.ts` decides whether a merge may publish (`release.yaml`); the other
+  files are their helpers. Procedure: `RELEASING.md`
 - `scripts/generated-surfaces.ts` — CLI behind `bun run surfaces:regen`, `surfaces:drift` and
   `surfaces:affected` (`--run` regenerates the matched surfaces, then checks them); CI runs
   `surfaces:drift` as its one drift step
