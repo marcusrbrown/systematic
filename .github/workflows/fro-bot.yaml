@@ -87,8 +87,14 @@ permissions:
 # Reviews run in their own group per pull request, apart from the thread group that
 # mentions use, so a push cancels an outdated review and nothing else. Only
 # `synchronize` cancels: every other pull_request action names the commit a running
-# review already covers, so it waits and the action's dedup skips it. A re-run
-# never cancels, because it replays an old event.
+# review already covers, so it waits and the action's dedup skips it.
+# Only a push takes the single waiting slot (`queue: single`). Other pull_request
+# events queue behind it (`max`), so a late one for an older head cannot replace
+# the review of the newest. A re-run replays an old event and gets a group of its
+# own: it cancels and replaces nothing, and a push does not cancel it.
+# GitHub does not guarantee dispatch order. If a delayed run for an older commit
+# cancels the review of the newest one, re-run the cancelled run or re-request a
+# review from fro-bot.
 concurrency:
   group: >-
     fro-bot-${{
@@ -117,6 +123,7 @@ concurrency:
           )
         )
       ) && github.run_id
+      || (github.event_name == 'pull_request' && github.run_attempt != '1' && github.run_id)
       || (github.event_name == 'pull_request' && format('review-{0}', github.event.pull_request.number))
       || github.event.issue.number
       || github.event.pull_request.number
@@ -125,6 +132,8 @@ concurrency:
     }}
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
+  queue: >-
+    ${{ (github.event_name == 'pull_request' && !(github.event.action == 'synchronize' && github.run_attempt == '1')) && 'max' || 'single' }}
 
 env:
   PR_REVIEW_PROMPT: |

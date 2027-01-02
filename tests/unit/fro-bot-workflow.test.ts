@@ -270,7 +270,7 @@ describe('Fro Bot workflow contracts', () => {
     // Evaluates a concurrency expression against a minimal github context. Event
     // payload paths resolve to null when absent, as in Actions expressions.
     function evaluateConcurrency(
-      key: 'group' | 'cancel-in-progress',
+      key: 'group' | 'cancel-in-progress' | 'queue',
       { name, payload = {}, runAttempt = '1' }: GroupEvent,
     ): unknown {
       const { workflow } = readWorkflow()
@@ -308,19 +308,34 @@ describe('Fro Bot workflow contracts', () => {
       )
     }
 
-    const groupFor = (event: GroupEvent): string =>
-      `fro-bot-${String(evaluateConcurrency('group', event))}`
+    // The whole group as GitHub builds it: the literal text of the YAML
+    // followed by the expression's value.
+    const groupFor = (event: GroupEvent): string => {
+      const { workflow } = readWorkflow()
+      const template = asString(
+        asRecord(workflow.concurrency, 'concurrency').group,
+        'concurrency.group',
+      )
+      const prefix = template.slice(
+        0,
+        template.indexOf(`${EXPRESSION_PREFIX}{{`),
+      )
+      return `${prefix}${String(evaluateConcurrency('group', event))}`
+    }
+    const queueFor = (event: GroupEvent): unknown =>
+      evaluateConcurrency('queue', event)
     const cancels = (event: GroupEvent): unknown =>
       evaluateConcurrency('cancel-in-progress', event)
 
     const pullRequest = (
       action: string,
       extra: Record<string, unknown> = {},
+      number = 7,
     ): GroupEvent => ({
       name: 'pull_request',
       payload: {
         action,
-        pull_request: { number: 7, user: { login: 'marcusrbrown' } },
+        pull_request: { number, user: { login: 'marcusrbrown' } },
         ...extra,
       },
     })
@@ -422,6 +437,7 @@ describe('Fro Bot workflow contracts', () => {
         'ready_for_review',
       ]) {
         expect(groupFor(pullRequest(action))).toBe('fro-bot-review-7')
+        expect(groupFor(pullRequest(action, {}, 12))).toBe('fro-bot-review-12')
       }
       expect(
         groupFor(
@@ -495,8 +511,76 @@ describe('Fro Bot workflow contracts', () => {
       for (const event of others) {
         expect(groupFor(event)).not.toBe(groupFor(pullRequest('synchronize')))
         expect(cancels(event)).toBe(false)
+        expect(queueFor(event)).toBe('single')
       }
     })
+
+    test('gives a re-run a group apart from a fresh push on the same pull request', () => {
+      const rerun = { ...pullRequest('synchronize'), runAttempt: '2' }
+
+      expect(groupFor(rerun)).toBe('fro-bot-987654')
+      expect(groupFor(rerun)).not.toBe(groupFor(pullRequest('synchronize')))
+    })
+
+    interface Run {
+      readonly head: string
+      readonly event: GroupEvent
+    }
+
+    // GitHub's rules for one group, applied by the arriving run: `single` takes
+    // the one waiting slot from whatever holds it, and `max` joins the queue. A
+    // cancelled run keeps the running slot while it winds down, so a push waits
+    // behind it. That the arriving run's `queue` decides in a group that mixes
+    // both is assumed; the documentation does not say.
+    function waiting(arrivals: readonly Run[]): Map<string, string[]> {
+      const groups = new Map<string, string[]>()
+      for (const { head, event } of arrivals) {
+        const group = groupFor(event)
+        const earlier = queueFor(event) === 'max' ? groups.get(group) : []
+        groups.set(group, [...(earlier ?? []), head])
+      }
+      return groups
+    }
+
+    const push = (head: string): Run => ({
+      head,
+      event: pullRequest('synchronize'),
+    })
+    const request = (head: string): Run => ({
+      head,
+      event: pullRequest('review_requested', {
+        requested_reviewer: { login: 'fro-bot' },
+      }),
+    })
+    const rerun = (head: string): Run => ({
+      head,
+      event: { ...pullRequest('synchronize'), runAttempt: '2' },
+    })
+
+    test.each([
+      ['a re-run of the old head', [push('B'), rerun('A')], ['B']],
+      [
+        'a late request for the old head',
+        [push('B'), request('A')],
+        ['B', 'A'],
+      ],
+      [
+        'a late reopen of the old head',
+        [push('B'), { head: 'A', event: pullRequest('reopened') }],
+        ['B', 'A'],
+      ],
+      ['a request for the same head', [push('B'), request('B')], ['B', 'B']],
+      [
+        'a newer push, then a request for its head',
+        [push('B'), push('C'), request('C')],
+        ['C', 'C'],
+      ],
+    ] as const)(
+      'keeps the newest push waiting after %s',
+      (_name, arrivals, heads) => {
+        expect(waiting(arrivals).get('fro-bot-review-7')).toEqual([...heads])
+      },
+    )
   })
 
   test('queues every run that uses the session store on one job group without cancelling', () => {
