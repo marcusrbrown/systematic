@@ -118,47 +118,64 @@ The tools take the child id (`task_id` on v1, `sessionID` on v2) and, for a mess
 
 ## Read-only roles
 
-`councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch` where the host has it and `systematic_search`, and may call MCP tools as described under MCP access. Their definition denies `skill` and `systematic_skill`, so they are not offered the skill tools. They cannot dispatch children. Read-only means no shell and no local file mutation. It does not limit what an MCP tool does.
+`councillor` and every seat have no shell and no way to write or edit. They keep read, grep, glob, `webfetch` where the host has it and `systematic_search`. Their definition denies `skill` and `systematic_skill`, so they are not offered the skill tools, and on v2 the guard refuses a call to them. A `skills` list on `councillor` gives back `skill` for those skills. They cannot dispatch children.
+
+On OpenCode v2, where [AFT](https://github.com/cortexkit/aft) is installed, they may also call `aft_outline`, `aft_zoom`, `aft_search` and `ast_grep_search`, with no config, when the host offers the tool to them directly. AFT also offers them tools that write files and run commands, such as `bash_write`. Those stay refused unless you grant one by its exact name. You can grant other tools too: see [Granting a tool](#granting-a-tool).
+
+Read-only means no shell and no local file mutation by the host's own tools. It does not limit what a granted tool does.
 
 The two hosts enforce this differently:
 
 - **v1** writes explicit denies for `bash`, `edit` and `task` and applies them after your overlays, so an overlay cannot bring them back. It does not use a blanket `'*': deny`. A deny list names what it blocks: any other tool the host offers stays offered, including a tool a later host version adds and every MCP tool.
-- **v2** refuses every call that is not on the role's allowlist, direct or from inside Code Mode, whatever the session's permission rules say. If the guard cannot register, the read-only agents and your seats are left out of the plan rather than run unguarded.
+- **v2** refuses every call the role is not allowed, direct or from inside Code Mode, whatever the session's permission rules say. If the guard cannot register, the read-only agents and your seats are left out of the plan rather than run unguarded.
 
 ### Fetching web pages
 
-The read-only agents (`councillor`, every seat and `connections-researcher`) fetch with the host's `webfetch` tool. OpenCode 2.7.0 removed that tool and moved fetching into Code Mode, which these agents are refused, so on 2.7.0 and later the host gives them no way to fetch a web page. No overlay changes that: the tool guard refuses them `execute` whatever your rules say.
+The read-only agents (`councillor`, every seat and `connections-researcher`) fetch with the host's `webfetch` tool. OpenCode 2.7.0 removed that tool and moved fetching into Code Mode, which these agents are refused. So on 2.7.0 and later they have no `webfetch`, and no overlay changes that: the tool guard refuses them `execute` whatever your rules say. `connections-researcher` then has no way to fetch a web page. `councillor` and the seats have one only through AFT.
+
+Where AFT is installed, `aft_outline` and `aft_zoom` also read URLs, and your `webfetch` rules do not cover them. To close that route for `councillor` and the seats, deny both tools:
+
+```json title="~/.config/opencode/systematic.json"
+{ "agents": { "councillor": { "permission": { "aft_outline": "deny", "aft_zoom": "deny" } } } }
+```
 
 Where the host has `webfetch`, your `webfetch` permission rules decide which URLs it reads. A session allow lifts a deny at the host. So on v2 Systematic's tool guard also refuses a read-only agent's fetch when its `webfetch` rules in your Systematic config deny the URL. That holds for a blanket deny and for a rule that names URLs. The guard does not read rules from OpenCode's own config, and it leaves an `ask` rule to the host, where a session allow answers it. It sees only the URL of the call: `webfetch` follows redirects itself, so under a session allow a redirect can reach a denied URL.
 
 The guard checks a URL both as the agent wrote it and in its normalised form. So to allow a bare site under a blanket deny, write rules for both `https://docs.example` and `https://docs.example/`; a `https://docs.example/*` rule covers only URLs written with the slash.
 
-### MCP access
+### Granting a tool
 
-MCP access differs by host:
-
-- **v1** offers a read-only role every MCP tool the host exposes. The deny list names only `bash`, `edit` and `task`, so no grant is needed and nothing narrows the set.
-- **v2** needs an operator grant. The tool guard refuses a read-only role's call to an MCP tool unless you set the tool to `allow`. An `ask` rule is not a grant, because a read-only child has no one to answer the prompt.
-
-On v2 a grant works only for a tool the role is offered directly. So set the MCP server to `codemode: false` in `opencode.json`, or add the [Full Code Mode](#full-code-mode) overlay, which denies the role `execute`. If the server uses Code Mode (the host default) and the host still offers the role `execute`, a granted tool is refused, whether the role calls it directly or through `execute`. No grant reaches the host's own session, automation, machine, browser or console tools: the guard refuses them, and so also refuses an MCP server named `opencode`, `automation`, `machine`, `browser` or `console_watch`.
-
-On v2 a grant must go through a Systematic overlay. Name the tool and allow it with a resource of `*`:
+On OpenCode v2 you can grant `councillor` more tools, both other plugins' tools and MCP tools. Seats follow the `councillor` entry; there are no per-seat grants. Write the grant in a user-level Systematic overlay, under `agents.councillor.permission` or `categories.review.permission` (that category holds the reviewer agents too):
 
 ```jsonc title="~/.config/opencode/systematic.json"
 {
   "agents": {
-    "councillor": { "permission": { "context7_*": "allow" } }
+    "councillor": { "permission": { "ctx_search": "allow", "context7_*": "allow" } }
   }
 }
 ```
 
-A grant written only in OpenCode's own `agent.<name>.permission` is refused on v2: the host applies it after this plugin, so the guard never sees it. A bare `'*': allow` is not a grant either, and a later blanket deny revokes an earlier grant: the last rule that matches the tool decides. The test suite runs this v2 rule against one small MCP test server: a granted tool offered directly runs, an ungranted one is refused, and a granted tool on a server left in Code Mode is refused. The rule fails closed, so the worst case is a tool you granted being refused. If a granted tool that the role is offered directly is refused on v2, tell us.
+- **A plugin tool** with no namespace, like Magic Context's `ctx_search`: name it exactly and allow it for every resource. A pattern (`ctx_*`), a blanket `*`, an `ask` and a rule limited to some resources grant nothing.
+- **An MCP tool**, or any tool with a namespace: name it, or use a pattern such as `context7_*`, and allow it for every resource. A blanket `*` and an `ask` grant nothing.
+- **Taking a grant back:** a later `deny` or `ask` that matches the tool, a blanket one included, revokes it.
 
-MCP side effects are outside the read-only guarantee on both hosts. A role that can call a server's tools (every one on v1, the ones you grant on v2) can use whatever those tools do, including writes. The guarantee covers the host's own shell, edit and write tools, and nothing else. What an MCP tool may do is your choice.
+A grant works only for a tool the host offers the role directly. An MCP server uses Code Mode by default, and its tools are then refused, by a direct call and through `execute` alike. Set the server to `codemode: false` in `opencode.json`, or add the [Full Code Mode](#full-code-mode) overlay, which denies the role `execute`. A grant written only in OpenCode's own `agent.<name>.permission` does nothing, because the guard never sees it.
+
+**You cannot grant the host's own tools.** That covers the shell, file writes, `execute`, dispatch, web search, the session and automation tools, and the host's other tools. It also covers `systematic_*` tools, any plugin tool with no namespace whose name starts with `opencode_`, `automation_`, `machine_`, `browser_` or `console_watch_`, and any MCP server named `opencode`, `automation`, `machine`, `browser` or `console_watch`. The list is fixed, so a tool that a later host version adds can be granted by its exact name until the list includes it.
+
+**A grant is trust.** Systematic does not inspect what a granted tool does. It may write files or run commands, and `ctx_reduce`, for example, changes what the seat sees next. The read-only guarantee covers the host's own shell, edit and write tools, and nothing else.
+
+**Denying a built-in tool.** A rule can also take away `read`, `grep`, `glob`, `systematic_search` or an AFT read tool. Name the tool and deny it for every resource: `"aft_search": "deny"`, or `"aft_*": "deny"` for the three `aft_` tools. A blanket `'*': deny` does not remove a built-in tool.
+
+:::caution[Upgrading]
+An exact `allow` for a plugin tool that you already have under `agents.councillor.permission` or the councillor's category did nothing on OpenCode v2 before this release. It now grants the tool.
+:::
+
+On **v1** no grant is needed. A read-only role is offered every tool the deny list does not name, MCP and plugin tools included, and nothing narrows the set.
 
 ### Full Code Mode
 
-OpenCode v2 has a setting, `experimental.full_codemode`, that is off by default. With it on, the host moves the file tools into `execute`, and these roles are refused `execute`. So `councillor` and your seats are not offered `grep` or `glob`, and they cannot search files. `read` is not offered directly either, though the host still runs a `read` call that a role makes anyway. A `webfetch` that the host would otherwise offer them is gone too. For granted MCP tools, see [MCP access](#mcp-access).
+OpenCode v2 has a setting, `experimental.full_codemode`, that is off by default. With it on, the host moves the file tools into `execute`, and these roles are refused `execute`. So `councillor` and your seats are not offered `grep` or `glob`. Without AFT they cannot search files, and `read` is not offered directly either, though the host still runs a `read` call that a role makes anyway. With AFT installed, `aft_search`, `ast_grep_search`, `aft_outline`, `aft_zoom` and AFT's `read` stay available to them. A `webfetch` that the host would otherwise offer them is gone too. For granted tools, see [Granting a tool](#granting-a-tool).
 
 To get the file tools back, add this overlay to your user-level `systematic.json`:
 
@@ -264,6 +281,6 @@ If you come from Slim, these behaviors have no counterpart here:
 
 ## What the tests show
 
-The role tool limits, the child-control behavior and the Slim warning are proven against real OpenCode hosts, with a scripted model that makes the calls. They show what the host offers a role, what the tools do with the host's answers and what a refusal looks like. They do not show what a live model chooses to do with them.
+The role tool limits, the tool grants, the child-control behavior and the Slim warning are proven against real OpenCode hosts, with a scripted model that makes the calls. The grant tests use stand-in plugin tools and a small MCP server, not AFT. They show what the host offers a role, what the tools do with the host's answers and what a refusal looks like. They do not show what a live model chooses to do with them.
 
 The council is checked only at the prompt-contract level: the tests pin the procedure's wording and the roster text, and they do not show that a live model synthesizes well. The test suite does not cover these roles under full Code Mode; that was checked by hand. Evidence for each host is in [HARNESSES](https://github.com/marcusrbrown/systematic/blob/main/HARNESSES.md).

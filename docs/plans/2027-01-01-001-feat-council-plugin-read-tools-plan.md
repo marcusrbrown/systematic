@@ -386,7 +386,7 @@ Steps 5 to 8 apply only to a tool with no namespace. For the researcher, steps 1
 
 ### U4. Update the guide and the records
 
-- [ ] U4
+- [x] U4
 
 **Goal:** State the new rules where operators and maintainers read them, and remove claims that are now false.
 

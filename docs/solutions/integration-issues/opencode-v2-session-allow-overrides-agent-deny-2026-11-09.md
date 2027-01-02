@@ -1,7 +1,7 @@
 ---
 title: On OpenCode v2 a session-level allow overrides an agent's deny, so a read-only subagent needs an execute.before allowlist
 date: 2026-11-09
-last_updated: 2027-01-01
+last_updated: 2027-01-02
 category: integration-issues
 module: opencode-v2-adapter
 problem_type: integration_issue
@@ -63,6 +63,8 @@ permission:
 The hook is an allowlist keyed on the exact agent name. `installToolGuard` registers one `execute.before` hook (`src/lib/opencode-v2-tool-guard.ts:77-79`). `decideToolCall` allows only the tools in `READ_ONLY_TOOL_ALLOWLIST` for an agent named in `READ_ONLY_AGENT_NAMES`, refuses every other tool including ones it has never heard of, and leaves other agents alone (`src/lib/opencode-v2-tool-guard.ts:31-64`).
 
 *Update 2026-11-30:* the fixed `READ_ONLY_TOOL_ALLOWLIST` and `READ_ONLY_AGENT_NAMES` described above are now the researcher's baseline only. Who is read-only and what each agent may call come from one shared policy in `src/lib/read-only-policy.ts`, and the guard keeps a per-agent table built from the plan (the roles and seats get `webfetch`, and an MCP tool the operator granted in the agent's planned rules). The roles `designer`, `fixer`, `explorer` and `oracle` are in the same table with a dispatch-only refusal (a `no-dispatch` entry). `explorer` and `oracle` are not read-only: they may run commands, and the guard refuses them only the tools in `DISPATCH_TOOLS` (`src/lib/opencode-v2-tool-guard.ts`): the dispatch tool, the three child-control tools, and the host's session and automation operations. Only `councillor`, the seats and `connections-researcher` are read-only. Since 2026-12-30 the researcher may fetch pages where the host has a `webfetch` tool; its `websearch` deny remains. From OpenCode 2.7.0 the host has no `webfetch` tool, and no read-only role can fetch a page there, because the guard refuses them `execute`. The MCP passthrough rule is not host-verified: no real MCP server's tool has been observed arriving with a host-set namespace, and it fails closed. The hook body throws to refuse a call (`src/lib/opencode-v2-tool-guard.ts:72-75`, `refuseOutsideAllowlist`).
+
+*Update 2027-01-02:* the guard does not refuse every tool outside a fixed list. It also admits, for `councillor` and the seats only, AFT's `aft_outline`, `aft_zoom`, `aft_search` and `ast_grep_search`, a plugin tool with no namespace that a Systematic overlay allows by exact name, and an operator-granted MCP tool. `connections-researcher` keeps the fixed list. Two facts shape the check for a tool with no namespace. The host runs `execute.before` before it resolves a hidden Code Mode tool that is called by name, and that event has no registration info (`event.info`), so the guard admits such a tool only when the info is present and `event.codemode` is `false`. The event also says nothing about where a tool came from, so a reserved name list keeps the host's own tools ungrantable. A rule that names a built-in and denies it refuses it. The rule is in `src/lib/read-only-policy.ts`.
 
 What the host does with that hook, checked against 2.2.5 sources and live runs:
 
