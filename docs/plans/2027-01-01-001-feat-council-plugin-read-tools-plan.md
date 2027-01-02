@@ -97,86 +97,96 @@ The namespace requirement is also what keeps an overlay from granting the host's
   "verdict": "extend",
   "scope": "marcusrbrown/systematic: OpenCode v2 read-only tool decision and its operator config (src/lib, bundled read-only agents, their tests and docs)",
   "freshness": {
-    "vcs_reference": "a2b22a0c98adc07ffb34221d4ab4f510cc54088e"
+    "vcs_reference": "bcd5e960bc58f6a5f494d1a0cbd247ba2d6869fc"
   },
   "budget": {
-    "max_search_passes": 5,
-    "max_candidate_inspections": 30,
-    "exhausted": false
+    "max_search_passes": 3,
+    "max_candidate_inspections": 15,
+    "exhausted": true
   },
   "candidates": [
     {
       "path_or_symbol": "src/lib/read-only-policy.ts#decideReadOnlyCall",
-      "description": "The one v2 decision for a read-only agent: READ_ONLY_BASE_TOOLS, then webfetch unless denied, then isGrantedMcpCall, else refused with allowedList(policy). Any new admission path and its refusal message belong here.",
+      "description": "The one v2 decision for a read-only agent: READ_ONLY_BASE_TOOLS, then webfetch unless denied, then isGrantedMcpCall; else refused with allowedList(policy). Any new admission path and its refusal message belong here. Changed in bcd5e96: the MCP clause of the refusal now reads 'that the host offers to it directly'.",
       "disposition": "extend"
     },
     {
       "path_or_symbol": "src/lib/read-only-policy.ts#isGrantedMcpCall, HOST_NATIVE_NAMESPACE",
-      "description": "Returns false before reading operator rules unless namespace is a non-empty string other than 'opencode'; this refuses a namespace-less plugin tool. The check also stops an overlay 'shell: allow' from passing, since the closing denies name 'bash', not 'shell'.",
+      "description": "Returns false before reading operator rules unless namespace is a non-empty string other than 'opencode'; this refuses a namespace-less plugin tool. The check also stops an overlay 'shell: allow' from passing, since the closing denies name 'bash', not 'shell'. Unchanged by the three commits.",
       "disposition": "extend"
     },
     {
       "path_or_symbol": "src/lib/read-only-policy.ts#ReadOnlyPolicy, readOnlyPolicyOf, readOnlyAgentNames",
-      "description": "Who is read-only (connections-researcher, councillor, council_seats) and the webfetch, websearchDenied and mcp flags. RESEARCHER_POLICY has mcp false, so no operator grant reaches the researcher today.",
+      "description": "Who is read-only (connections-researcher, councillor, council_seats) and the webfetch, websearchDenied and mcp flags. RESEARCHER_POLICY has mcp false, so no operator grant reaches the researcher today. Unchanged by the three commits.",
       "disposition": "extend"
     },
     {
       "path_or_symbol": "src/lib/read-only-policy.ts#grantsTool, wildcardMatches",
-      "description": "Operator-grant reading: last match wins; a bare '*' allow or 'ask' is no grant. Already works on any tool name. Also used by the host API refusal.",
+      "description": "Operator-grant reading: last match wins; a bare '*' allow or 'ask' is no grant. Already works on any tool name. Also used by the host API refusal. Unchanged by the three commits.",
       "disposition": "reuse"
     },
     {
       "path_or_symbol": "src/lib/read-only-policy.ts#READ_ONLY_BASE_TOOLS",
-      "description": "Fixed exact names every read-only agent may call: read, grep, glob, skill, systematic_search, systematic_skill. Allowed by name without reading rules, whoever registered the name.",
+      "description": "Fixed exact names every read-only agent may call: read, grep, glob, skill, systematic_search, systematic_skill. Allowed by name without reading rules, whoever registered the name. Unchanged by the three commits.",
       "disposition": "insufficient",
       "insufficiency_reason": "A code constant shared with the researcher, with no operator input and no other plugin's tool names."
     },
     {
       "path_or_symbol": "src/lib/opencode-v2-tool-guard.ts#buildGuardTable, plannedRules",
-      "description": "Builds the per-agent table once from the frozen snapshot, carrying the planned Systematic rules into the decision. Operator rules already arrive; OpenCode's own agent permission is not seen.",
+      "description": "Builds the per-agent table once from the frozen snapshot, carrying the planned Systematic rules into the decision. Operator rules already arrive; OpenCode's own agent permission is not seen. Source unchanged in the three commits.",
       "disposition": "reuse"
     },
     {
       "path_or_symbol": "src/lib/opencode-v2-tool-guard.ts#namespaceOf, refuseOutsideAllowlist, installToolGuard",
-      "description": "The execute.before hook. Passes agent, tool, info.options.namespace and input to the decision and throws to refuse. event.info and event.codemode are available and unread.",
+      "description": "The execute.before hook. Passes agent, tool, info.options.namespace and input to the decision and throws to refuse. event.info and event.codemode are available and unread. Source unchanged in the three commits.",
       "disposition": "extend"
     },
     {
       "path_or_symbol": "src/lib/opencode-v2-skill-access.ts#READ_CLASS_TOOLS",
-      "description": "The only list of other plugins' tool names treated as read-only: aft_outline, aft_zoom, aft_search, ast_grep_search, plus read, grep, glob. Turns an external_directory ask into allow for the packaged skills directory.",
+      "description": "The only list of other plugins' tool names treated as read-only: aft_outline, aft_zoom, aft_search, ast_grep_search, plus read, grep, glob. Turns an external_directory ask into allow for the packaged skills directory. Source unchanged in the three commits.",
       "disposition": "insufficient",
       "insufficiency_reason": "Not consulted by the tool guard; its purpose is path access, not call admission."
     },
     {
       "path_or_symbol": "src/lib/opencode-v2-role-access.ts#allowsHostApiRequest",
-      "description": "A second consumer of grantsTool: an operator rule for opencode_api lifts the host API refusal. Precedent for a Systematic overlay grant lifting a hook refusal.",
+      "description": "A second consumer of grantsTool: an operator rule for opencode_api lifts the host API refusal. Precedent for a Systematic overlay grant lifting a hook refusal. Source unchanged in the three commits.",
       "disposition": "insufficient",
       "insufficiency_reason": "Covers the opencode_api permission action only; host API requests are not tool calls."
     },
     {
       "path_or_symbol": "src/lib/config-schema.ts#permissionSchema, AgentOverlaySchema.permission, CategoryOverlaySchema.permission",
-      "description": "Any string key to allow, ask or deny, or a pattern map; trust-protected, so project config is ignored. An allow for a plugin tool on councillor is accepted today and has no effect on v2.",
+      "description": "Any string key to allow, ask or deny, or a pattern map; trust-protected, so project config is ignored. An allow for a plugin tool on councillor is accepted today and has no effect on v2. Schema unchanged in the three commits.",
       "disposition": "reuse"
     },
     {
       "path_or_symbol": "src/lib/asset-plan.ts#addPermissionRules, withReadOnlyDenies, collectSeatAgents",
-      "description": "Folds overlay permissions into ordered triples, appends read-only denies last for councillor and seats, and builds each seat as a copy of councillor with its overlays.",
+      "description": "Folds overlay permissions into ordered triples, appends read-only denies last for councillor and seats, and builds each seat as a copy of councillor with its overlays. Source unchanged in the three commits.",
       "disposition": "reuse"
     },
     {
       "path_or_symbol": "src/lib/config-schema.ts#SketcherSchema.extra_tools; src/lib/opencode-v2-sketcher.ts#withExtraTools",
-      "description": "User-owned exact tool ids that sketcher keeps among the request's offered direct tools. The nearest operator precedent for naming more tools.",
+      "description": "User-owned exact tool ids that sketcher keeps among the request's offered direct tools. The nearest operator precedent for naming more tools. Source unchanged in the three commits.",
       "disposition": "insufficient",
       "insufficiency_reason": "Applies to the sketcher request's tool list only; no read-only agent reads this option."
     },
     {
       "path_or_symbol": "tests/unit/read-only-policy.test.ts; tests/unit/opencode-v2-tool-guard.test.ts",
-      "description": "Pin the grant rules, the namespace requirement, refusal of granted non-namespaced tools and the exact allowlist.",
+      "description": "Pin the grant rules, the namespace requirement, refusal of granted non-namespaced tools and the exact allowlist. bcd5e96 added an assertion that the refusal for a granted Code Mode tool called by name contains 'that the host offers to it directly'.",
       "disposition": "extend"
     },
     {
       "path_or_symbol": "tests/integration/orchestration-child-control.test.ts#createNamespaceProbe; tests/integration/orchestration-tool-scope.test.ts",
-      "description": "Real-host proof that a plugin tool with an overlay grant is refused to councillor, and the offered-list and seat harness.",
+      "description": "Real-host proof that a plugin tool with an overlay grant is refused to councillor (createNamespaceProbe, ORCH-6), and the offered-list and seat harness. bcd5e96 added a v2 describe to the scope file that runs a real stdio MCP server: a grant for a codemode:false server runs for councillor and a seat; a grant for a server left in Code Mode is not offered and is refused by name; an ungranted server tool is refused.",
+      "disposition": "extend"
+    },
+    {
+      "path_or_symbol": "tests/integration/fixtures/mcp-instructions-server.ts#MCP_FIXTURE_SERVER",
+      "description": "A stdio MCP server with one tool, used as the real MCP case in orchestration-tool-scope. Optional call-log argument appends one line per tools/call so the test can show whether a call reached the server. Added in bcd5e96.",
+      "disposition": "reuse"
+    },
+    {
+      "path_or_symbol": "HARNESSES.md (OpenCode v2 row, MCP paragraph, ORCH-13, ORCH-14)",
+      "description": "Documents the v2 MCP rule: a granted tool runs only when the host offers it directly (codemode false, or execute denied for the role); a Code Mode server is refused by direct call and through execute. ORCH-13 is a local offer matrix (not in CI); ORCH-14 names the real stdio test. Changed in bcd5e96.",
       "disposition": "extend"
     }
   ]
@@ -363,6 +373,8 @@ Steps 5 to 8 apply only to a tool with no namespace. For the researcher, steps 1
 - Integration: `aft_search: deny` in the overlay refuses the built-in under a session that re-offers it.
 - Integration: an MCP tool on a server left in Code Mode, granted by its exact name, is still not offered, refused by name, and the server receives no call; the `codemode: false` server still runs.
 - Integration: a grant written under `connections-researcher` runs nothing.
+- Integration: the refusal the agent receives for a granted tool on a server left in Code Mode contains the direct-offer clause.
+- Integration: with a server left in Code Mode and `execute` denied for `councillor`, the granted tool is offered directly and the server receives one call.
 
 **Verification:**
 - Both files pass on the pinned host and on the floor, with no skipped test.
