@@ -147,3 +147,4 @@ The automated bump would have gone red on comments its diff does not contain. In
 - `docs/solutions/test-failures/release-workflow-test-pins-action-sha-2026-10-14.md`: a copy of a rotating pin in a test is the anti-pattern. A fixed behaviour threshold is a different thing.
 - PR #1776 moved the v2 pin with these gates. PR #1747 fixed the earlier floor break. Issue #1737 records the decision not to add a floor job.
 - PR #1885 replaced version-keyed skips with per-host assertions. PR #1892 reworded the comments that named the next pin.
+- [A host namespace is not proof of an MCP tool, so a read-only role ran host session tools](../security-issues/read-only-role-ran-host-session-tools-through-a-grant-2027-01-02.md): re-read host namespaces on every pin bump.

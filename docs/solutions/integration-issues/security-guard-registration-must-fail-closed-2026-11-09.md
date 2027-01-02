@@ -69,3 +69,4 @@ Whether the guard registered decides what the rest of setup may expose, so that 
 - [Plugin hooks silently swallow synchronous throws](opencode-plugin-hook-silent-defect-swallow-2026-05-19.md): the general rule to guard installers and callbacks, and the exception this doc adds.
 - [On OpenCode v2 a session-level allow overrides an agent's deny](opencode-v2-session-allow-overrides-agent-deny-2026-11-09.md): why the guard exists.
 - [Fail-closed components report their own state](../workflow-issues/fail-closed-components-report-their-own-state-2026-08-23.md): reporting what a fail-closed component did.
+- [A host namespace is not proof of an MCP tool, so a read-only role ran host session tools](../security-issues/read-only-role-ran-host-session-tools-through-a-grant-2027-01-02.md): the same guard, failing open by classification.

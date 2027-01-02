@@ -87,3 +87,5 @@ A version the table does not support (after normalization) is refused headlessly
 - [Cross-harness `tools:` frontmatter divergence](../integration-issues/cross-harness-tools-frontmatter-divergence-2026-08-16.md)
 - [Host-contract evidence is CI-owned](../workflow-issues/host-contract-evidence-is-ci-owned-2026-09-04.md): which CI jobs run the real-host suites.
 - [Prove a dispatched subagent reached a plugin tool on a real host](prove-a-dispatched-subagent-reached-a-plugin-tool-on-a-real-host-2026-10-31.md)
+- [A probe of what a host offers an agent needs every class of tool in its fixture](probe-host-tool-offers-with-every-class-of-tool-2027-01-02.md): probe fixtures must expose what a deny changes.
+- [A host namespace is not proof of an MCP tool, so a read-only role ran host session tools](../security-issues/read-only-role-ran-host-session-tools-through-a-grant-2027-01-02.md): a tool limit with an untested hole.

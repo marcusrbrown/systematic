@@ -77,3 +77,4 @@ The shipped result accepted the limit: Systematic added no fetch tool, and on Op
 - `docs/solutions/integration-issues/opencode-v2-session-allow-overrides-agent-deny-2026-11-09.md`: why the read-only roles are held by a guard and refused `execute`.
 - `docs/solutions/best-practices/fail-closed-shape-guard-for-user-owned-markdown-edits-2026-10-24.md`: another hand-written parser that kept drawing fixes.
 - PR #1885; issue #1777.
+- [A probe of what a host offers an agent needs every class of tool in its fixture](probe-host-tool-offers-with-every-class-of-tool-2027-01-02.md): checking what a proposed remedy offers these roles.
