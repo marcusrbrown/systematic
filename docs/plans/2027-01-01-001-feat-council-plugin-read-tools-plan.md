@@ -97,7 +97,7 @@ The namespace requirement is also what keeps an overlay from granting the host's
   "verdict": "extend",
   "scope": "marcusrbrown/systematic: OpenCode v2 read-only tool decision and its operator config (src/lib, bundled read-only agents, their tests and docs)",
   "freshness": {
-    "vcs_reference": "bcd5e960bc58f6a5f494d1a0cbd247ba2d6869fc"
+    "vcs_reference": "fbc09f36f8814f7488f028058c442e18d427fae3"
   },
   "budget": {
     "max_search_passes": 3,
@@ -112,7 +112,7 @@ The namespace requirement is also what keeps an overlay from granting the host's
     },
     {
       "path_or_symbol": "src/lib/read-only-policy.ts#isGrantedMcpCall, HOST_NATIVE_NAMESPACE",
-      "description": "Returns false before reading operator rules unless namespace is a non-empty string other than 'opencode'; this refuses a namespace-less plugin tool. The check also stops an overlay 'shell: allow' from passing, since the closing denies name 'bash', not 'shell'. Unchanged by the three commits.",
+      "description": "Returns false before reading operator rules unless namespace is a non-empty string outside the host's own namespaces (HOST_NAMESPACES and any namespace under one, since fbc09f36); this refuses a namespace-less plugin tool. The check also stops an overlay 'shell: allow' from passing, since the closing denies name 'bash', not 'shell'. Unchanged by the three commits.",
       "disposition": "extend"
     },
     {
@@ -198,7 +198,7 @@ The namespace requirement is also what keeps an overlay from granting the host's
 ## Key Technical Decisions
 
 - KTD1. **A tool without a namespace is admitted only on evidence of a direct call.** The guard passes the decision whether the event carries the tool's registration info and whether the call came from Code Mode. A built-in AFT tool or an exact grant is admitted only when the info is present and the call is not a Code Mode call. Rationale: the host runs the guard before it resolves a hidden Code Mode tool called by name, so that call arrives with no info, and admitting it would run the tool without a separate `execute` call. The pin marks that first event as a Code Mode call and the floor does not, so info is the fact both hosts share.
-- KTD2. **A fixed reserved list keeps host tools ungrantable.** The list holds the host's own tool ids under their v1 and v2 names, the prefixes of the host's session, automation and machine tools, and Systematic's own tool prefix. It is built from the host's tool registrations in source at the pin and the floor, with the offered lists as a cross-check. It is checked before a grant of a tool without a namespace is read. Rationale: the host reports nothing about a tool's origin, so a name list is the only discriminator available. A tool a later host adds is grantable by its exact name until the list gains it, which the guide states.
+- KTD2. **A fixed reserved list keeps host tools ungrantable.** The list holds the host's own tool ids under their v1 and v2 names, the prefixes of the host's session, automation and machine tools, and Systematic's own tool prefix. It is built from the host's tool registrations in source at the pin and the floor, with the offered lists as a cross-check. It includes tools the host offers directly only when `execute` is denied, such as `classify`. Namespaced host tools are already refused by the host-namespace check. It is checked before a grant of a tool without a namespace is read. Rationale: the host reports nothing about a tool's origin, so a name list is the only discriminator available. A tool a later host adds is grantable by its exact name until the list gains it, which the guide states.
 - KTD3. **Exact names only for tools without a namespace.** The rule that grants must have an action equal to the tool name. Rationale: `aft_*` would also grant `aft_safety`, which changes files, and `?*` would match every tool. Namespaced MCP grants keep patterns, since a namespace already bounds them to one server.
 - KTD4. **Category overlays grant as agent overlays do.** The planned rules the guard reads already merge both, and the reserved list removes the case that made category grants dangerous (a `shell` allow written for the reviewers).
 - KTD5. **Only a rule that names a built-in removes it, and the last such rule decides.** A blanket deny does not remove a built-in, although it still revokes a grant. Rationale: the host already hides everything under a blanket deny, and refusing `read` on a blanket rule would leave a role with nothing on a config that works today. Last match wins because an `agents.councillor.skills` list emits a deny for `skill` followed by an allow per skill, and that role must keep the skills it was given.
@@ -237,7 +237,7 @@ Decision order for a call from `councillor` or a seat:
 | 1 | The tool is a built-in, and the last rule that names it denies it for every resource | Refuse |
 | 2 | The tool is a base tool | Allow |
 | 3 | The tool is `webfetch` and the policy allows it | Existing URL decision |
-| 4 | The tool has a namespace | Refuse the host's own namespace; otherwise the existing MCP grant decision. The decision ends here. |
+| 4 | The tool has a namespace | Refuse the host's own namespaces (the existing host-namespace check); otherwise the existing MCP grant decision. The decision ends here. |
 | 5 | The call is not a direct call (no registration info, or a Code Mode call) | Refuse |
 | 6 | The tool is one of the four AFT read tools | Allow |
 | 7 | The tool is on the reserved list | Refuse |
@@ -252,7 +252,7 @@ Steps 5 to 8 apply only to a tool with no namespace. For the researcher, steps 1
 
 ### U1. Observe what the guard receives on both hosts
 
-- [ ] U1
+- [x] U1
 
 **Goal:** Establish on the pinned host and the floor the facts KTD1 and KTD2 rest on, before the decision changes.
 
@@ -309,6 +309,7 @@ Steps 5 to 8 apply only to a tool with no namespace. For the researcher, steps 1
 - The policy module owns the AFT list and the reserved list. The skill-access read-class set includes the AFT list.
 - The exact-name grant check sits beside `grantsTool` and does not change it, since the host API refusal uses it.
 - The refusal message lists what the role may call without promising a tool the guard would refuse. The researcher's message is unchanged.
+- A refusal for a tool in one of the host's own namespaces says the namespace is reserved for the host and that an MCP server with that name must be renamed to be granted.
 - Update the module header comments that describe the namespace rule.
 
 **Execution note:** Test-first. Each new assertion is seen failing before the change.
@@ -334,6 +335,7 @@ Steps 5 to 8 apply only to a tool with no namespace. For the researcher, steps 1
 - Edge case: with the bundled `councillor` rules, `skill` and `systematic_skill` are refused.
 - Error path: for `connections-researcher`, all four AFT tools are refused, an exact allow grants nothing, and `read: deny` does not change its decision.
 - Happy path: the refusal for `councillor` names the direct-offer condition; the researcher's refusal text equals its text on main.
+- Error path: the refusal for a granted tool in the namespace `browser` names the reserved namespace.
 - Happy path: `READ_CLASS_TOOLS` still equals its present set.
 
 **Verification:**
@@ -373,6 +375,7 @@ Steps 5 to 8 apply only to a tool with no namespace. For the researcher, steps 1
 - Integration: `aft_search: deny` in the overlay refuses the built-in under a session that re-offers it.
 - Integration: an MCP tool on a server left in Code Mode, granted by its exact name, is still not offered, refused by name, and the server receives no call; the `codemode: false` server still runs.
 - Integration: a grant written under `connections-researcher` runs nothing.
+- Integration: where the host has a session-create tool, the existing host-namespace case requires that the tool is offered to both roles, that each call is refused and that the control agent creates a session. Where the host lacks the tool, session rename carries the case. The branch is made inside the test body with the version helper in `tests/integration/opencode-v2.test.ts`.
 - Integration: the refusal the agent receives for a granted tool on a server left in Code Mode contains the direct-offer clause.
 - Integration: with a server left in Code Mode and `execute` denied for `councillor`, the granted tool is offered directly and the server receives one call.
 
@@ -402,6 +405,7 @@ Steps 5 to 8 apply only to a tool with no namespace. For the researcher, steps 1
 
 **Approach:**
 - Guide: the councillor and seat tool list gains the four AFT tools "where AFT is installed". The MCP access section becomes a section on granting a tool, covering plugin tools and MCP tools: exact names for plugin tools, the host tools that cannot be granted, the direct-offer condition, that a grant is trust, and that a seat follows `councillor`.
+- Guide: state that AFT also offers these roles tools that write and run commands (`bash_write` and others), which stay refused unless granted by exact name.
 - Guide: state that AFT's outline and zoom fetch URLs, that `webfetch` rules do not cover them, and that denying those two tools closes the route. Correct the sentence that says these roles have no way to fetch a page on a host without `webfetch`.
 - Guide: under Full Code Mode, say that AFT's search tools stay available to these roles when AFT is installed.
 - Guide: an upgrade note. An exact allow for a plugin tool already written under `agents.councillor.permission` or the councillor's category did nothing on v2 before this release and grants the tool from it.
