@@ -21,6 +21,10 @@ import {
   DIAGNOSTICS_RPC,
   type V2DiagnosticsSnapshot,
 } from '../../src/lib/opencode-v2-diagnostics.js'
+import {
+  decideToolCall,
+  type GuardTable,
+} from '../../src/lib/opencode-v2-tool-guard.js'
 import { SEARCH_ERRORS } from '../../src/lib/search-core.js'
 import { createSkillToolDescriptor } from '../../src/lib/skill-tool.js'
 import {
@@ -1811,10 +1815,10 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       return out
     `
 
-    // Lists the host's session tools, then creates an independent session and
-    // prompts and interrupts it, reporting what each call did. When the create is
-    // refused the other two get an id no session has: the guard refuses a call
-    // before the host looks the session up.
+    // Lists the host's session and automation tools, then creates an independent
+    // session and prompts and interrupts it, reporting what each call did. When the
+    // create is refused the other two get an id no session has: the guard refuses a
+    // call before the host looks the session up.
     const SESSION_TOOLS_CODE = `
       const out = {}
       let target = 'ses_00000000000000000000000000'
@@ -1830,7 +1834,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       for (const [key, fn] of Object.entries(tries)) {
         try { out[key] = 'ok:' + JSON.stringify(await fn()).slice(0, 300) } catch (e) { out[key] = 'error:' + String(e).slice(0, 300) }
       }
-      return { offered: Object.keys(tools.opencode.session).sort(), attempts: out }
+      return { offered: Object.keys(tools.opencode.session).sort(), automationTools: Object.keys(tools.automation).sort(), attempts: out }
     `
 
     /** The script's report: the `execute` result is the returned object as JSON. */
@@ -2578,6 +2582,16 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
         TIMEOUT_MS * 2,
       )
 
+      // One host run per role, shared by the session and automation tool tests.
+      const hostToolRuns = new Map<string, ReturnType<typeof runRole>>()
+      function runHostTools(agentName: string): ReturnType<typeof runRole> {
+        const run =
+          hostToolRuns.get(agentName) ??
+          runRole(agentName, undefined, SESSION_TOOLS_CODE)
+        hostToolRuns.set(agentName, run)
+        return run
+      }
+
       // The host's own session tools start and drive sessions outside the
       // dispatch tool: `session.create` starts an independent one with any primary agent,
       // `session.prompt` instructs any session and `session.interrupt` stops one.
@@ -2588,7 +2602,7 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
       test.each(['designer', 'fixer', 'explorer', 'oracle'])(
         'a Code Mode script run by %s cannot create, prompt or interrupt another session',
         async (agentName) => {
-          const run = await runRole(agentName, undefined, SESSION_TOOLS_CODE)
+          const run = await runHostTools(agentName)
 
           const raw = childToolResults(run.script)[4] ?? ''
           const report = JSON.parse(raw) as {
@@ -2616,6 +2630,45 @@ describe.skipIf(!isOpencodeAvailable(HOST) || process.platform === 'win32')(
           }
           // The run's own session is the only one the host has.
           expect(run.sessions).toBe(1)
+        },
+        TIMEOUT_MS,
+      )
+
+      // An automation tool can start or steer a session, and the guard refuses
+      // them by name, so each one the host offers has to be classified here.
+      test(
+        'every automation tool the host offers is classified, and the guard refuses a no-dispatch role exactly the ones that start or steer a session',
+        async () => {
+          const refused = ['create', 'resume', 'update']
+          const leftAlone = ['delete', 'list', 'pause']
+          const run = await runHostTools('explorer')
+          const raw = childToolResults(run.script)[4] ?? ''
+          const { automationTools } = JSON.parse(raw) as {
+            automationTools: string[]
+          }
+
+          expect(
+            automationTools.filter(
+              (name) => !refused.includes(name) && !leftAlone.includes(name),
+            ),
+            'Classify each new automation tool: add it to DISPATCH_TOOLS and `refused` if it can start or steer a session, otherwise to `leftAlone`',
+          ).toEqual([])
+          expect(automationTools, raw).toEqual(
+            [...refused, ...leftAlone]
+              .filter((name) => HOST_HAS_AUTOMATION_UPDATE || name !== 'update')
+              .sort(),
+          )
+          // Ties the two lists to the guard's own `DISPATCH_TOOLS`.
+          const table: GuardTable = new Map([
+            ['explorer', { kind: 'no-dispatch' }],
+          ])
+          for (const name of [...refused, ...leftAlone]) {
+            expect(
+              decideToolCall('explorer', `automation_${name}`, { table })
+                .allowed,
+              `automation_${name}`,
+            ).toBe(leftAlone.includes(name))
+          }
         },
         TIMEOUT_MS,
       )
