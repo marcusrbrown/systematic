@@ -84,3 +84,4 @@ flag on:  execute -> agent(prompt, { agent: "explore" })   a host agent, the hos
 - `docs/solutions/integration-issues/opencode-v2-session-allow-overrides-agent-deny-2026-11-09.md`: why the tool guard exists. It guards tool calls, and `agent()` is not one.
 - `docs/solutions/workflow-issues/child-session-permission-prompt-can-come-from-the-shell-plugin-2026-12-18.md`: a prompt met in children started this way.
 - anomalyco/opencode#72252: the host guide names `general` and `explore` when they are disabled.
+- [A probe of what a host offers an agent needs every class of tool in its fixture](probe-host-tool-offers-with-every-class-of-tool-2027-01-02.md): scoping a fix for an opt-in flag without changing default users' requests.
