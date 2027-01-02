@@ -139,6 +139,14 @@ function isDigits(value: unknown): value is string {
   return typeof value === 'string' && DIGITS.test(value)
 }
 
+/** The date `days` after the valid date `date`, both `YYYY-MM-DD` in UTC. */
+function daysAfter(date: string, days: number): string {
+  const day = 24 * 60 * 60 * 1000
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * day)
+    .toISOString()
+    .slice(0, 10)
+}
+
 function validDate(text: string): boolean {
   if (!DATE.test(text)) return false
   const parsed = new Date(`${text}T00:00:00Z`)
@@ -509,6 +517,13 @@ interface Payload {
   readonly runId: string
   readonly attempt: string
   /**
+   * The UTC date after which that run record is about past its retention,
+   * estimated from the date of the report that first held it. Absent in a store
+   * written before it was kept, and such a link is never marked: how long its
+   * record lasts is not known.
+   */
+  readonly expiresOn?: string
+  /**
    * The revision this text describes: what the run that proposed it recorded.
    * Absent in a store from before revisions, and then no box is rendered for
    * it until a run stores text with a revision. A box is rendered only when it
@@ -655,13 +670,16 @@ function payloadFromStore(raw: unknown): Payload | undefined {
   const text = payloadText(raw, new Map(), new Map())
   if (text === undefined) return undefined
   if (!isDigits(raw.runId) || !isDigits(raw.attempt)) return undefined
-  const { repo, firstShown } = raw
+  const { repo, firstShown, expiresOn } = raw
   return {
     id: raw.id,
     ...text,
     ...(typeof repo === 'string' && REPO.test(repo) ? { repo } : {}),
     ...(typeof firstShown === 'string' && validDate(firstShown)
       ? { firstShown }
+      : {}),
+    ...(typeof expiresOn === 'string' && validDate(expiresOn)
+      ? { expiresOn }
       : {}),
     runId: raw.runId,
     attempt: raw.attempt,
@@ -703,6 +721,9 @@ function payloadStoreText(payloads: readonly Payload[]): string {
       : { firstShown: payload.firstShown }),
     runId: payload.runId,
     attempt: payload.attempt,
+    ...(payload.expiresOn === undefined
+      ? {}
+      : { expiresOn: payload.expiresOn }),
     ...(payload.revision === undefined ? {} : { revision: payload.revision }),
   }))
   return `${JSON.stringify({ version: 1, payloads: stored }, null, 2)}\n`
@@ -823,7 +844,15 @@ function sweepLabel(value: unknown): string | undefined {
   ) {
     return undefined
   }
-  const line = renderSweepLine({ total, covered, coveredThisRun, runsLeft })
+  const recheckAfterDays = count(value.recheckAfterDays)
+  const line = renderSweepLine({
+    total,
+    covered,
+    coveredThisRun,
+    runsLeft,
+    ...(recheckAfterDays === undefined ? {} : { recheckAfterDays }),
+    ...(value.nothingDue === true ? { nothingDue: true } : {}),
+  })
   return line === '' ? undefined : line
 }
 
@@ -925,6 +954,12 @@ export interface RenderRequest {
    * Systematic. Any other repository is named in every fetch word.
    */
   readonly repo?: string
+  /**
+   * How many days the workflow keeps this run's record: fewer than
+   * `RUN_RECORD_RETENTION_DAYS` where the repository's artifact limit is lower.
+   * Absent, that many.
+   */
+  readonly retentionDays?: number
 }
 
 export type RenderResult =
@@ -969,6 +1004,8 @@ export interface Row {
   readonly id: string
   readonly payload: Payload
   readonly isNew: boolean
+  /** Set when, by date, the run record its fetch word names may have expired. */
+  readonly expired?: true
   readonly block: string
 }
 
@@ -1002,7 +1039,18 @@ function validRequest(request: RenderRequest): boolean {
     validDate(request.date) &&
     isDigits(request.runId) &&
     isDigits(request.attempt) &&
-    (request.repo === undefined || isGithubOwnerRepo(request.repo))
+    (request.repo === undefined || isGithubOwnerRepo(request.repo)) &&
+    (request.retentionDays === undefined ||
+      (Number.isSafeInteger(request.retentionDays) &&
+        request.retentionDays >= 1))
+  )
+}
+
+/** The days this run's record is kept. */
+function retentionOf(request: RenderRequest): number {
+  return Math.min(
+    request.retentionDays ?? RUN_RECORD_RETENTION_DAYS,
+    RUN_RECORD_RETENTION_DAYS,
   )
 }
 
@@ -1058,6 +1106,16 @@ function fetchWord(payload: Payload, repo: string | undefined): string {
   return repo === undefined ? run : `${repo}:${run}`
 }
 
+/**
+ * How long the workflow asks to keep a run record, which a test holds equal. A
+ * repository with a lower artifact limit keeps it for less, and the request
+ * then says so.
+ */
+export const RUN_RECORD_RETENTION_DAYS = 90
+
+const EXPIRED_NOTE =
+  'May have expired: by this report’s date the run record is past its retention, so this command may no longer fetch it.'
+
 function blockOf(
   position: number,
   entry: LedgerEntry,
@@ -1065,6 +1123,7 @@ function blockOf(
   payload: Payload,
   isNew: boolean,
   fetchRepo: string | undefined,
+  expired: boolean,
 ): string {
   const { id } = entry
   const marks = [
@@ -1077,6 +1136,8 @@ function blockOf(
   ]
   lines.push(
     `- Fetch: \`/ce:connect fetch:${fetchWord(payload, fetchRepo)}\` (run ${payload.runId}, attempt ${payload.attempt})`,
+    // The workflow reads the fetch line by its exact form, so the note follows.
+    ...(expired ? [`- ${EXPIRED_NOTE}`] : []),
     '',
     fenceText(factsOf(id, payload)),
   )
@@ -1110,16 +1171,18 @@ function fetchLines(
   lines: string[]
 } {
   const byFetch = new Map<string, number[]>()
+  const expired = new Set<string>()
   rows.forEach((row, index) => {
     const word = fetchWord(row.payload, repo)
     const list = byFetch.get(word) ?? []
     list.push(index + 1)
     byFetch.set(word, list)
+    if (row.expired === true) expired.add(word)
   })
-  const lines = [...byFetch].map(
-    ([word, positions]) =>
-      `- \`/ce:connect fetch:${word}\` for candidates ${ranges(positions)}`,
-  )
+  const lines = [...byFetch].flatMap(([word, positions]) => [
+    `- \`/ce:connect fetch:${word}\` for candidates ${ranges(positions)}`,
+    ...(expired.has(word) ? [`  - ${EXPIRED_NOTE}`] : []),
+  ])
   return { fetches: [...byFetch.keys()], lines }
 }
 
@@ -1296,6 +1359,7 @@ function proposed(
       ...(repo === undefined ? {} : { repo }),
       runId: request.runId,
       attempt: request.attempt,
+      expiresOn: daysAfter(request.date, retentionOf(request)),
       ...revisionField(raw.revision),
     })
   }
@@ -1369,11 +1433,21 @@ function rowsOf(
       continue
     }
     const isNew = (held.firstShown ?? date) === date
+    const expired = held.expiresOn !== undefined && date > held.expiresOn
     rows.push({
       id: entry.id,
       payload: held,
       isNew,
-      block: blockOf(rows.length + 1, entry, revision, held, isNew, fetchRepo),
+      ...(expired ? { expired: true as const } : {}),
+      block: blockOf(
+        rows.length + 1,
+        entry,
+        revision,
+        held,
+        isNew,
+        fetchRepo,
+        expired,
+      ),
     })
   }
   return { rows, unverified }

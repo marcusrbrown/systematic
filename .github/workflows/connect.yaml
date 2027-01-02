@@ -40,7 +40,7 @@ on:
         type: string
         required: false
       step-timeout-minutes:
-        description: Whole minutes the agent step may run, below the run job's 50. Empty means 40.
+        description: Whole minutes for the due check and the agent step together, above 5 and below the run job's 50. Empty means 40. The due check's 5 minutes come out of it, so the agent step gets 5 fewer.
         type: string
         required: false
       trace-endpoint:
@@ -103,6 +103,7 @@ jobs:
       projects: ${{ steps.config.outputs.projects }}
       model: ${{ steps.config.outputs.model }}
       variant: ${{ steps.config.outputs.variant }}
+      agent-timeout: ${{ steps.config.outputs.agent-timeout }}
       cache-restored: ${{ steps.state.outputs.cache-restored }}
       report: ${{ steps.report.outputs.report }}
       handoff: ${{ steps.artifact.outputs.name }}
@@ -172,16 +173,19 @@ jobs:
             [[ "$VARIANT" =~ $variant_re ]] ||
               fail "The variant input is not a variant name."
           fi
-          # The agent step's timeout, in whole minutes. It must stay below the run
-          # job's own timeout (`job_limit`), or a hung agent would end the job and
-          # skip the steps that read the record and hand the state on. The run job
-          # applies the same default (40) to the same input for the step.
+          # The minutes for the run job's due check and agent step together. They
+          # must stay below the job's own timeout (`job_limit`), or a hung agent
+          # would end the job and skip the steps that read the record and hand the
+          # state on. The due check's own limit (`due_limit`) comes out of them.
           job_limit=50
+          due_limit=5
           STEP_TIMEOUT="${STEP_TIMEOUT:-40}"
           [[ "$STEP_TIMEOUT" =~ ^[1-9][0-9]{0,2}$ ]] ||
             fail "The step-timeout-minutes input is not a whole number of minutes."
           [ "$STEP_TIMEOUT" -lt "$job_limit" ] ||
             fail "The step-timeout-minutes input must be below the ${job_limit}-minute job timeout."
+          [ "$STEP_TIMEOUT" -gt "$due_limit" ] ||
+            fail "The step-timeout-minutes input must be above the ${due_limit}-minute due check timeout."
 
           set -f
           list=$(printf '%s' "$PROJECTS_RAW" | tr ',\n\r\t' '    ')
@@ -220,6 +224,7 @@ jobs:
             echo "projects=${projects[*]}"
             echo "model=${model}"
             echo "variant=${variant}"
+            echo "agent-timeout=$(( STEP_TIMEOUT - due_limit ))"
           } >> "$GITHUB_OUTPUT"
 
       # The release this callee commit names: the first heading after the marker
@@ -642,17 +647,72 @@ jobs:
           umask 077
           printf '{"version":1,"marker":"%s-%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$root/ci-run.json"
 
+      # When no rule is due, the helper records the run here and the agent is not
+      # started, so no model is called. Every step after the agent treats that
+      # record as any other: the ledger is cached, ticks are carried and the
+      # report is posted. Any doubt leaves the run to the agent: a failed
+      # install, a helper error, or a release from before the operation. The
+      # helper is installed outside the workspace the agent gets. The timeout here
+      # comes out of the agent step's, so the two together never exceed the step
+      # timeout.
+      - name: Check what is due
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          HELPER_VERSION: ${{ needs.prepare.outputs.systematic-version }}
+        run: |
+          dir="$RUNNER_TEMP/connect-helper"
+          mkdir -p "$dir"
+          if npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund --no-save "@fro.bot/systematic@${HELPER_VERSION}"; then
+            helper="$dir/node_modules/@fro.bot/systematic/skills/ce-connect/scripts/connect.mjs"
+            answer=$(node "$helper" idle-run) || true
+            if printf '%s' "$answer" | jq -e '.ok == true and .idle == true' > /dev/null 2>&1; then
+              echo "Nothing is due: the run is recorded without an agent."
+            elif [ -n "$answer" ]; then
+              printf '%s' "$answer" | jq -r '"No idle run was recorded: \(if .ok then "\(.offeredCount) rule(s) due" else .reason end)."' ||
+                echo "No idle run was recorded: the helper could not say what is due."
+            else
+              echo "No idle run was recorded: the helper could not say what is due."
+            fi
+          else
+            echo "No idle run was recorded: the helper could not be installed."
+          fi
+
+      # The run record says whether this attempt already has a finished run, not
+      # anything the check above prints or outputs: that step can be cut off after
+      # the helper recorded a run, and a second run would replace the record. The
+      # record is read as "Read run record" below and the renderer read it.
+      - name: Look for a finished run
+        id: finished
+        run: |
+          record="$GITHUB_WORKSPACE/connect/state/systematic/connect/invocation.json"
+          marker="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          finished=false
+          if [ ! -L "$record" ] && [ -f "$record" ] && [ "$(wc -c < "$record" | tr -d ' ')" -le 1048576 ]; then
+            finished=$(jq -r --arg marker "$marker" '
+              .version == 1 and .marker == $marker and .phase == "terminal"
+              and (.outcome == "complete" or .outcome == "degraded")
+              and .finalLine == "Connect \(.outcome)"
+              and (.runId | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"))
+            ' "$record" 2> /dev/null) || finished=false
+          fi
+          [ "$finished" = true ] || finished=false
+          if [ "$finished" = true ]; then
+            echo "This attempt's run is already finished: the agent is not started."
+          fi
+          echo "finished=${finished}" >> "$GITHUB_OUTPUT"
+
       # Only this step references the provider credentials. A failed step is
       # judged from the helper's invocation record in the next step, not here.
       - name: Run ce:connect
         id: agent
+        if: steps.finished.outputs.finished != 'true'
         # The run record, not this step's exit, decides the outcome. A step that
         # hits its timeout ends as a failed step and the job goes on, so the next
         # step reads the record and a begun run is still handed on and posted.
         continue-on-error: true
-        # Minutes. Prepare checked that the input is a whole number below the job
-        # timeout, and applies the same default (40) to an empty one.
-        timeout-minutes: ${{ fromJSON(inputs.step-timeout-minutes || '40') }}
+        # Minutes: the step timeout less the due check's, worked out in prepare.
+        timeout-minutes: ${{ fromJSON(needs.prepare.outputs.agent-timeout) }}
         uses: ./.fro-bot-actions/.github/actions/fro-bot-agent
         # The shared action sets the rest. Each input below that the Fro Bot
         # workflow does not set the same way has a reason.
@@ -961,6 +1021,7 @@ jobs:
         env:
           DATE: ${{ needs.prepare.outputs.date }}
           CACHE_RESTORED: ${{ needs.prepare.outputs.cache-restored }}
+          REPOSITORY_RETENTION_DAYS: ${{ github.retention_days }}
         run: |
           fail() {
             echo "::error::$1"
@@ -974,13 +1035,22 @@ jobs:
             *) fail "The cache status has an unexpected value." ;;
           esac
 
+          # How long the run record is kept: what the report counts the age of a
+          # fetch link against, and what the upload below asks for. An unchanged
+          # rule waits 90 days for its next check, so that is what is wanted, and
+          # a repository with a lower artifact limit gets its limit.
+          retention=90
+          if [[ "${REPOSITORY_RETENTION_DAYS:-}" =~ ^[1-9][0-9]{0,3}$ ]] && [ "$REPOSITORY_RETENTION_DAYS" -lt "$retention" ]; then
+            retention=$REPOSITORY_RETENTION_DAYS
+          fi
+
           export XDG_STATE_HOME="$RUNNER_TEMP/connect-state"
           helper="$RUNNER_TEMP/connect-helper/node_modules/@fro.bot/systematic/skills/ce-connect/scripts/connect.mjs"
           # The calling repository, so a report names it in its fetch words when it
           # is not Systematic. A helper that predates the field ignores it.
           request=$(jq -cn --arg date "$DATE" --arg runId "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            --argjson cacheRestored "$CACHE_RESTORED" --arg repo "$GITHUB_REPOSITORY" \
-            '{date: $date, runId: $runId, attempt: $attempt, cacheRestored: $cacheRestored, repo: $repo}') ||
+            --argjson cacheRestored "$CACHE_RESTORED" --arg repo "$GITHUB_REPOSITORY" --argjson retentionDays "$retention" \
+            '{date: $date, runId: $runId, attempt: $attempt, cacheRestored: $cacheRestored, repo: $repo, retentionDays: $retentionDays}') ||
             fail "Could not build the render-report request."
 
           rc=0
@@ -1033,6 +1103,7 @@ jobs:
             echo "red=${red}"
             echo "manifest=${manifest}"
             echo "outcome=${outcome}"
+            echo "retention-days=${retention}"
           } >> "$GITHUB_OUTPUT"
 
       # Visibility is checked again before the ledger cache is saved or anything
@@ -1269,7 +1340,8 @@ jobs:
         with:
           name: connect-run-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/public/run.json
-          retention-days: 30
+          # Set by the render step, so the report's expiry marks agree with it.
+          retention-days: ${{ steps.render.outputs.retention-days }}
           if-no-files-found: error
 
   # Holds the only write credential, runs no repository code and has no

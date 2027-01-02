@@ -5900,3 +5900,224 @@ describe('begin with dependency pins', () => {
     expect(JSON.stringify(body.pinNotes)).not.toContain('with space')
   })
 })
+
+describe('the report of a scheduled run with nothing due', () => {
+  function arm(world: World, marker: string): void {
+    fs.mkdirSync(world.stateRoot, { recursive: true, mode: 0o700 })
+    fs.writeFileSync(
+      path.join(world.stateRoot, CI_RUN_FILE),
+      JSON.stringify({ version: 1, marker }),
+    )
+  }
+
+  function report(world: World, runId: string, date: string): string {
+    const body = ok(
+      runHelperOp(
+        'render-report',
+        { date, runId, attempt: '1', cacheRestored: true },
+        world.deps,
+      ),
+    )
+    return fs.readFileSync(body.bodyFile as string, 'utf8')
+  }
+
+  it('says nothing was due, keeps the open candidate with its boxes and honours its tick', () => {
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [lessonCandidate(world)])
+    const first = report(world, '900', '2026-11-12')
+    const box = /^- \[ \] Rejected <!-- connect-decision:rejected:.*-->$/m
+    expect(first).toMatch(box)
+
+    arm(world, '901-1')
+    expect(ok(runHelperOp('idle-run', {}, world.deps)).idle).toBe(true)
+    const second = report(world, '901', '2026-11-13')
+
+    expect(second).toContain('**Outcome:** Connect complete.')
+    expect(second).toContain('nothing was due this run')
+    expect(second).toContain('1 open, 1 listed')
+    // The evidence stays with the run that found it.
+    expect(second).toContain('/ce:connect fetch:900.1')
+    expect(second).toMatch(box)
+
+    const file = path.join(realTemp('connect-ops-idle-body-'), 'body.md')
+    fs.writeFileSync(file, second.replace('- [ ] Rejected', '- [x] Rejected'))
+    const ticked = ok(
+      runHelperOp('apply-ticks', { bodyFile: file, issue: 7 }, world.deps),
+    )
+    expect(ticked.accepted).toHaveLength(1)
+  })
+})
+
+describe('a scheduled report after a run with nothing due', () => {
+  const DAY_ONE = '2026-11-12'
+
+  function arm(world: World, marker: string): void {
+    fs.mkdirSync(world.stateRoot, { recursive: true, mode: 0o700 })
+    fs.writeFileSync(
+      path.join(world.stateRoot, CI_RUN_FILE),
+      JSON.stringify({ version: 1, marker }),
+    )
+  }
+
+  function report(
+    world: World,
+    runId: string,
+    date: string,
+    over: Json = {},
+  ): string {
+    const body = ok(
+      runHelperOp(
+        'render-report',
+        { date, runId, attempt: '1', cacheRestored: true, ...over },
+        world.deps,
+      ),
+    )
+    return fs.readFileSync(body.bodyFile as string, 'utf8')
+  }
+
+  /** Run 900 proposes one candidate and reports it; run 901 then has nothing due. */
+  function proposedThenIdle(): { world: World; first: string } {
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [lessonCandidate(world)])
+    const first = report(world, '900', DAY_ONE)
+    arm(world, '901-1')
+    expect(ok(runHelperOp('idle-run', {}, world.deps)).idle).toBe(true)
+    return { world, first }
+  }
+
+  const payloadFile = (world: World): string =>
+    path.join(world.stateRoot, 'ci-payloads.json')
+
+  function payloads(world: World): Json[] {
+    return (
+      JSON.parse(fs.readFileSync(payloadFile(world), 'utf8')) as {
+        payloads: Json[]
+      }
+    ).payloads
+  }
+
+  const EXPIRED =
+    'May have expired: by this report’s date the run record is past its retention, so this command may no longer fetch it.'
+  const FETCH_LINE = '- `/ce:connect fetch:900.1` for candidates 1'
+
+  it('records a tick applied before the run, as Prepare does, and drops the candidate', () => {
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [lessonCandidate(world)])
+    const first = report(world, '900', DAY_ONE)
+    // Prepare reads the ticks before the run job writes its run file.
+    fs.rmSync(path.join(world.stateRoot, CI_RUN_FILE))
+    const file = path.join(realTemp('connect-ops-tick-body-'), 'body.md')
+    fs.writeFileSync(file, first.replace('- [ ] Rejected', '- [x] Rejected'))
+    ok(runHelperOp('apply-ticks', { bodyFile: file, issue: 7 }, world.deps))
+    arm(world, '901-1')
+
+    expect(ok(runHelperOp('idle-run', {}, world.deps)).idle).toBe(true)
+    const second = report(world, '901', '2026-11-13')
+
+    const ledger = JSON.parse(
+      fs.readFileSync(path.join(world.stateRoot, 'ledger.json'), 'utf8'),
+    ) as { entries: Json[] }
+    expect(ledger.entries.map((entry) => entry.status)).toEqual(['rejected'])
+    expect(second).toContain('0 open, 0 listed.')
+    expect(second).not.toContain('connect-decision:rejected')
+  })
+
+  it('says nothing was due when no project holds a learning', () => {
+    const world = buildWorld()
+    for (const project of [world.source, world.target]) {
+      git(project, ['rm', '-rq', 'docs'])
+      git(project, ['commit', '-q', '-m', 'none', '--no-verify'])
+    }
+    arm(world, '900-1')
+    expect(ok(runHelperOp('idle-run', {}, world.deps)).idle).toBe(true)
+
+    expect(report(world, '900', DAY_ONE)).toContain(
+      'Sweep: no rule is indexed, so nothing was due this run.',
+    )
+  })
+
+  it('marks a fetch link once its run record is past the 90 days it is kept', () => {
+    const { world, first } = proposedThenIdle()
+    expect(first).not.toContain('expired:')
+    expect(payloads(world)[0]?.expiresOn).toBe('2027-02-10')
+
+    expect(report(world, '901', '2027-02-10')).not.toContain('expired:')
+    const late = report(world, '901', '2027-02-11')
+
+    // The generated lines the workflow reads keep their form; the mark follows.
+    expect(late).toContain(`${FETCH_LINE}\n  - ${EXPIRED}`)
+    expect(late).toContain(
+      `- Fetch: \`/ce:connect fetch:900.1\` (run 900, attempt 1)\n- ${EXPIRED}`,
+    )
+  })
+
+  it('never marks a link stored with no expiry, however old it is', () => {
+    const { world } = proposedThenIdle()
+    const stored = payloads(world).map(({ expiresOn: _, ...item }) => item)
+    fs.writeFileSync(
+      payloadFile(world),
+      JSON.stringify({ version: 1, payloads: stored }),
+    )
+
+    for (const date of ['2027-06-01', '2027-07-02', '2036-01-01']) {
+      const body = report(world, '901', date)
+      expect(body).toContain(FETCH_LINE)
+      expect(body).not.toContain('expired:')
+    }
+    expect(payloads(world)[0]).not.toHaveProperty('expiresOn')
+  })
+
+  it('marks a carried candidate on day 31 where the repository keeps artifacts 30 days', () => {
+    const limit = { retentionDays: 30 }
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [lessonCandidate(world)])
+    report(world, '900', DAY_ONE, limit)
+    expect(payloads(world)[0]?.expiresOn).toBe('2026-12-12')
+    arm(world, '901-1')
+    ok(runHelperOp('idle-run', {}, world.deps))
+
+    expect(report(world, '901', '2026-12-12', limit)).not.toContain('expired:')
+    expect(report(world, '901', '2026-12-13', limit)).toContain(EXPIRED)
+  })
+
+  it('never counts more days than the workflow asks for', () => {
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [lessonCandidate(world)])
+    report(world, '900', DAY_ONE, { retentionDays: 400 })
+
+    expect(payloads(world)[0]?.expiresOn).toBe('2027-02-10')
+  })
+
+  it('accepts a candidate whose own rule the scheduled run was not due to cover', () => {
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [])
+    const changed = path.join(world.target, 'docs/solutions/lock-now.md')
+    fs.appendFileSync(changed, '\nOne more line.\n')
+    git(world.target, ['commit', '-qam', 'edit', '--no-verify'])
+    arm(world, '901-1')
+    const run = start(world)
+    expect(run.body.offeredCount).toBe(1)
+    const due = ruleIdFor(world.target, 'docs/solutions/lock-now.md')
+
+    // The candidate's primary rule is the source's, which is not due.
+    const file = writeBatch(
+      run.workDir,
+      'batch-1.json',
+      batchJson(world, run.runId, {
+        ruleIds: [due],
+        candidates: [lessonCandidate(world)],
+      }),
+    )
+    const validated = ok(validate(world, run, [file]))
+
+    expect(accepted(validated)).toHaveLength(1)
+    expect(validated.dropped).toEqual({})
+    ok(publish(world, run))
+  })
+})

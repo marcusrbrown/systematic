@@ -1,15 +1,26 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: the workflow's expressions and shell parameters are literal text in these tests
 import { afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as yaml from 'js-yaml'
-import { decisionLine, manifestMarker } from '../../src/lib/connect-ci.js'
-import { projectName } from '../../src/lib/connect-helper-core.js'
+import {
+  decisionLine,
+  manifestMarker,
+  RUN_RECORD_RETENTION_DAYS,
+} from '../../src/lib/connect-ci.js'
+import { CONNECT_BOUNDS } from '../../src/lib/connect-evidence.js'
+import {
+  projectKey,
+  projectName,
+  ruleIdFor,
+} from '../../src/lib/connect-helper-core.js'
 import {
   type LedgerEntry,
   prepareStateRoot,
   readCiRunMarker,
+  readInvocationRecord,
   revisionOf,
 } from '../../src/lib/connect-state.js'
 
@@ -104,7 +115,7 @@ const VALIDATE_VERSION_STEP = 'Validate Systematic version'
 const RESOLVED_OUTPUT = '${{ steps.systematic.outputs.systematic-version }}'
 const RESOLVED_NEEDS = '${{ needs.prepare.outputs.systematic-version }}'
 const STEP_TIMEOUT_EXPRESSION =
-  "${{ fromJSON(inputs.step-timeout-minutes || '40') }}"
+  '${{ fromJSON(needs.prepare.outputs.agent-timeout) }}'
 /** The inputs a caller supplies, and which of them it must. */
 const REQUIRED_INPUTS = ['parent-model', 'projects', 'researcher-model']
 const OPTIONAL_INPUTS = ['step-timeout-minutes', 'trace-endpoint', 'variant']
@@ -216,9 +227,21 @@ describe('connect workflow structure', () => {
   it('bounds the agent step below the job so the steps after it still run', () => {
     const bound = stepNamed('run', 'Run ce:connect')['timeout-minutes']
     expect(bound).toBe(STEP_TIMEOUT_EXPRESSION)
-    const fallback = Number(/\|\| '(\d+)'/.exec(String(bound))?.[1])
-    expect(fallback).toBeGreaterThan(0)
-    expect(fallback).toBeLessThan(Number(job('run')['timeout-minutes']))
+    expect(asRecord(job('prepare').outputs, 'outputs')['agent-timeout']).toBe(
+      '${{ steps.config.outputs.agent-timeout }}',
+    )
+  })
+
+  it('takes the due check limit out of the agent step limit', () => {
+    const script = asString(
+      stepNamed('prepare', 'Validate configuration').run,
+      'config script',
+    )
+    const subtracted = Number(/due_limit=(\d+)\n/.exec(script)?.[1])
+    expect(stepNamed('run', 'Check what is due')['timeout-minutes']).toBe(
+      subtracted,
+    )
+    expect(script).toContain('agent-timeout=$(( STEP_TIMEOUT - due_limit ))')
   })
 
   it('checks out this repository in the run job only, for the shared agent action', () => {
@@ -279,7 +302,7 @@ describe('connect workflow structure', () => {
     expect(SOURCE).not.toMatch(/\bvars\./)
   })
 
-  it('reads each caller input in prepare, and only the timeout and the parent model again for the agent step', () => {
+  it('reads each caller input in prepare, and only the parent model and the trace endpoint again for the agent step', () => {
     const declared = [...REQUIRED_INPUTS, ...OPTIONAL_INPUTS]
     const reads = [...SOURCE.matchAll(/\binputs\.([a-z-]+)/g)].map(
       (match) => match[1],
@@ -738,9 +761,11 @@ describe('the shared fro-bot agent action', () => {
 
 describe('connect workflow layout, marker and prompt', () => {
   it('lays the connect directory out under the workspace, never the runner temp directory', () => {
-    for (const { step } of stepsOf('run').map((step) => ({ step }))) {
-      const text = JSON.stringify(step)
-      expect(text).not.toMatch(/RUNNER_TEMP|runner\.temp/)
+    for (const step of stepsOf('run')) {
+      // The one use of the runner temp directory is the helper install, which
+      // has to stay outside the workspace the agent gets.
+      if (step.name === 'Check what is due') continue
+      expect(JSON.stringify(step)).not.toMatch(/RUNNER_TEMP|runner\.temp/)
     }
     const layoutScript = asString(
       stepNamed('run', 'Create connect layout').run,
@@ -883,9 +908,10 @@ describe('connect workflow injection and artifacts', () => {
       const diagnostics =
         Number(recheck['timeout-minutes']) +
         Number(stepNamed('run', NAME)['timeout-minutes'])
-      const agent = stepNamed('run', 'Run ce:connect')
-      expect(String(agent['timeout-minutes'])).toContain("'40'")
-      expect(40 + diagnostics).toBeLessThan(
+      const config = String(stepNamed('prepare', 'Validate configuration').run)
+      const fallback = Number(/STEP_TIMEOUT:-(\d+)/.exec(config)?.[1])
+      expect(fallback).toBe(40)
+      expect(fallback + diagnostics).toBeLessThan(
         Number(job('run')['timeout-minutes']),
       )
     })
@@ -1175,7 +1201,8 @@ describe('connect workflow injection and artifacts', () => {
     expect(uploads[0]?.id).toBe('render')
     expect(withOf('render', 'Upload run record')).toMatchObject({
       path: '${{ runner.temp }}/public/run.json',
-      'retention-days': 30,
+      // What the render step counted the report's fetch links against.
+      'retention-days': '${{ steps.render.outputs.retention-days }}',
       'if-no-files-found': 'error',
     })
   })
@@ -1652,7 +1679,13 @@ function handoffFromState(box: Box, invocation: Json): void {
 function renderDay(
   box: Box,
   date: string,
-  options: { cacheRestored?: boolean; run?: string; repo?: string } = {},
+  options: {
+    cacheRestored?: boolean
+    run?: string
+    repo?: string
+    /** The repository's artifact retention limit, in days. */
+    limit?: string
+  } = {},
 ): { render: StepResult; body: string } {
   const env = {
     GITHUB_RUN_ID: options.run ?? '555',
@@ -1666,6 +1699,9 @@ function renderDay(
     ...env,
     DATE: date,
     CACHE_RESTORED: String(options.cacheRestored ?? true),
+    ...(options.limit === undefined
+      ? {}
+      : { REPOSITORY_RETENTION_DAYS: options.limit }),
   })
   const bodyFile = path.join(box.tmp, 'report', 'body.md')
   return {
@@ -1928,21 +1964,21 @@ describe('prepare: date and configuration', () => {
       'config script',
     )
     const given = /STEP_TIMEOUT:-(\d+)/.exec(script)?.[1]
-    const applied = /\|\| '(\d+)'/.exec(STEP_TIMEOUT_EXPRESSION)?.[1]
     expect(given).toBeDefined()
-    expect(given).toBe(applied)
     const box = makeBox()
     const result = runStep(box, 'prepare', 'Validate configuration', {
       ...CONFIG_ENV,
       STEP_TIMEOUT: '',
     })
     expect(result.exitCode).toBe(0)
+    // The default 40, less the due check's 5.
+    expect(result.outputs.get('agent-timeout')).toBe('35')
     expect(Number(given)).toBeLessThan(Number(job('run')['timeout-minutes']))
   })
 
   it('accepts an unset step timeout and any whole number of minutes below the job timeout', () => {
     const jobLimit = Number(job('run')['timeout-minutes'])
-    for (const value of ['', '1', '40', String(jobLimit - 1)]) {
+    for (const value of ['', '6', '40', String(jobLimit - 1)]) {
       const box = makeBox()
       const result = runStep(box, 'prepare', 'Validate configuration', {
         ...CONFIG_ENV,
@@ -1975,6 +2011,11 @@ describe('prepare: date and configuration', () => {
         () => undefined,
       ],
       ['a step timeout of zero', { STEP_TIMEOUT: '0' }, () => undefined],
+      [
+        'a step timeout of the due check alone',
+        { STEP_TIMEOUT: '5' },
+        () => undefined,
+      ],
       ['a negative step timeout', { STEP_TIMEOUT: '-5' }, () => undefined],
       ['a fractional step timeout', { STEP_TIMEOUT: '4.5' }, () => undefined],
       [
@@ -5982,4 +6023,391 @@ describe('prepare and render: an evidence-only repository is rechecked from the 
       expect(result.outputs.has('repos')).toBe(false)
     })
   }
+})
+
+// ── run: nothing due ────────────────────────────────────────────────────────
+
+const DUE_STEP = 'Check what is due'
+const FINISHED_STEP = 'Look for a finished run'
+const AGENT_IF = "steps.finished.outputs.finished != 'true'"
+
+describe('run job: the agent is started only when a rule is due', () => {
+  const LEARNING =
+    '---\ntitle: lock rule\napplies_when: a lock\n---\n\n## Guidance\n\nVerify the holder.\n'
+  const REL = 'docs/solutions/lock.md'
+
+  /** A run job's layout with one real checkout, configured and marked. */
+  function dueBox(): {
+    box: Box
+    checkout: string
+    env: Record<string, string>
+  } {
+    const box = layoutBox()
+    // The helper reads the checkout with git, so the stub has to go.
+    fs.rmSync(path.join(box.dir, 'bin', 'git'))
+    const checkout = path.join(box.ws, 'connect', 'checkouts', 'acme__target')
+    fs.mkdirSync(path.join(checkout, 'docs', 'solutions'), { recursive: true })
+    fs.writeFileSync(path.join(checkout, REL), LEARNING)
+    for (const args of [
+      ['init', '-q', '-b', 'main'],
+      ['config', 'gc.auto', '0'],
+      ['remote', 'add', 'origin', 'https://github.com/acme/target.git'],
+      ['add', '-A'],
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.com',
+        'commit',
+        '-q',
+        '-m',
+        'base',
+        '--no-verify',
+      ],
+    ]) {
+      expect(Bun.spawnSync(['git', ...args], { cwd: checkout }).exitCode).toBe(
+        0,
+      )
+    }
+    const env = { XDG_STATE_HOME: path.join(box.ws, 'connect', 'state') }
+    expect(
+      runStep(box, 'run', 'Write runner config', {
+        PROJECTS: 'acme/target',
+        MODEL: 'anthropic/claude-sonnet-5-5',
+        VARIANT: '',
+      }).exitCode,
+    ).toBe(0)
+    expect(runStep(box, 'run', 'Write run marker').exitCode).toBe(0)
+    return { box, checkout, env }
+  }
+
+  /** A ledger that says the one learning was covered just now. */
+  function seedCoverage(box: Box, checkout: string): void {
+    fs.writeFileSync(
+      path.join(RUN_ROOT(box), 'ledger.json'),
+      JSON.stringify({
+        version: 2,
+        entries: [],
+        coverage: [
+          {
+            ruleId: ruleIdFor(checkout, REL),
+            hash: createHash('sha256').update(LEARNING).digest('hex'),
+            runId: '20261101T010000Z-aaaa0001',
+            at: new Date().toISOString(),
+            project: projectKey(checkout),
+          },
+        ],
+      }),
+    )
+  }
+
+  /**
+   * Whether the agent would start after a due check that set no output, as one
+   * cut off after the helper recorded a run does: the agent step's `if`, read
+   * with the outputs of the step after the check alone.
+   */
+  function startsAgent(box: Box): boolean {
+    const after = runStep(box, 'run', FINISHED_STEP)
+    expect(after.exitCode).toBe(0)
+    const condition = /^steps\.(\w+)\.outputs\.(\w+) != '(\w+)'$/.exec(
+      String(stepNamed('run', AGENT_STEP).if),
+    )
+    expect(condition).not.toBeNull()
+    const [, id, name = '', value] = condition ?? []
+    const set =
+      id === stepNamed('run', FINISHED_STEP).id
+        ? after.outputs.get(name)
+        : undefined
+    return (set ?? '') !== value
+  }
+
+  const recordOf = (box: Box): string =>
+    path.join(RUN_ROOT(box), 'invocation.json')
+
+  /** What the run job hands on, as render downloads it: its upload list. */
+  function handoffFromRun(run: Box, render: Box): void {
+    const root = RUN_ROOT(run)
+    const runs = fs
+      .readdirSync(path.join(root, 'runs'))
+      .flatMap((id) => [`runs/${id}/run.json`, `runs/${id}/digest.md`])
+    const listed = String(withOf('run', 'Upload hand-off').path)
+    for (const rel of [
+      'invocation.json',
+      'ledger.json',
+      'ci-payloads.json',
+      'ci-manifests.json',
+      ...runs,
+    ]) {
+      expect(listed).toContain(rel.replace(/runs\/[^/]+\//, 'runs/*/'))
+      if (!fs.existsSync(path.join(root, rel))) continue
+      fs.mkdirSync(path.dirname(path.join(handoffOf(render), rel)), {
+        recursive: true,
+      })
+      fs.copyFileSync(path.join(root, rel), path.join(handoffOf(render), rel))
+    }
+  }
+
+  /** More files than one project's inventory takes, so its scan is truncated. */
+  function overfill(checkout: string): void {
+    const dir = path.join(checkout, 'many')
+    fs.mkdirSync(dir)
+    for (let i = 0; i <= CONNECT_BOUNDS.maxFilesPerProject; i++) {
+      fs.writeFileSync(path.join(dir, `${i}.ts`), 'x')
+    }
+    for (const args of [
+      ['add', '-A'],
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.com'].concat([
+        'commit',
+        '-qm',
+        'many',
+        '--no-verify',
+      ]),
+    ]) {
+      expect(Bun.spawnSync(['git', ...args], { cwd: checkout }).exitCode).toBe(
+        0,
+      )
+    }
+  }
+
+  it('decides after the due check from the run record, and the check writes no output', () => {
+    const due = stepIndex('run', DUE_STEP)
+    expect(due).toBeGreaterThan(stepIndex('run', 'Write run marker'))
+    expect(stepIndex('run', FINISHED_STEP)).toBe(due + 1)
+    expect(stepIndex('run', AGENT_STEP)).toBe(due + 2)
+    expect(stepNamed('run', AGENT_STEP).if).toBe(AGENT_IF)
+    const step = stepNamed('run', DUE_STEP)
+    expect(step['continue-on-error']).toBe(true)
+    expect(step.env).toEqual({ HELPER_VERSION: RESOLVED_NEEDS })
+    expect(JSON.stringify(step)).not.toContain('secrets.')
+    const script = asString(step.run, 'due script')
+    expect(script).toContain('--ignore-scripts')
+    expect(script).not.toContain('GITHUB_OUTPUT')
+    const finished = stepNamed('run', FINISHED_STEP)
+    expect(finished.id).toBe('finished')
+    // It runs however the due check ended, and only reads.
+    expect(finished).not.toHaveProperty('if')
+    expect(asString(finished.run, 'finished script')).not.toMatch(
+      />\s*"\$record"/,
+    )
+  })
+
+  it('starts no agent after a complete idle run whose check reported nothing', () => {
+    const { box, checkout, env } = dueBox()
+    seedCoverage(box, checkout)
+    // The step is cut off after the helper recorded the run: no output is read.
+    runStep(box, 'run', DUE_STEP, env)
+    const recorded = fs.readFileSync(recordOf(box), 'utf8')
+
+    expect(startsAgent(box)).toBe(false)
+
+    expect(fs.readFileSync(recordOf(box), 'utf8')).toBe(recorded)
+    expect(readInvocationRecord(RUN_ROOT(box))).toMatchObject({
+      phase: 'terminal',
+      outcome: 'complete',
+      runId: expect.any(String),
+    })
+    const read = runStep(box, 'run', 'Read run record', {
+      PROJECTS: 'acme/target',
+      AGENT_OUTCOME: 'skipped',
+    })
+    expect(read.outputs.get('accepted')).toBe('true')
+  })
+
+  it('starts no agent after a degraded idle run, and its report keeps the diagnostics', () => {
+    const { box, checkout, env } = dueBox()
+    seedCoverage(box, checkout)
+    overfill(checkout)
+    runStep(box, 'run', DUE_STEP, env)
+
+    expect(startsAgent(box)).toBe(false)
+
+    expect(readInvocationRecord(RUN_ROOT(box))).toMatchObject({
+      phase: 'terminal',
+      outcome: 'degraded',
+      runId: expect.any(String),
+    })
+    const render = makeBox()
+    handoffFromRun(box, render)
+    const { body } = renderDay(render, DATE_ONE)
+    expect(body).toContain('Connect degraded.')
+    expect(body).toContain('- inventory-truncated')
+    expect(body).toContain('nothing was due this run')
+  })
+
+  const FINISHED = {
+    version: 1,
+    marker: '555-1',
+    phase: 'terminal',
+    outcome: 'complete',
+    finalLine: 'Connect complete',
+    runId: CONNECT_RUN,
+  }
+
+  for (const [name, record] of [
+    ['no record', undefined],
+    [
+      'a run that only began',
+      {
+        version: 1,
+        marker: '555-1',
+        phase: 'begun',
+        runId: CONNECT_RUN,
+        projects: [],
+      },
+    ],
+    ['a finished record of another attempt', { ...FINISHED, marker: '555-2' }],
+    ['a finished record of another run', { ...FINISHED, marker: '554-1' }],
+    [
+      'an aborted record',
+      {
+        ...FINISHED,
+        outcome: 'failed',
+        finalLine: 'Connect failed',
+        reason: 'aborted',
+      },
+    ],
+    [
+      'a busy record',
+      { ...FINISHED, outcome: 'busy', finalLine: 'Connect busy' },
+    ],
+    ['a record with no run id', { ...FINISHED, runId: undefined }],
+    ['a run id of the wrong shape', { ...FINISHED, runId: '../escape' }],
+    ['a final line that disagrees', { ...FINISHED, outcome: 'degraded' }],
+    ['another record version', { ...FINISHED, version: 2 }],
+    ['text that is not JSON', 'not json'],
+    ['an empty file', ''],
+  ] as const) {
+    it(`starts the agent on ${name}`, () => {
+      const box = layoutBox()
+      if (record !== undefined) {
+        fs.writeFileSync(
+          recordOf(box),
+          typeof record === 'string' ? record : JSON.stringify(record),
+        )
+      }
+
+      expect(startsAgent(box)).toBe(true)
+    })
+  }
+
+  it('starts the agent when the record is a symlink', () => {
+    const box = layoutBox()
+    const target = path.join(box.dir, 'elsewhere.json')
+    writeJson(target, FINISHED)
+    fs.symlinkSync(target, recordOf(box))
+
+    expect(startsAgent(box)).toBe(true)
+  })
+
+  it('calls a record finished only where the helper reads a terminal one', () => {
+    const box = layoutBox()
+    writeJson(recordOf(box), FINISHED)
+
+    expect(startsAgent(box)).toBe(false)
+    expect(readInvocationRecord(RUN_ROOT(box))).toMatchObject(FINISHED)
+  })
+
+  it('answers not idle for a rule that is due, and writes no run record', () => {
+    const { box, env } = dueBox()
+    const result = runStep(box, 'run', DUE_STEP, env)
+
+    expect(result.exitCode).toBe(0)
+    expect(startsAgent(box)).toBe(true)
+    expect(fs.existsSync(path.join(RUN_ROOT(box), 'invocation.json'))).toBe(
+      false,
+    )
+  })
+
+  it('records the run and answers idle when nothing is due, and the run record step accepts it', () => {
+    const { box, checkout, env } = dueBox()
+    seedCoverage(box, checkout)
+
+    const result = runStep(box, 'run', DUE_STEP, env)
+
+    expect(result.stdout).toContain('Nothing is due')
+    expect(startsAgent(box)).toBe(false)
+    const read = runStep(box, 'run', 'Read run record', {
+      PROJECTS: 'acme/target',
+      AGENT_OUTCOME: 'skipped',
+    })
+    expect(read.exitCode).toBe(0)
+    expect(read.stdout).toContain(
+      'ce:connect ended: complete (agent step: skipped).',
+    )
+    expect(read.outputs.get('accepted')).toBe('true')
+  })
+
+  it('leaves the run to the agent when the installed helper has no such operation', () => {
+    const { box, checkout, env } = dueBox()
+    seedCoverage(box, checkout)
+    const older = path.join(box.dir, 'older-helper.mjs')
+    fs.writeFileSync(
+      older,
+      "process.stderr.write('Usage: node connect.mjs <begin|validate|publish>\\n')\nprocess.exit(2)\n",
+    )
+
+    const result = runStep(box, 'run', DUE_STEP, { ...env, HELPER_SRC: older })
+
+    expect(result.exitCode).toBe(0)
+    expect(startsAgent(box)).toBe(true)
+  })
+
+  it('leaves the run to the agent when the helper cannot be installed', () => {
+    const { box, checkout, env } = dueBox()
+    seedCoverage(box, checkout)
+
+    const result = runStep(box, 'run', DUE_STEP, { ...env, NPM_FAIL: '1' })
+
+    expect(result.exitCode).toBe(0)
+    expect(startsAgent(box)).toBe(true)
+  })
+})
+
+// ── render: how long the run record is kept ─────────────────────────────────
+
+describe('render: the run record retention', () => {
+  const dayAfter = (days: number): string =>
+    new Date(Date.parse(`${DATE_ONE}T00:00:00Z`) + days * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+
+  it("reads the repository's limit from the runner's context", () => {
+    const step = stepNamed('render', 'Render report')
+    expect(asRecord(step.env, 'render env').REPOSITORY_RETENTION_DAYS).toBe(
+      '${{ github.retention_days }}',
+    )
+    expect(asString(step.run, 'render script')).toContain(
+      `retention=${RUN_RECORD_RETENTION_DAYS}\n`,
+    )
+  })
+
+  it("keeps the record for the workflow's days, or the repository's where that is fewer", () => {
+    for (const [limit, days] of [
+      [undefined, '90'],
+      ['', '90'],
+      ['400', '90'],
+      ['90', '90'],
+      ['30', '30'],
+    ] as const) {
+      const box = makeBox()
+      seedHandoff(box)
+      const { render } = renderDay(box, DATE_ONE, { limit })
+      expect(render.outputs.get('retention-days')).toBe(days)
+    }
+  })
+
+  it('marks a carried fetch link on day 31 under a 30-day limit', () => {
+    const box = makeBox()
+    seedHandoff(box)
+    renderDay(box, DATE_ONE, { limit: '30' })
+
+    const later = (days: number): string => {
+      // A later run that proposes nothing, so the candidates are carried.
+      handoffFromState(box, { marker: '556-1', runId: undefined })
+      return renderDay(box, dayAfter(days), { run: '556', limit: '30' }).body
+    }
+
+    expect(later(30)).not.toContain('May have expired:')
+    expect(later(31)).toContain('May have expired:')
+  })
 })

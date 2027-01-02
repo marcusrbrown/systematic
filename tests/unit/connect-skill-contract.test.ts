@@ -629,3 +629,11 @@ describe('the guide documents connect.pins', () => {
     expect(guide).toContain(`${line}`)
   })
 })
+
+describe('ce:connect a run with nothing due', () => {
+  test('is never labelled as a searched scope at publish', () => {
+    const step7 = section(skillText, '## Step 7', '## Final line')
+    expect(step7).toContain('nothing was due, so nothing was searched')
+    expect(step7).toMatch(/never label[^.]*searched/i)
+  })
+})

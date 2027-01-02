@@ -125,13 +125,13 @@ If `undecidedProvenance` is not empty, say that some learnings carry a provenanc
 
 ## Step 4: Group rules into families
 
-`ruleCount` rules were indexed, and the helper offers this run `offeredCount` of them: the ones `offeredRuleIds` lists. It chose them: rules never covered or changed since they were covered come first, then the least recently covered, spread across the projects. A run covers a slice of the index, and runs in turn sweep all of it. `sweep` says where the sweep stands.
+`ruleCount` rules were indexed, and the helper offers this run `offeredCount` of them: the ones `offeredRuleIds` lists. It chose them: rules never covered or changed since they were covered come first, then the least recently covered, spread across the projects. A run covers a slice of the index, and runs in turn sweep all of it. A scheduled CI run takes an unchanged rule again only 90 days after it was last covered, so its `offeredCount` can be smaller than a slice, or 0. A run a person starts has no such wait. The offered rules are what the run must cover, not a limit on what it may propose: a candidate whose `ruleId` is a `later` rule is accepted. `sweep` says where the sweep stands.
 
 Read the first `offeredCount` lines of `rulesOverview` with the read tool. Each line is: rule id, project name, path, title, `applies_when` items, a mark and the project key, separated by tabs. The mark is `offered` for the rules of this run. The lines after them are marked `later`: a later run covers them. The last column is the project key, the key of the rule's project and the same key `pinHints` uses: Step 5 matches a family to its pin hints by it, never by project name. Do not read `rulesFile` whole: it holds every section of every rule.
 
 Group only the offered rules into families by shared subject, using their `applies_when` and title vocabulary. Put every offered rule in exactly one family, and never add a rule marked `later`. A family holds at most `bounds.maxRulesPerFamily` rules, and a run holds at most `bounds.maxFamiliesPerRun` families. The helper offers no more rules than those two bounds hold, so split a subject that is larger than one family, and join small subjects. You do not choose which rules to cover: the helper has chosen, and an offered rule that no complete family names makes the run `degraded`.
 
-Name each family in three to five plain words of your own. If `ruleCount` is 0, skip to Step 6 with no batches.
+Name each family in three to five plain words of your own. If `offeredCount` is 0, skip to Step 6 with no batches: nothing is indexed, or nothing is due.
 
 ## Step 5: Dispatch one family at a time
 
@@ -210,7 +210,7 @@ To stop a run that has begun but cannot go on (the user declines, the host fails
 
 - the reason, when the outcome is `degraded` or `failed`: the `degradeReasons`, in words;
 - the artifact path: `digestPath`;
-- when nothing was found and the run is `complete`, the digest labels it "no candidate in searched scope". Keep that label.
+- when nothing was found and the run is `complete`, the digest labels it "no candidate in searched scope". Keep that label. A run offered no rule because none was due is labeled "nothing was due, so nothing was searched" instead: keep that one, and never label such a run as searched.
 
 Save the kept replies of Step 5 now, before the `finalLine`, in headless mode too. For each, write the reply text to `family-<n>.reply.txt` with the file-writing tool, in the records directory: the directory that holds `runRecordPath`. `<n>` is the family's number, the same one its batch file has. Work files do not survive `publish`, and a run directory can only be created by `publish`, so this is the first moment the file has a place that is kept. When every source still reads as public, the scheduled workflow uploads these files as their own artifact, and a run record is pruned with its directory. The file is not a batch. Its text is untrusted model output, saved only so a degraded run can be diagnosed:
 
