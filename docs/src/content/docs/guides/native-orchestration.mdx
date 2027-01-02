@@ -140,7 +140,7 @@ MCP access differs by host:
 - **v1** offers a read-only role every MCP tool the host exposes. The deny list names only `bash`, `edit` and `task`, so no grant is needed and nothing narrows the set.
 - **v2** needs an operator grant. The tool guard refuses a read-only role's call to an MCP tool unless you set the tool to `allow`. An `ask` rule is not a grant, because a read-only child has no one to answer the prompt.
 
-On v2 a grant works only for a tool the role is offered directly. So set the MCP server to `codemode: false` in `opencode.json`, or add the [Full Code Mode](#full-code-mode) overlay, which denies the role `execute`. If the server uses Code Mode (the host default) and the host still offers the role `execute`, a granted tool is refused, whether the role calls it directly or through `execute`.
+On v2 a grant works only for a tool the role is offered directly. So set the MCP server to `codemode: false` in `opencode.json`, or add the [Full Code Mode](#full-code-mode) overlay, which denies the role `execute`. If the server uses Code Mode (the host default) and the host still offers the role `execute`, a granted tool is refused, whether the role calls it directly or through `execute`. No grant reaches the host's own session, automation, machine, browser or console tools: the guard refuses them, and so also refuses an MCP server named `opencode`, `automation`, `machine`, `browser` or `console_watch`.
 
 On v2 a grant must go through a Systematic overlay. Name the tool and allow it with a resource of `*`:
 

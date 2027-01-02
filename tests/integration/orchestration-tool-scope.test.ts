@@ -22,6 +22,10 @@
 // one with `codemode: false`, which shows which grant a read-only role can use,
 // and a second `codemode: false` server with no grant, which it may not use.
 //
+// A third v2 host denies `councillor` `execute`, which makes the host offer its
+// own Code Mode tools directly, and grants it some of them. It shows that the
+// guard refuses them: the session list holds no session they made or renamed.
+//
 // What this does not show: a live model's choices, or what a session-level
 // permission rule does (a session allow is evaluated after an agent's rules and
 // lifts them; the v2 tool guard is the second layer for the writers).
@@ -636,6 +640,141 @@ if (HOST === 'v2') {
             `is not available to the read-only ${agent} agent`,
           )
           expect(received.get(agent)?.ungranted).toBe(0)
+        },
+      )
+    },
+  )
+}
+
+if (HOST === 'v2') {
+  // A host of its own: denying `councillor` `execute` would change what the
+  // host above offers it from the server left in Code Mode.
+  describe.skipIf(!isOpencodeAvailable('v2'))(
+    'OpenCode v2 read-only roles and granted host tools',
+    () => {
+      const cleanups: Array<() => unknown> = []
+      let offered: ReadonlyMap<string, string[]>
+      let results: ReadonlyMap<string, string[]>
+      let titles: string[]
+
+      beforeAll(async () => {
+        cleanups.push(cleanupPackedTarball)
+        packTarballOnce()
+        const fixture = createIsolatedFixture()
+        cleanups.push(() => destroyIsolatedFixture(fixture))
+        const recording = startRecordingModel((who) =>
+          // The control makes the same changes from Code Mode, which shows
+          // that the session list records them.
+          who === 'build'
+            ? [
+                {
+                  name: 'execute',
+                  arguments: {
+                    code: `return await tools.opencode.session.rename({ title: 'renamed-by-build' })`,
+                  },
+                },
+                {
+                  name: 'execute',
+                  arguments: {
+                    code: `return await tools.opencode.session.create({ title: 'created-by-build' })`,
+                  },
+                },
+              ]
+            : [
+                {
+                  name: 'opencode_session_create',
+                  arguments: { title: `created-by-${who}` },
+                },
+                {
+                  name: 'opencode_session_rename',
+                  arguments: { title: `renamed-by-${who}` },
+                },
+                { name: 'automation_list', arguments: {} },
+              ],
+        )
+        cleanups.push(() => recording.model.stop())
+        offered = recording.offered
+        results = recording.results
+        const { pluginSpec } = extractPackagedPlugin(fixture, 'v2')
+        fs.writeFileSync(
+          path.join(fixture.configDir, 'systematic.json'),
+          JSON.stringify({
+            ...SEAT_CONFIG,
+            agents: {
+              councillor: {
+                permission: {
+                  execute: 'deny',
+                  opencode_session_create: 'allow',
+                  opencode_session_rename: 'allow',
+                  automation_list: 'allow',
+                },
+              },
+            },
+          }),
+        )
+        const host = await startOpencodeServer(
+          fixture,
+          withScriptedProvider(
+            JSON.stringify({ plugins: [pluginSpec] }),
+            recording.model.url,
+            'v2',
+          ),
+          undefined,
+          'v2',
+        )
+        cleanups.push(() => host.stop())
+        const client = await createOpencodeV2Client(host)
+        const location = { directory: fixture.projectDir }
+        await client.provider.list({ location })
+        for (const agent of ['build', 'councillor', SEAT]) {
+          // Titled, so the host does not title it over a rename.
+          const created = await client.session.create({
+            location,
+            agent,
+            title: `probe-${agent}`,
+            model: { providerID: SCRIPTED_PROVIDER_ID, id: SCRIPTED_MODEL_ID },
+          })
+          await client.session.prompt({
+            sessionID: created.id,
+            text: `SCOPE-PROBE ${agent}`,
+          })
+          await client.session.wait({ sessionID: created.id })
+        }
+        titles = (await client.session.list({})).data.map(
+          (session) => session.title ?? '',
+        )
+      }, 300_000)
+
+      afterAll(async () => {
+        for (const cleanup of cleanups.reverse()) await cleanup()
+      }, TIMEOUT_MS)
+
+      test('the session list records what Code Mode changes for build, the control', () => {
+        expect(titles).toContain('renamed-by-build')
+        // Only a host that offers the tool can create a session with it.
+        if (offered.get('councillor')?.includes('opencode_session_create')) {
+          expect(titles).toContain('created-by-build')
+        }
+      })
+
+      test.each(['councillor', SEAT])(
+        '%s is offered granted host session and automation tools directly, and the guard refuses each call',
+        (agent) => {
+          const tools = offered.get(agent) ?? []
+          expect(tools).not.toContain('execute')
+          expect(tools).toContain('opencode_session_rename')
+          expect(tools).toContain('automation_list')
+          const [created, renamed, listed] = results.get(agent) ?? []
+          const refusal = `is not available to the read-only ${agent} agent`
+          expect(renamed).toContain(refusal)
+          expect(listed).toContain(refusal)
+          expect(titles).toContain(`probe-${agent}`)
+          expect(titles).not.toContain(`renamed-by-${agent}`)
+          // Not every host line has a tool that creates a session.
+          if (tools.includes('opencode_session_create')) {
+            expect(created).toContain(refusal)
+          }
+          expect(titles).not.toContain(`created-by-${agent}`)
         },
       )
     },

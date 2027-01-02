@@ -38,9 +38,10 @@ import type { PermissionRuleTriple } from './asset-plan.js'
  * tool by name, so it takes three facts together and refuses on any miss:
  *
  *   1. the host marks the tool as namespaced (`event.info.options.namespace`
- *      is a non-empty string other than `opencode`, the host-native Code Mode
- *      namespace). MCP tools and other plugins' namespaced tools carry one;
- *      `shell`, `edit`, `write`, `execute` and `subagent` never do.
+ *      is a non-empty string) with a namespace that is not one of the host's
+ *      own (`HOST_NAMESPACES`, and any namespace under one). MCP tools and
+ *      other plugins' namespaced tools carry one; `shell`, `edit`, `write`,
+ *      `execute` and `subagent` never do.
  *   2. the agent's own planned permission rules, read in order with the last
  *      match winning, end on a rule for the tool that covers every resource
  *      and is not a deny, and a rule naming the tool (exactly, or with a
@@ -83,8 +84,24 @@ export const READ_ONLY_ROLE_NAMES: readonly string[] = ['councillor']
 export const RESEARCHER_AGENT = 'connections-researcher'
 const RESEARCHER = RESEARCHER_AGENT
 
-/** The host-native namespace of Code Mode's nested calls. Never an MCP tool. */
-const HOST_NATIVE_NAMESPACE = 'opencode'
+/**
+ * The namespaces of the host's own tools, such as session and automation
+ * tools. Each covers the namespaces under it (`opencode.session`,
+ * `browser.tabs`). The host gives no origin with a call, so a user's MCP server
+ * with one of these names is refused too, which is accepted.
+ */
+const HOST_NAMESPACES: readonly string[] = [
+  'opencode',
+  'automation',
+  'machine',
+  'browser',
+  'console_watch',
+]
+
+function isHostNamespace(namespace: string): boolean {
+  const [root = ''] = namespace.split('.')
+  return HOST_NAMESPACES.includes(root)
+}
 
 export interface ReadOnlyPolicy {
   /** The agent may fetch a web page. */
@@ -284,7 +301,7 @@ function isGrantedMcpCall(
   if (
     typeof namespace !== 'string' ||
     namespace === '' ||
-    namespace === HOST_NATIVE_NAMESPACE
+    isHostNamespace(namespace)
   ) {
     return false
   }
