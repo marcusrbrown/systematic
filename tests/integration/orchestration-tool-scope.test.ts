@@ -21,6 +21,8 @@
 // tools to `councillor` in a Systematic overlay: one server left in Code Mode and
 // one with `codemode: false`, which shows which grant a read-only role can use,
 // and a second `codemode: false` server with no grant, which it may not use.
+// A probe plugin ahead of Systematic records what the tool guard's hook is
+// given for those calls, for a stand-in plugin tool and for two host tools.
 //
 // A third v2 host denies `councillor` `execute`, which makes the host offer its
 // own Code Mode tools directly, and grants it some of them. It shows that the
@@ -63,6 +65,11 @@ import {
   TIMEOUT_MS,
   withScriptedProvider,
 } from './fixtures/opencode-host.js'
+import {
+  createToolGuardProbe,
+  STAND_IN_TOOL,
+  type ToolGuardEvent,
+} from './fixtures/tool-guard-probe.js'
 
 const HOST = TARGET_OPENCODE_HOST
 
@@ -486,6 +493,7 @@ if (HOST === 'v2') {
       const cleanups: Array<() => unknown> = []
       let offered: ReadonlyMap<string, string[]>
       let results: ReadonlyMap<string, string[]>
+      let guardEvents: () => ToolGuardEvent[]
       /** The calls each server received while that role ran. */
       const received = new Map<
         string,
@@ -510,7 +518,8 @@ if (HOST === 'v2') {
         })
         const recording = startRecordingModel((who) =>
           // The control runs the Code Mode tool the one way the host offers
-          // it; each role calls all three tools by name.
+          // it; each role calls all three tools by name, then the stand-in
+          // and two host tools.
           who.startsWith('mcp-ready')
             ? [
                 {
@@ -524,12 +533,17 @@ if (HOST === 'v2') {
                 { name: CODE_MODE_TOOL, arguments: {} },
                 { name: DIRECT_TOOL, arguments: {} },
                 { name: UNGRANTED_TOOL, arguments: {} },
+                { name: STAND_IN_TOOL, arguments: {} },
+                { name: 'read', arguments: { path: 'package.json' } },
+                { name: 'shell', arguments: { command: 'true' } },
               ],
         )
         cleanups.push(() => recording.model.stop())
         offered = recording.offered
         results = recording.results
         const { pluginSpec } = extractPackagedPlugin(fixture, 'v2')
+        const probe = createToolGuardProbe(fixture)
+        guardEvents = probe.events
         fs.writeFileSync(
           path.join(fixture.configDir, 'systematic.json'),
           JSON.stringify({
@@ -548,7 +562,8 @@ if (HOST === 'v2') {
           fixture,
           withScriptedProvider(
             JSON.stringify({
-              plugins: [pluginSpec],
+              // The probe is first: a refusal stops the hooks after it.
+              plugins: [probe.spec, pluginSpec],
               mcp: {
                 [CODE_MODE_SERVER]: server(codeModeLog),
                 [DIRECT_SERVER]: { ...server(directLog), codemode: false },
@@ -594,6 +609,10 @@ if (HOST === 'v2') {
           if (!ready) await Bun.sleep(500)
         }
         if (!ready) throw new Error('the MCP fixture servers never answered')
+        // What an unrestricted agent is offered, for reading a run's log.
+        console.log(
+          `TOOL_GUARD_PROBE offered.build ${JSON.stringify([...offered.entries()].findLast(([who]) => who.startsWith('mcp-ready'))?.[1])}`,
+        )
         for (const agent of ['councillor', SEAT]) {
           fs.writeFileSync(codeModeLog, '')
           fs.writeFileSync(directLog, '')
@@ -640,6 +659,84 @@ if (HOST === 'v2') {
             `is not available to the read-only ${agent} agent`,
           )
           expect(received.get(agent)?.ungranted).toBe(0)
+        },
+      )
+
+      /** What the guard's hook was given for `agent`'s calls to `tool`. */
+      const given = (agent: string, tool: string) =>
+        guardEvents()
+          .filter((event) => event.agent === agent && event.tool === tool)
+          .map(({ hasInfo, hasNamespace, namespace, codemode }) => ({
+            hasInfo,
+            hasNamespace,
+            namespace,
+            codemode,
+          }))
+      const UNNAMESPACED = {
+        hasInfo: true,
+        hasNamespace: false,
+        namespace: null,
+        codemode: false,
+      }
+      /**
+       * A call by name to a tool the request does not offer directly. The host
+       * line without a `webfetch` tool marks it as a Code Mode call; the line
+       * with one does not.
+       */
+      const notOffered = (agent: string) => ({
+        hasInfo: false,
+        hasNamespace: false,
+        namespace: null,
+        codemode: !offered.get(agent)?.includes('webfetch'),
+      })
+
+      test.each(['councillor', SEAT])(
+        '%s is offered a plugin read tool registered the way AFT registers aft_search',
+        (agent) => {
+          expect(offered.get(agent)).toContain(STAND_IN_TOOL)
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: a direct plugin tool with no namespace reaches the guard with registration info and without the Code Mode marker',
+        (agent) => {
+          expect(given(agent, STAND_IN_TOOL)).toEqual([UNNAMESPACED])
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: a direct MCP tool reaches the guard with its server as namespace',
+        (agent) => {
+          expect(given(agent, DIRECT_TOOL)).toEqual([
+            {
+              hasInfo: true,
+              hasNamespace: true,
+              namespace: DIRECT_SERVER,
+              codemode: false,
+            },
+          ])
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: a hidden Code Mode MCP tool called by name reaches the guard with no registration info',
+        (agent) => {
+          expect(given(agent, CODE_MODE_TOOL)).toEqual([notOffered(agent)])
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: an offered host tool reaches the guard with the same fields as a plugin tool',
+        (agent) => {
+          expect(given(agent, 'read')).toEqual([UNNAMESPACED])
+        },
+      )
+
+      test.each(['councillor', SEAT])(
+        '%s: the host shell, not offered, reaches the guard with no registration info',
+        (agent) => {
+          expect(offered.get(agent)).not.toContain('shell')
+          expect(given(agent, 'shell')).toEqual([notOffered(agent)])
         },
       )
     },

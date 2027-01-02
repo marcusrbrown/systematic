@@ -913,14 +913,14 @@ interface V2Host {
     agent: string
     hasInfo: boolean
     namespace: unknown
+    codemode: unknown
   }[]
 }
 
 /**
- * A v2 plugin that registers one tool and tries to give it a namespace, and
- * records what `execute.before` reports for it. The host keeps
- * `options.namespace` for tools it namespaces itself (MCP servers); a plugin
- * cannot set it, so this tool reaches the guard as a non-namespaced tool.
+ * A v2 plugin that registers one tool and then tries to give it a namespace, and
+ * records what `execute.before` reports for it. `editor.update` keeps the
+ * namespace a tool was added with, so this tool reaches the guard without one.
  */
 function createNamespaceProbe(fixture: IsolatedFixture) {
   const dir = path.join(fixture.tempRoot, 'namespace-probe')
@@ -966,6 +966,7 @@ export default {
           agent: event.agent,
           hasInfo: event.info !== undefined,
           namespace: event.info?.options?.namespace ?? null,
+          codemode: event.codemode ?? null,
         }) + '\\n',
       )
     })
@@ -988,6 +989,7 @@ export default {
                   agent: string
                   hasInfo: boolean
                   namespace: unknown
+                  codemode: unknown
                 },
             )
         : [],
@@ -1438,7 +1440,7 @@ if (HOST === 'v2') {
               agents: { councillor: { permission: { [NS_TOOL]: 'allow' } } },
             })
             note('v2.namespace.granted', run)
-            // The hook saw the call, the host's tool info was present, and the
+            // The hook saw a direct call with the host's tool info, and the
             // namespace the plugin tried to set was not kept.
             expect(run.calls).toEqual([
               {
@@ -1446,6 +1448,7 @@ if (HOST === 'v2') {
                 agent: 'councillor',
                 hasInfo: true,
                 namespace: null,
+                codemode: false,
               },
             ])
             expect(run.result).not.toContain(NS_MARKER)
