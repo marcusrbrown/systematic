@@ -6054,7 +6054,7 @@ describe('a scheduled report after a run with nothing due', () => {
     )
   })
 
-  it('gives a link stored with no expiry the 30 days its record was kept', () => {
+  it('never marks a link stored with no expiry, however old it is', () => {
     const { world } = proposedThenIdle()
     const stored = payloads(world).map(({ expiresOn: _, ...item }) => item)
     fs.writeFileSync(
@@ -6062,11 +6062,12 @@ describe('a scheduled report after a run with nothing due', () => {
       JSON.stringify({ version: 1, payloads: stored }),
     )
 
-    // Its age is unknown, so it is marked only once it is certainly gone.
-    expect(report(world, '901', '2027-06-01')).not.toContain('Expired')
-    expect(payloads(world)[0]?.expiresOn).toBe('2027-07-01')
-    expect(report(world, '901', '2027-07-01')).not.toContain('Expired')
-    expect(report(world, '901', '2027-07-02')).toContain(EXPIRED)
+    for (const date of ['2027-06-01', '2027-07-02', '2036-01-01']) {
+      const body = report(world, '901', date)
+      expect(body).toContain(FETCH_LINE)
+      expect(body).not.toContain('Expired')
+    }
+    expect(payloads(world)[0]).not.toHaveProperty('expiresOn')
   })
 
   it('marks a carried candidate on day 31 where the repository keeps artifacts 30 days', () => {
@@ -6083,23 +6084,13 @@ describe('a scheduled report after a run with nothing due', () => {
     expect(report(world, '901', '2026-12-13', limit)).toContain(EXPIRED)
   })
 
-  it('never counts more days than the workflow asks for, nor more than a limit below the earlier 30', () => {
+  it('never counts more days than the workflow asks for', () => {
     const world = buildWorld()
     arm(world, '900-1')
     fullRun(world, [lessonCandidate(world)])
     report(world, '900', DAY_ONE, { retentionDays: 400 })
+
     expect(payloads(world)[0]?.expiresOn).toBe('2027-02-10')
-
-    const stored = payloads(world).map(({ expiresOn: _, ...item }) => item)
-    fs.writeFileSync(
-      payloadFile(world),
-      JSON.stringify({ version: 1, payloads: stored }),
-    )
-    arm(world, '901-1')
-    ok(runHelperOp('idle-run', {}, world.deps))
-    report(world, '901', '2027-06-01', { retentionDays: 7 })
-
-    expect(payloads(world)[0]?.expiresOn).toBe('2027-06-08')
   })
 
   it('accepts a candidate whose own rule the scheduled run was not due to cover', () => {

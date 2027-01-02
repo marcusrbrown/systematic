@@ -18,7 +18,7 @@ root_cause: missing_workflow_step
 resolution_type: workflow_improvement
 tags: [github-actions, timeout-minutes, continue-on-error, scheduled-workflow, ce-connect, artifacts, actionlint, report-author]
 last_refreshed: 2026-11-13
-last_updated: 2026-12-13
+last_updated: 2027-01-02
 ---
 
 # Bound the agent step below the job so a hung scheduled run still reads its record and posts
@@ -40,7 +40,7 @@ run:
     - name: Run ce:connect
       id: agent
       continue-on-error: true
-      timeout-minutes: ${{ fromJSON(inputs.step-timeout-minutes || '40') }}
+      timeout-minutes: ${{ fromJSON(needs.prepare.outputs.agent-timeout) }}
       uses: ./.fro-bot-actions/.github/actions/fro-bot-agent
     - name: Read run record
       env:
@@ -49,9 +49,9 @@ run:
 
 The step ends as a failed step when its timeout fires, and the job goes on (`.github/workflows/connect.yaml:546-554`, `continue-on-error` and `timeout-minutes`). The next step reads the helper's invocation record, not the step's exit, and decides the outcome from it (`.github/workflows/connect.yaml:588-632`, `Read run record`). The reader (`.github/workflows/connect.yaml:604-617`, `phase` and `outcome`) has three cases. A record with this run's marker in phase `begun` becomes the outcome `no-final-line` and is posted. A record with this run's marker in phase `terminal` keeps its own outcome. A missing record, a symlink or a record with another run's marker fails the step red, and nothing is posted. The `render` and `post` jobs run on the record, post the report, and a last `Settle result` step in `post` turns the workflow red so the failure stays visible.
 
-Keep the step's bound below the job's. The `prepare` job rejects a `step-timeout-minutes` input (an empty one means 40) that is not a whole number of minutes below the job limit (`.github/workflows/connect.yaml:153-164`, `job_limit`), so a caller's setting cannot lift the step past the backstop. The tests pin the expression and its fallback below the job timeout (`bounds the agent step below the job so the steps after it still run` in `tests/process/connect-workflow.test.ts`; the `STEP_TIMEOUT_EXPRESSION` constant is at `tests/process/connect-workflow.test.ts:106`).
+Keep the step's bound below the job's. The `prepare` job rejects a `step-timeout-minutes` input (an empty one means 40) that is not a whole number of minutes below the job limit and above the 5 minutes of the `Check what is due` step, so a caller's setting cannot lift the steps past the backstop. That step runs before the agent with its own 5-minute limit, which comes out of the agent's: `prepare` outputs the input less 5 as `agent-timeout`, so the two together never exceed the input. The limits are fixed on purpose. Do not work them out from the clock during the run. The tests pin the expression, the subtraction and the due check's limit (`tests/process/connect-workflow.test.ts`).
 
-**Write the numeric field as `fromJSON(inputs.X || '40')`.** actionlint's type check rejects the bare form for a numeric field. On a scratch copy of the workflow with the `queue:` line removed (actionlint 1.7.12 does not know that key), `timeout-minutes: ${{ inputs.step-timeout-minutes || 40 }}` fails with `type of expression at "float number value" must be number but found type string`, and the `fromJSON(... || '40')` form passes.
+**Wrap the numeric field in `fromJSON`.** An input or a job output is a string, and actionlint's type check rejects the bare form for a numeric field. On a scratch copy of the workflow with the `queue:` line removed (actionlint 1.7.12 does not know that key), `timeout-minutes: ${{ inputs.step-timeout-minutes || 40 }}` fails with `type of expression at "float number value" must be number but found type string`, and the `fromJSON(... || '40')` form passes.
 
 **Match a workflow's own reports by exact author login.** The report lookup in `prepare` and `post` accepts only issues whose REST `user.login` is in the `REPORT_AUTHORS` list (`.github/workflows/connect.yaml:80`, `REPORT_AUTHORS`; `.github/workflows/connect.yaml:358-364`, `reports`). A report posted with the job token is `github-actions[bot]` in REST and `app/github-actions` in `gh issue list --json author`; both were seen for issue #1389. Use the form of the API the lookup reads. Anyone can open an issue with a matching title, so the title rule alone is not enough: the body of a report is read back for the operator's ticks. The test pins the list to the one login (`names the report author as an exact login list holding only the Actions bot` in `tests/process/connect-workflow.test.ts`).
 

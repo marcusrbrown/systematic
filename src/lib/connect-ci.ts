@@ -518,7 +518,8 @@ interface Payload {
   readonly attempt: string
   /**
    * The UTC date after which that run record is past its retention. Absent in a
-   * store written before it was kept, until a render gives it one.
+   * store written before it was kept, and such a link is never marked expired:
+   * how long its record lasts is not known.
    */
   readonly expiresOn?: string
   /**
@@ -1111,9 +1112,6 @@ function fetchWord(payload: Payload, repo: string | undefined): string {
  */
 export const RUN_RECORD_RETENTION_DAYS = 90
 
-/** How long run records were kept by the releases that stored no expiry date. */
-const EARLIER_RETENTION_DAYS = 30
-
 const EXPIRED_NOTE =
   'Expired: the run record is past its retention, so this command can no longer fetch it.'
 
@@ -1461,30 +1459,6 @@ interface Stores {
 }
 
 /**
- * Give a bundle stored with no expiry date the latest one it can have. Its run
- * is not dated, but it ran before today under the earlier retention, so its
- * record is certainly gone that many days from now: a link is marked late
- * rather than while it still works.
- */
-function withExpiry(
-  payloads: ReadonlyMap<string, Payload>,
-  request: RenderRequest,
-): Map<string, Payload> {
-  const latest = daysAfter(
-    request.date,
-    Math.min(EARLIER_RETENTION_DAYS, retentionOf(request)),
-  )
-  return new Map(
-    [...payloads].map(([id, payload]) => [
-      id,
-      payload.expiresOn === undefined
-        ? { ...payload, expiresOn: latest }
-        : payload,
-    ]),
-  )
-}
-
-/**
  * The stores a render reads. A render that records state stops on a store it
  * cannot use, so it never replaces what it could not read. One that records
  * nothing reads an unusable payload store as empty and leaves the manifest
@@ -1540,13 +1514,10 @@ function renderState(
   const loaded = loadStores(root, recordState)
   if (loaded.status === 'failed') return loaded
   const open = openOldestFirst(read.ledger.entries)
-  const payloads = withExpiry(
-    mergedPayloads(
-      open,
-      loaded.stores.payloads,
-      proposed(run, new Set(open.map((entry) => entry.id)), request),
-    ),
-    request,
+  const payloads = mergedPayloads(
+    open,
+    loaded.stores.payloads,
+    proposed(run, new Set(open.map((entry) => entry.id)), request),
   )
   const outcome = outcomeOf(invocation)
   const fetchRepo = fetchRepoOf(request)

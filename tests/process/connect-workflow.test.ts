@@ -19,7 +19,6 @@ import {
   type LedgerEntry,
   prepareStateRoot,
   readCiRunMarker,
-  readInvocationRecord,
   revisionOf,
 } from '../../src/lib/connect-state.js'
 
@@ -113,17 +112,8 @@ const VALIDATE_VERSION_STEP = 'Validate Systematic version'
 /** The resolver's job output, and the same value as a later job reads it. */
 const RESOLVED_OUTPUT = '${{ steps.systematic.outputs.systematic-version }}'
 const RESOLVED_NEEDS = '${{ needs.prepare.outputs.systematic-version }}'
-const STEP_TIMEOUT_EXPRESSION = '${{ fromJSON(steps.budget.outputs.minutes) }}'
-const BUDGET_STEP = 'Bound the agent step'
-const AGENT_STEP_IF =
-  "steps.due.outputs.idle != 'true' && steps.budget.outputs.start == 'true'"
-/** The steps between the agent and the next job. */
-const HANDOFF_STEPS = [
-  'Read run record',
-  'Drop symlinks from state',
-  'Name hand-off',
-  'Upload hand-off',
-]
+const STEP_TIMEOUT_EXPRESSION =
+  '${{ fromJSON(needs.prepare.outputs.agent-timeout) }}'
 /** The inputs a caller supplies, and which of them it must. */
 const REQUIRED_INPUTS = ['parent-model', 'projects', 'researcher-model']
 const OPTIONAL_INPUTS = ['step-timeout-minutes', 'trace-endpoint', 'variant']
@@ -235,10 +225,21 @@ describe('connect workflow structure', () => {
   it('bounds the agent step below the job so the steps after it still run', () => {
     const bound = stepNamed('run', 'Run ce:connect')['timeout-minutes']
     expect(bound).toBe(STEP_TIMEOUT_EXPRESSION)
-    expect(stepNamed('run', BUDGET_STEP).id).toBe('budget')
-    expect(asString(stepNamed('run', BUDGET_STEP).run, 'budget')).toContain(
-      `job_limit=${job('run')['timeout-minutes']}\n`,
+    expect(asRecord(job('prepare').outputs, 'outputs')['agent-timeout']).toBe(
+      '${{ steps.config.outputs.agent-timeout }}',
     )
+  })
+
+  it('takes the due check limit out of the agent step limit', () => {
+    const script = asString(
+      stepNamed('prepare', 'Validate configuration').run,
+      'config script',
+    )
+    const subtracted = Number(/due_limit=(\d+)\n/.exec(script)?.[1])
+    expect(stepNamed('run', 'Check what is due')['timeout-minutes']).toBe(
+      subtracted,
+    )
+    expect(script).toContain('agent-timeout=$(( STEP_TIMEOUT - due_limit ))')
   })
 
   it('checks out this repository in the run job only, for the shared agent action', () => {
@@ -1962,25 +1963,20 @@ describe('prepare: date and configuration', () => {
     )
     const given = /STEP_TIMEOUT:-(\d+)/.exec(script)?.[1]
     expect(given).toBeDefined()
-    expect(asRecord(job('prepare').outputs, 'outputs')['step-timeout']).toBe(
-      '${{ steps.config.outputs.step-timeout }}',
-    )
-    expect(stepNamed('run', BUDGET_STEP).env).toEqual({
-      STEP_TIMEOUT: '${{ needs.prepare.outputs.step-timeout }}',
-    })
     const box = makeBox()
     const result = runStep(box, 'prepare', 'Validate configuration', {
       ...CONFIG_ENV,
       STEP_TIMEOUT: '',
     })
     expect(result.exitCode).toBe(0)
-    expect(result.outputs.get('step-timeout')).toBe(given as string)
+    // The default 40, less the due check's 5.
+    expect(result.outputs.get('agent-timeout')).toBe('35')
     expect(Number(given)).toBeLessThan(Number(job('run')['timeout-minutes']))
   })
 
   it('accepts an unset step timeout and any whole number of minutes below the job timeout', () => {
     const jobLimit = Number(job('run')['timeout-minutes'])
-    for (const value of ['', '1', '40', String(jobLimit - 1)]) {
+    for (const value of ['', '6', '40', String(jobLimit - 1)]) {
       const box = makeBox()
       const result = runStep(box, 'prepare', 'Validate configuration', {
         ...CONFIG_ENV,
@@ -2013,6 +2009,11 @@ describe('prepare: date and configuration', () => {
         () => undefined,
       ],
       ['a step timeout of zero', { STEP_TIMEOUT: '0' }, () => undefined],
+      [
+        'a step timeout of the due check alone',
+        { STEP_TIMEOUT: '5' },
+        () => undefined,
+      ],
       ['a negative step timeout', { STEP_TIMEOUT: '-5' }, () => undefined],
       ['a fractional step timeout', { STEP_TIMEOUT: '4.5' }, () => undefined],
       [
@@ -6100,7 +6101,9 @@ describe('run job: the agent is started only when a rule is due', () => {
     const due = stepIndex('run', DUE_STEP)
     expect(due).toBeGreaterThan(stepIndex('run', 'Write run marker'))
     expect(due).toBeLessThan(stepIndex('run', AGENT_STEP))
-    expect(stepNamed('run', AGENT_STEP).if).toBe(AGENT_STEP_IF)
+    expect(stepNamed('run', AGENT_STEP).if).toBe(
+      "steps.due.outputs.idle != 'true'",
+    )
     const step = stepNamed('run', DUE_STEP)
     expect(step.id).toBe('due')
     expect(step['continue-on-error']).toBe(true)
@@ -6139,28 +6142,6 @@ describe('run job: the agent is started only when a rule is due', () => {
     expect(read.outputs.get('accepted')).toBe('true')
   })
 
-  it('keeps the idle record when the job has no time left for an agent', () => {
-    const { box, checkout, env } = dueBox()
-    seedCoverage(box, checkout)
-    expect(runStep(box, 'run', DUE_STEP, env).outputs.get('idle')).toBe('true')
-    const record = path.join(RUN_ROOT(box), 'invocation.json')
-    const idle = fs.readFileSync(record, 'utf8')
-
-    const budget = runStep(box, 'run', BUDGET_STEP, {
-      STEP_TIMEOUT: '40',
-      RUN_JOB_STARTED: String(Math.floor(Date.now() / 1000) - 49 * 60),
-    })
-
-    expect(budget.outputs.get('start')).toBe('false')
-    expect(fs.readFileSync(record, 'utf8')).toBe(idle)
-    const read = runStep(box, 'run', 'Read run record', {
-      PROJECTS: 'acme/target',
-      AGENT_OUTCOME: 'skipped',
-    })
-    expect(read.stdout).toContain('ce:connect ended: complete')
-    expect(read.outputs.get('accepted')).toBe('true')
-  })
-
   it('leaves the run to the agent when the installed helper has no such operation', () => {
     const { box, checkout, env } = dueBox()
     seedCoverage(box, checkout)
@@ -6184,163 +6165,6 @@ describe('run job: the agent is started only when a rule is due', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.outputs.get('idle')).toBe('false')
-  })
-})
-
-// ── run: the agent step fits in what is left of the job ─────────────────────
-
-describe('run job: the time the agent step gets', () => {
-  /** The step, run after `seconds` of the job are used. */
-  function budgetAfter(box: Box, seconds: number, asked: string): StepResult {
-    const result = runStep(box, 'run', BUDGET_STEP, {
-      STEP_TIMEOUT: asked,
-      RUN_JOB_STARTED: String(Math.floor(Date.now() / 1000) - seconds),
-    })
-    expect(result.exitCode).toBe(0)
-    return result
-  }
-
-  /** The minutes an agent that does start is given. */
-  function allowed(seconds: number, asked: string): number {
-    const result = budgetAfter(layoutBox(), seconds, asked)
-    expect(result.outputs.get('start')).toBe('true')
-    return Number(result.outputs.get('minutes'))
-  }
-
-  const recordOf = (box: Box): string =>
-    path.join(RUN_ROOT(box), 'invocation.json')
-
-  it('is worked out after the due check, in a step of its own, before the agent', () => {
-    const budget = stepIndex('run', BUDGET_STEP)
-    expect(budget).toBeGreaterThan(stepIndex('run', 'Check what is due'))
-    expect(budget).toBeLessThan(stepIndex('run', AGENT_STEP))
-    // The due check may end at its own timeout, and the bound is still needed.
-    expect(stepNamed('run', BUDGET_STEP)).not.toHaveProperty('if')
-    expect(stepNamed('run', BUDGET_STEP)).not.toHaveProperty(
-      'continue-on-error',
-    )
-  })
-
-  it('shortens a near-limit timeout after a slow due check, leaving time for the handoff', () => {
-    // Half a minute of setup and five minutes of due check: six used, rounded up.
-    const minutes = allowed(330, '47')
-
-    expect(minutes).toBe(39)
-    expect(6 + minutes + 5).toBeLessThanOrEqual(
-      Number(job('run')['timeout-minutes']),
-    )
-  })
-
-  it('leaves a timeout that fits as it is', () => {
-    expect(allowed(60, '40')).toBe(40)
-    expect(allowed(330, '2')).toBe(2)
-  })
-
-  it('gives the agent the last minute outside the reserve', () => {
-    expect(allowed(44 * 60 - 30, '40')).toBe(1)
-  })
-
-  // Each is a job with no whole minute left outside the reserve: 45 used leaves
-  // none, and 50 used is five past it.
-  for (const [left, seconds] of [
-    ['none', 44 * 60 + 30],
-    ['less than none', 49 * 60 + 15],
-  ] as const) {
-    it(`starts no agent with ${left} left, and hands on a failed record of this run`, () => {
-      const box = layoutBox()
-
-      const result = budgetAfter(box, seconds, '40')
-
-      expect(result.outputs.get('start')).toBe('false')
-      expect(readInvocationRecord(RUN_ROOT(box))).toEqual({
-        version: 1,
-        marker: '555-1',
-        phase: 'terminal',
-        outcome: 'failed',
-        finalLine: 'Connect failed',
-        reason: 'job-time-exhausted',
-      })
-      const read = runStep(box, 'run', 'Read run record', {
-        PROJECTS: 'acme/target',
-        AGENT_OUTCOME: 'skipped',
-      })
-      expect(read.exitCode).toBe(0)
-      expect(read.stdout).toContain(
-        'ce:connect ended: failed (agent step: skipped).',
-      )
-      expect(read.outputs.get('accepted')).toBe('true')
-    })
-  }
-
-  it('runs the hand-off whether or not the agent started', () => {
-    expect(stepNamed('run', AGENT_STEP).if).toBe(AGENT_STEP_IF)
-    for (const name of HANDOFF_STEPS) {
-      expect(stepNamed('run', name)).not.toHaveProperty('if')
-    }
-    expect(String(withOf('run', 'Upload hand-off').path)).toContain(
-      '/invocation.json',
-    )
-  })
-
-  it('posts a report that says the run failed for want of time, not that nothing was due', () => {
-    const run = layoutBox()
-    budgetAfter(run, 49 * 60, '40')
-    const box = makeBox()
-    const handoff = seedHandoff(box, { invocation: null })
-    fs.copyFileSync(recordOf(run), path.join(handoff, 'invocation.json'))
-
-    const { render, body } = renderDay(box, DATE_ONE)
-
-    expect(render.exitCode).toBe(0)
-    expect(render.outputs.get('red')).toBe('true')
-    expect(body).toContain('Reason: job-time-exhausted')
-    expect(body).not.toContain('nothing was due')
-  })
-
-  it('replaces the record a due check left unfinished', () => {
-    const box = layoutBox()
-    writeJson(recordOf(box), {
-      version: 1,
-      marker: '555-1',
-      phase: 'begun',
-      runId: CONNECT_RUN,
-      projects: [],
-    })
-
-    budgetAfter(box, 49 * 60, '40')
-
-    expect(readInvocationRecord(RUN_ROOT(box))).toMatchObject({
-      outcome: 'failed',
-      reason: 'job-time-exhausted',
-    })
-  })
-
-  it('starts the agent as the fallback when the due check ended with no answer', () => {
-    const box = layoutBox()
-
-    // A due check cut off at its own five minutes sets no output at all.
-    const result = budgetAfter(box, 6 * 60 - 30, '40')
-
-    expect(result.outputs.get('start')).toBe('true')
-    expect(result.outputs.get('minutes')).toBe('39')
-    expect(fs.existsSync(recordOf(box))).toBe(false)
-    expect(stepNamed('run', 'Check what is due')['continue-on-error']).toBe(
-      true,
-    )
-    // An output that was never set is not 'true'.
-    expect(stepNamed('run', AGENT_STEP).if).toContain(
-      "steps.due.outputs.idle != 'true'",
-    )
-  })
-
-  it('fails when the job start time is unknown', () => {
-    const box = makeBox()
-    const result = runStep(box, 'run', BUDGET_STEP, {
-      STEP_TIMEOUT: '40',
-      RUN_JOB_STARTED: '',
-    })
-
-    expect(result.exitCode).not.toBe(0)
   })
 })
 
