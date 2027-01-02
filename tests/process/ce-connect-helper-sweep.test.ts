@@ -900,3 +900,213 @@ describe('coverage per selection', () => {
     abort(world, again)
   })
 })
+
+// ── A scheduled run: only what is due ───────────────────────────────────────
+
+const DAY = 24 * 60 * 60 * 1000
+const CI_MARKER = '9001-1'
+
+/** Write the file the scheduled workflow writes before it runs the helper. */
+function armCi(world: World): void {
+  fs.mkdirSync(world.stateRoot, { recursive: true, mode: 0o700 })
+  fs.writeFileSync(
+    path.join(world.stateRoot, 'ci-run.json'),
+    JSON.stringify({ version: 1, marker: CI_MARKER }),
+  )
+}
+
+/** The same world with its clock this many days on. */
+function daysLater(world: World, days: number): World {
+  const now = world.deps.now ?? Date.now
+  return { ...world, deps: { ...world.deps, now: () => now() + days * DAY } }
+}
+
+/** A scheduled world whose whole index, eight rules, has just been covered. */
+function coveredCiWorld(): World {
+  const world = buildWorld()
+  armCi(world)
+  runCovering(world)
+  runCovering(world)
+  return world
+}
+
+function editLearning(project: string, label: string, name: string): void {
+  fs.writeFileSync(
+    path.join(project, 'docs', 'solutions', `${name}.md`),
+    learning(label, name, 1),
+  )
+  commit(project, `edit ${name}`)
+}
+
+function scheduledCoverage(world: World): Json[] {
+  return (ledgerFile(world).coverage ?? []) as Json[]
+}
+
+function stateFiles(world: World): string[] {
+  if (!fs.existsSync(world.stateRoot)) return []
+  return (fs.readdirSync(world.stateRoot, { recursive: true }) as string[])
+    .slice()
+    .sort()
+}
+
+function invocationOf(world: World): Json | undefined {
+  const file = path.join(world.stateRoot, 'invocation.json')
+  return fs.existsSync(file)
+    ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Json)
+    : undefined
+}
+
+describe('a scheduled run', () => {
+  it('is offered no rule that was covered within the last 90 days', () => {
+    const run = start(daysLater(coveredCiWorld(), 89))
+
+    expect(run.offered).toEqual([])
+    expect(run.body.offeredCount).toBe(0)
+    expect(run.body.ruleCount).toBe(8)
+    expect(run.body.sweep).toMatchObject({ covered: 8, runsLeft: 0 })
+  })
+
+  it('is offered unchanged rules again once they are 90 days old', () => {
+    const world = daysLater(coveredCiWorld(), 90)
+
+    expect(start(world).offered).toHaveLength(4)
+  })
+
+  it('is offered a new learning and then a changed one, and nothing else', () => {
+    const world = coveredCiWorld()
+    editLearning(world.alpha, 'alpha', 'two')
+    fs.writeFileSync(
+      path.join(world.beta, 'docs', 'solutions', 'five.md'),
+      learning('beta', 'five'),
+    )
+    commit(world.beta, 'add five')
+
+    const run = start(world)
+
+    expect(run.offered).toEqual([
+      ruleIdFor(world.beta, 'docs/solutions/five.md'),
+      ruleIdFor(world.alpha, 'docs/solutions/two.md'),
+    ])
+  })
+
+  it('ends complete, and says nothing was searched, when a run is offered nothing', () => {
+    const world = coveredCiWorld()
+    const { published } = runCovering(world)
+
+    expect(published.outcome).toBe('complete')
+    expect(published.degradeReasons).toEqual([])
+    const digest = fs.readFileSync(published.digestPath as string, 'utf8')
+    expect(digest).toContain('nothing was due this run')
+    expect(digest).toContain(
+      'Result: nothing was due, so nothing was searched.',
+    )
+    expect(digest).not.toContain('no candidate in searched scope')
+    expect(published.summary).toContain(
+      'Nothing was due, so nothing was searched.',
+    )
+    expect(published.summary).not.toContain('No candidate in searched scope.')
+  })
+})
+
+describe('a run a person starts', () => {
+  for (const mode of ['interactive', 'headless']) {
+    it(`is offered covered rules again at once, in ${mode} mode`, () => {
+      const world = buildWorld()
+      runCovering(world)
+      runCovering(world)
+
+      const body = ok(
+        runHelperOp(
+          'begin',
+          { host: 'opencode-v2', version: '9999.0.0', mode },
+          world.deps,
+        ),
+      )
+
+      expect(body.offeredCount).toBe(4)
+    })
+  }
+})
+
+describe('the idle-run operation', () => {
+  it('says how many rules are due and writes nothing', () => {
+    const world = buildWorld()
+    armCi(world)
+    const before = stateFiles(world)
+
+    const body = ok(runHelperOp('idle-run', {}, world.deps))
+
+    expect(body).toMatchObject({ idle: false, offeredCount: 4 })
+    expect(stateFiles(world)).toEqual(before)
+  })
+
+  it('records a complete run, with no host or researcher, when nothing is due', () => {
+    const world = coveredCiWorld()
+    const coverage = scheduledCoverage(world)
+
+    const body = ok(runHelperOp('idle-run', {}, world.deps))
+
+    expect(body).toMatchObject({ idle: true, outcome: 'complete' })
+    expect(invocationOf(world)).toMatchObject({
+      marker: CI_MARKER,
+      phase: 'terminal',
+      outcome: 'complete',
+      runId: body.runId,
+    })
+    expect(invocationOf(world)?.projects).toHaveLength(2)
+    const record = JSON.parse(
+      fs.readFileSync(
+        path.join(world.stateRoot, 'runs', body.runId as string, 'run.json'),
+        'utf8',
+      ),
+    ) as Json
+    expect(record.counts).toMatchObject({ offered: 0, families: 0 })
+    expect(record.sweep).toMatchObject({ nothingDue: true })
+    expect(record.host).toEqual({ supported: false, host: 'none' })
+    const digest = fs.readFileSync(
+      path.join(world.stateRoot, 'runs', body.runId as string, 'digest.md'),
+      'utf8',
+    )
+    expect(digest).toContain('Host: none (no researcher ran)')
+    // Nothing was covered, so no coverage time moved.
+    expect(scheduledCoverage(world)).toEqual(coverage)
+    // The lock is free for the next run.
+    expect(start(world).offered).toEqual([])
+  })
+
+  it('records the run when no project holds a learning', () => {
+    const world = buildWorld()
+    armCi(world)
+    for (const project of [world.alpha, world.beta]) {
+      fs.rmSync(path.join(project, 'docs'), { recursive: true })
+      commit(project, 'remove the learnings')
+    }
+
+    const body = ok(runHelperOp('idle-run', {}, world.deps))
+
+    expect(body).toMatchObject({ idle: true })
+  })
+
+  it('refuses outside a scheduled run and writes nothing', () => {
+    const world = buildWorld()
+
+    const result = runHelperOp('idle-run', {}, world.deps)
+
+    expect(result.body).toMatchObject({ ok: false, reason: 'not-a-ci-run' })
+    expect(stateFiles(world)).toEqual([])
+  })
+
+  it('answers failed, and records nothing, when the ledger cannot be read', () => {
+    const world = buildWorld()
+    armCi(world)
+    fs.writeFileSync(path.join(world.stateRoot, 'ledger.json'), '{')
+
+    const result = runHelperOp('idle-run', {}, world.deps)
+
+    expect(result.body).toMatchObject({
+      ok: false,
+      reason: 'ledger-unreadable',
+    })
+    expect(invocationOf(world)).toBeUndefined()
+  })
+})

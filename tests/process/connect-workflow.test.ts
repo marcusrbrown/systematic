@@ -1,11 +1,16 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: the workflow's expressions and shell parameters are literal text in these tests
 import { afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import * as yaml from 'js-yaml'
 import { decisionLine, manifestMarker } from '../../src/lib/connect-ci.js'
-import { projectName } from '../../src/lib/connect-helper-core.js'
+import {
+  projectKey,
+  projectName,
+  ruleIdFor,
+} from '../../src/lib/connect-helper-core.js'
 import {
   type LedgerEntry,
   prepareStateRoot,
@@ -738,9 +743,11 @@ describe('the shared fro-bot agent action', () => {
 
 describe('connect workflow layout, marker and prompt', () => {
   it('lays the connect directory out under the workspace, never the runner temp directory', () => {
-    for (const { step } of stepsOf('run').map((step) => ({ step }))) {
-      const text = JSON.stringify(step)
-      expect(text).not.toMatch(/RUNNER_TEMP|runner\.temp/)
+    for (const step of stepsOf('run')) {
+      // The one use of the runner temp directory is the helper install, which
+      // has to stay outside the workspace the agent gets.
+      if (step.name === 'Check what is due') continue
+      expect(JSON.stringify(step)).not.toMatch(/RUNNER_TEMP|runner\.temp/)
     }
     const layoutScript = asString(
       stepNamed('run', 'Create connect layout').run,
@@ -1175,7 +1182,8 @@ describe('connect workflow injection and artifacts', () => {
     expect(uploads[0]?.id).toBe('render')
     expect(withOf('render', 'Upload run record')).toMatchObject({
       path: '${{ runner.temp }}/public/run.json',
-      'retention-days': 30,
+      // As long as the recheck window, so a listed candidate stays fetchable.
+      'retention-days': 90,
       'if-no-files-found': 'error',
     })
   })
@@ -5982,4 +5990,149 @@ describe('prepare and render: an evidence-only repository is rechecked from the 
       expect(result.outputs.has('repos')).toBe(false)
     })
   }
+})
+
+// ── run: nothing due ────────────────────────────────────────────────────────
+
+const DUE_STEP = 'Check what is due'
+
+describe('run job: the agent is started only when a rule is due', () => {
+  const LEARNING =
+    '---\ntitle: lock rule\napplies_when: a lock\n---\n\n## Guidance\n\nVerify the holder.\n'
+  const REL = 'docs/solutions/lock.md'
+
+  /** A run job's layout with one real checkout, configured and marked. */
+  function dueBox(): {
+    box: Box
+    checkout: string
+    env: Record<string, string>
+  } {
+    const box = layoutBox()
+    // The helper reads the checkout with git, so the stub has to go.
+    fs.rmSync(path.join(box.dir, 'bin', 'git'))
+    const checkout = path.join(box.ws, 'connect', 'checkouts', 'acme__target')
+    fs.mkdirSync(path.join(checkout, 'docs', 'solutions'), { recursive: true })
+    fs.writeFileSync(path.join(checkout, REL), LEARNING)
+    for (const args of [
+      ['init', '-q', '-b', 'main'],
+      ['config', 'gc.auto', '0'],
+      ['remote', 'add', 'origin', 'https://github.com/acme/target.git'],
+      ['add', '-A'],
+      [
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@example.com',
+        'commit',
+        '-q',
+        '-m',
+        'base',
+        '--no-verify',
+      ],
+    ]) {
+      expect(Bun.spawnSync(['git', ...args], { cwd: checkout }).exitCode).toBe(
+        0,
+      )
+    }
+    const env = { XDG_STATE_HOME: path.join(box.ws, 'connect', 'state') }
+    expect(
+      runStep(box, 'run', 'Write runner config', {
+        PROJECTS: 'acme/target',
+        MODEL: 'anthropic/claude-sonnet-5-5',
+        VARIANT: '',
+      }).exitCode,
+    ).toBe(0)
+    expect(runStep(box, 'run', 'Write run marker').exitCode).toBe(0)
+    return { box, checkout, env }
+  }
+
+  /** A ledger that says the one learning was covered just now. */
+  function seedCoverage(box: Box, checkout: string): void {
+    fs.writeFileSync(
+      path.join(RUN_ROOT(box), 'ledger.json'),
+      JSON.stringify({
+        version: 2,
+        entries: [],
+        coverage: [
+          {
+            ruleId: ruleIdFor(checkout, REL),
+            hash: createHash('sha256').update(LEARNING).digest('hex'),
+            runId: '20261101T010000Z-aaaa0001',
+            at: new Date().toISOString(),
+            project: projectKey(checkout),
+          },
+        ],
+      }),
+    )
+  }
+
+  it('checks between the marker and the agent, and skips the agent only on an idle answer', () => {
+    const due = stepIndex('run', DUE_STEP)
+    expect(due).toBeGreaterThan(stepIndex('run', 'Write run marker'))
+    expect(due).toBeLessThan(stepIndex('run', AGENT_STEP))
+    expect(stepNamed('run', AGENT_STEP).if).toBe(
+      "steps.due.outputs.idle != 'true'",
+    )
+    const step = stepNamed('run', DUE_STEP)
+    expect(step.id).toBe('due')
+    expect(step['continue-on-error']).toBe(true)
+    expect(step.env).toEqual({ HELPER_VERSION: RESOLVED_NEEDS })
+    expect(JSON.stringify(step)).not.toContain('secrets.')
+    expect(asString(step.run, 'due script')).toContain('--ignore-scripts')
+  })
+
+  it('answers not idle for a rule that is due, and writes no run record', () => {
+    const { box, env } = dueBox()
+    const result = runStep(box, 'run', DUE_STEP, env)
+
+    expect(result.exitCode).toBe(0)
+    expect(result.outputs.get('idle')).toBe('false')
+    expect(fs.existsSync(path.join(RUN_ROOT(box), 'invocation.json'))).toBe(
+      false,
+    )
+  })
+
+  it('records the run and answers idle when nothing is due, and the run record step accepts it', () => {
+    const { box, checkout, env } = dueBox()
+    seedCoverage(box, checkout)
+
+    const result = runStep(box, 'run', DUE_STEP, env)
+
+    expect(result.stdout).toContain('Nothing is due')
+    expect(result.outputs.get('idle')).toBe('true')
+    const read = runStep(box, 'run', 'Read run record', {
+      PROJECTS: 'acme/target',
+      AGENT_OUTCOME: 'skipped',
+    })
+    expect(read.exitCode).toBe(0)
+    expect(read.stdout).toContain(
+      'ce:connect ended: complete (agent step: skipped).',
+    )
+    expect(read.outputs.get('accepted')).toBe('true')
+  })
+
+  it('leaves the run to the agent when the installed helper has no such operation', () => {
+    const { box, checkout, env } = dueBox()
+    seedCoverage(box, checkout)
+    const older = path.join(box.dir, 'older-helper.mjs')
+    fs.writeFileSync(
+      older,
+      "process.stderr.write('Usage: node connect.mjs <begin|validate|publish>\\n')\nprocess.exit(2)\n",
+    )
+
+    const result = runStep(box, 'run', DUE_STEP, { ...env, HELPER_SRC: older })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.outputs.get('idle')).toBe('false')
+  })
+
+  it('leaves the run to the agent when the helper cannot be installed', () => {
+    const { box, checkout, env } = dueBox()
+    seedCoverage(box, checkout)
+
+    const result = runStep(box, 'run', DUE_STEP, { ...env, NPM_FAIL: '1' })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.outputs.get('idle')).toBe('false')
+  })
 })

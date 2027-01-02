@@ -65,6 +65,12 @@ export const CONNECT_BOUNDS = Object.freeze({
   maxCandidatesPerBatch: 5,
   /** Rule families examined in one run. */
   maxFamiliesPerRun: 6,
+  /**
+   * A scheduled run offers a rule whose learning has not changed only when it
+   * was last covered at least this many days ago. A run a person starts has no
+   * such wait.
+   */
+  recheckCoveredAfterDays: 90,
 })
 
 export type ConnectBounds = {

@@ -5900,3 +5900,51 @@ describe('begin with dependency pins', () => {
     expect(JSON.stringify(body.pinNotes)).not.toContain('with space')
   })
 })
+
+describe('the report of a scheduled run with nothing due', () => {
+  function arm(world: World, marker: string): void {
+    fs.mkdirSync(world.stateRoot, { recursive: true, mode: 0o700 })
+    fs.writeFileSync(
+      path.join(world.stateRoot, CI_RUN_FILE),
+      JSON.stringify({ version: 1, marker }),
+    )
+  }
+
+  function report(world: World, runId: string, date: string): string {
+    const body = ok(
+      runHelperOp(
+        'render-report',
+        { date, runId, attempt: '1', cacheRestored: true },
+        world.deps,
+      ),
+    )
+    return fs.readFileSync(body.bodyFile as string, 'utf8')
+  }
+
+  it('says nothing was due, keeps the open candidate with its boxes and honours its tick', () => {
+    const world = buildWorld()
+    arm(world, '900-1')
+    fullRun(world, [lessonCandidate(world)])
+    const first = report(world, '900', '2026-11-12')
+    const box = /^- \[ \] Rejected <!-- connect-decision:rejected:.*-->$/m
+    expect(first).toMatch(box)
+
+    arm(world, '901-1')
+    expect(ok(runHelperOp('idle-run', {}, world.deps)).idle).toBe(true)
+    const second = report(world, '901', '2026-11-13')
+
+    expect(second).toContain('**Outcome:** Connect complete.')
+    expect(second).toContain('nothing was due this run')
+    expect(second).toContain('1 open, 1 listed')
+    // The evidence stays with the run that found it.
+    expect(second).toContain('/ce:connect fetch:900.1')
+    expect(second).toMatch(box)
+
+    const file = path.join(realTemp('connect-ops-idle-body-'), 'body.md')
+    fs.writeFileSync(file, second.replace('- [ ] Rejected', '- [x] Rejected'))
+    const ticked = ok(
+      runHelperOp('apply-ticks', { bodyFile: file, issue: 7 }, world.deps),
+    )
+    expect(ticked.accepted).toHaveLength(1)
+  })
+})

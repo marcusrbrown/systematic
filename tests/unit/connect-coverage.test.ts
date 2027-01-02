@@ -6,6 +6,7 @@ import {
   projectKey,
   type RuleEntry,
   renderSweepLine,
+  sweepBefore,
   sweepProgress,
 } from '../../src/lib/connect-helper-core.js'
 import {
@@ -1214,5 +1215,157 @@ describe('ledger version 2', () => {
       reason: 'ledger-unreadable',
     })
     expect(fs.statSync(ledgerPath(root)).size).toBe(Buffer.byteLength(text))
+  })
+})
+
+// ── A scheduled run: only what is due ───────────────────────────────────────
+
+const DAY = 24 * 60 * 60 * 1000
+const NOW = Date.parse('2027-01-01T00:00:00.000Z')
+const RECHECK = { afterDays: 90, now: NOW }
+
+/** A coverage time this many days before `NOW`. */
+function daysAgo(days: number): string {
+  return new Date(NOW - days * DAY).toISOString()
+}
+
+/** Every rule of the corpus covered `days` ago, except those in `over`. */
+function allCovered(
+  days: number,
+  over: Readonly<Record<number, CoverageRecord | undefined>> = {},
+): CoverageRecord[] {
+  return corpus().flatMap((_, index) => {
+    const n = index + 1
+    if (!(n in over)) return [record(n, daysAgo(days))]
+    const replaced = over[n]
+    return replaced === undefined ? [] : [replaced]
+  })
+}
+
+describe('planOffer for a scheduled run', () => {
+  it('offers nothing when every rule was covered within the window', () => {
+    const rules = corpus()
+    const offer = planOffer({
+      rules,
+      coverage: allCovered(89),
+      size: 48,
+      recheck: RECHECK,
+    })
+
+    expect(offer.offered).toEqual([])
+    expect(offer.due).toBe(0)
+    expect(offer.recheckAfterDays).toBe(90)
+    // The overview still lists every rule.
+    expect(offer.order).toHaveLength(rules.length)
+  })
+
+  it('offers never-covered rules, then changed rules, then unchanged ones the window old, oldest first', () => {
+    const rules = corpus()
+    const coverage = allCovered(10, {
+      2: record(2, daysAgo(91)),
+      3: record(3, daysAgo(200)),
+      5: record(5, daysAgo(1), HASH_B),
+      12: undefined,
+    })
+    const offer = planOffer({ rules, coverage, size: 48, recheck: RECHECK })
+
+    expect(offer.offered).toEqual([12, 5, 3, 2].map(ruleId))
+    expect(offer.due).toBe(4)
+    expect(offer.fresh).toEqual([ruleId(12), ruleId(5)])
+  })
+
+  it('counts a rule as due on the day it is exactly the window old, and not before', () => {
+    const rules = corpus()
+    const coverage = allCovered(0, {
+      1: record(1, daysAgo(90)),
+      2: record(2, new Date(NOW - 90 * DAY + 1).toISOString()),
+    })
+    const offer = planOffer({ rules, coverage, size: 48, recheck: RECHECK })
+
+    expect(offer.offered).toEqual([ruleId(1)])
+  })
+
+  it('treats a coverage time that cannot be read as due', () => {
+    const rules = corpus()
+    const coverage = allCovered(0, { 4: record(4, 'z') })
+    const offer = planOffer({ rules, coverage, size: 48, recheck: RECHECK })
+
+    expect(offer.offered).toEqual([ruleId(4)])
+  })
+
+  it('keeps new and changed rules ahead of a backlog that fell due together', () => {
+    const rules = corpus()
+    const coverage = allCovered(100, {
+      11: record(11, daysAgo(1), HASH_B),
+      12: undefined,
+    })
+    const offer = planOffer({ rules, coverage, size: 4, recheck: RECHECK })
+
+    expect(offer.offered.slice(0, 2)).toEqual([ruleId(12), ruleId(11)])
+    expect(offer.offered).toHaveLength(4)
+    expect(offer.due).toBe(12)
+  })
+
+  it('offers every covered rule again when no window is given', () => {
+    const rules = corpus()
+    const offer = planOffer({ rules, coverage: allCovered(1), size: 48 })
+
+    expect(offer.offered).toHaveLength(12)
+    expect(offer.due).toBeUndefined()
+    expect(offer.recheckAfterDays).toBeUndefined()
+  })
+})
+
+describe('sweep progress of a scheduled run', () => {
+  const AGAIN =
+    'A rule is checked again when its learning changes, or 90 days after it was last covered.'
+
+  it('counts the runs left until nothing is due, not until every rule is covered', () => {
+    const rules = corpus()
+    const coverage = allCovered(100)
+    const offer = planOffer({ rules, coverage, size: 5, recheck: RECHECK })
+    const progress = sweepProgress(offer, offer.offered)
+
+    expect(sweepBefore(offer).runsLeft).toBe(3)
+    expect(progress.runsLeft).toBe(2)
+    expect(renderSweepLine(progress)).toBe(
+      'Sweep: covered 12 of 12 rules (current hashes); this run covered 5; about 2 runs left until nothing is due.',
+    )
+  })
+
+  it('says nothing else is due after the run that covered the last due rule', () => {
+    const rules = corpus()
+    const coverage = allCovered(1, { 12: undefined })
+    const offer = planOffer({ rules, coverage, size: 48, recheck: RECHECK })
+
+    expect(renderSweepLine(sweepProgress(offer, offer.offered))).toBe(
+      `Sweep: covered 12 of 12 rules (current hashes); this run covered 1; nothing else is due. ${AGAIN}`,
+    )
+  })
+
+  it('says nothing was due when the run was offered no rule', () => {
+    const rules = corpus()
+    const offer = planOffer({
+      rules,
+      coverage: allCovered(1),
+      size: 48,
+      recheck: RECHECK,
+    })
+    const progress = sweepProgress(offer, [])
+
+    expect(progress.nothingDue).toBe(true)
+    expect(renderSweepLine(progress)).toBe(
+      `Sweep: covered 12 of 12 rules (current hashes); nothing was due this run. ${AGAIN}`,
+    )
+  })
+
+  it('does not say nothing was due when a due rule was left uncovered', () => {
+    const rules = corpus()
+    const coverage = allCovered(1, { 12: undefined })
+    const offer = planOffer({ rules, coverage, size: 48, recheck: RECHECK })
+    const progress = sweepProgress(offer, [])
+
+    expect(progress.nothingDue).toBeUndefined()
+    expect(renderSweepLine(progress)).toContain('about 1 run left')
   })
 })

@@ -238,6 +238,8 @@ With that line, a headless run on OpenCode 1.19.5 ran the whole pipeline and end
 
 A run covers a slice of your learnings, not all of them. The helper offers at most 6 families of 8 rules each. It offers first the rules that were never covered, or whose learning changed since they were covered, and then the least recently covered ones. Inside each group it takes the projects in turn, so a slice spans projects. The order depends only on the index and on what committed runs covered, so running `ce:connect` again sweeps the whole index and then starts over with the oldest.
 
+**A scheduled run waits 90 days.** The scheduled workflow does not check an unchanged rule again for 90 days. It takes the never-covered rules first, then the rules whose learning changed, then the unchanged ones last covered 90 days ago or more, oldest first, within the same limit per run. A run you start yourself, interactive or headless, has no such wait. The helper tells the two apart by the `ci-run.json` file that only the workflow writes.
+
 The researcher still searches every project the run reads for evidence. A rule that is not in this run's slice can be the other half of a contradiction with one that is.
 
 The digest header and the summary carry one progress line:
@@ -246,7 +248,7 @@ The digest header and the summary carry one progress line:
 Sweep: covered 48 of 61 rules (current hashes); this run covered 48; about 1 run left in the sweep.
 ```
 
-A rule counts as covered only while its learning still has the hash it had when it was covered. A run that could not read a project in full does not forget what earlier runs covered there: the coverage records of that project stay until it is read in full again, and a rule whose file could not be read stays as it was. Only a learning that is gone from a project the run read in full is forgotten. When the sweep is finished, the line says so and says the next run starts again with the least recently covered rules. Rules outside the slice are not a reason to degrade a run.
+A rule counts as covered only while its learning still has the hash it had when it was covered. A run that could not read a project in full does not forget what earlier runs covered there: the coverage records of that project stay until it is read in full again, and a rule whose file could not be read stays as it was. Only a learning that is gone from a project the run read in full is forgotten. When the sweep is finished, the line says so and says the next run starts again with the least recently covered rules. In a scheduled run's report the line counts the runs left until nothing is due, and then says when a rule is checked again. Rules outside the slice are not a reason to degrade a run.
 
 Coverage is recorded only for a run that committed. An aborted or crashed run records none.
 
@@ -420,7 +422,7 @@ A lock held by a process that has died is reclaimed by the next run without any 
 
 ## Scheduled runs
 
-Systematic's repository runs one headless `ce:connect` slice a day over public repositories, and posts what it found as a GitHub issue. Two workflow files do it:
+Systematic's repository runs `ce:connect` headless once a day over public repositories, checking only what is due (see [Sweep rotation and progress](#sweep-rotation-and-progress)), and posts what it found as a GitHub issue. Two workflow files do it:
 
 - **`.github/workflows/connect.yaml`** holds the four jobs. It is a reusable workflow that runs only when another workflow calls it (`workflow_call`), and it cannot be started on its own.
 - **`.github/workflows/connect-scheduled.yaml`** is Systematic's own wrapper. It owns the triggers: every day at 05:41 UTC, and `workflow_dispatch` for a manual start. It also owns the permissions ceiling and the settings, and it passes them to `connect.yaml` as inputs and secrets. It calls that workflow from the same repository, so it pins nothing.
@@ -452,7 +454,7 @@ A bad setting stops the run in its first job, before anything is cloned or poste
 The four jobs split the work by what each may touch:
 
 1. **Prepare** has read-only access. It checks the variables and the repositories, restores the ledger cache, and records the ticks left on the newest open report.
-2. **Run** has a read-only token. It is the only job that runs the agent.
+2. **Run** has a read-only token. It is the only job that runs the agent. Before it starts the agent, it asks the helper what is due. With nothing due it records the run itself, calls no model, and the later jobs carry the ledger, the ticks and the report as usual. The report then says that nothing was due.
 3. **Render** has no permissions and no secrets. It renders the report from what the run left, rechecks visibility, saves the ledger cache and checks that the save left a cache behind, looking again for up to 20 seconds if the first lookup misses.
 4. **Post** is the only job that can write, and it can write only issues. It writes the report and closes the reports it replaces.
 
@@ -502,7 +504,7 @@ GitHub evicts caches that go unused for seven days or push a repository over its
 
 ### Fetch a candidate
 
-The run saves its run record as an artifact named `connect-run-<run>-<attempt>`, kept for 30 days. It holds the run record and nothing else. `fetch:<run>.<attempt>` reads that attempt's artifact and no other ([Bring a scheduled run's candidates here](#bring-a-scheduled-runs-candidates-here)). After a workflow rerun, each attempt keeps its own artifact, and a candidate carried over from an earlier attempt still names that attempt. If the named artifact is missing, `fetch` reports `artifact-not-found`, and once it has expired, `artifact-expired`. It never reads another attempt in its place. Tick **Rejected** on the report, or wait for a later run to propose the candidate again.
+The run saves its run record as an artifact named `connect-run-<run>-<attempt>`, kept for 90 days (or your repository's artifact limit, if that is shorter). It holds the run record and nothing else. `fetch:<run>.<attempt>` reads that attempt's artifact and no other ([Bring a scheduled run's candidates here](#bring-a-scheduled-runs-candidates-here)). After a workflow rerun, each attempt keeps its own artifact, and a candidate carried over from an earlier attempt still names that attempt. If the named artifact is missing, `fetch` reports `artifact-not-found`, and once it has expired, `artifact-expired`. It never reads another attempt in its place. Tick **Rejected** on the report, or wait for a later run to propose the candidate again.
 
 A bare `fetch:` reads runs of `marcusrbrown/systematic` only. A named `fetch:` reads a run of an allowed repository that called Systematic's `connect.yaml` at a commit on Systematic's default branch, and refuses everything else. A copy of the workflow, in a fork or under another path, posts its own reports and ticks, but its runs cannot be fetched.
 
@@ -588,7 +590,7 @@ Work through this list once.
 
 1. **The agent can read the credentials.** The agent step has shell and network access, and it can read the provider credential and the job's token. A prompt injection hidden in a public repository could try to leak either. This is the exposure described in [What the credential can reach](#what-the-credential-can-reach), and it applies in your repository. Use a provider credential you can scope and revoke.
 2. **Content from your repository that still reaches the agent.** The workflow turns the agent action's repository skills off (`repo-skills` is `"false"`), and it never checks out your repository: the only checkout is the called workflow's own `.github/actions`. A read of the pinned action's source (`fro-bot/agent` v0.146.0 on OpenCode v2.3.2) shows that with the setting off, your repository's `.agents/skills`, `AGENTS.md`, `CLAUDE.md`, `opencode.json` and repository plugins are not loaded, because the action turns project configuration off for every spawn. That is read from source and not observed in a live skills-off run, and `.claude/skills` and `.opencode/` plugin directories were not traced to a line. Confirm it in the agent step's log on the first run. Whatever else sits on the runner's disk, the agent can read.
-3. **The report is not screened for secret values.** The report is an issue in your repository, and it is public when the repository is. It quotes excerpts of the repositories it read, and the run record is an artifact for 30 days, readable by anyone who can read your artifacts. Nothing checks either for secret values.
+3. **The report is not screened for secret values.** The report is an issue in your repository, and it is public when the repository is. It quotes excerpts of the repositories it read, and the run record is an artifact for 90 days, readable by anyone who can read your artifacts. Nothing checks either for secret values.
 4. **The Actions policy must allow the callee.** An organization or repository policy may limit which actions and reusable workflows run. Allow `marcusrbrown/systematic` workflows at the pinned commit, or the policy refuses the call. A call from one organization to a public, SHA-pinned `connect.yaml` in another owner ran without a policy error in a probe, but your policy is your own, and it was not read.
 5. **Issues must be enabled.** The report is an issue, written with the job token under the `issues: write` ceiling. In a repository with Issues off, the last job cannot write it.
 6. **Inputs and secrets.** All inputs are strings. A required input that is empty fails the first job red, and an unset repository variable arrives as an empty string.

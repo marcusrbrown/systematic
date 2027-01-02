@@ -577,13 +577,19 @@ export interface OfferInput {
   readonly selection?: string
   /** Rules one run is offered: families per run times rules per family. */
   readonly size: number
+  /**
+   * Set for a scheduled run: a rule covered at its current hash is offered only
+   * when that coverage is at least `afterDays` old at `now`. Left out, every
+   * rule can be offered.
+   */
+  readonly recheck?: { readonly afterDays: number; readonly now: number }
 }
 
 /** How a run was offered the index, and where the sweep stood when it began. */
 export interface Offer {
   /** Every indexed rule id, in the order they are offered. */
   readonly order: readonly string[]
-  /** The head of `order`: the rules this run covers. */
+  /** The first due rules of `order`, up to the slice size: the rules this run covers. */
   readonly offered: readonly string[]
   /** Offered rules that were never covered, or changed since they were. */
   readonly fresh: readonly string[]
@@ -591,6 +597,37 @@ export interface Offer {
   /** Indexed rules covered at their current hash when the run began. */
   readonly coveredBefore: number
   readonly sliceSize: number
+  /** Rules due when the run began. Set for a run with a recheck window. */
+  readonly due?: number
+  /** The recheck window of the run, when it has one. */
+  readonly recheckAfterDays?: number
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Where a rule stands against its coverage record. The keys sort as the groups
+ * are offered: never covered, changed (a group of its own only with a recheck
+ * window), then by coverage time. A waiting rule is covered too recently to be
+ * offered.
+ */
+function standingOf(
+  rule: RuleEntry,
+  found: CoverageRecord | undefined,
+  recheck: OfferInput['recheck'],
+): { key: string; uncovered: boolean; waiting: boolean } {
+  if (found?.hash !== rule.sha256) {
+    const changed = recheck !== undefined && found !== undefined
+    return { key: changed ? '1' : '0', uncovered: true, waiting: false }
+  }
+  const waiting =
+    recheck !== undefined &&
+    recheck.now - Date.parse(found.at) < recheck.afterDays * DAY_MS
+  return {
+    key: `2${found.at}\u0000${found.runId}`,
+    uncovered: false,
+    waiting,
+  }
 }
 
 /**
@@ -602,6 +639,11 @@ export interface Offer {
  * records only, never on the model, so repeated runs sweep the whole index
  * and then start over at the oldest. Coverage belongs to a selection: a rule
  * that only another selection covered is not covered here.
+ *
+ * With a recheck window, the never-covered rules come before the changed ones,
+ * and a rule covered at its current hash is offered only once that coverage is
+ * the window old. The run is then offered fewer rules than a slice, or none. A
+ * coverage time that cannot be read counts as old.
  */
 export function planOffer(input: OfferInput): Offer {
   const size = Math.max(1, Math.floor(input.size))
@@ -611,30 +653,34 @@ export function planOffer(input: OfferInput): Offer {
       .map((item) => [item.ruleId, item]),
   )
   const groups = new Map<string, RuleEntry[]>()
+  const uncovered = new Set<string>()
+  const waiting = new Set<string>()
   let coveredBefore = 0
   for (const rule of input.rules) {
-    const found = covered.get(rule.id)
-    const record = found?.hash === rule.sha256 ? found : undefined
-    if (record !== undefined) coveredBefore++
-    // The empty key sorts before every time, so uncovered rules lead.
-    const key = record === undefined ? '' : `${record.at}\u0000${record.runId}`
-    const group = groups.get(key)
-    if (group === undefined) groups.set(key, [rule])
+    const standing = standingOf(rule, covered.get(rule.id), input.recheck)
+    if (standing.uncovered) uncovered.add(rule.id)
+    else coveredBefore++
+    if (standing.waiting) waiting.add(rule.id)
+    const group = groups.get(standing.key)
+    if (group === undefined) groups.set(standing.key, [rule])
     else group.push(rule)
   }
   const ordered = [...groups.entries()]
     .sort(([a], [b]) => compareText(a, b))
     .flatMap(([, rules]) => roundRobin(rules))
   const order = ordered.map((rule) => rule.id)
-  const offered = order.slice(0, size)
-  const never = new Set((groups.get('') ?? []).map((rule) => rule.id))
+  const due = order.filter((id) => !waiting.has(id))
+  const offered = due.slice(0, size)
   return {
     order,
     offered,
-    fresh: offered.filter((id) => never.has(id)),
+    fresh: offered.filter((id) => uncovered.has(id)),
     total: input.rules.length,
     coveredBefore,
     sliceSize: size,
+    ...(input.recheck === undefined
+      ? {}
+      : { due: due.length, recheckAfterDays: input.recheck.afterDays }),
   }
 }
 
@@ -644,23 +690,48 @@ export interface SweepProgress {
   /** Rules covered at their current hash. */
   readonly covered: number
   readonly coveredThisRun: number
-  /** Runs of the slice size still needed to cover every rule, about. */
+  /**
+   * Runs of the slice size still needed, about: to cover every rule, or, with a
+   * recheck window, until nothing is due.
+   */
   readonly runsLeft: number
+  /** The recheck window of the run, when it has one. */
+  readonly recheckAfterDays?: number
+  /** Set when a run with a recheck window found no rule due. */
+  readonly nothingDue?: true
 }
 
 function runsToCover(remaining: number, sliceSize: number): number {
   return Math.ceil(remaining / Math.max(1, sliceSize))
 }
 
+/** The recheck fields of a progress report; none for a run without a window. */
+function recheckProgress(
+  offer: Pick<Offer, 'due' | 'recheckAfterDays'>,
+): Pick<SweepProgress, 'recheckAfterDays' | 'nothingDue'> {
+  if (offer.recheckAfterDays === undefined) return {}
+  return {
+    recheckAfterDays: offer.recheckAfterDays,
+    ...(offer.due === 0 ? { nothingDue: true as const } : {}),
+  }
+}
+
 /** The sweep before a run covers anything. */
 export function sweepBefore(
-  offer: Pick<Offer, 'total' | 'coveredBefore' | 'sliceSize'>,
+  offer: Pick<
+    Offer,
+    'total' | 'coveredBefore' | 'sliceSize' | 'due' | 'recheckAfterDays'
+  >,
 ): SweepProgress {
   return {
     total: offer.total,
     covered: offer.coveredBefore,
     coveredThisRun: 0,
-    runsLeft: runsToCover(offer.total - offer.coveredBefore, offer.sliceSize),
+    runsLeft: runsToCover(
+      offer.due ?? offer.total - offer.coveredBefore,
+      offer.sliceSize,
+    ),
+    ...recheckProgress(offer),
   }
 }
 
@@ -672,7 +743,13 @@ export function sweepBefore(
 export function sweepProgress(
   offer: Pick<
     Offer,
-    'offered' | 'fresh' | 'total' | 'coveredBefore' | 'sliceSize'
+    | 'offered'
+    | 'fresh'
+    | 'total'
+    | 'coveredBefore'
+    | 'sliceSize'
+    | 'due'
+    | 'recheckAfterDays'
   >,
   coveredRuleIds: readonly string[],
 ): SweepProgress {
@@ -686,19 +763,34 @@ export function sweepProgress(
     total: offer.total,
     covered,
     coveredThisRun: now.size,
-    runsLeft: runsToCover(offer.total - covered, offer.sliceSize),
+    runsLeft: runsToCover(
+      offer.due === undefined ? offer.total - covered : offer.due - now.size,
+      offer.sliceSize,
+    ),
+    ...recheckProgress(offer),
   }
 }
 
 /** The one-line progress report of the digest header and the publish summary. */
 export function renderSweepLine(progress: SweepProgress): string {
   if (progress.total === 0) return ''
-  const head = `Sweep: covered ${progress.covered} of ${progress.total} rules (current hashes); this run covered ${progress.coveredThisRun};`
-  if (progress.runsLeft === 0) {
-    return `${head} the sweep is complete, and the next run starts again with the least recently covered rules.`
-  }
+  const covered = `Sweep: covered ${progress.covered} of ${progress.total} rules (current hashes);`
+  const head = `${covered} this run covered ${progress.coveredThisRun};`
   const runs = progress.runsLeft === 1 ? 'run' : 'runs'
-  return `${head} about ${progress.runsLeft} ${runs} left in the sweep.`
+  const left = `${head} about ${progress.runsLeft} ${runs} left`
+  const days = progress.recheckAfterDays
+  if (days === undefined) {
+    return progress.runsLeft === 0
+      ? `${head} the sweep is complete, and the next run starts again with the least recently covered rules.`
+      : `${left} in the sweep.`
+  }
+  const again = `A rule is checked again when its learning changes, or ${days} days after it was last covered.`
+  if (progress.nothingDue === true) {
+    return `${covered} nothing was due this run. ${again}`
+  }
+  return progress.runsLeft === 0
+    ? `${head} nothing else is due. ${again}`
+    : `${left} until nothing is due.`
 }
 
 // ── Candidates ──────────────────────────────────────────────────────────────
@@ -1843,8 +1935,12 @@ export function renderCandidate(
   return out
 }
 
+/** The host of a scheduled run that had nothing due, so no agent ran. */
+export const NO_AGENT_HOST = 'none'
+
 function hostLine(model: DigestModel): string {
   const host = model.hostSupport
+  if (host.host === NO_AGENT_HOST) return 'Host: none (no researcher ran)'
   const name = inline(`${host.host ?? 'unknown'} ${host.version ?? ''}`.trim())
   if (host.supported) {
     return host.observedOn === undefined
@@ -2001,7 +2097,12 @@ export function renderDigest(model: DigestModel): string {
   const out = renderHeader(model)
   out.push('## Candidates', '')
   if (model.candidates.length === 0 && model.recorded.length === 0) {
-    out.push('Result: no candidate in searched scope.', '')
+    out.push(
+      model.sweep?.nothingDue === true
+        ? 'Result: nothing was due, so nothing was searched.'
+        : 'Result: no candidate in searched scope.',
+      '',
+    )
   } else if (model.candidates.length === 0) {
     out.push('No new candidate. See the connections already recorded.', '')
   }
@@ -2183,7 +2284,11 @@ export function renderSummary(
   const pins = renderPinsLine(model.pinNotes ?? [])
   if (pins !== '') out.push(pins)
   if (model.candidates.length === 0 && model.recorded.length === 0) {
-    out.push('No candidate in searched scope.')
+    out.push(
+      model.sweep?.nothingDue === true
+        ? 'Nothing was due, so nothing was searched.'
+        : 'No candidate in searched scope.',
+    )
   }
   out.push(`Digest: ${sanitizeText(digestPath).replaceAll('\n', ' ')}`)
   out.push(...candidateLines(model, runRecordPath))

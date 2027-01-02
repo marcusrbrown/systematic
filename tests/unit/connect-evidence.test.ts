@@ -32,6 +32,7 @@ describe('bounds', () => {
       maxRulesPerFamily: 8,
       maxCandidatesPerBatch: 5,
       maxFamiliesPerRun: 6,
+      recheckCoveredAfterDays: 90,
     })
   })
 

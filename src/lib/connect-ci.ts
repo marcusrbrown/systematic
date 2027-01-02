@@ -823,7 +823,15 @@ function sweepLabel(value: unknown): string | undefined {
   ) {
     return undefined
   }
-  const line = renderSweepLine({ total, covered, coveredThisRun, runsLeft })
+  const recheckAfterDays = count(value.recheckAfterDays)
+  const line = renderSweepLine({
+    total,
+    covered,
+    coveredThisRun,
+    runsLeft,
+    ...(recheckAfterDays === undefined ? {} : { recheckAfterDays }),
+    ...(value.nothingDue === true ? { nothingDue: true } : {}),
+  })
   return line === '' ? undefined : line
 }
 

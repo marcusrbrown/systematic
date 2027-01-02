@@ -47,6 +47,7 @@ import {
   findRecorded,
   findRenamedEntries,
   isWorkName,
+  NO_AGENT_HOST,
   nameDropped,
   type Offer,
   type ProjectFacts,
@@ -165,7 +166,7 @@ import { isMainModule } from './lib/main-module.js'
  */
 
 export const CE_CONNECT_USAGE =
-  'Usage: node connect.mjs <begin|validate|publish|decide|import|apply-ticks|render-report|allowed-origins|verify-provenance|ledger show [--offset N]|ledger clear|ledger unlock>'
+  'Usage: node connect.mjs <begin|validate|publish|decide|import|apply-ticks|render-report|allowed-origins|verify-provenance|idle-run|ledger show [--offset N]|ledger clear|ledger unlock>'
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -210,6 +211,7 @@ const OPS = [
   'render-report',
   'allowed-origins',
   'verify-provenance',
+  'idle-run',
   'ledger-show',
   'ledger-clear',
   'ledger-unlock',
@@ -591,7 +593,13 @@ interface Snapshot {
   /** What the run was offered, and where the sweep stood when it began. */
   readonly offer: Pick<
     Offer,
-    'offered' | 'fresh' | 'total' | 'coveredBefore' | 'sliceSize'
+    | 'offered'
+    | 'fresh'
+    | 'total'
+    | 'coveredBefore'
+    | 'sliceSize'
+    | 'due'
+    | 'recheckAfterDays'
   >
   readonly provenance: readonly ProvenanceIndexEntry[]
   readonly undecidedProvenance: ReadonlyArray<{
@@ -1242,7 +1250,8 @@ function selectionOf(selection: Selection): { selection?: string } {
 
 interface RunSetup {
   readonly parsed: BeginRequest
-  readonly verdict: ReturnType<typeof checkHostSupport>
+  /** Absent when no agent runs, so no host was judged. */
+  readonly verdict: ReturnType<typeof checkHostSupport> | undefined
   readonly environment: Environment
   readonly selection: Selection
   /** The projects the run reads: the selection, or the whole resolved allow list. */
@@ -1293,6 +1302,9 @@ function beginResponse(
       covered: snapshot.offer.coveredBefore,
       sliceSize: snapshot.offer.sliceSize,
       runsLeft: sweepBefore(snapshot.offer).runsLeft,
+      ...(snapshot.offer.recheckAfterDays === undefined
+        ? {}
+        : { recheckAfterDays: snapshot.offer.recheckAfterDays }),
     },
     lock: snapshot.lock,
     holder: setup.holder,
@@ -1327,6 +1339,49 @@ function beginResponse(
     },
     batchVersion: BATCH_VERSION,
   })
+}
+
+/**
+ * The rules a run is offered. A scheduled run, which is one whose workflow
+ * wrote the CI run file, waits out the recheck window before it takes an
+ * unchanged rule again. A run a person starts does not.
+ */
+function offerFor(
+  scans: readonly ScannedProject[],
+  ledger: Ledger,
+  selection: Selection,
+  scheduled: boolean,
+  now: () => number,
+  limits: ConnectBounds,
+): Offer {
+  return planOffer({
+    rules: scans.flatMap((scan) => scan.rules),
+    coverage: ledger.coverage ?? [],
+    size: limits.maxFamiliesPerRun * limits.maxRulesPerFamily,
+    ...selectionOf(selection),
+    ...(scheduled
+      ? {
+          recheck: {
+            afterDays: limits.recheckCoveredAfterDays,
+            now: now(),
+          },
+        }
+      : {}),
+  })
+}
+
+function hostRecord(
+  parsed: BeginRequest,
+  verdict: RunSetup['verdict'],
+): HostRecord {
+  if (verdict === undefined) return { supported: false, host: NO_AGENT_HOST }
+  return {
+    supported: verdict.supported,
+    host: parsed.host,
+    ...(parsed.version === undefined ? {} : { version: parsed.version }),
+    ...(verdict.supported ? {} : { consented: true }),
+    ...observedOnFor(verdict, parsed.version),
+  }
 }
 
 /** The part of `begin` that runs under the lock. */
@@ -1379,25 +1434,21 @@ function indexRun(setup: RunSetup, deps: HelperDeps): HelperResult {
       })),
       deps.pinReaders,
     )
-    const offer = planOffer({
-      rules,
-      coverage: ledger.ledger.coverage ?? [],
-      size: limits.maxFamiliesPerRun * limits.maxRulesPerFamily,
-      ...selectionOf(setup.selection),
-    })
+    const offer = offerFor(
+      scans,
+      ledger.ledger,
+      setup.selection,
+      setup.ciMarker !== undefined,
+      now,
+      limits,
+    )
     const { parsed, verdict } = setup
     const snapshot: Snapshot = {
       version: 1,
       runId,
       createdAt: new Date(now()).toISOString(),
       mode: parsed.mode,
-      host: {
-        supported: verdict.supported,
-        host: parsed.host,
-        ...(parsed.version === undefined ? {} : { version: parsed.version }),
-        ...(verdict.supported ? {} : { consented: true }),
-        ...observedOnFor(verdict, parsed.version),
-      },
+      host: hostRecord(parsed, verdict),
       lock: { nonce: lock.nonce, pid: lock.pid },
       holder: setup.holder,
       ...(setup.reclaimed === undefined ? {} : { reclaimed: setup.reclaimed }),
@@ -1422,6 +1473,10 @@ function indexRun(setup: RunSetup, deps: HelperDeps): HelperResult {
         total: offer.total,
         coveredBefore: offer.coveredBefore,
         sliceSize: offer.sliceSize,
+        ...(offer.due === undefined ? {} : { due: offer.due }),
+        ...(offer.recheckAfterDays === undefined
+          ? {}
+          : { recheckAfterDays: offer.recheckAfterDays }),
       },
       provenance,
       undecidedProvenance: undecidedMarkers(provenance, ledger.ledger),
@@ -1529,21 +1584,58 @@ function beginRun(
   if (isResult(verdict)) return verdict
 
   const { selection, projects } = chosen
-  // An allow-list entry the selection does not name is not touched, so one
-  // that matches nothing does not degrade a narrowed run.
-  const unmatched =
-    selection.kind === 'all'
-      ? environment.resolved.unmatched.map((item) => ({
-          entry: item.entry,
-          reason: item.reason as AllowEntryMissReason,
-        }))
-      : []
+  const unmatched = unmatchedFor(selection, environment)
   if (projects.length === 0) {
     return failure('begin', 'no-allowed-projects', {
       unmatched,
       configWarnings: environment.warnings,
     })
   }
+  return lockAndIndex(
+    {
+      parsed,
+      verdict,
+      environment,
+      selection,
+      projects,
+      unmatched,
+      ciMarker,
+    },
+    deps,
+  )
+}
+
+/**
+ * An allow-list entry the selection does not name is not touched, so one that
+ * matches nothing does not degrade a narrowed run.
+ */
+function unmatchedFor(
+  selection: Selection,
+  environment: Environment,
+): RunSetup['unmatched'] {
+  return selection.kind === 'all'
+    ? environment.resolved.unmatched.map((item) => ({
+        entry: item.entry,
+        reason: item.reason as AllowEntryMissReason,
+      }))
+    : []
+}
+
+/** Prepare the state root, take the lock and index the run. */
+function lockAndIndex(
+  request: Pick<
+    RunSetup,
+    | 'parsed'
+    | 'verdict'
+    | 'environment'
+    | 'selection'
+    | 'projects'
+    | 'unmatched'
+    | 'ciMarker'
+  >,
+  deps: HelperDeps,
+): HelperResult {
+  const { environment } = request
   const state = prepareStateRoot(environment.stateRoot, {
     allowedRoots: environment.allowedRoots,
   })
@@ -1573,18 +1665,12 @@ function beginRun(
     return failure('begin', 'lock-failed', { detail: acquired.reason })
   }
   const setup: RunSetup = {
-    parsed,
-    verdict,
-    environment,
-    selection,
-    projects,
-    unmatched,
+    ...request,
     root: state.root,
     now,
     holder,
     lock: acquired.lock,
     reclaimed: acquired.reclaimed,
-    ciMarker,
   }
   try {
     return indexRun(setup, deps)
@@ -3652,6 +3738,98 @@ function renderReportOp(request: unknown, deps: HelperDeps): HelperResult {
   })
 }
 
+// ── A scheduled run with nothing due ────────────────────────────────────────
+
+/** The `begin` request of a run no agent takes part in. */
+const NO_AGENT_REQUEST: BeginRequest = {
+  host: NO_AGENT_HOST,
+  version: undefined,
+  mode: 'headless',
+  consent: false,
+  selection: [],
+}
+
+/** Record a run that was offered nothing: index it, validate no batch and publish. */
+function recordIdleRun(
+  setup: Parameters<typeof lockAndIndex>[0],
+  deps: HelperDeps,
+): HelperResult {
+  const begun = lockAndIndex(setup, deps)
+  if (!begun.ok) return failure('idle-run', 'begin-failed')
+  const { runId, lock, offeredCount } = begun.body
+  if (offeredCount !== 0) {
+    // The index moved between the two reads, so the agent has work after all.
+    publish({ runId, lock, abort: true }, deps)
+    return success('idle-run', { idle: false, offeredCount })
+  }
+  const validated = validate({ runId, lock, batches: [] }, deps)
+  if (!validated.ok) return failure('idle-run', 'validate-failed')
+  const published = publish({ runId, lock }, deps)
+  if (!published.ok) return failure('idle-run', 'publish-failed')
+  const { outcome, finalLine, runRecordPath } = published.body
+  return success('idle-run', {
+    idle: true,
+    runId,
+    outcome,
+    finalLine,
+    runRecordPath,
+  })
+}
+
+/**
+ * For the scheduled workflow, before it starts the agent: when no rule is due,
+ * record the run here, so no agent has to. When rules are due it only says how
+ * many and writes nothing, so the agent's `begin` starts from an untouched
+ * state root. Every failure leaves the run to the agent, which meets the same
+ * condition and reports it.
+ */
+function idleRun(deps: HelperDeps): HelperResult {
+  const ciMarker = ciRunMarker(deps)
+  if (ciMarker === undefined) return failure('idle-run', 'not-a-ci-run')
+  const environment = describeEnvironment(deps)
+  const chosen = selectProjects([], environment)
+  if (!chosen.ok || chosen.projects.length === 0) {
+    return failure('idle-run', 'no-allowed-projects')
+  }
+  const { selection, projects } = chosen
+  const unmatched = unmatchedFor(selection, environment)
+  const ledger = readLedger(environment.stateRoot)
+  if (ledger.status !== 'ok') return failure('idle-run', 'ledger-unreadable')
+  const limits = bounds(deps)
+  const { scans } = scanAll(
+    environment,
+    selection,
+    projects,
+    deps,
+    limits,
+    unmatched,
+  )
+  if (scans.length === 0) return failure('idle-run', 'no-trustworthy-scan')
+  const { offered } = offerFor(
+    scans,
+    ledger.ledger,
+    selection,
+    true,
+    deps.now ?? Date.now,
+    limits,
+  )
+  if (offered.length > 0) {
+    return success('idle-run', { idle: false, offeredCount: offered.length })
+  }
+  return recordIdleRun(
+    {
+      parsed: NO_AGENT_REQUEST,
+      verdict: undefined,
+      environment,
+      selection,
+      projects,
+      unmatched,
+      ciMarker,
+    },
+    deps,
+  )
+}
+
 // ── Dispatch ────────────────────────────────────────────────────────────────
 
 /**
@@ -3684,6 +3862,8 @@ export function runHelperOp(
         return allowedOrigins(deps)
       case 'verify-provenance':
         return verifyProvenanceOp(request)
+      case 'idle-run':
+        return idleRun(deps)
       case 'ledger-show':
         return ledgerShow(request, deps)
       case 'ledger-clear':

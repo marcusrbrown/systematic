@@ -642,10 +642,44 @@ jobs:
           umask 077
           printf '{"version":1,"marker":"%s-%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$root/ci-run.json"
 
+      # When no rule is due, the helper records the run here and the agent is not
+      # started, so no model is called. Every step after the agent treats that
+      # record as any other: the ledger is cached, ticks are carried and the
+      # report is posted. Any doubt leaves the run to the agent: a failed
+      # install, a helper error, or a release from before the operation. The
+      # helper is installed outside the workspace the agent gets.
+      - name: Check what is due
+        id: due
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          HELPER_VERSION: ${{ needs.prepare.outputs.systematic-version }}
+        run: |
+          idle=false
+          dir="$RUNNER_TEMP/connect-helper"
+          mkdir -p "$dir"
+          if npm install --prefix "$dir" --ignore-scripts --no-audit --no-fund --no-save "@fro.bot/systematic@${HELPER_VERSION}"; then
+            helper="$dir/node_modules/@fro.bot/systematic/skills/ce-connect/scripts/connect.mjs"
+            answer=$(node "$helper" idle-run) || true
+            if printf '%s' "$answer" | jq -e '.ok == true and .idle == true' > /dev/null 2>&1; then
+              idle=true
+              echo "Nothing is due: the agent is not started."
+            elif [ -n "$answer" ]; then
+              printf '%s' "$answer" | jq -r '"Starting the agent: \(if .ok then "\(.offeredCount) rule(s) due" else .reason end)."' ||
+                echo "Starting the agent: the helper could not say what is due."
+            else
+              echo "Starting the agent: the helper could not say what is due."
+            fi
+          else
+            echo "Starting the agent: the helper could not be installed."
+          fi
+          echo "idle=${idle}" >> "$GITHUB_OUTPUT"
+
       # Only this step references the provider credentials. A failed step is
       # judged from the helper's invocation record in the next step, not here.
       - name: Run ce:connect
         id: agent
+        if: steps.due.outputs.idle != 'true'
         # The run record, not this step's exit, decides the outcome. A step that
         # hits its timeout ends as a failed step and the job goes on, so the next
         # step reads the record and a begun run is still handed on and posted.
@@ -1269,7 +1303,9 @@ jobs:
         with:
           name: connect-run-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/public/run.json
-          retention-days: 30
+          # An unchanged rule waits 90 days for its next check, so a listed
+          # candidate's evidence has to be fetchable that long.
+          retention-days: 90
           if-no-files-found: error
 
   # Holds the only write credential, runs no repository code and has no
