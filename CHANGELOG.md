@@ -4,6 +4,35 @@ All notable changes to `@fro.bot/systematic` are listed here, newest first. Entr
 
 <!-- release-entries -->
 
+## [3.49.0](https://github.com/marcusrbrown/systematic/compare/v3.48.3...v3.49.0) (2027-01-02)
+
+### Features
+
+* **orchestration:** let the councillor and seats use AFT's read tools and plugin tools granted by name ([#1916](https://github.com/marcusrbrown/systematic/issues/1916)) ([774b4df](https://github.com/marcusrbrown/systematic/commit/774b4df3f3bf2c84d389ca418cab09d6f614028b))
+
+### Bug Fixes
+
+* **orchestration:** refuse the host's own namespaced tools to read-only roles whatever an overlay grants ([#1913](https://github.com/marcusrbrown/systematic/issues/1913)) ([fbc09f3](https://github.com/marcusrbrown/systematic/commit/fbc09f36f8814f7488f028058c442e18d427fae3))
+
+### Documentation
+
+* **harnesses:** list every tool the v2 guard refuses to the no-dispatch roles ([#1919](https://github.com/marcusrbrown/systematic/issues/1919)) ([d9b2076](https://github.com/marcusrbrown/systematic/commit/d9b207618a649f91dcec161abecdcc89c90df98b))
+
+### Tests
+
+* **orchestration:** cover revoking a category grant from the councillor overlay ([#1917](https://github.com/marcusrbrown/systematic/issues/1917)) ([14ef17a](https://github.com/marcusrbrown/systematic/commit/14ef17a87b5eef986d73a17a9acaccb9e117bfe4))
+
+### Performance Improvements
+
+* **ce-connect:** check only what is due on scheduled runs ([#1910](https://github.com/marcusrbrown/systematic/issues/1910)) ([18dcc4a](https://github.com/marcusrbrown/systematic/commit/18dcc4a299246da23a37638d3ba6884f7081220d))
+
+### Miscellaneous Chores
+
+* **deps:** update bfra-me/.github to v6 ([#1911](https://github.com/marcusrbrown/systematic/issues/1911)) ([b748c5a](https://github.com/marcusrbrown/systematic/commit/b748c5a869ac30ec6632f05892992a5fb9a7e4e6))
+* **deps:** update bfra-me/.github to v6.0.1 ([#1918](https://github.com/marcusrbrown/systematic/issues/1918)) ([4ddb4d7](https://github.com/marcusrbrown/systematic/commit/4ddb4d76a4c8f51cabf172a65308951e3c198146))
+* **deps:** update fro-bot/agent to v0.175.0 ([#1914](https://github.com/marcusrbrown/systematic/issues/1914)) ([5d4d4d6](https://github.com/marcusrbrown/systematic/commit/5d4d4d6aee7a8be0be9cfc9976ee6e5a5e5069aa))
+* **security:** accept the three other glob 13.0.5 copies for GHSA-3g3m ([#1920](https://github.com/marcusrbrown/systematic/issues/1920)) ([c340340](https://github.com/marcusrbrown/systematic/commit/c34034077b2f8166b839c4933215db6d78c57b12))
+
 ## [3.48.3](https://github.com/marcusrbrown/systematic/compare/v3.48.2...v3.48.3) (2027-01-02)
 
 ### Bug Fixes
