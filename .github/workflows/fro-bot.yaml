@@ -83,7 +83,12 @@ permissions:
   contents: read
 
 # A group holds one pending run, so events the job always skips get a run-unique
-# group and cannot evict a pending mention run. Each clause mirrors a skip in `if:`.
+# group and cannot evict a pending run. Each clause mirrors a skip in `if:`.
+# Reviews run in their own group per pull request, apart from the thread group that
+# mentions use, so a push cancels an outdated review and nothing else. Only
+# `synchronize` cancels: every other pull_request action names the commit a running
+# review already covers, so it waits and the action's dedup skips it. A re-run
+# never cancels, because it replays an old event.
 concurrency:
   group: >-
     fro-bot-${{
@@ -106,16 +111,20 @@ concurrency:
             (github.event.issue.user.login || '') == 'fro-bot'
           )
         ) || (
-          github.event_name == 'pull_request' &&
-          endsWith(github.event.pull_request.user.login || '', '[bot]')
+          github.event_name == 'pull_request' && (
+            endsWith(github.event.pull_request.user.login || '', '[bot]') ||
+            (github.event.action == 'review_requested' && (github.event.requested_reviewer.login || '') != 'fro-bot')
+          )
         )
       ) && github.run_id
+      || (github.event_name == 'pull_request' && format('review-{0}', github.event.pull_request.number))
       || github.event.issue.number
       || github.event.pull_request.number
       || github.event.discussion.number
       || github.run_id
     }}
-  cancel-in-progress: false
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 env:
   PR_REVIEW_PROMPT: |
@@ -1209,6 +1218,11 @@ jobs:
   # agent job leaves behind (gh config, GITHUB_ENV, GITHUB_PATH, the workspace)
   # reaches the step that holds the bot PAT. It is skipped when the agent job was
   # skipped (forks, bot authors), as the in-job step was.
+  #
+  # A push cancels the review of the old head, and this job still runs then. A
+  # cancelled agent job that never reached the approval rule leaves `allowed`
+  # empty and never ran the agent, so it dismisses nothing; a cancelled one that
+  # did reach it dismisses only when the rule said `false`.
   approval-backstop:
     name: Fro Bot approval backstop
     needs: fro-bot
@@ -1218,6 +1232,7 @@ jobs:
     if: >-
       always() &&
       needs.fro-bot.result != 'skipped' &&
+      (needs.fro-bot.result != 'cancelled' || needs.fro-bot.outputs.allowed == 'false') &&
       needs.fro-bot.outputs.allowed != 'true' &&
       (
         github.event_name == 'pull_request' ||
